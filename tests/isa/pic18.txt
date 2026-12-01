@@ -1,0 +1,730 @@
+# Microchip PIC18 instruction manifest for rcc's pic18 target (PIC18F2420).
+#
+# Sources: Microchip "PICmicro 18C MCU Family Reference Manual" (DS39500A), Section 31
+# "Instruction Set", Table 31-1 "PIC18CXXX Instruction Set Summary" (the 75 standard instructions
+# and their 16-bit words) and the per-instruction descriptions in 31.7; and the PIC18F2420/2520/
+# 4420/4520 data sheet (DS39631E), Section 24, for the same standard set and Table 24-3, the
+# extended instruction set. Each expected word below was computed from Table 31-1's bit patterns
+# by a generator independent of PIC18Assembler.cpp, and every accepted entry was cross-assembled
+# with gpasm 1.5.2 (gputils, `processor 18f2420`), which agrees on all of them.
+#
+# Instruction word: 16 bits, stored little-endian. Fields: f = file register (8-bit field), d =
+# destination (0/w = WREG, 1/f = f), a = RAM access (0/access = Access Bank, 1/banked = the bank
+# in BSR), b = bit 0-7, k = 8-bit literal (0-255; -128..-1 is its two's-complement byte), 4-bit
+# MOVLB bank (0-15 on the PIC18F2420), 12-bit LFSR literal, or 20-bit CALL/GOTO word address, n =
+# signed relative branch offset in words from the next instruction (8 bits for BC..BZ, 11 for
+# BRA/RCALL), s = shadow-register select for CALL/RETURN/RETFIE (0, 1 or `fast`), fs/fd = MOVFF's
+# full 12-bit addresses.
+#
+# rcc's dialect: code addresses (labels, `org`, CALL/GOTO/branch targets) are WORD addresses, not
+# the byte addresses MPASM/gpasm use, so the gpasm cross-check doubles every numeric code address.
+# An f operand of 0x00-0xFF is an Access Bank offset with a defaulting to 0 (0x00-0x7F is Access
+# RAM, 0x80-0xFF aliases the SFRs at 0xF80-0xFFF); a full 12-bit address 0xF80-0xFFF also defaults
+# to a = 0, and any other 12-bit address defaults to a = 1 (reached through BSR; a = 0 is an error).
+# MPASM/gpasm instead default 0x80-0xFF to a = 1, so the cross-check always gives gpasm an explicit
+# a. The table-pointer mode is written onto TBLRD/TBLWT with no space (`tblrd*+`), as Table 31-1
+# writes it. An example's ` / ` separates lines; the expected words are the example's last words.
+#
+# Don't-care bits: NOP also has the form 1111 xxxx xxxx xxxx (Table 31-1), which is what a two-word
+# instruction's second word executes as on its own; rcc emits only 0x0000 for NOP, and fills a gap
+# left by `org` with the erased program-memory value 0xFFFF (itself such a NOP).
+#
+# Undefined/reserved: "Any unused opcode is Reserved" (DS39500A 31.3), e.g. 0x0001-0x0002,
+# 0x0014-0x00FE, 0x0110-0x01FF, 0xE800-0xEBFF (the extended set's space) and 0xED00-0xEDFF. No
+# mnemonic reaches them. MOVFF can't use PCL, TOSU, TOSH or TOSL as its destination (DS39500A
+# 31.7, MOVFF), so those are rejected. The extended instruction set (ADDFSR, ADDULNK, CALLW,
+# MOVSF, MOVSS, PUSHL, SUBFSR, SUBULNK) and its indexed literal offset addressing (`[k]` operands)
+# exist on the PIC18F2420 only with the XINST configuration bit set; rcc's output never sets it,
+# so the assembler rejects them (their encodings are listed with the REJECT entries). The hardware
+# return stack is 31 levels deep; that's a run-time property of the call graph, not of any one
+# instruction, so the assembler doesn't check it.
+#
+# mnemonic | form | variant | real syntax | example | expected words
+
+# --- ADDWF
+addwf | f, d | pic18 | ADDWF f,d[,a] | addwf 0x00, w | 0x2400
+addwf | f, d | pic18 | ADDWF f,d[,a] | addwf 0x25, f | 0x2625
+addwf | f, d | pic18 | ADDWF f,d[,a] | addwf 0x7f, w | 0x247F
+addwf | f, d | pic18 | ADDWF f,d[,a] | addwf 0xd8, f | 0x26D8
+addwf | f, d | pic18 | ADDWF f,d[,a] | addwf 0xfd8, w | 0x24D8
+addwf | f, d, a | pic18 | ADDWF f,d[,a] | addwf 0x25, w, banked | 0x2525
+addwf | f, d | pic18 | ADDWF f,d[,a] | addwf 0x125, f | 0x2725
+addwf | f, d, a | pic18 | ADDWF f,d[,a] | addwf 0x25, 1, 0 | 0x2625
+addwf | f, d, a | pic18 | ADDWF f,d[,a] | addwf 0x25, 0, access | 0x2425
+addwf | f, d, a | pic18 | ADDWF f,d[,a] | addwf 0xff, f, 1 | 0x27FF
+
+# --- ADDWFC
+addwfc | f, d | pic18 | ADDWFC f,d[,a] | addwfc 0x00, w | 0x2000
+addwfc | f, d | pic18 | ADDWFC f,d[,a] | addwfc 0x25, f | 0x2225
+addwfc | f, d | pic18 | ADDWFC f,d[,a] | addwfc 0x7f, w | 0x207F
+addwfc | f, d | pic18 | ADDWFC f,d[,a] | addwfc 0xd8, f | 0x22D8
+addwfc | f, d | pic18 | ADDWFC f,d[,a] | addwfc 0xfd8, w | 0x20D8
+addwfc | f, d, a | pic18 | ADDWFC f,d[,a] | addwfc 0x25, w, banked | 0x2125
+addwfc | f, d | pic18 | ADDWFC f,d[,a] | addwfc 0x125, f | 0x2325
+addwfc | f, d, a | pic18 | ADDWFC f,d[,a] | addwfc 0x25, 1, 0 | 0x2225
+addwfc | f, d, a | pic18 | ADDWFC f,d[,a] | addwfc 0x25, 0, access | 0x2025
+addwfc | f, d, a | pic18 | ADDWFC f,d[,a] | addwfc 0xff, f, 1 | 0x23FF
+
+# --- ANDWF
+andwf | f, d | pic18 | ANDWF f,d[,a] | andwf 0x00, w | 0x1400
+andwf | f, d | pic18 | ANDWF f,d[,a] | andwf 0x25, f | 0x1625
+andwf | f, d | pic18 | ANDWF f,d[,a] | andwf 0x7f, w | 0x147F
+andwf | f, d | pic18 | ANDWF f,d[,a] | andwf 0xd8, f | 0x16D8
+andwf | f, d | pic18 | ANDWF f,d[,a] | andwf 0xfd8, w | 0x14D8
+andwf | f, d, a | pic18 | ANDWF f,d[,a] | andwf 0x25, w, banked | 0x1525
+andwf | f, d | pic18 | ANDWF f,d[,a] | andwf 0x125, f | 0x1725
+andwf | f, d, a | pic18 | ANDWF f,d[,a] | andwf 0x25, 1, 0 | 0x1625
+andwf | f, d, a | pic18 | ANDWF f,d[,a] | andwf 0x25, 0, access | 0x1425
+andwf | f, d, a | pic18 | ANDWF f,d[,a] | andwf 0xff, f, 1 | 0x17FF
+
+# --- COMF
+comf | f, d | pic18 | COMF f,d[,a] | comf 0x00, w | 0x1C00
+comf | f, d | pic18 | COMF f,d[,a] | comf 0x25, f | 0x1E25
+comf | f, d | pic18 | COMF f,d[,a] | comf 0x7f, w | 0x1C7F
+comf | f, d | pic18 | COMF f,d[,a] | comf 0xd8, f | 0x1ED8
+comf | f, d | pic18 | COMF f,d[,a] | comf 0xfd8, w | 0x1CD8
+comf | f, d, a | pic18 | COMF f,d[,a] | comf 0x25, w, banked | 0x1D25
+comf | f, d | pic18 | COMF f,d[,a] | comf 0x125, f | 0x1F25
+comf | f, d, a | pic18 | COMF f,d[,a] | comf 0x25, 1, 0 | 0x1E25
+comf | f, d, a | pic18 | COMF f,d[,a] | comf 0x25, 0, access | 0x1C25
+comf | f, d, a | pic18 | COMF f,d[,a] | comf 0xff, f, 1 | 0x1FFF
+
+# --- DECF
+decf | f, d | pic18 | DECF f,d[,a] | decf 0x00, w | 0x0400
+decf | f, d | pic18 | DECF f,d[,a] | decf 0x25, f | 0x0625
+decf | f, d | pic18 | DECF f,d[,a] | decf 0x7f, w | 0x047F
+decf | f, d | pic18 | DECF f,d[,a] | decf 0xd8, f | 0x06D8
+decf | f, d | pic18 | DECF f,d[,a] | decf 0xfd8, w | 0x04D8
+decf | f, d, a | pic18 | DECF f,d[,a] | decf 0x25, w, banked | 0x0525
+decf | f, d | pic18 | DECF f,d[,a] | decf 0x125, f | 0x0725
+decf | f, d, a | pic18 | DECF f,d[,a] | decf 0x25, 1, 0 | 0x0625
+decf | f, d, a | pic18 | DECF f,d[,a] | decf 0x25, 0, access | 0x0425
+decf | f, d, a | pic18 | DECF f,d[,a] | decf 0xff, f, 1 | 0x07FF
+
+# --- DECFSZ
+decfsz | f, d | pic18 | DECFSZ f,d[,a] | decfsz 0x00, w | 0x2C00
+decfsz | f, d | pic18 | DECFSZ f,d[,a] | decfsz 0x25, f | 0x2E25
+decfsz | f, d | pic18 | DECFSZ f,d[,a] | decfsz 0x7f, w | 0x2C7F
+decfsz | f, d | pic18 | DECFSZ f,d[,a] | decfsz 0xd8, f | 0x2ED8
+decfsz | f, d | pic18 | DECFSZ f,d[,a] | decfsz 0xfd8, w | 0x2CD8
+decfsz | f, d, a | pic18 | DECFSZ f,d[,a] | decfsz 0x25, w, banked | 0x2D25
+decfsz | f, d | pic18 | DECFSZ f,d[,a] | decfsz 0x125, f | 0x2F25
+decfsz | f, d, a | pic18 | DECFSZ f,d[,a] | decfsz 0x25, 1, 0 | 0x2E25
+decfsz | f, d, a | pic18 | DECFSZ f,d[,a] | decfsz 0x25, 0, access | 0x2C25
+decfsz | f, d, a | pic18 | DECFSZ f,d[,a] | decfsz 0xff, f, 1 | 0x2FFF
+
+# --- DCFSNZ
+dcfsnz | f, d | pic18 | DCFSNZ f,d[,a] | dcfsnz 0x00, w | 0x4C00
+dcfsnz | f, d | pic18 | DCFSNZ f,d[,a] | dcfsnz 0x25, f | 0x4E25
+dcfsnz | f, d | pic18 | DCFSNZ f,d[,a] | dcfsnz 0x7f, w | 0x4C7F
+dcfsnz | f, d | pic18 | DCFSNZ f,d[,a] | dcfsnz 0xd8, f | 0x4ED8
+dcfsnz | f, d | pic18 | DCFSNZ f,d[,a] | dcfsnz 0xfd8, w | 0x4CD8
+dcfsnz | f, d, a | pic18 | DCFSNZ f,d[,a] | dcfsnz 0x25, w, banked | 0x4D25
+dcfsnz | f, d | pic18 | DCFSNZ f,d[,a] | dcfsnz 0x125, f | 0x4F25
+dcfsnz | f, d, a | pic18 | DCFSNZ f,d[,a] | dcfsnz 0x25, 1, 0 | 0x4E25
+dcfsnz | f, d, a | pic18 | DCFSNZ f,d[,a] | dcfsnz 0x25, 0, access | 0x4C25
+dcfsnz | f, d, a | pic18 | DCFSNZ f,d[,a] | dcfsnz 0xff, f, 1 | 0x4FFF
+
+# --- INCF
+incf | f, d | pic18 | INCF f,d[,a] | incf 0x00, w | 0x2800
+incf | f, d | pic18 | INCF f,d[,a] | incf 0x25, f | 0x2A25
+incf | f, d | pic18 | INCF f,d[,a] | incf 0x7f, w | 0x287F
+incf | f, d | pic18 | INCF f,d[,a] | incf 0xd8, f | 0x2AD8
+incf | f, d | pic18 | INCF f,d[,a] | incf 0xfd8, w | 0x28D8
+incf | f, d, a | pic18 | INCF f,d[,a] | incf 0x25, w, banked | 0x2925
+incf | f, d | pic18 | INCF f,d[,a] | incf 0x125, f | 0x2B25
+incf | f, d, a | pic18 | INCF f,d[,a] | incf 0x25, 1, 0 | 0x2A25
+incf | f, d, a | pic18 | INCF f,d[,a] | incf 0x25, 0, access | 0x2825
+incf | f, d, a | pic18 | INCF f,d[,a] | incf 0xff, f, 1 | 0x2BFF
+
+# --- INCFSZ
+incfsz | f, d | pic18 | INCFSZ f,d[,a] | incfsz 0x00, w | 0x3C00
+incfsz | f, d | pic18 | INCFSZ f,d[,a] | incfsz 0x25, f | 0x3E25
+incfsz | f, d | pic18 | INCFSZ f,d[,a] | incfsz 0x7f, w | 0x3C7F
+incfsz | f, d | pic18 | INCFSZ f,d[,a] | incfsz 0xd8, f | 0x3ED8
+incfsz | f, d | pic18 | INCFSZ f,d[,a] | incfsz 0xfd8, w | 0x3CD8
+incfsz | f, d, a | pic18 | INCFSZ f,d[,a] | incfsz 0x25, w, banked | 0x3D25
+incfsz | f, d | pic18 | INCFSZ f,d[,a] | incfsz 0x125, f | 0x3F25
+incfsz | f, d, a | pic18 | INCFSZ f,d[,a] | incfsz 0x25, 1, 0 | 0x3E25
+incfsz | f, d, a | pic18 | INCFSZ f,d[,a] | incfsz 0x25, 0, access | 0x3C25
+incfsz | f, d, a | pic18 | INCFSZ f,d[,a] | incfsz 0xff, f, 1 | 0x3FFF
+
+# --- INFSNZ
+infsnz | f, d | pic18 | INFSNZ f,d[,a] | infsnz 0x00, w | 0x4800
+infsnz | f, d | pic18 | INFSNZ f,d[,a] | infsnz 0x25, f | 0x4A25
+infsnz | f, d | pic18 | INFSNZ f,d[,a] | infsnz 0x7f, w | 0x487F
+infsnz | f, d | pic18 | INFSNZ f,d[,a] | infsnz 0xd8, f | 0x4AD8
+infsnz | f, d | pic18 | INFSNZ f,d[,a] | infsnz 0xfd8, w | 0x48D8
+infsnz | f, d, a | pic18 | INFSNZ f,d[,a] | infsnz 0x25, w, banked | 0x4925
+infsnz | f, d | pic18 | INFSNZ f,d[,a] | infsnz 0x125, f | 0x4B25
+infsnz | f, d, a | pic18 | INFSNZ f,d[,a] | infsnz 0x25, 1, 0 | 0x4A25
+infsnz | f, d, a | pic18 | INFSNZ f,d[,a] | infsnz 0x25, 0, access | 0x4825
+infsnz | f, d, a | pic18 | INFSNZ f,d[,a] | infsnz 0xff, f, 1 | 0x4BFF
+
+# --- IORWF
+iorwf | f, d | pic18 | IORWF f,d[,a] | iorwf 0x00, w | 0x1000
+iorwf | f, d | pic18 | IORWF f,d[,a] | iorwf 0x25, f | 0x1225
+iorwf | f, d | pic18 | IORWF f,d[,a] | iorwf 0x7f, w | 0x107F
+iorwf | f, d | pic18 | IORWF f,d[,a] | iorwf 0xd8, f | 0x12D8
+iorwf | f, d | pic18 | IORWF f,d[,a] | iorwf 0xfd8, w | 0x10D8
+iorwf | f, d, a | pic18 | IORWF f,d[,a] | iorwf 0x25, w, banked | 0x1125
+iorwf | f, d | pic18 | IORWF f,d[,a] | iorwf 0x125, f | 0x1325
+iorwf | f, d, a | pic18 | IORWF f,d[,a] | iorwf 0x25, 1, 0 | 0x1225
+iorwf | f, d, a | pic18 | IORWF f,d[,a] | iorwf 0x25, 0, access | 0x1025
+iorwf | f, d, a | pic18 | IORWF f,d[,a] | iorwf 0xff, f, 1 | 0x13FF
+
+# --- MOVF
+movf | f, d | pic18 | MOVF f,d[,a] | movf 0x00, w | 0x5000
+movf | f, d | pic18 | MOVF f,d[,a] | movf 0x25, f | 0x5225
+movf | f, d | pic18 | MOVF f,d[,a] | movf 0x7f, w | 0x507F
+movf | f, d | pic18 | MOVF f,d[,a] | movf 0xd8, f | 0x52D8
+movf | f, d | pic18 | MOVF f,d[,a] | movf 0xfd8, w | 0x50D8
+movf | f, d, a | pic18 | MOVF f,d[,a] | movf 0x25, w, banked | 0x5125
+movf | f, d | pic18 | MOVF f,d[,a] | movf 0x125, f | 0x5325
+movf | f, d, a | pic18 | MOVF f,d[,a] | movf 0x25, 1, 0 | 0x5225
+movf | f, d, a | pic18 | MOVF f,d[,a] | movf 0x25, 0, access | 0x5025
+movf | f, d, a | pic18 | MOVF f,d[,a] | movf 0xff, f, 1 | 0x53FF
+
+# --- RLCF
+rlcf | f, d | pic18 | RLCF f,d[,a] | rlcf 0x00, w | 0x3400
+rlcf | f, d | pic18 | RLCF f,d[,a] | rlcf 0x25, f | 0x3625
+rlcf | f, d | pic18 | RLCF f,d[,a] | rlcf 0x7f, w | 0x347F
+rlcf | f, d | pic18 | RLCF f,d[,a] | rlcf 0xd8, f | 0x36D8
+rlcf | f, d | pic18 | RLCF f,d[,a] | rlcf 0xfd8, w | 0x34D8
+rlcf | f, d, a | pic18 | RLCF f,d[,a] | rlcf 0x25, w, banked | 0x3525
+rlcf | f, d | pic18 | RLCF f,d[,a] | rlcf 0x125, f | 0x3725
+rlcf | f, d, a | pic18 | RLCF f,d[,a] | rlcf 0x25, 1, 0 | 0x3625
+rlcf | f, d, a | pic18 | RLCF f,d[,a] | rlcf 0x25, 0, access | 0x3425
+rlcf | f, d, a | pic18 | RLCF f,d[,a] | rlcf 0xff, f, 1 | 0x37FF
+
+# --- RLNCF
+rlncf | f, d | pic18 | RLNCF f,d[,a] | rlncf 0x00, w | 0x4400
+rlncf | f, d | pic18 | RLNCF f,d[,a] | rlncf 0x25, f | 0x4625
+rlncf | f, d | pic18 | RLNCF f,d[,a] | rlncf 0x7f, w | 0x447F
+rlncf | f, d | pic18 | RLNCF f,d[,a] | rlncf 0xd8, f | 0x46D8
+rlncf | f, d | pic18 | RLNCF f,d[,a] | rlncf 0xfd8, w | 0x44D8
+rlncf | f, d, a | pic18 | RLNCF f,d[,a] | rlncf 0x25, w, banked | 0x4525
+rlncf | f, d | pic18 | RLNCF f,d[,a] | rlncf 0x125, f | 0x4725
+rlncf | f, d, a | pic18 | RLNCF f,d[,a] | rlncf 0x25, 1, 0 | 0x4625
+rlncf | f, d, a | pic18 | RLNCF f,d[,a] | rlncf 0x25, 0, access | 0x4425
+rlncf | f, d, a | pic18 | RLNCF f,d[,a] | rlncf 0xff, f, 1 | 0x47FF
+
+# --- RRCF
+rrcf | f, d | pic18 | RRCF f,d[,a] | rrcf 0x00, w | 0x3000
+rrcf | f, d | pic18 | RRCF f,d[,a] | rrcf 0x25, f | 0x3225
+rrcf | f, d | pic18 | RRCF f,d[,a] | rrcf 0x7f, w | 0x307F
+rrcf | f, d | pic18 | RRCF f,d[,a] | rrcf 0xd8, f | 0x32D8
+rrcf | f, d | pic18 | RRCF f,d[,a] | rrcf 0xfd8, w | 0x30D8
+rrcf | f, d, a | pic18 | RRCF f,d[,a] | rrcf 0x25, w, banked | 0x3125
+rrcf | f, d | pic18 | RRCF f,d[,a] | rrcf 0x125, f | 0x3325
+rrcf | f, d, a | pic18 | RRCF f,d[,a] | rrcf 0x25, 1, 0 | 0x3225
+rrcf | f, d, a | pic18 | RRCF f,d[,a] | rrcf 0x25, 0, access | 0x3025
+rrcf | f, d, a | pic18 | RRCF f,d[,a] | rrcf 0xff, f, 1 | 0x33FF
+
+# --- RRNCF
+rrncf | f, d | pic18 | RRNCF f,d[,a] | rrncf 0x00, w | 0x4000
+rrncf | f, d | pic18 | RRNCF f,d[,a] | rrncf 0x25, f | 0x4225
+rrncf | f, d | pic18 | RRNCF f,d[,a] | rrncf 0x7f, w | 0x407F
+rrncf | f, d | pic18 | RRNCF f,d[,a] | rrncf 0xd8, f | 0x42D8
+rrncf | f, d | pic18 | RRNCF f,d[,a] | rrncf 0xfd8, w | 0x40D8
+rrncf | f, d, a | pic18 | RRNCF f,d[,a] | rrncf 0x25, w, banked | 0x4125
+rrncf | f, d | pic18 | RRNCF f,d[,a] | rrncf 0x125, f | 0x4325
+rrncf | f, d, a | pic18 | RRNCF f,d[,a] | rrncf 0x25, 1, 0 | 0x4225
+rrncf | f, d, a | pic18 | RRNCF f,d[,a] | rrncf 0x25, 0, access | 0x4025
+rrncf | f, d, a | pic18 | RRNCF f,d[,a] | rrncf 0xff, f, 1 | 0x43FF
+
+# --- SUBFWB
+subfwb | f, d | pic18 | SUBFWB f,d[,a] | subfwb 0x00, w | 0x5400
+subfwb | f, d | pic18 | SUBFWB f,d[,a] | subfwb 0x25, f | 0x5625
+subfwb | f, d | pic18 | SUBFWB f,d[,a] | subfwb 0x7f, w | 0x547F
+subfwb | f, d | pic18 | SUBFWB f,d[,a] | subfwb 0xd8, f | 0x56D8
+subfwb | f, d | pic18 | SUBFWB f,d[,a] | subfwb 0xfd8, w | 0x54D8
+subfwb | f, d, a | pic18 | SUBFWB f,d[,a] | subfwb 0x25, w, banked | 0x5525
+subfwb | f, d | pic18 | SUBFWB f,d[,a] | subfwb 0x125, f | 0x5725
+subfwb | f, d, a | pic18 | SUBFWB f,d[,a] | subfwb 0x25, 1, 0 | 0x5625
+subfwb | f, d, a | pic18 | SUBFWB f,d[,a] | subfwb 0x25, 0, access | 0x5425
+subfwb | f, d, a | pic18 | SUBFWB f,d[,a] | subfwb 0xff, f, 1 | 0x57FF
+
+# --- SUBWF
+subwf | f, d | pic18 | SUBWF f,d[,a] | subwf 0x00, w | 0x5C00
+subwf | f, d | pic18 | SUBWF f,d[,a] | subwf 0x25, f | 0x5E25
+subwf | f, d | pic18 | SUBWF f,d[,a] | subwf 0x7f, w | 0x5C7F
+subwf | f, d | pic18 | SUBWF f,d[,a] | subwf 0xd8, f | 0x5ED8
+subwf | f, d | pic18 | SUBWF f,d[,a] | subwf 0xfd8, w | 0x5CD8
+subwf | f, d, a | pic18 | SUBWF f,d[,a] | subwf 0x25, w, banked | 0x5D25
+subwf | f, d | pic18 | SUBWF f,d[,a] | subwf 0x125, f | 0x5F25
+subwf | f, d, a | pic18 | SUBWF f,d[,a] | subwf 0x25, 1, 0 | 0x5E25
+subwf | f, d, a | pic18 | SUBWF f,d[,a] | subwf 0x25, 0, access | 0x5C25
+subwf | f, d, a | pic18 | SUBWF f,d[,a] | subwf 0xff, f, 1 | 0x5FFF
+
+# --- SUBWFB
+subwfb | f, d | pic18 | SUBWFB f,d[,a] | subwfb 0x00, w | 0x5800
+subwfb | f, d | pic18 | SUBWFB f,d[,a] | subwfb 0x25, f | 0x5A25
+subwfb | f, d | pic18 | SUBWFB f,d[,a] | subwfb 0x7f, w | 0x587F
+subwfb | f, d | pic18 | SUBWFB f,d[,a] | subwfb 0xd8, f | 0x5AD8
+subwfb | f, d | pic18 | SUBWFB f,d[,a] | subwfb 0xfd8, w | 0x58D8
+subwfb | f, d, a | pic18 | SUBWFB f,d[,a] | subwfb 0x25, w, banked | 0x5925
+subwfb | f, d | pic18 | SUBWFB f,d[,a] | subwfb 0x125, f | 0x5B25
+subwfb | f, d, a | pic18 | SUBWFB f,d[,a] | subwfb 0x25, 1, 0 | 0x5A25
+subwfb | f, d, a | pic18 | SUBWFB f,d[,a] | subwfb 0x25, 0, access | 0x5825
+subwfb | f, d, a | pic18 | SUBWFB f,d[,a] | subwfb 0xff, f, 1 | 0x5BFF
+
+# --- SWAPF
+swapf | f, d | pic18 | SWAPF f,d[,a] | swapf 0x00, w | 0x3800
+swapf | f, d | pic18 | SWAPF f,d[,a] | swapf 0x25, f | 0x3A25
+swapf | f, d | pic18 | SWAPF f,d[,a] | swapf 0x7f, w | 0x387F
+swapf | f, d | pic18 | SWAPF f,d[,a] | swapf 0xd8, f | 0x3AD8
+swapf | f, d | pic18 | SWAPF f,d[,a] | swapf 0xfd8, w | 0x38D8
+swapf | f, d, a | pic18 | SWAPF f,d[,a] | swapf 0x25, w, banked | 0x3925
+swapf | f, d | pic18 | SWAPF f,d[,a] | swapf 0x125, f | 0x3B25
+swapf | f, d, a | pic18 | SWAPF f,d[,a] | swapf 0x25, 1, 0 | 0x3A25
+swapf | f, d, a | pic18 | SWAPF f,d[,a] | swapf 0x25, 0, access | 0x3825
+swapf | f, d, a | pic18 | SWAPF f,d[,a] | swapf 0xff, f, 1 | 0x3BFF
+
+# --- XORWF
+xorwf | f, d | pic18 | XORWF f,d[,a] | xorwf 0x00, w | 0x1800
+xorwf | f, d | pic18 | XORWF f,d[,a] | xorwf 0x25, f | 0x1A25
+xorwf | f, d | pic18 | XORWF f,d[,a] | xorwf 0x7f, w | 0x187F
+xorwf | f, d | pic18 | XORWF f,d[,a] | xorwf 0xd8, f | 0x1AD8
+xorwf | f, d | pic18 | XORWF f,d[,a] | xorwf 0xfd8, w | 0x18D8
+xorwf | f, d, a | pic18 | XORWF f,d[,a] | xorwf 0x25, w, banked | 0x1925
+xorwf | f, d | pic18 | XORWF f,d[,a] | xorwf 0x125, f | 0x1B25
+xorwf | f, d, a | pic18 | XORWF f,d[,a] | xorwf 0x25, 1, 0 | 0x1A25
+xorwf | f, d, a | pic18 | XORWF f,d[,a] | xorwf 0x25, 0, access | 0x1825
+xorwf | f, d, a | pic18 | XORWF f,d[,a] | xorwf 0xff, f, 1 | 0x1BFF
+
+# --- CLRF
+clrf | f | pic18 | CLRF f[,a] | clrf 0x00 | 0x6A00
+clrf | f | pic18 | CLRF f[,a] | clrf 0x7f | 0x6A7F
+clrf | f | pic18 | CLRF f[,a] | clrf 0xe8 | 0x6AE8
+clrf | f | pic18 | CLRF f[,a] | clrf 0xfe8 | 0x6AE8
+clrf | f | pic18 | CLRF f[,a] | clrf 0x125 | 0x6B25
+clrf | f, a | pic18 | CLRF f[,a] | clrf 0x25, banked | 0x6B25
+clrf | f, a | pic18 | CLRF f[,a] | clrf 0x25, 1 | 0x6B25
+clrf | f, a | pic18 | CLRF f[,a] | clrf 0xf80, access | 0x6A80
+
+# --- CPFSEQ
+cpfseq | f | pic18 | CPFSEQ f[,a] | cpfseq 0x00 | 0x6200
+cpfseq | f | pic18 | CPFSEQ f[,a] | cpfseq 0x7f | 0x627F
+cpfseq | f | pic18 | CPFSEQ f[,a] | cpfseq 0xe8 | 0x62E8
+cpfseq | f | pic18 | CPFSEQ f[,a] | cpfseq 0xfe8 | 0x62E8
+cpfseq | f | pic18 | CPFSEQ f[,a] | cpfseq 0x125 | 0x6325
+cpfseq | f, a | pic18 | CPFSEQ f[,a] | cpfseq 0x25, banked | 0x6325
+cpfseq | f, a | pic18 | CPFSEQ f[,a] | cpfseq 0x25, 1 | 0x6325
+cpfseq | f, a | pic18 | CPFSEQ f[,a] | cpfseq 0xf80, access | 0x6280
+
+# --- CPFSGT
+cpfsgt | f | pic18 | CPFSGT f[,a] | cpfsgt 0x00 | 0x6400
+cpfsgt | f | pic18 | CPFSGT f[,a] | cpfsgt 0x7f | 0x647F
+cpfsgt | f | pic18 | CPFSGT f[,a] | cpfsgt 0xe8 | 0x64E8
+cpfsgt | f | pic18 | CPFSGT f[,a] | cpfsgt 0xfe8 | 0x64E8
+cpfsgt | f | pic18 | CPFSGT f[,a] | cpfsgt 0x125 | 0x6525
+cpfsgt | f, a | pic18 | CPFSGT f[,a] | cpfsgt 0x25, banked | 0x6525
+cpfsgt | f, a | pic18 | CPFSGT f[,a] | cpfsgt 0x25, 1 | 0x6525
+cpfsgt | f, a | pic18 | CPFSGT f[,a] | cpfsgt 0xf80, access | 0x6480
+
+# --- CPFSLT
+cpfslt | f | pic18 | CPFSLT f[,a] | cpfslt 0x00 | 0x6000
+cpfslt | f | pic18 | CPFSLT f[,a] | cpfslt 0x7f | 0x607F
+cpfslt | f | pic18 | CPFSLT f[,a] | cpfslt 0xe8 | 0x60E8
+cpfslt | f | pic18 | CPFSLT f[,a] | cpfslt 0xfe8 | 0x60E8
+cpfslt | f | pic18 | CPFSLT f[,a] | cpfslt 0x125 | 0x6125
+cpfslt | f, a | pic18 | CPFSLT f[,a] | cpfslt 0x25, banked | 0x6125
+cpfslt | f, a | pic18 | CPFSLT f[,a] | cpfslt 0x25, 1 | 0x6125
+cpfslt | f, a | pic18 | CPFSLT f[,a] | cpfslt 0xf80, access | 0x6080
+
+# --- MOVWF
+movwf | f | pic18 | MOVWF f[,a] | movwf 0x00 | 0x6E00
+movwf | f | pic18 | MOVWF f[,a] | movwf 0x7f | 0x6E7F
+movwf | f | pic18 | MOVWF f[,a] | movwf 0xe8 | 0x6EE8
+movwf | f | pic18 | MOVWF f[,a] | movwf 0xfe8 | 0x6EE8
+movwf | f | pic18 | MOVWF f[,a] | movwf 0x125 | 0x6F25
+movwf | f, a | pic18 | MOVWF f[,a] | movwf 0x25, banked | 0x6F25
+movwf | f, a | pic18 | MOVWF f[,a] | movwf 0x25, 1 | 0x6F25
+movwf | f, a | pic18 | MOVWF f[,a] | movwf 0xf80, access | 0x6E80
+
+# --- MULWF
+mulwf | f | pic18 | MULWF f[,a] | mulwf 0x00 | 0x0200
+mulwf | f | pic18 | MULWF f[,a] | mulwf 0x7f | 0x027F
+mulwf | f | pic18 | MULWF f[,a] | mulwf 0xe8 | 0x02E8
+mulwf | f | pic18 | MULWF f[,a] | mulwf 0xfe8 | 0x02E8
+mulwf | f | pic18 | MULWF f[,a] | mulwf 0x125 | 0x0325
+mulwf | f, a | pic18 | MULWF f[,a] | mulwf 0x25, banked | 0x0325
+mulwf | f, a | pic18 | MULWF f[,a] | mulwf 0x25, 1 | 0x0325
+mulwf | f, a | pic18 | MULWF f[,a] | mulwf 0xf80, access | 0x0280
+
+# --- NEGF
+negf | f | pic18 | NEGF f[,a] | negf 0x00 | 0x6C00
+negf | f | pic18 | NEGF f[,a] | negf 0x7f | 0x6C7F
+negf | f | pic18 | NEGF f[,a] | negf 0xe8 | 0x6CE8
+negf | f | pic18 | NEGF f[,a] | negf 0xfe8 | 0x6CE8
+negf | f | pic18 | NEGF f[,a] | negf 0x125 | 0x6D25
+negf | f, a | pic18 | NEGF f[,a] | negf 0x25, banked | 0x6D25
+negf | f, a | pic18 | NEGF f[,a] | negf 0x25, 1 | 0x6D25
+negf | f, a | pic18 | NEGF f[,a] | negf 0xf80, access | 0x6C80
+
+# --- SETF
+setf | f | pic18 | SETF f[,a] | setf 0x00 | 0x6800
+setf | f | pic18 | SETF f[,a] | setf 0x7f | 0x687F
+setf | f | pic18 | SETF f[,a] | setf 0xe8 | 0x68E8
+setf | f | pic18 | SETF f[,a] | setf 0xfe8 | 0x68E8
+setf | f | pic18 | SETF f[,a] | setf 0x125 | 0x6925
+setf | f, a | pic18 | SETF f[,a] | setf 0x25, banked | 0x6925
+setf | f, a | pic18 | SETF f[,a] | setf 0x25, 1 | 0x6925
+setf | f, a | pic18 | SETF f[,a] | setf 0xf80, access | 0x6880
+
+# --- TSTFSZ
+tstfsz | f | pic18 | TSTFSZ f[,a] | tstfsz 0x00 | 0x6600
+tstfsz | f | pic18 | TSTFSZ f[,a] | tstfsz 0x7f | 0x667F
+tstfsz | f | pic18 | TSTFSZ f[,a] | tstfsz 0xe8 | 0x66E8
+tstfsz | f | pic18 | TSTFSZ f[,a] | tstfsz 0xfe8 | 0x66E8
+tstfsz | f | pic18 | TSTFSZ f[,a] | tstfsz 0x125 | 0x6725
+tstfsz | f, a | pic18 | TSTFSZ f[,a] | tstfsz 0x25, banked | 0x6725
+tstfsz | f, a | pic18 | TSTFSZ f[,a] | tstfsz 0x25, 1 | 0x6725
+tstfsz | f, a | pic18 | TSTFSZ f[,a] | tstfsz 0xf80, access | 0x6680
+
+# --- MOVFF
+movff | fs, fd | pic18 | MOVFF fs,fd | movff 0x0, 0x7f | 0xC000 0xF07F
+movff | fs, fd | pic18 | MOVFF fs,fd | movff 0xfd8, 0x20 | 0xCFD8 0xF020
+movff | fs, fd | pic18 | MOVFF fs,fd | movff 0x123, 0xfef | 0xC123 0xFFEF
+movff | fs, fd | pic18 | MOVFF fs,fd | movff 0xfff, 0x0 | 0xCFFF 0xF000
+movff | fs, fd | pic18 | MOVFF fs,fd | movff 0x2ff, 0xf80 | 0xC2FF 0xFF80
+
+# --- BCF
+bcf | f, b | pic18 | BCF f,b[,a] | bcf 0x00, 0 | 0x9000
+bcf | f, b | pic18 | BCF f,b[,a] | bcf 0x7f, 7 | 0x9E7F
+bcf | f, b | pic18 | BCF f,b[,a] | bcf 0xd8, 3 | 0x96D8
+bcf | f, b | pic18 | BCF f,b[,a] | bcf 0xfd8, 2 | 0x94D8
+bcf | f, b | pic18 | BCF f,b[,a] | bcf 0x125, 5 | 0x9B25
+bcf | f, b, a | pic18 | BCF f,b[,a] | bcf 0x10, 4, banked | 0x9910
+bcf | f, b, a | pic18 | BCF f,b[,a] | bcf 0x10, 6, 0 | 0x9C10
+
+# --- BSF
+bsf | f, b | pic18 | BSF f,b[,a] | bsf 0x00, 0 | 0x8000
+bsf | f, b | pic18 | BSF f,b[,a] | bsf 0x7f, 7 | 0x8E7F
+bsf | f, b | pic18 | BSF f,b[,a] | bsf 0xd8, 3 | 0x86D8
+bsf | f, b | pic18 | BSF f,b[,a] | bsf 0xfd8, 2 | 0x84D8
+bsf | f, b | pic18 | BSF f,b[,a] | bsf 0x125, 5 | 0x8B25
+bsf | f, b, a | pic18 | BSF f,b[,a] | bsf 0x10, 4, banked | 0x8910
+bsf | f, b, a | pic18 | BSF f,b[,a] | bsf 0x10, 6, 0 | 0x8C10
+
+# --- BTFSC
+btfsc | f, b | pic18 | BTFSC f,b[,a] | btfsc 0x00, 0 | 0xB000
+btfsc | f, b | pic18 | BTFSC f,b[,a] | btfsc 0x7f, 7 | 0xBE7F
+btfsc | f, b | pic18 | BTFSC f,b[,a] | btfsc 0xd8, 3 | 0xB6D8
+btfsc | f, b | pic18 | BTFSC f,b[,a] | btfsc 0xfd8, 2 | 0xB4D8
+btfsc | f, b | pic18 | BTFSC f,b[,a] | btfsc 0x125, 5 | 0xBB25
+btfsc | f, b, a | pic18 | BTFSC f,b[,a] | btfsc 0x10, 4, banked | 0xB910
+btfsc | f, b, a | pic18 | BTFSC f,b[,a] | btfsc 0x10, 6, 0 | 0xBC10
+
+# --- BTFSS
+btfss | f, b | pic18 | BTFSS f,b[,a] | btfss 0x00, 0 | 0xA000
+btfss | f, b | pic18 | BTFSS f,b[,a] | btfss 0x7f, 7 | 0xAE7F
+btfss | f, b | pic18 | BTFSS f,b[,a] | btfss 0xd8, 3 | 0xA6D8
+btfss | f, b | pic18 | BTFSS f,b[,a] | btfss 0xfd8, 2 | 0xA4D8
+btfss | f, b | pic18 | BTFSS f,b[,a] | btfss 0x125, 5 | 0xAB25
+btfss | f, b, a | pic18 | BTFSS f,b[,a] | btfss 0x10, 4, banked | 0xA910
+btfss | f, b, a | pic18 | BTFSS f,b[,a] | btfss 0x10, 6, 0 | 0xAC10
+
+# --- BTG
+btg | f, b | pic18 | BTG f,b[,a] | btg 0x00, 0 | 0x7000
+btg | f, b | pic18 | BTG f,b[,a] | btg 0x7f, 7 | 0x7E7F
+btg | f, b | pic18 | BTG f,b[,a] | btg 0xd8, 3 | 0x76D8
+btg | f, b | pic18 | BTG f,b[,a] | btg 0xfd8, 2 | 0x74D8
+btg | f, b | pic18 | BTG f,b[,a] | btg 0x125, 5 | 0x7B25
+btg | f, b, a | pic18 | BTG f,b[,a] | btg 0x10, 4, banked | 0x7910
+btg | f, b, a | pic18 | BTG f,b[,a] | btg 0x10, 6, 0 | 0x7C10
+
+# --- ADDLW
+addlw | k | pic18 | ADDLW k | addlw 0 | 0x0F00
+addlw | k | pic18 | ADDLW k | addlw 127 | 0x0F7F
+addlw | k | pic18 | ADDLW k | addlw 255 | 0x0FFF
+addlw | k | pic18 | ADDLW k | addlw -1 | 0x0FFF
+addlw | k | pic18 | ADDLW k | addlw -128 | 0x0F80
+
+# --- ANDLW
+andlw | k | pic18 | ANDLW k | andlw 0 | 0x0B00
+andlw | k | pic18 | ANDLW k | andlw 127 | 0x0B7F
+andlw | k | pic18 | ANDLW k | andlw 255 | 0x0BFF
+andlw | k | pic18 | ANDLW k | andlw -1 | 0x0BFF
+andlw | k | pic18 | ANDLW k | andlw -128 | 0x0B80
+
+# --- IORLW
+iorlw | k | pic18 | IORLW k | iorlw 0 | 0x0900
+iorlw | k | pic18 | IORLW k | iorlw 127 | 0x097F
+iorlw | k | pic18 | IORLW k | iorlw 255 | 0x09FF
+iorlw | k | pic18 | IORLW k | iorlw -1 | 0x09FF
+iorlw | k | pic18 | IORLW k | iorlw -128 | 0x0980
+
+# --- MOVLW
+movlw | k | pic18 | MOVLW k | movlw 0 | 0x0E00
+movlw | k | pic18 | MOVLW k | movlw 127 | 0x0E7F
+movlw | k | pic18 | MOVLW k | movlw 255 | 0x0EFF
+movlw | k | pic18 | MOVLW k | movlw -1 | 0x0EFF
+movlw | k | pic18 | MOVLW k | movlw -128 | 0x0E80
+
+# --- MULLW
+mullw | k | pic18 | MULLW k | mullw 0 | 0x0D00
+mullw | k | pic18 | MULLW k | mullw 127 | 0x0D7F
+mullw | k | pic18 | MULLW k | mullw 255 | 0x0DFF
+mullw | k | pic18 | MULLW k | mullw -1 | 0x0DFF
+mullw | k | pic18 | MULLW k | mullw -128 | 0x0D80
+
+# --- RETLW
+retlw | k | pic18 | RETLW k | retlw 0 | 0x0C00
+retlw | k | pic18 | RETLW k | retlw 127 | 0x0C7F
+retlw | k | pic18 | RETLW k | retlw 255 | 0x0CFF
+retlw | k | pic18 | RETLW k | retlw -1 | 0x0CFF
+retlw | k | pic18 | RETLW k | retlw -128 | 0x0C80
+
+# --- SUBLW
+sublw | k | pic18 | SUBLW k | sublw 0 | 0x0800
+sublw | k | pic18 | SUBLW k | sublw 127 | 0x087F
+sublw | k | pic18 | SUBLW k | sublw 255 | 0x08FF
+sublw | k | pic18 | SUBLW k | sublw -1 | 0x08FF
+sublw | k | pic18 | SUBLW k | sublw -128 | 0x0880
+
+# --- XORLW
+xorlw | k | pic18 | XORLW k | xorlw 0 | 0x0A00
+xorlw | k | pic18 | XORLW k | xorlw 127 | 0x0A7F
+xorlw | k | pic18 | XORLW k | xorlw 255 | 0x0AFF
+xorlw | k | pic18 | XORLW k | xorlw -1 | 0x0AFF
+xorlw | k | pic18 | XORLW k | xorlw -128 | 0x0A80
+
+# --- MOVLB
+movlb | k (0-15) | pic18 | MOVLB k | movlb 0 | 0x0100
+movlb | k (0-15) | pic18 | MOVLB k | movlb 5 | 0x0105
+movlb | k (0-15) | pic18 | MOVLB k | movlb 15 | 0x010F
+
+# --- LFSR
+lfsr | f, k | pic18 | LFSR f,k | lfsr 0, 0x0 | 0xEE00 0xF000
+lfsr | f, k | pic18 | LFSR f,k | lfsr 1, 0x123 | 0xEE11 0xF023
+lfsr | f, k | pic18 | LFSR f,k | lfsr 2, 0xfff | 0xEE2F 0xF0FF
+lfsr | f, k | pic18 | LFSR f,k | lfsr 0, 0x80 | 0xEE00 0xF080
+
+# --- BC
+bc | n (-128..127 words) | pic18 | BC n | bc 6 | 0xE205
+bc | n (-128..127 words) | pic18 | BC n | bc 0 | 0xE2FF
+bc | n (-128..127 words) | pic18 | BC n | bc 128 | 0xE27F
+bc | n (-128..127 words) | pic18 | BC n | org 200 / bc 73 | 0xE280
+
+# --- BN
+bn | n (-128..127 words) | pic18 | BN n | bn 6 | 0xE605
+bn | n (-128..127 words) | pic18 | BN n | bn 0 | 0xE6FF
+bn | n (-128..127 words) | pic18 | BN n | bn 128 | 0xE67F
+bn | n (-128..127 words) | pic18 | BN n | org 200 / bn 73 | 0xE680
+
+# --- BNC
+bnc | n (-128..127 words) | pic18 | BNC n | bnc 6 | 0xE305
+bnc | n (-128..127 words) | pic18 | BNC n | bnc 0 | 0xE3FF
+bnc | n (-128..127 words) | pic18 | BNC n | bnc 128 | 0xE37F
+bnc | n (-128..127 words) | pic18 | BNC n | org 200 / bnc 73 | 0xE380
+
+# --- BNN
+bnn | n (-128..127 words) | pic18 | BNN n | bnn 6 | 0xE705
+bnn | n (-128..127 words) | pic18 | BNN n | bnn 0 | 0xE7FF
+bnn | n (-128..127 words) | pic18 | BNN n | bnn 128 | 0xE77F
+bnn | n (-128..127 words) | pic18 | BNN n | org 200 / bnn 73 | 0xE780
+
+# --- BNOV
+bnov | n (-128..127 words) | pic18 | BNOV n | bnov 6 | 0xE505
+bnov | n (-128..127 words) | pic18 | BNOV n | bnov 0 | 0xE5FF
+bnov | n (-128..127 words) | pic18 | BNOV n | bnov 128 | 0xE57F
+bnov | n (-128..127 words) | pic18 | BNOV n | org 200 / bnov 73 | 0xE580
+
+# --- BNZ
+bnz | n (-128..127 words) | pic18 | BNZ n | bnz 6 | 0xE105
+bnz | n (-128..127 words) | pic18 | BNZ n | bnz 0 | 0xE1FF
+bnz | n (-128..127 words) | pic18 | BNZ n | bnz 128 | 0xE17F
+bnz | n (-128..127 words) | pic18 | BNZ n | org 200 / bnz 73 | 0xE180
+
+# --- BOV
+bov | n (-128..127 words) | pic18 | BOV n | bov 6 | 0xE405
+bov | n (-128..127 words) | pic18 | BOV n | bov 0 | 0xE4FF
+bov | n (-128..127 words) | pic18 | BOV n | bov 128 | 0xE47F
+bov | n (-128..127 words) | pic18 | BOV n | org 200 / bov 73 | 0xE480
+
+# --- BZ
+bz | n (-128..127 words) | pic18 | BZ n | bz 6 | 0xE005
+bz | n (-128..127 words) | pic18 | BZ n | bz 0 | 0xE0FF
+bz | n (-128..127 words) | pic18 | BZ n | bz 128 | 0xE07F
+bz | n (-128..127 words) | pic18 | BZ n | org 200 / bz 73 | 0xE080
+
+# --- BRA
+bra | n (-1024..1023 words) | pic18 | BRA n | bra 6 | 0xD005
+bra | n (-1024..1023 words) | pic18 | BRA n | bra 0 | 0xD7FF
+bra | n (-1024..1023 words) | pic18 | BRA n | bra 1024 | 0xD3FF
+bra | n (-1024..1023 words) | pic18 | BRA n | org 1100 / bra 77 | 0xD400
+
+# --- RCALL
+rcall | n (-1024..1023 words) | pic18 | RCALL n | rcall 6 | 0xD805
+rcall | n (-1024..1023 words) | pic18 | RCALL n | rcall 0 | 0xDFFF
+rcall | n (-1024..1023 words) | pic18 | RCALL n | rcall 1024 | 0xDBFF
+rcall | n (-1024..1023 words) | pic18 | RCALL n | org 1100 / rcall 77 | 0xDC00
+
+# --- CALL
+call | k | pic18 | CALL k[,s] | call 0x0 | 0xEC00 0xF000
+call | k, s | pic18 | CALL k[,s] | call 0x0, fast | 0xED00 0xF000
+call | k, s | pic18 | CALL k[,s] | call 0x0, 0 | 0xEC00 0xF000
+call | k, s | pic18 | CALL k[,s] | call 0x0, 1 | 0xED00 0xF000
+
+# --- GOTO
+goto | k | pic18 | GOTO k | goto 0x0 | 0xEF00 0xF000
+
+# --- CALL
+call | k | pic18 | CALL k[,s] | call 0x123 | 0xEC23 0xF001
+call | k, s | pic18 | CALL k[,s] | call 0x123, fast | 0xED23 0xF001
+call | k, s | pic18 | CALL k[,s] | call 0x123, 0 | 0xEC23 0xF001
+call | k, s | pic18 | CALL k[,s] | call 0x123, 1 | 0xED23 0xF001
+
+# --- GOTO
+goto | k | pic18 | GOTO k | goto 0x123 | 0xEF23 0xF001
+
+# --- CALL
+call | k | pic18 | CALL k[,s] | call 0x1fff | 0xECFF 0xF01F
+call | k, s | pic18 | CALL k[,s] | call 0x1fff, fast | 0xEDFF 0xF01F
+call | k, s | pic18 | CALL k[,s] | call 0x1fff, 0 | 0xECFF 0xF01F
+call | k, s | pic18 | CALL k[,s] | call 0x1fff, 1 | 0xEDFF 0xF01F
+
+# --- GOTO
+goto | k | pic18 | GOTO k | goto 0x1fff | 0xEFFF 0xF01F
+
+# --- CALL
+call | k | pic18 | CALL k[,s] | call 0xfffff | 0xECFF 0xFFFF
+call | k, s | pic18 | CALL k[,s] | call 0xfffff, fast | 0xEDFF 0xFFFF
+call | k, s | pic18 | CALL k[,s] | call 0xfffff, 0 | 0xECFF 0xFFFF
+call | k, s | pic18 | CALL k[,s] | call 0xfffff, 1 | 0xEDFF 0xFFFF
+
+# --- GOTO
+goto | k | pic18 | GOTO k | goto 0xfffff | 0xEFFF 0xFFFF
+
+# --- RETFIE
+retfie | - | pic18 | RETFIE [s] | retfie | 0x0010
+retfie | s | pic18 | RETFIE [s] | retfie fast | 0x0011
+retfie | s | pic18 | RETFIE [s] | retfie 0 | 0x0010
+retfie | s | pic18 | RETFIE [s] | retfie 1 | 0x0011
+
+# --- RETURN
+return | - | pic18 | RETURN [s] | return | 0x0012
+return | s | pic18 | RETURN [s] | return fast | 0x0013
+return | s | pic18 | RETURN [s] | return 0 | 0x0012
+return | s | pic18 | RETURN [s] | return 1 | 0x0013
+
+# --- CLRWDT
+clrwdt | - | pic18 | CLRWDT | clrwdt | 0x0004
+
+# --- DAW
+daw | - | pic18 | DAW | daw | 0x0007
+
+# --- NOP
+nop | - | pic18 | NOP | nop | 0x0000
+
+# --- POP
+pop | - | pic18 | POP | pop | 0x0006
+
+# --- PUSH
+push | - | pic18 | PUSH | push | 0x0005
+
+# --- RESET
+reset | - | pic18 | RESET | reset | 0x00FF
+
+# --- SLEEP
+sleep | - | pic18 | SLEEP | sleep | 0x0003
+
+# --- TBLRD*
+tblrd* | - | pic18 | TBLRD* | tblrd* | 0x0008
+
+# --- TBLRD*+
+tblrd*+ | - | pic18 | TBLRD*+ | tblrd*+ | 0x0009
+
+# --- TBLRD*-
+tblrd*- | - | pic18 | TBLRD*- | tblrd*- | 0x000A
+
+# --- TBLRD+*
+tblrd+* | - | pic18 | TBLRD+* | tblrd+* | 0x000B
+
+# --- TBLWT*
+tblwt* | - | pic18 | TBLWT* | tblwt* | 0x000C
+
+# --- TBLWT*+
+tblwt*+ | - | pic18 | TBLWT*+ | tblwt*+ | 0x000D
+
+# --- TBLWT*-
+tblwt*- | - | pic18 | TBLWT*- | tblwt*- | 0x000E
+
+# --- TBLWT+*
+tblwt+* | - | pic18 | TBLWT+* | tblwt+* | 0x000F
+
+# --- Rejected: invalid operands, the extended instruction set, other cores and architectures
+addwf | f out of range | pic18 | - | addwf 0x1000, f | REJECT outside the 12-bit data space
+addwf | d out of range | pic18 | - | addwf 0x25, 2 | REJECT destination must be 'w' or 'f'
+addwf | d missing | pic18 | - | addwf 0x25 | REJECT needs 2 to 3 operands
+addwf | a out of range | pic18 | - | addwf 0x25, w, 2 | REJECT RAM-access operand must be
+addwf | banked address with a = access | pic18 | - | addwf 0x125, w, access | REJECT isn't in the Access Bank
+addwf | four operands | pic18 | - | addwf 0x25, w, 0, 0 | REJECT needs 2 to 3 operands
+addwf | bad destination name | pic18 | - | addwf 0x25, x | REJECT destination must be 'w' or 'f'
+movf | negative f | pic18 | - | movf -1, w | REJECT outside the 12-bit data space
+clrf | no operand | pic18 | - | clrf | REJECT needs 1 to 2 operands
+movwf | destination given | pic18 | - | movwf 0x25, w, 0 | REJECT needs 1 to 2 operands
+movwf | a out of range | pic18 | - | movwf 0x25, 3 | REJECT RAM-access operand must be
+setf | banked address with a = 0 | pic18 | - | setf 0x300, 0 | REJECT isn't in the Access Bank
+bsf | bit 8 | pic18 | - | bsf 0x25, 8 | REJECT bit number 8 must be 0-7
+bcf | negative bit | pic18 | - | bcf 0x25, -1 | REJECT bit number -1 must be 0-7
+btg | bit missing | pic18 | - | btg 0x25 | REJECT needs 2 to 3 operands
+btfsc | f out of range | pic18 | - | btfsc 0x1000, 0 | REJECT outside the 12-bit data space
+movlw | literal 256 | pic18 | - | movlw 256 | REJECT literal 256 doesn't fit in a byte
+addlw | literal -129 | pic18 | - | addlw -129 | REJECT literal -129 doesn't fit in a byte
+retlw | no operand | pic18 | - | retlw | REJECT needs exactly 1 operand
+mullw | two operands | pic18 | - | mullw 1, 2 | REJECT needs exactly 1 operand
+movlb | bank 16 | pic18 | - | movlb 16 | REJECT bank 16 must be 0-15
+lfsr | FSR 3 | pic18 | - | lfsr 3, 0 | REJECT FSR number 3 must be 0-2
+lfsr | literal 0x1000 | pic18 | - | lfsr 0, 0x1000 | REJECT doesn't fit the 12-bit FSR
+lfsr | one operand | pic18 | - | lfsr 0 | REJECT needs exactly 2 operand
+movff | source out of range | pic18 | - | movff 0x1000, 0 | REJECT outside the 12-bit data space
+movff | destination PCL | pic18 | - | movff 0x20, 0xff9 | REJECT can't be MOVFF's destination
+movff | destination TOSL | pic18 | - | movff 0x20, 0xffd | REJECT can't be MOVFF's destination
+movff | destination TOSU | pic18 | - | movff 0x20, 0xfff | REJECT can't be MOVFF's destination
+movff | one operand | pic18 | - | movff 0x20 | REJECT needs exactly 2 operand
+bz | target +128 | pic18 | - | bz 129 | REJECT outside the 8-bit branch range
+bnz | target -129 | pic18 | - | org 200 / bnz 72 | REJECT outside the 8-bit branch range
+bra | target +1024 | pic18 | - | bra 1025 | REJECT outside the 11-bit branch range
+rcall | target -1025 | pic18 | - | org 1100 / rcall 76 | REJECT outside the 11-bit branch range
+bc | no operand | pic18 | - | bc | REJECT needs exactly 1 operand
+goto | k past 20 bits | pic18 | - | goto 0x100000 | REJECT beyond the 20-bit GOTO/CALL range
+call | s = 2 | pic18 | - | call 0, 2 | REJECT shadow-register select must be
+goto | s given | pic18 | - | goto 0, 1 | REJECT needs exactly 1 operand
+return | s = 2 | pic18 | - | return 2 | REJECT shadow-register select must be
+retfie | two operands | pic18 | - | retfie 1, 1 | REJECT needs 0 to 1 operands
+nop | operand | pic18 | - | nop 1 | REJECT takes no operand
+tblrd | no mode | pic18 | - | tblrd | REJECT table-pointer mode
+tblwt | no mode | pic18 | - | tblwt | REJECT table-pointer mode
+tblrd*+ | operand | pic18 | - | tblrd*+ 1 | REJECT takes no operand
+movwf | bracketed operand | pic18 | - | movwf [0x25] | REJECT bracketed operands
+undefined | undefined label | pic18 | - | goto nowhere | REJECT undefined symbol 'nowhere'
+org | back over code | pic18 | - | nop / nop / org 1 / nop | REJECT moved the code address back
+addfsr | extended set | pic18 | - | addfsr 0, 1 | REJECT extended instruction set
+addulnk | extended set | pic18 | - | addulnk 1 | REJECT extended instruction set
+callw | extended set | pic18 | - | callw | REJECT extended instruction set
+movsf | extended set | pic18 | - | movsf 1, 0x20 | REJECT extended instruction set
+movss | extended set | pic18 | - | movss 1, 2 | REJECT extended instruction set
+pushl | extended set | pic18 | - | pushl 5 | REJECT extended instruction set
+subfsr | extended set | pic18 | - | subfsr 0, 1 | REJECT extended instruction set
+subulnk | extended set | pic18 | - | subulnk 1 | REJECT extended instruction set
+rlf | PIC16 only | pic18 | - | rlf 0x25, f | REJECT belongs to the PIC16
+rrf | PIC16 only | pic18 | - | rrf 0x25, f | REJECT belongs to the PIC16
+clrw | PIC16 only | pic18 | - | clrw | REJECT belongs to the PIC16
+option | PIC16 only | pic18 | - | option | REJECT belongs to the PIC16
+tris | PIC16 only | pic18 | - | tris 6 | REJECT belongs to the PIC16
+lslf | enhanced mid-range only | pic18 | - | lslf 0x25, f | REJECT belongs to the PIC16
+lsrf | enhanced mid-range only | pic18 | - | lsrf 0x25, f | REJECT belongs to the PIC16
+asrf | enhanced mid-range only | pic18 | - | asrf 0x25, f | REJECT belongs to the PIC16
+moviw | enhanced mid-range only | pic18 | - | moviw 0 | REJECT belongs to the PIC16
+movwi | enhanced mid-range only | pic18 | - | movwi 0 | REJECT belongs to the PIC16
+movlp | enhanced mid-range only | pic18 | - | movlp 1 | REJECT belongs to the PIC16
+brw | enhanced mid-range only | pic18 | - | brw | REJECT belongs to the PIC16
+lda | 6502 | pic18 | - | lda 0x25 | REJECT unsupported instruction 'lda'
+mov | 8080/x86 | pic18 | - | mov 0x25, 0x26 | REJECT unsupported instruction 'mov'
+ldi | AVR | pic18 | - | ldi 16, 5 | REJECT unsupported instruction 'ldi'
+djnz | 8051/Z80 | pic18 | - | djnz 0x25 | REJECT unsupported instruction 'djnz'
+jmp | many | pic18 | - | jmp 0 | REJECT unsupported instruction 'jmp'
+ld | Z80 | pic18 | - | ld 0x25 | REJECT unsupported instruction 'ld'

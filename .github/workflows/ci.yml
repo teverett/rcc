@@ -149,13 +149,17 @@ jobs:
       # packages below drive real, independent CPU cores for the
       # 6502/65c02 (py65) and 8080/z80 (z80-python) targets, same
       # reasoning as tests/run_tests.sh's own per-target comments.
+      # `sdcc-ucsim` provides `s51`, the 8051 simulator `--target=8051` runs on, and the STM8
+      # simulator `--target=stm8` runs on (`sstm8`, or `ucsim_stm8` in newer sdcc releases).
+      # `gpsim` is the PIC simulator `--target=pic16`/`pic18` run on (tests/pic16_sim.py,
+      # tests/pic18_sim.py).
       # `--break-system-packages`: ubuntu-latest's system Python is
       # PEP 668 "externally managed" the same way the macOS runner's
       # is, and nothing else on this runner depends on its system
       # Python packages.
-      - name: Install target simulators (qemu, py65, z80-python)
+      - name: Install target simulators (qemu, ucsim, gpsim, py65, z80-python)
         run: |
-          sudo apt-get install -y --no-install-recommends qemu-system
+          sudo apt-get install -y --no-install-recommends qemu-system sdcc sdcc-ucsim gpsim
           pip3 install --break-system-packages py65 z80-python
 
       # No Ubuntu/Debian package ships the open-simh (4.x) fork
@@ -172,7 +176,7 @@ jobs:
       # own makefile already auto-detects and skips each one that isn't
       # present rather than failing the whole build - so they're left
       # off here rather than chased down by exact apt package name.
-      - name: Install open-simh (pdp1/pdp7 emulator, built from source)
+      - name: Install open-simh (pdp1/pdp7/pdp10/pdp11/vax780 emulators, built from source)
         run: |
           git clone --branch v3.12-3 --depth 1 https://github.com/open-simh/simh.git /tmp/open-simh
           make -C /tmp/open-simh GCC=gcc CFLAGS_G=-fcommon all
@@ -180,6 +184,9 @@ jobs:
 
       - name: Test QEMU monitor harness
         run: python3 tests/qemu_wait_test.py
+
+      - name: Test QEMU 8086 gdb-stub runner
+        run: python3 tests/qemu_8086_run_test.py
 
       - name: Test Linux CI runtime configuration
         run: python3 tests/linux_ci_runtime_test.py
@@ -217,14 +224,9 @@ jobs:
 
       # Drives a real, independent CPU core for every target
       # tests/run_tests.sh has one wired up for - this is what the
-      # simulators installed above are actually for. `--target=8086` is
-      # skipped: its execution is deliberately disabled (no boot-sector
-      # image to run it under - see docs/known-bugs.md's own entry on
-      # this), so `make test`'s own recipe hard-fails there; every
-      # target after it in that same recipe passes cleanly on its own.
-      # `i286`/`i286-dos` share that exact same gap (I286Codegen inherits
-      # I8086Codegen::generate() unchanged) and are skipped here for the
-      # identical reason - see that same known-bugs.md entry.
+      # simulators installed above are actually for. The 8086-family
+      # targets run under qemu-system-i386 through its gdb stub
+      # (tests/qemu_8086_run.py).
       # `shell: bash -el {0}`: rcc isn't bundled with its own copy of
       # the conda-forge antlr4 runtime yet (that happens below), so it
       # still needs the conda environment active to resolve it at
@@ -232,7 +234,7 @@ jobs:
       - name: Run rcc's own test suite against every simulator-backed target
         shell: bash -el {0}
         run: |
-          for target in pdp1 pdp7 6502 65c02 68000 mc68328 8080 z80 8051 stm32 i386 i486 i586 vex; do
+          for target in pdp1 pdp7 pdp10 pdp11 vax780 8086 8086-dos i286 i286-dos 6502 65c02 68000 mc68328 8080 z80 8051 stm32 stm8 i386 i486 i586 m16c sparc vex parrotvm tms320c6713; do
             echo "::group::--target=$target"
             ./tests/run_tests.sh build/bin/rcc --target="$target"
             echo "::endgroup::"
@@ -245,11 +247,60 @@ jobs:
       - name: Run rcc's own test suite against every simulator-backed target, with --optimize
         shell: bash -el {0}
         run: |
-          for target in pdp1 pdp7 6502 65c02 68000 mc68328 8080 z80 8051 stm32 i386 i486 i586 vex; do
+          for target in pdp1 pdp7 pdp10 pdp11 vax780 8086 8086-dos i286 i286-dos 6502 65c02 68000 mc68328 8080 z80 8051 stm32 stm8 i386 i486 i586 m16c sparc vex parrotvm tms320c6713; do
             echo "::group::--target=$target --optimize"
             ./tests/run_tests.sh build/bin/rcc --target="$target" --optimize
             echo "::endgroup::"
           done
+
+      - name: Run pdp11 assembler manifest, asm-block and separate-compilation checks
+        shell: bash -el {0}
+        run: |
+          make build/bin/pdp11_assembler_test ANTLR4_RUNTIME_PREFIX="$CONDA_PREFIX" && build/bin/pdp11_assembler_test
+          ./tests/run_pdp11_asm_tests.sh build/bin/rcc
+          python3 tests/pdp11_link_test.py build/bin/rcc
+
+      - name: Run vax assembler manifest, asm-block and separate-compilation checks
+        shell: bash -el {0}
+        run: |
+          make build/bin/vax_assembler_test ANTLR4_RUNTIME_PREFIX="$CONDA_PREFIX" && build/bin/vax_assembler_test
+          ./tests/run_vax_asm_tests.sh build/bin/rcc
+          python3 tests/vax_link_test.py build/bin/rcc
+
+      - name: Run sparc assembler manifest, asm-block and separate-compilation checks
+        shell: bash -el {0}
+        run: |
+          make build/bin/sparc_assembler_test ANTLR4_RUNTIME_PREFIX="$CONDA_PREFIX" && build/bin/sparc_assembler_test
+          ./tests/run_sparc_asm_tests.sh build/bin/rcc
+          python3 tests/sparc_link_test.py build/bin/rcc
+
+      - name: Run stm8 assembler manifest, asm-block and separate-compilation checks
+        shell: bash -el {0}
+        run: |
+          make build/bin/stm8_assembler_test ANTLR4_RUNTIME_PREFIX="$CONDA_PREFIX" && build/bin/stm8_assembler_test
+          ./tests/run_stm8_asm_tests.sh build/bin/rcc
+
+      - name: Run 8086/80286 assembler manifest and asm-block checks
+        shell: bash -el {0}
+        run: |
+          make build/bin/x86_8086_assembler_test build/bin/i286_assembler_test ANTLR4_RUNTIME_PREFIX="$CONDA_PREFIX"
+          build/bin/x86_8086_assembler_test tests/isa/x86_8086.txt && build/bin/i286_assembler_test
+          ./tests/run_i8086_asm_tests.sh build/bin/rcc
+          python3 tests/i8086_link_test.py build/bin/rcc
+          for target in 8086 8086-dos i286 i286-dos; do ./tests/run_link_tests.sh build/bin/rcc --target="$target"; done
+
+      - name: Run tms320c6713 assembler manifest and asm-block checks
+        shell: bash -el {0}
+        run: |
+          make build/bin/tms320c6713_assembler_test ANTLR4_RUNTIME_PREFIX="$CONDA_PREFIX" && build/bin/tms320c6713_assembler_test
+          ./tests/run_tms320c6713_asm_tests.sh build/bin/rcc
+
+      - name: Run parrotvm asm, exit-status and op-manifest checks
+        shell: bash -el {0}
+        run: |
+          make build/bin/parrotvm_asm_test ANTLR4_RUNTIME_PREFIX="$CONDA_PREFIX" && build/bin/parrotvm_asm_test
+          python3 tests/parrotvm_ops_manifest_test.py
+          ./tests/run_parrotvm_tests.sh build/bin/rcc
 
       # Bundle non-system libraries and set an executable-relative rpath.
       # The final check verifies resolution without the conda environment.

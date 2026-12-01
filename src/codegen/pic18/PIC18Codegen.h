@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <sstream>
@@ -12,102 +13,68 @@
 namespace rcc {
 
 // Generates PIC18 assembly for the IR built by IRBuilder, modeled on the
-// PIC18F2420: Access Bank SFR aliasing (STATUS=0xFD8, FSR0L/FSR0H=
-// 0xFE9/0xFEA, INDF0/POSTINC0=0xFEF/0xFEE, INTCON=0xFF2), 16K-word program
-// memory (0x00000-0x03FFF, so the 20-bit absolute GOTO/CALL range never
-// needs paging), and a 31-level hardware call stack (fixed-depth,
-// return-address only, not addressable or extendable). `generate()`
-// returns a complete program starting at the reset vector (0x000000),
-// halting in an infinite loop. Unlike most backends here, this one
-// supports real recursion (direct or mutual), up to whatever depth the
-// hardware call stack or `FSTACK` (below) allows first.
+// PIC18F2420: 16 KB of program memory (8192 words, so the 20-bit absolute
+// GOTO/CALL range never needs paging), 128 bytes of Access RAM (0x00-0x7F)
+// with the SFRs at 0xF80-0xFFF reached through Access Bank offsets
+// 0x80-0xFF (STATUS=0xFD8, FSR0L/FSR0H=0xFE9/0xFEA, INDF0/POSTINC0=
+// 0xFEF/0xFEE, INTCON=0xFF2), and a 31-level hardware return stack.
+// `generate()` returns a complete program starting at the reset vector,
+// which calls `main` and then halts in an infinite loop with main's return
+// value left in `ac`. Real recursion (direct or mutual) works, up to
+// whatever depth the hardware return stack or `FSTACK` (below) allows first.
 //
-// Shares with PIC16Codegen.h: the Harvard code/data split and its real
-// startup code; the fixed 2-byte pseudo-registers (ac/bc/cx/dx); the real
-// SSTACK/SP software push/pop stack for saving a binary op's other
-// operand across evaluating a subexpression (a compile-time-indexed fixed
-// cell is unsound since a nested call clobbers it); `ptr` as one byte;
-// no hardware multiply/divide (shift-and-add / repeated-subtraction,
-// non-negative operands only); no variable-count shift. `FP`/`NFP` (one
-// byte each) and `FSTACK` are this backend's addition.
+// Shared with PIC16Codegen.h: the Harvard code/data split and its startup
+// code; the fixed 2-byte pseudo-registers (ac/bc/cx/dx); the SSTACK/SP
+// software push/pop stack for saving a binary op's other operand across
+// evaluating a subexpression; `ptr` as one byte. `int` is 16 bits;
+// `long`/`long long` and floating point are rejected (requireNarrow()).
+// `*` uses MULWF for two unsigned-char operands and shift-and-add
+// otherwise; `/` and `%` are shift-and-subtract long division, signed or
+// unsigned by operand type; comparisons and `>>` are unsigned when an
+// operand is `unsigned int`, and `>>` of a signed value is arithmetic.
 //
-// Scope restriction: like PIC16's 68-byte-GPR limit, this backend only
-// allocates data in the 96-byte Access Bank GPR window (0x00-0x5F); real
-// banked GPR beyond that is never used, so no BSR bank-select code is
-// needed. Every Local/Param of every function shares the one `FSTACK`
-// region instead of each getting a permanently-reserved byte pair, so
-// this window holds every simultaneously live call's frame, not every
-// function definition's storage at once.
+// Data lives only in Access RAM, so no BSR bank-select code is needed.
+// Every Local/Param shares the one `FSTACK` region, so Access RAM holds
+// every simultaneously live call's frame, not every function's storage at
+// once.
 //
-// What's genuinely different from PIC16:
+// PIC18-specific code shapes:
 //
-// - ADDWFC/SUBWFB (carry-chained add/subtract) are PIC18-only, so 16-bit
-//   add/subtract use the shorter textbook idiom (low byte via ADDWF/
-//   SUBWF, high byte via ADDWFC/SUBWFB continuing the chain) - no manual
-//   BTFSC+ADDLW-1 fixup needed.
-// - STATUS has real N and OV bits PIC16 lacks, so signed comparisons use
-//   the standard N-xor-OV rule directly instead of a sign-bias trick.
-// - FSR0/INDF0/POSTINC0 (hardware auto-incrementing indirect addressing)
-//   replaces PIC16's FSR/INDF-plus-explicit-INCF pair, one instruction
-//   fewer per 16-bit indirect access.
-// - MOVFF (a two-word register-to-register move bypassing W) replaces the
-//   MOVF-then-MOVWF pair, leaving W/STATUS undisturbed.
+// - ADDWFC/SUBWFB carry/borrow chains for 16-bit add/subtract.
+// - STATUS<N>/<OV> for signed comparisons (the N-xor-OV rule), STATUS<C>
+//   for unsigned ones.
+// - FSR0/INDF0/POSTINC0 for indirect access.
+// - MOVFF (a two-word register-to-register move bypassing W).
 //
-// Real per-call recursion: every Local and Param lives in a per-call
-// frame on `FSTACK`, addressed indirectly through FSR0/INDF0/POSTINC0
-// rather than in one shared, statically-named cell, so two live calls to
-// the same function get two distinct copies of its Locals/Params.
+// Per-call frames: every Local and Param lives in a frame on `FSTACK`,
+// addressed indirectly through FSR0 rather than in a fixed cell, so two
+// live calls to the same function get distinct copies.
 //
 // `FP` (one byte) holds the address of the current call's frame: its
-// Params (by paramIndex, 2 bytes each) immediately followed by its
-// Locals (by Slot::frameOffset - see slotFrameOffsetBytes()). Reading/
-// writing a Local/Param computes its address as `FP + <compile-time
-// offset>` into `ptr` and goes through the same indirect FSR0 path as any
-// other computed address; a Global's address is a plain fixed compile-
-// time symbol instead, since globals are shared across every call.
+// Params (by paramIndex, 2 bytes each) followed by its Locals (by
+// Slot::frameOffset - see slotFrameOffsetBytes()). A Local/Param's address
+// is `FP + <compile-time offset>`; a Global's is a fixed symbol.
 //
-// One byte directly below `FP` (`FP-1`) holds this call's saved caller
-// `FP`, a software frame chain needed because the hardware call stack
-// can't carry anything else. emitPrologue() saves the caller's `FP` there
-// and adopts `NFP` (computed by the caller immediately before `call`) as
-// its own new `FP`; emitEpilogue() (before every `return`) reads that
-// byte back to restore the caller's `FP`. This is correct at any call
-// depth, including recursive, since each call's prologue/epilogue only
-// ever touches its own `FP-1`.
+// The byte below `FP` (`FP-1`) holds the caller's saved `FP`: emitPrologue()
+// saves it there and adopts `NFP` (computed by the caller immediately
+// before `call`) as the new `FP`; emitEpilogue() restores it before every
+// `return`.
 //
-// A call site computes where the callee's new frame will go
-// (`FP + frameSizeBytes_ + 1`), writes each argument directly into that
-// not-yet-adopted frame via `ptr`, then hands that address to the callee
-// in `NFP` right before `call`, recomputed fresh immediately beforehand
-// since an argument expression can itself contain a nested call that
-// would otherwise clobber `NFP` early. No separate "stack top" register
-// is needed: a call's new frame address is always a compile-time-
-// constant offset from the caller's current `FP`.
+// A call site computes the callee's frame address (`FP + frameSizeBytes_ +
+// 1`), writes each argument into that frame via `ptr`, then hands the
+// address to the callee in `NFP` right before `call`, recomputed after the
+// arguments since an argument can itself contain a call.
 //
-// `FSTACK` is a fixed-size region, so recursion depth is bounded by
-// whichever runs out first: this region's byte budget, or the hardware
-// call stack. Sized generously for ordinary recursion depths, not to
-// guarantee the full 31-level hardware limit; a program combining large
-// frames with deep recursion can still exhaust `FSTACK` first, reported
-// the same way this backend reports Access Bank exhaustion in general.
+// `FSTACK` is a fixed 48-byte region and nothing checks it for overflow,
+// so recursion depth is bounded by it and by the hardware return stack.
 //
-// `objectMode` (separate compilation) assembles at CODE address 0 but
-// omits the entry sequence entirely; PIC18LinkerFactory.cpp's
-// synthesized entry object handles that once every object is merged.
+// `objectMode` (separate compilation) assembles at code address 0 without
+// the entry sequence; PIC18LinkerFactory.cpp's entry object supplies it.
 // The fixed pseudo-registers become compile-time equates at the same
-// addresses in every object, needing no relocation.
-//
-// A global variable's initial value is still written at runtime (data
-// memory is RAM with no initial contents), so in object mode that
-// write-out code runs as the prologue of `fn_main` instead of `START:`.
-// Only the file defining `main` gets this treatment; under real separate
-// compilation no function's local/parameter gets zero-initialized the
-// way whole-program mode's `START:` sequence otherwise guarantees.
-//
-// Every global/local/param's Access-Bank address is a relocatable
-// assembler symbol, so separately-compiled files' distinct globals get
-// distinct, non-colliding linked data-space addresses once merged by
-// GenericLinker's Harvard-data-space layout pass.
+// addresses in every object. Each object's globals get relocatable
+// data-space symbols, and their initial values (data memory has no initial
+// contents) are written by that object's own init routine
+// (kPIC18InitPrefix), which the entry sequence calls before `main`.
 class PIC18Codegen : public Backend, protected TextCodegenBase {
    public:
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
@@ -132,11 +99,7 @@ class PIC18Codegen : public Backend, protected TextCodegenBase {
                                                 const std::string &sourcePath) const override;
 
    private:
-    // `extraPrologue` (raw asm text, emitted right after the frame
-    // prologue and before `fn`'s body) is how generate() runs the
-    // whole-program's globalInit code as part of `fn_main`'s prologue
-    // under `objectMode`.
-    void genFunction(const ir::FunctionBody &fn, const std::string &extraPrologue = "");
+    void genFunction(const ir::FunctionBody &fn);
     void genStmt(const ir::Stmt &s);
     void genExpr(const ir::Expr &e);  // leaves the result in the `ac` pseudo-register
 
@@ -148,16 +111,9 @@ class PIC18Codegen : public Backend, protected TextCodegenBase {
     // genAddrOf() call sites never call genExpr() on the operand's value.
     int widthOfType(Type t) const { return rcc::widthOf(t, typeWidths()); }
     void requireNarrow(const ir::Expr &e) const;
-    // log2 of an element type's width (1/2/4/8 bytes -> 0/1/2/3 left
-    // shifts): genIndexAddr()'s scale factor for an index.
-    int elemShift(Type t) const {
-        switch (widthOfType(t)) {
-            case 1: return 0;
-            case 2: return 1;
-            case 4: return 2;
-            default: return 3;
-        }
-    }
+    bool isUnsignedInt(Type t) const { return t.isUnsigned && widthOfType(t) >= 2; }
+    // ac *= `width` (an element size): genIndexAddr()'s index scaling.
+    void scaleAc(int width);
     void genConvert(const ir::Expr &e);
 
     void genBinary(const ir::Expr &e);
@@ -172,17 +128,20 @@ class PIC18Codegen : public Backend, protected TextCodegenBase {
     // MULWF's 8x8->16 unsigned multiply computes without needing the generic shift-add loop.
     bool isUnsignedByteOperand(const ir::Expr &e) const;
     void genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder);
-    void genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft);
+    void genDivModCore(bool wantRemainder, bool isUnsigned);
+    void genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned);
     void genIndex(const ir::Expr &e);
     void genAddrOf(const ir::Expr &operand);
 
     void genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr);
+    void genLocalArrayInit(const ir::Slot *slot);
 
     // CompoundAssign/CompoundDerefAssign's "new = old <op> rhs" step - `bc`
     // must already hold `old` and `ac` must already hold `rhs`. Leaves the
     // raw (not yet re-narrowed) new value in `ac`. `type` is never wide
     // here (IRBuilder.cpp's rejectIfWide()).
-    void genCompoundOp(const std::string &op, Type type);
+    void genCompoundOp(const std::string &op, Type type, bool rhsUnsigned);
+    bool compoundRhsUnsigned(const ir::Expr &e) const;
     // Shared tail for CompoundAssign's indexed form and
     // CompoundDerefAssign - `ptr` must already hold the resolved address.
     void genCompoundThroughPtr(const ir::Expr &e);
@@ -228,13 +187,15 @@ class PIC18Codegen : public Backend, protected TextCodegenBase {
     // "movff src,dst\nmovff src+1,dst+1\n".
     void copy2(const std::string &dst, const std::string &src);
     void clear2(const std::string &lbl);
-    void shiftOneBit(const std::string &lbl, bool isLeft);
+    void shiftOneBit(const std::string &lbl, bool isLeft, bool arithmetic = false);
 
     // 16-bit `dst = a + b` / `dst = a - b` via ADDWFC/SUBWFB's carry/
     // borrow chain.
     void add16(const std::string &dst, const std::string &a, const std::string &b);
     void sub16(const std::string &dst, const std::string &a, const std::string &b);
     void inc16(const std::string &lbl);
+    void neg16(const std::string &lbl);
+    void loadAcConst(uint16_t v);
 
     void testAcZero();
     void gotoIfZero(const std::string &target);

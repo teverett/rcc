@@ -19,7 +19,14 @@ namespace rcc {
 
 namespace {
 
-[[noreturn]] void fail(const std::string &msg) { throw std::runtime_error("AVRAssembler: " + msg); }
+// `msg` without the "AVRAssembler: " prefix, so an error inside an asm block can be re-thrown
+// with its C source line in front.
+struct AsmError : std::runtime_error {
+    explicit AsmError(const std::string &m) : std::runtime_error("AVRAssembler: " + m), msg(m) {}
+    std::string msg;
+};
+
+[[noreturn]] void fail(const std::string &msg) { throw AsmError(msg); }
 
 // --- Parsing, via the one shared grammar/rccasm/RccAsm.g4 -----------------------
 enum class SylKind { Number, Symbol, Group };
@@ -47,6 +54,8 @@ struct Line {
     std::vector<std::vector<Syllable>> exprList;  // Equate (1)/Org (1)/Ram (1, the byte count)
     std::string mnemonic;                         // Instr
     std::vector<Operand> operands;                // Instr
+    int srcLine = 0;                              // C source line inside an asm block, else 0
+    std::string text;                             // the statement's own text, for error messages
 };
 
 std::string toLower(std::string s) {
@@ -100,14 +109,6 @@ int groupReg(const Syllable &s) {
     return bareReg(s.group[0]);
 }
 
-bool isNumeric(const std::vector<Syllable> &syls) {
-    for (const auto &s : syls) {
-        if (s.kind == SylKind::Symbol) return false;
-        if (s.kind == SylKind::Group && !isNumeric(s.group)) return false;
-    }
-    return true;
-}
-
 Operand buildOperand(RccAsmParser::OperandContext *ctx) {
     if (ctx->LBRACKET()) fail("bracketed operands aren't part of this target's dialect (see AVRAssembler.h)");
     std::vector<Syllable> syls = exprToSyllables(ctx->expr());
@@ -147,13 +148,10 @@ Operand buildOperand(RccAsmParser::OperandContext *ctx) {
         const Syllable &last = syls.back();
         if (int r = groupReg(last); r >= 0 && last.sign == 0) {
             if (r != 28 && r != 30) fail("only Y (r28) or Z (r30) support a displacement");
-            std::vector<Syllable> disp(syls.begin(), syls.end() - 1);
-            if (isNumeric(disp)) {
-                op.kind = Operand::Disp;
-                op.reg = r;
-                op.expr = std::move(disp);
-                return op;
-            }
+            op.kind = Operand::Disp;
+            op.reg = r;
+            op.expr.assign(syls.begin(), syls.end() - 1);
+            return op;
         }
     }
     op.kind = Operand::Label;
@@ -161,15 +159,47 @@ Operand buildOperand(RccAsmParser::OperandContext *ctx) {
     return op;
 }
 
+std::string withSourceLine(int srcLine, const std::string &text, const std::string &msg) {
+    if (srcLine <= 0) return msg;
+    return "line " + std::to_string(srcLine) + ": asm { ... }: " + msg + (text.empty() ? "" : " in '" + text + "'");
+}
+
+// Maps each physical line of the assembly text to its C source line: `__asmline N` makes the
+// following lines N, N+1, ...; `__asmline 0` ends the mapping.
+std::vector<int> sourceLineMap(const std::string &text) {
+    std::vector<int> map{0};
+    std::istringstream in(text);
+    std::string raw;
+    int mapped = 0;
+    while (std::getline(in, raw)) {
+        size_t b = raw.find_first_not_of(" \t");
+        if (b != std::string::npos && raw.compare(b, 9, "__asmline") == 0) {
+            map.push_back(0);
+            mapped = std::atoi(raw.c_str() + b + 9);
+            continue;
+        }
+        map.push_back(mapped);
+        if (mapped > 0) mapped++;
+    }
+    map.push_back(0);
+    return map;
+}
+
 class ThrowingErrorListener : public antlr4::BaseErrorListener {
    public:
+    explicit ThrowingErrorListener(const std::vector<int> &srcLines) : srcLines_(srcLines) {}
     void syntaxError(antlr4::Recognizer *, antlr4::Token *, size_t line, size_t col, const std::string &msg,
                       std::exception_ptr) override {
+        int src = line < srcLines_.size() ? srcLines_[line] : 0;
+        if (src > 0) fail(withSourceLine(src, "", "syntax error: " + msg));
         fail(std::to_string(line) + ":" + std::to_string(col) + ": " + msg);
     }
+
+   private:
+    const std::vector<int> &srcLines_;
 };
 
-Line buildLine(RccAsmParser::LineContext *ctx) {
+Line buildLine(RccAsmParser::LineContext *ctx, antlr4::ANTLRInputStream &input) {
     Line line;
     for (auto *lbl : ctx->label()) line.labels.push_back(lbl->IDENT()->getText());
 
@@ -178,6 +208,7 @@ Line buildLine(RccAsmParser::LineContext *ctx) {
         line.kind = Line::None;
         return line;
     }
+    line.text = input.getText(antlr4::misc::Interval(stmt->getStart()->getStartIndex(), stmt->getStop()->getStopIndex()));
     if (auto *assign = dynamic_cast<RccAsmParser::AssignStmtContext *>(stmt)) {
         line.kind = Line::Equate;
         line.equateName = assign->lhs->getText();
@@ -204,10 +235,8 @@ Line buildLine(RccAsmParser::LineContext *ctx) {
         return line;
     }
 
-    // "__line N" is a debug-map-only pseudo-op - not a real instruction, so
-    // it's intercepted here the same way "org" is. Emits no byte and doesn't
-    // advance `offset_`; Assembler::processLine() just records (current
-    // address, N) into debugLines_ when it sees one.
+    // "__line N" is a debug-map-only pseudo-op: it emits nothing and records (current address,
+    // N) for the debug map.
     if (mnemonic == "__line") {
         if (instr->operand().empty() || instr->operand(0)->LBRACKET()) {
             fail("__line takes exactly one bare non-negative number");
@@ -228,9 +257,11 @@ Line buildLine(RccAsmParser::LineContext *ctx) {
 }
 
 std::vector<Line> parseProgram(const std::string &text) {
+    std::vector<int> srcLines = sourceLineMap(text);
+
     antlr4::ANTLRInputStream input(text);
     RccAsmLexer lexer(&input);
-    ThrowingErrorListener errors;
+    ThrowingErrorListener errors(srcLines);
     lexer.removeErrorListeners();
     lexer.addErrorListener(&errors);
 
@@ -242,7 +273,26 @@ std::vector<Line> parseProgram(const std::string &text) {
     RccAsmParser::ProgramContext *prog = parser.program();
 
     std::vector<Line> lines;
-    for (auto *lineCtx : prog->line()) lines.push_back(buildLine(lineCtx));
+    for (auto *lineCtx : prog->line()) {
+        size_t phys = lineCtx->getStart()->getLine();
+        int srcLine = phys < srcLines.size() ? srcLines[phys] : 0;
+        auto *stmt = lineCtx->statement();
+        if (stmt != nullptr) {
+            auto *instr = dynamic_cast<RccAsmParser::InstrStmtContext *>(stmt);
+            if (instr && toLower(instr->mnemonic->getText()) == "__asmline") continue;
+        }
+        Line line;
+        try {
+            line = buildLine(lineCtx, input);
+        } catch (const AsmError &e) {
+            std::string t = stmt ? input.getText(antlr4::misc::Interval(stmt->getStart()->getStartIndex(),
+                                                                         stmt->getStop()->getStopIndex()))
+                                 : std::string();
+            fail(withSourceLine(srcLine, t, e.msg));
+        }
+        line.srcLine = srcLine;
+        lines.push_back(std::move(line));
+    }
     return lines;
 }
 
@@ -292,7 +342,14 @@ class Assembler {
         offset_ = 0;
         orgBase_ = 0;
         dataCursor_ = dataCursorStart_;
-        for (const auto &line : lines) processLine(line);
+        for (const auto &line : lines) {
+            try {
+                processLine(line);
+            } catch (const AsmError &e) {
+                if (line.srcLine <= 0) throw;
+                fail(withSourceLine(line.srcLine, line.text, e.msg));
+            }
+        }
     }
 
     void processLine(const Line &line) {
@@ -423,10 +480,11 @@ class Assembler {
 
     // `lds`/`sts`'s second word: always SRAM-space, relocated against "..d" in object mode (see
     // evalDataExpr()'s own comment).
-    void emitDataAddress(const std::vector<Syllable> &expr) {
+    void emitDataAddress(const std::vector<Syllable> &expr, const std::string &mnemonic) {
         std::string externalName;
         bool needsBaseShift = false;
         uint32_t v = evalDataExpr(expr, &externalName, &needsBaseShift);
+        if (stage_ == 2 && v > 0xFFFF) fail("'" + mnemonic + "': data address out of range 0..65535");
         if (stage_ == 2 && allowExternal_) {
             if (needsBaseShift) relocations_.push_back({offset_, "..d", kAVRRelocAbs16});
             if (!externalName.empty()) relocations_.push_back({offset_, externalName, kAVRRelocAbs16});
@@ -434,14 +492,24 @@ class Assembler {
         emit16(static_cast<uint16_t>(v));
     }
 
-    // `call`/`jmp`'s second word: a flash *word* address (byte address / 2). `kAVRRelocCallWord`
-    // halves the final linked value itself, so the field this emits pre-link is the local
-    // word-offset-from-this-file's-org-0, i.e. exactly `v/2` - ordinary addition at link time
-    // then reproduces `(v + base)/2` since every symbol here is word-aligned.
-    void emitCallTarget(const std::vector<Syllable> &expr) {
+    // `call`/`jmp`: `1001 010k kkkk 11xk` then the low 16 bits of the 22-bit flash *word* address
+    // (byte address / 2). Every target on the ATmega328P's 32 KB flash fits in those 16 bits, so
+    // the first word's k21:16 bits are always zero. `kAVRRelocCallWord` halves the final linked
+    // value itself, so the field this emits pre-link is the local word-offset-from-this-file's
+    // org 0, i.e. exactly `v/2` - ordinary addition at link time then reproduces `(v + base)/2`
+    // since every symbol here is word-aligned.
+    void encodeLongJump(uint16_t opcode, const std::vector<Operand> &ops, const std::string &mnemonic) {
+        if (ops.size() != 1 || ops[0].kind != Operand::Label) usage(mnemonic);
         std::string externalName;
         bool needsBaseShift = false;
-        uint32_t v = evalExpr(expr, &externalName, &needsBaseShift);
+        uint32_t v = evalExpr(ops[0].expr, &externalName, &needsBaseShift);
+        if (stage_ == 2) {
+            if (v % 2 != 0) fail("'" + mnemonic + "': target must be word-aligned (an even byte address)");
+            if (v >= kFlashBytes) {
+                fail("'" + mnemonic + "': target " + hex(v) + " is outside the ATmega328P's 32 KB flash");
+            }
+        }
+        emitWord(opcode);
         if (stage_ == 2 && allowExternal_) {
             if (needsBaseShift) relocations_.push_back({offset_, "..", kAVRRelocCallWord});
             if (!externalName.empty()) relocations_.push_back({offset_, externalName, kAVRRelocCallWord});
@@ -486,59 +554,106 @@ class Assembler {
             0xE000 | ((((v >> 8) >> 4) & 0xF) << 8) | (((lo + 1 - 16) & 0xF) << 4) | ((v >> 8) & 0xF)));
     }
 
-    static int regField(const Operand &op, const std::string &mnemonic) {
-        if (op.kind != Operand::Reg) fail("'" + mnemonic + "': expected a register operand");
+    static constexpr uint32_t kFlashBytes = 0x8000;
+
+    static std::string hex(uint32_t v) {
+        std::ostringstream o;
+        o << "0x" << std::hex << v;
+        return o.str();
+    }
+
+    // The operand syntax each mnemonic takes, for the "wrong operands" error.
+    [[noreturn]] static void usage(const std::string &mnemonic) {
+        static const std::unordered_map<std::string, std::string> syntax = {
+            {"ld", "rd, ptr"}, {"st", "ptr, rr"}, {"ldd", "rd, q(ptr)"}, {"std", "q(ptr), rr"},
+            {"lds", "rd, k"}, {"sts", "k, rr"}, {"in", "rd, A"}, {"out", "A, rr"},
+            {"lpm", "[rd, (r30) | rd, ai (r30)]"}, {"brbs", "s, k"}, {"brbc", "s, k"},
+            {"bset", "s"}, {"bclr", "s"},
+        };
+        auto it = syntax.find(mnemonic);
+        fail("'" + mnemonic + "' takes '" + (it != syntax.end() ? it->second : "?") + "'");
+    }
+    [[noreturn]] static void usage(const std::string &mnemonic, const std::string &form) {
+        fail("'" + mnemonic + "' takes '" + form + "'");
+    }
+
+    static int regOf(const Operand &op, const std::string &mnemonic, const std::string &form) {
+        if (op.kind != Operand::Reg) usage(mnemonic, form);
         return op.reg;
     }
 
-    // Accepts an explicit `imm V` operand or a bare numeric literal - every mnemonic that takes
-    // one of these (`ldi`/`cpi`/`subi`/`sbci`/`adiw`/`sbiw`/`in`/`out`) never takes a register in
-    // this same operand position, so there's no ambiguity to the `imm` prefix resolve the way
-    // VaxAssembler.cpp's dialect needs it.
-    uint32_t immField(const Operand &op, const std::string &mnemonic) {
-        if (op.kind != Operand::Imm && op.kind != Operand::Label) {
-            fail("'" + mnemonic + "': expected an immediate operand");
+    // An immediate: an explicit `imm V`, or a bare number/equate. Range-checked against
+    // [lo, hi] once every symbol is known (pass 2); returns the value as written, so a negative
+    // byte immediate comes back negative and the caller masks it to its field width.
+    int64_t immOf(const Operand &op, const std::string &mnemonic, const std::string &form, int64_t lo, int64_t hi,
+                  const std::string &what) {
+        if (op.kind != Operand::Imm && op.kind != Operand::Label) usage(mnemonic, form);
+        int64_t v = static_cast<int32_t>(evalExpr(op.expr));
+        if (stage_ == 2 && (v < lo || v > hi)) {
+            fail("'" + mnemonic + "': " + what + " out of range " + std::to_string(lo) + ".." + std::to_string(hi));
         }
-        return evalExpr(op.expr);
+        return stage_ == 2 ? v : 0;
     }
 
-    // Every register-register ALU op (`add`/`adc`/.../`mul`): 0000/0001/0010/1001-family base
-    // plus `0010 1 1rd dddd rrrr`-shaped register fields.
+    // Two-register ALU op (`add`/`adc`/.../`mul`): `oooo ooRd dddd rrrr`.
     static uint16_t rrWord(uint16_t base, int d, int r) {
         return static_cast<uint16_t>(base | (((r >> 4) & 1) << 9) | (((d >> 4) & 1) << 8) | ((d & 0xF) << 4) |
                                        (r & 0xF));
     }
-    // A single-register op (`com`/`neg`/.../`push`/`pop`): `1001 00xd dddd xxxx`-shaped.
+    // One-register op (`com`/`neg`/.../`push`/`pop`/`ld`/`st`): `oooo ooOd dddd oooo`.
     static uint16_t dWord(uint16_t base, int d) {
         return static_cast<uint16_t>(base | (((d >> 4) & 1) << 8) | ((d & 0xF) << 4));
     }
 
     void encodeRR(uint16_t base, const std::vector<Operand> &ops, const std::string &mnemonic) {
-        if (ops.size() != 2) fail("'" + mnemonic + "' takes two register operands");
-        emitWord(rrWord(base, regField(ops[0], mnemonic), regField(ops[1], mnemonic)));
+        if (ops.size() != 2) usage(mnemonic, "rd, rr");
+        emitWord(rrWord(base, regOf(ops[0], mnemonic, "rd, rr"), regOf(ops[1], mnemonic, "rd, rr")));
+    }
+    // `lsl`/`rol`/`tst`/`clr`: `add`/`adc`/`and`/`eor` with the register as both operands.
+    void encodeRRSame(uint16_t base, const std::vector<Operand> &ops, const std::string &mnemonic) {
+        if (ops.size() != 1) usage(mnemonic, "rd");
+        int d = regOf(ops[0], mnemonic, "rd");
+        emitWord(rrWord(base, d, d));
     }
     void encodeD(uint16_t base, const std::vector<Operand> &ops, const std::string &mnemonic) {
-        if (ops.size() != 1) fail("'" + mnemonic + "' takes one register operand");
-        emitWord(dWord(base, regField(ops[0], mnemonic)));
+        if (ops.size() != 1) usage(mnemonic, "rd");
+        emitWord(dWord(base, regOf(ops[0], mnemonic, "rd")));
     }
 
-    // `ldi`/`cpi` - d must be r16-r31 (the real hardware restriction) and K is a plain byte.
-    void encodeKD(uint16_t base, const std::vector<Operand> &ops, const std::string &mnemonic) {
-        if (ops.size() != 2) fail("'" + mnemonic + "' takes a register and an 'imm' operand");
-        int d = regField(ops[0], mnemonic);
-        if (d < 16 || d > 31) fail("'" + mnemonic + "': destination register must be r16-r31");
-        uint32_t k = immField(ops[1], mnemonic);
-        if (stage_ == 2 && k > 0xFF) fail("'" + mnemonic + "': immediate doesn't fit in a byte");
-        emitWord(static_cast<uint16_t>(base | (((k >> 4) & 0xF) << 8) | (((d - 16) & 0xF) << 4) | (k & 0xF)));
+    // `muls` (r16-r31, `0000 0010 dddd rrrr`) and `mulsu`/`fmul`/`fmuls`/`fmulsu` (r16-r23,
+    // `0000 0011 Oddd Orrr`).
+    void encodeSignedMul(uint16_t base, int hiReg, const std::vector<Operand> &ops, const std::string &mnemonic) {
+        if (ops.size() != 2) usage(mnemonic, "rd, rr");
+        int d = regOf(ops[0], mnemonic, "rd, rr"), r = regOf(ops[1], mnemonic, "rd, rr");
+        for (int x : {d, r}) {
+            if (x < 16 || x > hiReg) {
+                fail("'" + mnemonic + "': registers must be r16-r" + std::to_string(hiReg) + ", not 'r" +
+                     std::to_string(x) + "'");
+            }
+        }
+        int mask = hiReg == 31 ? 0xF : 0x7;
+        emitWord(static_cast<uint16_t>(base | (((d - 16) & mask) << 4) | ((r - 16) & mask)));
     }
 
-    // `adiw`/`sbiw` - d must be r24/r26/r28/r30 and K is 0-63.
+    // `ldi`/`cpi`/`subi`/`sbci`/`andi`/`ori` - d must be r16-r31 and K is a byte (-128..255):
+    // `oooo KKKK dddd KKKK`.
+    void encodeKD(uint16_t base, const std::vector<Operand> &ops, const std::string &mnemonic, bool complement = false) {
+        if (ops.size() != 2) usage(mnemonic, "rd, K");
+        int d = regOf(ops[0], mnemonic, "rd, K");
+        int64_t k = immOf(ops[1], mnemonic, "rd, K", -128, 255, "immediate");
+        if (d < 16) fail("'" + mnemonic + "': register must be r16-r31, not 'r" + std::to_string(d) + "'");
+        uint32_t kb = static_cast<uint32_t>(complement ? ~k : k) & 0xFF;
+        emitWord(static_cast<uint16_t>(base | ((kb >> 4) << 8) | ((d - 16) << 4) | (kb & 0xF)));
+    }
+
+    // `adiw`/`sbiw` - d must be r24/r26/r28/r30 and K is 0-63: `1001 011o KKdd KKKK`.
     void encodeAdiw(uint16_t base, const std::vector<Operand> &ops, const std::string &mnemonic) {
-        if (ops.size() != 2) fail("'" + mnemonic + "' takes a register and an 'imm' operand");
-        int d = regField(ops[0], mnemonic);
-        if (d != 24 && d != 26 && d != 28 && d != 30) fail("'" + mnemonic + "': register must be r24/r26/r28/r30");
-        uint32_t k = immField(ops[1], mnemonic);
-        if (stage_ == 2 && k > 63) fail("'" + mnemonic + "': immediate must be 0-63");
+        if (ops.size() != 2) usage(mnemonic, "rd, K");
+        int d = regOf(ops[0], mnemonic, "rd, K");
+        if (d != 24 && d != 26 && d != 28 && d != 30) {
+            fail("'" + mnemonic + "': register must be r24, r26, r28 or r30, not 'r" + std::to_string(d) + "'");
+        }
+        uint32_t k = static_cast<uint32_t>(immOf(ops[1], mnemonic, "rd, K", 0, 63, "immediate"));
         int dd = (d - 24) >> 1;
         emitWord(static_cast<uint16_t>(base | (((k >> 4) & 0x3) << 6) | ((dd & 0x3) << 4) | (k & 0xF)));
     }
@@ -549,196 +664,308 @@ class Assembler {
         return static_cast<uint16_t>((((q >> 5) & 1) << 13) | (((q >> 3) & 3) << 10) | (q & 0x7));
     }
 
-    // `ld`: `Rd, X`/`X+`/`-X`/`Y`/`Y+`/`-Y`/`Z`/`Z+`/`-Z`/`Y+q`/`Z+q`.
-    void encodeLd(const std::vector<Operand> &ops) {
-        if (ops.size() != 2 || ops[0].kind != Operand::Reg) fail("'ld' takes a register and an addressing operand");
-        int d = ops[0].reg;
-        const Operand &a = ops[1];
-        uint16_t base;
-        switch (a.kind) {
-            case Operand::RegDeferred: base = a.reg == 26 ? 0x900C : a.reg == 28 ? 0x8008 : 0x8000; break;
-            case Operand::AutoInc: base = a.reg == 26 ? 0x900D : a.reg == 28 ? 0x9009 : 0x9001; break;
-            case Operand::AutoDec: base = a.reg == 26 ? 0x900E : a.reg == 28 ? 0x900A : 0x9002; break;
-            case Operand::Disp: {
-                uint32_t q = evalExpr(a.expr);
-                if (stage_ == 2 && q > 63) fail("'ld': displacement must be 0-63");
-                base = static_cast<uint16_t>((a.reg == 28 ? 0x8008 : 0x8000) | qBits(q));
-                break;
-            }
-            default: fail("'ld': second operand must be an X/Y/Z addressing mode");
+    static const char *pointerName(int reg) { return reg == 26 ? "X (r26)" : reg == 28 ? "Y (r28)" : "Z (r30)"; }
+
+    // The manual leaves a load/store undefined when the data register is half of the pointer
+    // pair that the same instruction post-increments or pre-decrements.
+    static void checkPointerOverlap(const std::string &mnemonic, const Operand &a, int reg) {
+        if ((a.kind == Operand::AutoInc || a.kind == Operand::AutoDec) && (reg == a.reg || reg == a.reg + 1)) {
+            fail("'" + mnemonic + "' with r" + std::to_string(reg) + " through " + pointerName(a.reg) +
+                 " with post-increment/pre-decrement is undefined (r" + std::to_string(reg) +
+                 " is half of the pointer)");
         }
-        emitWord(dWord(base, d));
     }
 
-    // `st`: the addressing operand first, the source register second (real hardware order).
-    void encodeSt(const std::vector<Operand> &ops) {
-        if (ops.size() != 2 || ops[1].kind != Operand::Reg) fail("'st' takes an addressing operand and a register");
-        int r = ops[1].reg;
-        const Operand &a = ops[0];
-        uint16_t base;
-        switch (a.kind) {
-            case Operand::RegDeferred: base = a.reg == 26 ? 0x920C : a.reg == 28 ? 0x8208 : 0x8200; break;
-            case Operand::AutoInc: base = a.reg == 26 ? 0x920D : a.reg == 28 ? 0x9209 : 0x9201; break;
-            case Operand::AutoDec: base = a.reg == 26 ? 0x920E : a.reg == 28 ? 0x920A : 0x9202; break;
-            case Operand::Disp: {
-                uint32_t q = evalExpr(a.expr);
-                if (stage_ == 2 && q > 63) fail("'st': displacement must be 0-63");
-                base = static_cast<uint16_t>((a.reg == 28 ? 0x8208 : 0x8200) | qBits(q));
-                break;
+    // The 16-bit base of `ld`/`ldd` (load) or `st`/`std` (store, +0x0200) for one addressing
+    // operand; `displacement` selects `ldd`/`std`.
+    uint16_t pointerBase(const std::string &mnemonic, const Operand &a, bool store, bool displacement) {
+        uint16_t s = store ? 0x0200 : 0;
+        if (displacement) {
+            if (a.kind == Operand::RegDeferred) {
+                fail("'" + mnemonic + "' needs a displacement from Y (r28) or Z (r30), e.g. '0(r28)'");
             }
-            default: fail("'st': first operand must be an X/Y/Z addressing mode");
+            if (a.kind != Operand::Disp) usage(mnemonic);
+            uint32_t q = static_cast<uint32_t>(immOfExpr(a.expr, mnemonic, 0, 63, "displacement"));
+            return static_cast<uint16_t>(((a.reg == 28 ? 0x8008 : 0x8000) | s) | qBits(q));
         }
-        emitWord(dWord(base, r));
+        switch (a.kind) {
+            case Operand::RegDeferred:
+                return static_cast<uint16_t>((a.reg == 26 ? 0x900C : a.reg == 28 ? 0x8008 : 0x8000) | s);
+            case Operand::AutoInc: return static_cast<uint16_t>((a.reg == 26 ? 0x900D : a.reg == 28 ? 0x9009 : 0x9001) | s);
+            case Operand::AutoDec: return static_cast<uint16_t>((a.reg == 26 ? 0x900E : a.reg == 28 ? 0x900A : 0x9002) | s);
+            case Operand::Disp:
+                fail("'" + mnemonic + "' takes no displacement - use '" + (store ? "std" : "ldd") + "'");
+            default: fail("'" + mnemonic + "' needs an X/Y/Z pointer operand: (r26), ai (r26), -(r26), ...");
+        }
+    }
+
+    int64_t immOfExpr(const std::vector<Syllable> &expr, const std::string &mnemonic, int64_t lo, int64_t hi,
+                      const std::string &what) {
+        int64_t v = static_cast<int32_t>(evalExpr(expr));
+        if (stage_ == 2 && (v < lo || v > hi)) {
+            fail("'" + mnemonic + "': " + what + " out of range " + std::to_string(lo) + ".." + std::to_string(hi));
+        }
+        return stage_ == 2 ? v : 0;
+    }
+
+    // `ld`/`ldd`: `rd, ptr`; `st`/`std`: `ptr, rr` (real hardware operand order).
+    void encodeLoadStore(const std::vector<Operand> &ops, const std::string &mnemonic, bool store, bool displacement) {
+        if (ops.size() != 2) usage(mnemonic);
+        const Operand &regOp = store ? ops[1] : ops[0];
+        const Operand &a = store ? ops[0] : ops[1];
+        if (regOp.kind != Operand::Reg) usage(mnemonic);
+        uint16_t base = pointerBase(mnemonic, a, store, displacement);
+        checkPointerOverlap(mnemonic, a, regOp.reg);
+        emitWord(dWord(base, regOp.reg));
+    }
+
+    // `lpm` (R0 <- (Z)), `lpm rd, (r30)` and `lpm rd, ai (r30)`.
+    void encodeLpm(const std::vector<Operand> &ops) {
+        if (ops.empty()) {
+            emitWord(0x95C8);
+            return;
+        }
+        if (ops.size() != 2 || ops[0].kind != Operand::Reg) usage("lpm");
+        const Operand &a = ops[1];
+        if ((a.kind != Operand::RegDeferred && a.kind != Operand::AutoInc) || a.reg != 30) {
+            fail("'lpm' reads program memory only through Z (r30): '(r30)' or 'ai (r30)'");
+        }
+        checkPointerOverlap("lpm", a, ops[0].reg);
+        emitWord(dWord(a.kind == Operand::AutoInc ? 0x9005 : 0x9004, ops[0].reg));
     }
 
     void encodeIn(const std::vector<Operand> &ops) {
-        if (ops.size() != 2) fail("'in' takes a register and an 'imm' operand");
-        int d = regField(ops[0], "in");
-        uint32_t a = immField(ops[1], "in");
-        if (stage_ == 2 && a > 63) fail("'in': I/O address must be 0-63");
+        if (ops.size() != 2) usage("in");
+        int d = regOf(ops[0], "in", "rd, A");
+        uint32_t a = static_cast<uint32_t>(immOf(ops[1], "in", "rd, A", 0, 63, "I/O address"));
         emitWord(static_cast<uint16_t>(0xB000 | (((a >> 4) & 0x3) << 9) | (((d >> 4) & 1) << 8) | ((d & 0xF) << 4) |
                                          (a & 0xF)));
     }
     void encodeOut(const std::vector<Operand> &ops) {
-        if (ops.size() != 2) fail("'out' takes an 'imm' operand and a register");
-        uint32_t a = immField(ops[0], "out");
-        int r = regField(ops[1], "out");
-        if (stage_ == 2 && a > 63) fail("'out': I/O address must be 0-63");
+        if (ops.size() != 2) usage("out");
+        uint32_t a = static_cast<uint32_t>(immOf(ops[0], "out", "A, rr", 0, 63, "I/O address"));
+        int r = regOf(ops[1], "out", "A, rr");
         emitWord(static_cast<uint16_t>(0xB800 | (((a >> 4) & 0x3) << 9) | (((r >> 4) & 1) << 8) | ((r & 0xF) << 4) |
                                          (a & 0xF)));
     }
 
+    // `sbi`/`cbi`/`sbic`/`sbis`: `1001 10oo AAAA Abbb`, A 0-31 (the low I/O registers).
+    void encodeIoBit(uint16_t base, const std::vector<Operand> &ops, const std::string &mnemonic) {
+        if (ops.size() != 2) usage(mnemonic, "A, b");
+        uint32_t a = static_cast<uint32_t>(immOf(ops[0], mnemonic, "A, b", 0, 31, "I/O address"));
+        uint32_t b = static_cast<uint32_t>(immOf(ops[1], mnemonic, "A, b", 0, 7, "bit number"));
+        emitWord(static_cast<uint16_t>(base | (a << 3) | b));
+    }
+
+    // `bst`/`bld`/`sbrc`/`sbrs`: `1111 1ood dddd 0bbb`.
+    void encodeRegBit(uint16_t base, const std::vector<Operand> &ops, const std::string &mnemonic) {
+        if (ops.size() != 2) usage(mnemonic, "rd, b");
+        int d = regOf(ops[0], mnemonic, "rd, b");
+        uint32_t b = static_cast<uint32_t>(immOf(ops[1], mnemonic, "rd, b", 0, 7, "bit number"));
+        emitWord(static_cast<uint16_t>(dWord(base, d) | b));
+    }
+
     void encodeMovw(const std::vector<Operand> &ops) {
-        if (ops.size() != 2) fail("'movw' takes two register operands");
-        int d = regField(ops[0], "movw"), r = regField(ops[1], "movw");
-        if (d % 2 != 0 || r % 2 != 0) fail("'movw': both registers must be even-numbered");
+        if (ops.size() != 2) usage("movw", "rd, rr");
+        int d = regOf(ops[0], "movw", "rd, rr"), r = regOf(ops[1], "movw", "rd, rr");
+        if (d % 2 != 0 || r % 2 != 0) fail("'movw': registers must be even-numbered (the low half of a pair)");
         emitWord(static_cast<uint16_t>(0x0100 | ((d >> 1) << 4) | (r >> 1)));
     }
 
-    // `rjmp`/`rcall`: a 12-bit signed word displacement, PC-relative to the word *after* this one
-    // (`PC <- PC + k + 1`) - always same-file (a real target can't reach past a 12-bit field
-    // reliably anyway; AVRCodegen.cpp only ever uses these within one function).
-    void encodeRelWord12(uint16_t base, const std::vector<Operand> &ops, const std::string &mnemonic) {
-        if (ops.size() != 1 || ops[0].kind != Operand::Label) fail("'" + mnemonic + "' takes one label operand");
+    // A PC-relative word displacement to `expr`, relative to the word after this one
+    // (`PC <- PC + k + 1`); always same-file.
+    int64_t relativeWords(const std::vector<Syllable> &expr, const std::string &mnemonic, int64_t lo, int64_t hi) {
         std::string externalName;
-        uint32_t targetAddr = evalExpr(ops[0].expr, &externalName);
-        if (stage_ == 2 && !externalName.empty()) {
-            fail("'" + mnemonic + "': target '" + externalName + "' isn't defined in this file");
+        uint32_t targetAddr = evalExpr(expr, &externalName);
+        if (stage_ != 2) return 0;
+        if (!externalName.empty()) fail("'" + mnemonic + "': target '" + externalName + "' isn't defined in this file");
+        int64_t bytes = static_cast<int64_t>(targetAddr) - static_cast<int64_t>(orgBase_ + offset_ + 2);
+        if (bytes % 2 != 0) fail("'" + mnemonic + "': target must be word-aligned (an even byte address)");
+        int64_t k = bytes / 2;
+        if (k < lo || k > hi) {
+            fail("'" + mnemonic + "': target out of range (" + std::to_string(lo) + ".." + std::to_string(hi) +
+                 " words)");
         }
-        int64_t k = (static_cast<int64_t>(targetAddr) - static_cast<int64_t>(orgBase_ + offset_ + 2)) / 2;
-        if (stage_ == 2 && (k < -2048 || k > 2047)) fail("'" + mnemonic + "': target out of 12-bit word range");
+        return k;
+    }
+
+    // `rjmp`/`rcall`: `110o kkkk kkkk kkkk`, a 12-bit signed word displacement.
+    void encodeRelWord12(uint16_t base, const std::vector<Operand> &ops, const std::string &mnemonic) {
+        if (ops.size() != 1 || ops[0].kind != Operand::Label) usage(mnemonic, "k");
+        int64_t k = relativeWords(ops[0].expr, mnemonic, -2048, 2047);
         emitWord(static_cast<uint16_t>(base | (static_cast<uint32_t>(k) & 0xFFF)));
     }
 
-    // The six short conditional branches AVRCodegen.cpp's `safeBranch()` composes into an
-    // always-in-range idiom: `1111 cc kkkkkkk sss` (c=00/clear base 0x0400 unset selects "branch
-    // if set", 0x0400 set selects "branch if clear"; s is the tested SREG bit).
-    void encodeBranch(bool branchIfClear, int s, const std::vector<Operand> &ops, const std::string &mnemonic) {
-        if (ops.size() != 1 || ops[0].kind != Operand::Label) fail("'" + mnemonic + "' takes one label operand");
-        std::string externalName;
-        uint32_t targetAddr = evalExpr(ops[0].expr, &externalName);
-        if (stage_ == 2 && !externalName.empty()) {
-            fail("'" + mnemonic + "': target '" + externalName + "' isn't defined in this file");
-        }
-        int64_t k = (static_cast<int64_t>(targetAddr) - static_cast<int64_t>(orgBase_ + offset_ + 2)) / 2;
-        if (stage_ == 2 && (k < -64 || k > 63)) fail("'" + mnemonic + "': target out of 7-bit word range");
-        uint16_t word =
-            static_cast<uint16_t>(0xF000 | (branchIfClear ? 0x0400 : 0) | ((static_cast<uint32_t>(k) & 0x7F) << 3) |
-                                    (s & 0x7));
-        emitWord(word);
+    // `brbs`/`brbc` and their aliases: `1111 0okk kkkk ksss` (o=0 branches if SREG bit s is set,
+    // o=1 if it's clear), a 7-bit signed word displacement.
+    void encodeBranch(bool branchIfClear, int s, const Operand &target, const std::string &mnemonic) {
+        int64_t k = relativeWords(target.expr, mnemonic, -64, 63);
+        emitWord(static_cast<uint16_t>(0xF000 | (branchIfClear ? 0x0400 : 0) | ((static_cast<uint32_t>(k) & 0x7F) << 3) |
+                                         (s & 0x7)));
+    }
+
+    [[noreturn]] static void outOfProfile(const std::string &what, const std::string &why) {
+        fail(what + " isn't available on the ATmega328P (avr5 core): " + why);
+    }
+
+    void noOperands(const std::vector<Operand> &ops, const std::string &mnemonic) {
+        if (!ops.empty()) fail("'" + mnemonic + "' takes no operands");
     }
 
     void encodeInstr(const std::string &mnemonic, const std::vector<Operand> &ops) {
         static const std::unordered_map<std::string, uint16_t> rr = {
             {"add", 0x0C00}, {"adc", 0x1C00}, {"sub", 0x1800}, {"sbc", 0x0800}, {"and", 0x2000},
             {"or", 0x2800},  {"eor", 0x2400}, {"mov", 0x2C00}, {"cp", 0x1400},  {"cpc", 0x0400},
-            {"mul", 0x9C00},
+            {"cpse", 0x1000}, {"mul", 0x9C00},
         };
         if (auto it = rr.find(mnemonic); it != rr.end()) {
             encodeRR(it->second, ops, mnemonic);
             return;
         }
+        static const std::unordered_map<std::string, uint16_t> rrSame = {
+            {"lsl", 0x0C00}, {"rol", 0x1C00}, {"tst", 0x2000}, {"clr", 0x2400},
+        };
+        if (auto it = rrSame.find(mnemonic); it != rrSame.end()) {
+            encodeRRSame(it->second, ops, mnemonic);
+            return;
+        }
         static const std::unordered_map<std::string, uint16_t> d1 = {
-            {"com", 0x9400 | 0x0}, {"neg", 0x9400 | 0x1}, {"inc", 0x9400 | 0x3}, {"asr", 0x9400 | 0x5},
-            {"lsr", 0x9400 | 0x6}, {"ror", 0x9400 | 0x7}, {"dec", 0x9400 | 0xA}, {"push", 0x9200 | 0xF},
-            {"pop", 0x9000 | 0xF},
+            {"com", 0x9400}, {"neg", 0x9401}, {"swap", 0x9402}, {"inc", 0x9403}, {"asr", 0x9405},
+            {"lsr", 0x9406}, {"ror", 0x9407}, {"dec", 0x940A},  {"push", 0x920F}, {"pop", 0x900F},
         };
         if (auto it = d1.find(mnemonic); it != d1.end()) {
             encodeD(it->second, ops, mnemonic);
             return;
         }
-        if (mnemonic == "ldi") { encodeKD(0xE000, ops, mnemonic); return; }
-        if (mnemonic == "cpi") { encodeKD(0x3000, ops, mnemonic); return; }
-        if (mnemonic == "subi") { encodeKD(0x5000, ops, mnemonic); return; }
-        if (mnemonic == "sbci") { encodeKD(0x4000, ops, mnemonic); return; }
+        static const std::unordered_map<std::string, uint16_t> kd = {
+            {"ldi", 0xE000}, {"cpi", 0x3000}, {"subi", 0x5000}, {"sbci", 0x4000},
+            {"andi", 0x7000}, {"ori", 0x6000}, {"sbr", 0x6000},
+        };
+        if (auto it = kd.find(mnemonic); it != kd.end()) {
+            encodeKD(it->second, ops, mnemonic);
+            return;
+        }
+        if (mnemonic == "cbr") { encodeKD(0x7000, ops, mnemonic, /*complement=*/true); return; }
+        if (mnemonic == "ser") {
+            if (ops.size() != 1) usage(mnemonic, "rd");
+            int d = regOf(ops[0], mnemonic, "rd");
+            if (d < 16) fail("'ser': register must be r16-r31, not 'r" + std::to_string(d) + "'");
+            emitWord(static_cast<uint16_t>(0xEF0F | ((d - 16) << 4)));
+            return;
+        }
+        if (mnemonic == "muls") { encodeSignedMul(0x0200, 31, ops, mnemonic); return; }
+        static const std::unordered_map<std::string, uint16_t> mul23 = {
+            {"mulsu", 0x0300}, {"fmul", 0x0308}, {"fmuls", 0x0380}, {"fmulsu", 0x0388},
+        };
+        if (auto it = mul23.find(mnemonic); it != mul23.end()) {
+            encodeSignedMul(it->second, 23, ops, mnemonic);
+            return;
+        }
         if (mnemonic == "adiw") { encodeAdiw(0x9600, ops, mnemonic); return; }
         if (mnemonic == "sbiw") { encodeAdiw(0x9700, ops, mnemonic); return; }
+        if (mnemonic == "movw") { encodeMovw(ops); return; }
         if (mnemonic == "in") { encodeIn(ops); return; }
         if (mnemonic == "out") { encodeOut(ops); return; }
-        if (mnemonic == "movw") { encodeMovw(ops); return; }
-        if (mnemonic == "ld" || mnemonic == "ldd") { encodeLd(ops); return; }
-        if (mnemonic == "st" || mnemonic == "std") { encodeSt(ops); return; }
+        static const std::unordered_map<std::string, uint16_t> ioBit = {
+            {"cbi", 0x9800}, {"sbic", 0x9900}, {"sbi", 0x9A00}, {"sbis", 0x9B00},
+        };
+        if (auto it = ioBit.find(mnemonic); it != ioBit.end()) {
+            encodeIoBit(it->second, ops, mnemonic);
+            return;
+        }
+        static const std::unordered_map<std::string, uint16_t> regBit = {
+            {"bld", 0xF800}, {"bst", 0xFA00}, {"sbrc", 0xFC00}, {"sbrs", 0xFE00},
+        };
+        if (auto it = regBit.find(mnemonic); it != regBit.end()) {
+            encodeRegBit(it->second, ops, mnemonic);
+            return;
+        }
+        if (mnemonic == "bset" || mnemonic == "bclr") {
+            if (ops.size() != 1) usage(mnemonic);
+            uint32_t s = static_cast<uint32_t>(immOf(ops[0], mnemonic, "s", 0, 7, "SREG bit"));
+            emitWord(static_cast<uint16_t>((mnemonic == "bset" ? 0x9408 : 0x9488) | (s << 4)));
+            return;
+        }
+        // SREG flag aliases of bset/bclr, by bit: C Z N V S H T I.
+        static const std::unordered_map<std::string, std::pair<bool, int>> flags = {
+            {"sec", {true, 0}}, {"clc", {false, 0}}, {"sez", {true, 1}}, {"clz", {false, 1}},
+            {"sen", {true, 2}}, {"cln", {false, 2}}, {"sev", {true, 3}}, {"clv", {false, 3}},
+            {"ses", {true, 4}}, {"cls", {false, 4}}, {"seh", {true, 5}}, {"clh", {false, 5}},
+            {"set", {true, 6}}, {"clt", {false, 6}}, {"sei", {true, 7}}, {"cli", {false, 7}},
+        };
+        if (auto it = flags.find(mnemonic); it != flags.end()) {
+            noOperands(ops, mnemonic);
+            emitWord(static_cast<uint16_t>((it->second.first ? 0x9408 : 0x9488) | (it->second.second << 4)));
+            return;
+        }
+        if (mnemonic == "ld") { encodeLoadStore(ops, mnemonic, false, false); return; }
+        if (mnemonic == "ldd") { encodeLoadStore(ops, mnemonic, false, true); return; }
+        if (mnemonic == "st") { encodeLoadStore(ops, mnemonic, true, false); return; }
+        if (mnemonic == "std") { encodeLoadStore(ops, mnemonic, true, true); return; }
         if (mnemonic == "lds") {
-            if (ops.size() != 2 || ops[0].kind != Operand::Reg || ops[1].kind != Operand::Label) {
-                fail("'lds' takes a register and a data-space label");
-            }
+            if (ops.size() != 2 || ops[0].kind != Operand::Reg || ops[1].kind != Operand::Label) usage(mnemonic);
             emitWord(dWord(0x9000, ops[0].reg));
-            emitDataAddress(ops[1].expr);
+            emitDataAddress(ops[1].expr, mnemonic);
             return;
         }
         if (mnemonic == "sts") {
-            if (ops.size() != 2 || ops[0].kind != Operand::Label || ops[1].kind != Operand::Reg) {
-                fail("'sts' takes a data-space label and a register");
-            }
+            if (ops.size() != 2 || ops[0].kind != Operand::Label || ops[1].kind != Operand::Reg) usage(mnemonic);
             emitWord(dWord(0x9200, ops[1].reg));
-            emitDataAddress(ops[0].expr);
+            emitDataAddress(ops[0].expr, mnemonic);
             return;
         }
-        if (mnemonic == "call") {
-            if (ops.size() != 1 || ops[0].kind != Operand::Label) fail("'call' takes one label operand");
-            emitWord(0x940E);
-            emitCallTarget(ops[0].expr);
+        if (mnemonic == "lpm") { encodeLpm(ops); return; }
+        if (mnemonic == "spm") {
+            if (ops.size() == 1 && ops[0].kind == Operand::AutoInc && ops[0].reg == 30) {
+                outOfProfile("'spm ai (r30)'", "post-incrementing SPM is XMEGA-only");
+            }
+            noOperands(ops, mnemonic);
+            emitWord(0x95E8);
             return;
         }
-        if (mnemonic == "jmp") {
-            if (ops.size() != 1 || ops[0].kind != Operand::Label) fail("'jmp' takes one label operand");
-            emitWord(0x940C);
-            emitCallTarget(ops[0].expr);
-            return;
-        }
+        if (mnemonic == "call") { encodeLongJump(0x940E, ops, mnemonic); return; }
+        if (mnemonic == "jmp") { encodeLongJump(0x940C, ops, mnemonic); return; }
         if (mnemonic == "rjmp") { encodeRelWord12(0xC000, ops, mnemonic); return; }
         if (mnemonic == "rcall") { encodeRelWord12(0xD000, ops, mnemonic); return; }
-        if (mnemonic == "ret") {
-            if (!ops.empty()) fail("'ret' takes no operand");
-            emitWord(0x9508);
+        if (mnemonic == "brbs" || mnemonic == "brbc") {
+            if (ops.size() != 2 || ops[1].kind != Operand::Label) usage(mnemonic);
+            int s = static_cast<int>(immOf(ops[0], mnemonic, "s, k", 0, 7, "SREG bit"));
+            encodeBranch(mnemonic == "brbc", s, ops[1], mnemonic);
             return;
         }
-        if (mnemonic == "icall") {
-            if (!ops.empty()) fail("'icall' takes no operand");
-            emitWord(0x9509);
+        // Conditional-branch aliases of brbs/brbc: (branch if clear, SREG bit).
+        static const std::unordered_map<std::string, std::pair<bool, int>> branches = {
+            {"brcs", {false, 0}}, {"brlo", {false, 0}}, {"brcc", {true, 0}}, {"brsh", {true, 0}},
+            {"breq", {false, 1}}, {"brne", {true, 1}},  {"brmi", {false, 2}}, {"brpl", {true, 2}},
+            {"brvs", {false, 3}}, {"brvc", {true, 3}},  {"brlt", {false, 4}}, {"brge", {true, 4}},
+            {"brhs", {false, 5}}, {"brhc", {true, 5}},  {"brts", {false, 6}}, {"brtc", {true, 6}},
+            {"brie", {false, 7}}, {"brid", {true, 7}},
+        };
+        if (auto it = branches.find(mnemonic); it != branches.end()) {
+            if (ops.size() != 1 || ops[0].kind != Operand::Label) usage(mnemonic, "k");
+            encodeBranch(it->second.first, it->second.second, ops[0], mnemonic);
             return;
         }
-        if (mnemonic == "ijmp") {
-            if (!ops.empty()) fail("'ijmp' takes no operand");
-            emitWord(0x9409);
-            return;
-        }
-        if (mnemonic == "nop") {
-            if (!ops.empty()) fail("'nop' takes no operand");
-            emitWord(0x0000);
+        static const std::unordered_map<std::string, uint16_t> implied = {
+            {"nop", 0x0000}, {"ret", 0x9508}, {"reti", 0x9518}, {"icall", 0x9509}, {"ijmp", 0x9409},
+            {"sleep", 0x9588}, {"break", 0x9598}, {"wdr", 0x95A8},
+        };
+        if (auto it = implied.find(mnemonic); it != implied.end()) {
+            noOperands(ops, mnemonic);
+            emitWord(it->second);
             return;
         }
         if (mnemonic == "ldiw") { encodeLdiw(ops, /*codeSpace=*/false, mnemonic); return; }
         if (mnemonic == "ldiwc") { encodeLdiw(ops, /*codeSpace=*/true, mnemonic); return; }
-        static const std::unordered_map<std::string, std::pair<bool, int>> branches = {
-            {"breq", {false, 1}}, {"brne", {true, 1}}, {"brge", {true, 4}},
-            {"brlt", {false, 4}}, {"brlo", {false, 0}}, {"brsh", {true, 0}},
-        };
-        if (auto it = branches.find(mnemonic); it != branches.end()) {
-            encodeBranch(it->second.first, it->second.second, ops, mnemonic);
-            return;
+        if (mnemonic == "elpm") outOfProfile("'elpm'", "it needs RAMPZ, which only parts with more than 64 KB flash have");
+        if (mnemonic == "eijmp" || mnemonic == "eicall") {
+            outOfProfile("'" + mnemonic + "'", "it needs EIND, which only parts with more than 128 KB flash have");
         }
-        fail("unsupported instruction '" + mnemonic + "'");
+        if (mnemonic == "xch" || mnemonic == "las" || mnemonic == "lac" || mnemonic == "lat") {
+            outOfProfile("'" + mnemonic + "'", "the read-modify-write SRAM instructions are XMEGA-only");
+        }
+        if (mnemonic == "des") outOfProfile("'des'", "the DES round instruction is XMEGA-only");
+        fail("unknown instruction '" + mnemonic + "'");
     }
 
     std::vector<uint8_t> bytes_;

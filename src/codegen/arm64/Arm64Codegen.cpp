@@ -43,7 +43,7 @@ void Arm64Codegen::loadImm32(const std::string &reg, uint32_t uv) {
         emit("movz", cat(w, ",", static_cast<int32_t>(uv)));
     } else {
         emit("movz", cat(w, ",", static_cast<int32_t>(uv & 0xFFFFu)));
-        emit("movk", cat(w, ",", static_cast<int32_t>((uv >> 16) & 0xFFFFu)));
+        emit("movk", cat(w, ",", static_cast<int32_t>((uv >> 16) & 0xFFFFu), ",lsl 16"));
     }
 }
 
@@ -54,10 +54,10 @@ void Arm64Codegen::loadImm64(const std::string &dstReg, uint64_t uv) {
     uint16_t c3 = static_cast<uint16_t>((uv >> 48) & 0xFFFFu);
     bool any = (uv & 0xFFFFu) != 0;
     if (c1 != 0 || (any && (c2 != 0 || c3 != 0))) {
-        emit("movk", cat(dstReg, ",", static_cast<int32_t>(c1)));
+        emit("movk", cat(dstReg, ",", static_cast<int32_t>(c1), ",lsl 16"));
     }
-    if (c2 != 0) emit("movk2", cat(dstReg, ",", static_cast<int32_t>(c2)));
-    if (c3 != 0) emit("movk3", cat(dstReg, ",", static_cast<int32_t>(c3)));
+    if (c2 != 0) emit("movk", cat(dstReg, ",", static_cast<int32_t>(c2), ",lsl 32"));
+    if (c3 != 0) emit("movk", cat(dstReg, ",", static_cast<int32_t>(c3), ",lsl 48"));
 }
 
 void Arm64Codegen::narrowW0To(Type to) {
@@ -243,7 +243,7 @@ void Arm64Codegen::loadAddress(const std::string &reg, const std::string &lbl) {
         return;
     }
     emit("movz", cat(reg, ",", lbl));
-    emit("movk", cat(reg, ",", lbl));
+    emit("movk", cat(reg, ",", lbl, ",lsl 16"));
 }
 
 std::string Arm64Codegen::generate(const ir::Program &prog, bool objectMode) {
@@ -260,7 +260,7 @@ std::string Arm64Codegen::generate(const ir::Program &prog, bool objectMode) {
     if (!objectMode) {
         emitLabel("_start");
         emit("movz", cat("x9,", static_cast<int32_t>(kInitialSP & 0xFFFFu)));
-        emit("movk", cat("x9,", static_cast<int32_t>((kInitialSP >> 16) & 0xFFFFu)));
+        emit("movk", cat("x9,", static_cast<int32_t>((kInitialSP >> 16) & 0xFFFFu), ",lsl 16"));
         emit("add", "sp,x9,0");
         emit("bl", label(mainFn));
         // The result sits in w0 the moment execution reaches `halt`.
@@ -308,7 +308,7 @@ std::string Arm64Codegen::generate(const ir::Program &prog, bool objectMode) {
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
             dataOffset += static_cast<size_t>(widthOfType(slot->type)) * static_cast<size_t>(slot->arraySize);
-        } else if (slot->type.base == BaseType::Struct) {
+        } else if (isStructValue(slot->type)) {
             // No struct initializer exists in this subset, so this is
             // always zero-filled; reuses declareArray's own element-list
             // emission (one zero "db" per byte) rather than a new
@@ -396,11 +396,8 @@ void Arm64Codegen::genFunction(const ir::FunctionBody &fn) {
     }
     { emit("sub", "sp,sp,16"); emit("stind", "sp,w30"); }
     { emit("sub", "sp,sp,16"); emit("stind", "sp,w29"); }
-    // `add x29,sp,0`, not `mov x29,sp`: this dialect's `mov` alias is
-    // `orr rd,<zr>,rn`, and a real ORR's register fields mean the zero
-    // register for operand 31, never `sp` - `sp` is only addressable
-    // through an instruction whose encoding gives register 31 that
-    // meaning, e.g. `add`/`sub` immediate.
+    // The encoding `mov x29,sp` stands for: ORR's register 31 is the zero
+    // register, so a copy from sp is an `add` immediate.
     emit("add", "x29,sp,0");
     // IRBuilder's `frameSize` is only rounded up to the native `int`'s
     // width, fine for a Local's frameOffset, but `sp` itself must stay
@@ -498,8 +495,11 @@ void Arm64Codegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
-            emitRaw(s.asmText);
-            if (!s.asmText.empty() && s.asmText.back() != '\n') emitRaw("");
+            // `__asmline` lets Arm64Assembler.cpp report an error inside the block against its
+            // C source line (the block's first text line is on s.line).
+            emit("__asmline", s.line);
+            emitVerbatim(s.asmText);
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {
@@ -593,7 +593,7 @@ void Arm64Codegen::genExpr(const ir::Expr &e) {
             bool wide = isWide(e.rhs->type);
             if (e.op == "-") {
                 genExpr(*e.rhs);
-                emit("sub", cat(reg(0, wide), ",xzr,", reg(0, wide)));
+                emit("neg", cat(reg(0, wide), ",", reg(0, wide)));
             } else if (e.op == "!") {
                 genLogicalNot(*e.rhs);
             } else if (e.op == "*") {
@@ -899,7 +899,7 @@ void Arm64Codegen::genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool want
     }
 }
 
-// `cmp` (`subs` with a discarded result) plus a dedicated `cset<cc>`
+// `cmp` (`subs` with a discarded result) plus `cset w0,<cc>`
 // per comparison operator - each directly produces the boolean this
 // language needs (1 or 0), no branch needed. `isUnsigned` picks the
 // HS/LO/HI/LS family instead of LT/GE/LE/GT for the ordered operators.
@@ -911,18 +911,15 @@ void Arm64Codegen::genCompare(const std::string &op, const ir::Expr &lhs, const 
     genExpr(rhs);
     { emit("ldind", cat("sp,", reg(1, wide))); emit("add", "sp,sp,16"); }  // r1 = lhs, r0 = rhs
     emit("cmp", cat(reg(1, wide), ",", reg(0, wide)));  // flags = lhs - rhs
-    if (op == "<") {
-        emit((isUnsigned ? "csetlo" : "csetlt"), "w0");
-    } else if (op == ">") {
-        emit((isUnsigned ? "csethi" : "csetgt"), "w0");
-    } else if (op == "<=") {
-        emit((isUnsigned ? "csetls" : "csetle"), "w0");
-    } else if (op == ">=") {
-        emit((isUnsigned ? "cseths" : "csetge"), "w0");
-    } else if (op == "==") {
-        emit("cseteq", "w0");
-    } else if (op == "!=") {
-        emit("csetne", "w0");
+    const char *cc = op == "<"    ? (isUnsigned ? "lo" : "lt")
+                     : op == ">"  ? (isUnsigned ? "hi" : "gt")
+                     : op == "<=" ? (isUnsigned ? "ls" : "le")
+                     : op == ">=" ? (isUnsigned ? "hs" : "ge")
+                     : op == "==" ? "eq"
+                     : op == "!=" ? "ne"
+                                  : nullptr;
+    if (cc != nullptr) {
+        emit("cset", cat("w0,", cc));
     } else {
         err(lhs.line, "internal: unhandled comparison operator '" + op + "'");
     }
@@ -952,11 +949,11 @@ void Arm64Codegen::genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs) {
     emitLabel(Ldone);
 }
 
-// `cmp w0,wzr` + `cseteq` is exactly "w0 = (w0 == 0)" - no branch needed.
+// `cmp w0,wzr` + `cset w0,eq` is exactly "w0 = (w0 == 0)" - no branch needed.
 void Arm64Codegen::genLogicalNot(const ir::Expr &rhs) {
     bool wide = isWide(rhs.type);
     genExpr(rhs);
-    { emit("cmp", cat(reg(0, wide), ",", (wide ? "xzr" : "wzr"))); emit("cseteq", "w0"); }
+    { emit("cmp", cat(reg(0, wide), ",", (wide ? "xzr" : "wzr"))); emit("cset", "w0,eq"); }
 }
 
 std::optional<std::string> Arm64Codegen::assembleInProcess(const std::string &asmText,

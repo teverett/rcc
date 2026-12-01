@@ -47,7 +47,11 @@ void MipsCodegen::declareArray(const std::string &lbl, const std::vector<ir::Arr
             continue;
         }
         if (!first) line << ", ";
-        line << arrayElemText(e);
+        if (!e.isSymbol && w < 4) {
+            line << (static_cast<uint32_t>(e.value) & (w == 1 ? 0xFFu : 0xFFFFu));
+        } else {
+            line << arrayElemText(e);
+        }
         first = false;
     }
     trailer_.push_back(line.str());
@@ -70,14 +74,18 @@ void MipsCodegen::loadImm32(const std::string &reg, int32_t v) {
 
 // A Param lives at fp+frameOffset (caller's pushed argument space); a
 // Local's address is its lowest one (see ir::localLowOffset()), its later
-// bytes above it. No bracketed memory operand exists
-// in this dialect, so the address is computed with a single ADDIU.
+// bytes above it. A char/short Param arrives as a whole pushed word, and
+// on this big-endian target its value is in that word's last bytes.
 void MipsCodegen::loadSlotAddr(const std::string &reg, const ir::Slot *slot) {
     if (slot->kind == ir::SlotKind::Global) {
         loadAddress(reg, label(slot));
         return;
     }
-    int offset = slot->kind == ir::SlotKind::Param ? slot->frameOffset : -ir::localLowOffset(*slot, typeWidths());
+    int offset = -ir::localLowOffset(*slot, typeWidths());
+    if (slot->kind == ir::SlotKind::Param) {
+        int w = widthOfType(slot->type);
+        offset = slot->frameOffset + (slot->arraySize == 0 && w < 4 ? 4 - w : 0);
+    }
     emit("addiu", cat(reg, ",fp,", offset));
 }
 
@@ -136,7 +144,7 @@ std::string MipsCodegen::generate(const ir::Program &prog, bool objectMode) {
         globalByteOffset += totalBytes;
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (slot->type.base == BaseType::Struct) {
+        } else if (isStructValue(slot->type)) {
             // No struct initializer exists in this subset, so this is
             // always zero-filled; reuses declareArray's own element-list
             // emission (one zero "db" per byte) rather than a new
@@ -152,12 +160,17 @@ std::string MipsCodegen::generate(const ir::Program &prog, bool objectMode) {
                                     std::to_string(static_cast<uint32_t>(uv >> 32)) + "  ; " + slot->sourceName);
             } else {
                 const char *directive = w == 1 ? "db" : w == 2 ? "dh" : "dw";
-                trailer_.push_back(lbl + ": " + directive + " " +
-                                    std::to_string(static_cast<int32_t>(static_cast<uint32_t>(v))) + "  ; " +
-                                    slot->sourceName);
+                uint32_t bits = static_cast<uint32_t>(v) & (w == 1 ? 0xFFu : w == 2 ? 0xFFFFu : 0xFFFFFFFFu);
+                trailer_.push_back(lbl + ": " + directive + " " + std::to_string(bits) + "  ; " + slot->sourceName);
             }
         }
         trailerRanges.push_back({slot->sourceFile, gTrailerStart, trailer_.size()});
+    }
+    // The linker places objects back to back, so each one ends word-aligned to keep the next
+    // object's instructions on a 4-byte boundary.
+    while (globalByteOffset % 4 != 0) {
+        trailer_.push_back("db 0  ; alignment padding");
+        globalByteOffset += 1;
     }
 
     std::string codeStr = code_.str();
@@ -280,8 +293,11 @@ void MipsCodegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
-            emitRaw(s.asmText);
-            if (!s.asmText.empty() && s.asmText.back() != '\n') emitRaw("");
+            // `__asmline` lets MipsAssembler.cpp report an error inside the block against its
+            // C source line (the block's first text line is on s.line).
+            emit("__asmline", s.line);
+            emitVerbatim(s.asmText);
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {
@@ -405,15 +421,14 @@ void MipsCodegen::genExpr(const ir::Expr &e) {
         }
         case ir::ExprKind::Call: {
             // cdecl-style: push args right-to-left onto $sp (arg 0
-            // lands at fp+8+4*i once the callee's prologue runs), caller
-            // cleans up after the call returns. A wide argument pushes
-            // high word first so its low word ends up at the lower
-            // address.
+            // lands at fp+8 once the callee's prologue runs), caller
+            // cleans up after the call returns. A wide argument's low
+            // word goes at the lower address, matching loadOperand().
             int totalBytes = 0;
             for (size_t i = e.args.size(); i-- > 0;) {
                 genExpr(*e.args[i]);
                 if (isWide(e.args[i]->type)) {
-                    { emit("addiu", "sp,sp,-8"); emit("stind", "sp,t1"); emit("stind", "sp,t0,4"); }
+                    { emit("addiu", "sp,sp,-8"); emit("stind", "sp,t0"); emit("stind", "sp,t1,4"); }
                     totalBytes += 8;
                 } else {
                     { emit("addiu", "sp,sp,-4"); emit("stind", "sp,t0"); }
@@ -632,7 +647,8 @@ void MipsCodegen::genWideMul(const ir::Expr &lhs, const ir::Expr &rhs) {
     { emit("addiu", "sp,sp,-4"); emit("stind", "sp,t0"); }
     { emit("mult", "t4,t5"); emit("mflo", "t0"); }  // lhs_hi*rhs_lo
     { emit("addiu", "sp,sp,-4"); emit("stind", "sp,t0"); }
-    { emit("mult", "t3,t5"); emit("mflo", "t0"); emit("mfhi", "t1"); }  // lhs_lo*rhs_lo (final result_lo/carry)
+    // lhs_lo*rhs_lo must be unsigned: its HI word carries into the result's high half.
+    { emit("multu", "t3,t5"); emit("mflo", "t0"); emit("mfhi", "t1"); }
     { emit("ldind", "sp,t6"); emit("addiu", "sp,sp,4"); }   // crossB_lo (lhs_hi*rhs_lo)
     { emit("ldind", "sp,t5"); emit("addiu", "sp,sp,4"); }   // crossA_lo (lhs_lo*rhs_hi)
     { emit("addu", "t1,t1,t6"); emit("addu", "t1,t1,t5"); }
@@ -655,14 +671,16 @@ void MipsCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool w
     genExpr(rhs);
     { emit("addiu", "sp,sp,-8"); emit("stind", "sp,t1"); emit("stind", "sp,t0,4"); }  // [sp]=rhs_hi,[sp+4]=rhs_lo
     emit("addiu", "sp,sp,-36");
-    // Scratch layout at sp+0: n_lo,n_hi,d_lo,d_hi,r_lo,r_hi,q_lo,q_hi,cnt (9 words, 36 bytes)
-    { emit("ldind", "sp,t0,44"); emit("stind", "sp,t0,0"); }   // n_lo = lhs_lo
-    { emit("ldind", "sp,t0,40"); emit("stind", "sp,t0,4"); }   // n_hi = lhs_hi
-    { emit("ldind", "sp,t0,36"); emit("stind", "sp,t0,8"); }   // d_lo = rhs_lo
-    { emit("ldind", "sp,t0,32"); emit("stind", "sp,t0,12"); }  // d_hi = rhs_hi
+    // Scratch layout at sp+0: n_lo,n_hi,d_lo,d_hi,r_lo,r_hi,q_lo,q_hi,cnt (9 words, 36 bytes).
+    // The operands were stashed lhs-then-rhs, so rhs_hi/rhs_lo sit at +36/+40 and
+    // lhs_hi/lhs_lo at +44/+48; +40/+44 are reused for the signs once copied in.
+    { emit("ldind", "sp,t0,48"); emit("stind", "sp,t0,0"); }   // n_lo = lhs_lo
+    { emit("ldind", "sp,t0,44"); emit("stind", "sp,t0,4"); }   // n_hi = lhs_hi
+    { emit("ldind", "sp,t0,40"); emit("stind", "sp,t0,8"); }   // d_lo = rhs_lo
+    { emit("ldind", "sp,t0,36"); emit("stind", "sp,t0,12"); }  // d_hi = rhs_hi
     { emit("stind", "sp,zero,16"); emit("stind", "sp,zero,20"); }  // r = 0
     { emit("stind", "sp,zero,24"); emit("stind", "sp,zero,28"); }  // q = 0
-    { emit("addiu", "t0,zero,32"); emit("stind", "sp,t0,32"); }    // cnt = 32 (per-word, so 2*32=64 total)
+    { emit("addiu", "t0,zero,64"); emit("stind", "sp,t0,32"); }    // cnt = 64, one pass per dividend bit
 
     if (!isUnsigned) {
         { emit("ldind", "sp,t0,4"); emit("srl", "t0,t0,31"); emit("stind", "sp,t0,40"); }    // [sp+40] = lhsSign

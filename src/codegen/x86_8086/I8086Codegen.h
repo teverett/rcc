@@ -73,7 +73,13 @@ class I8086Codegen : public Backend, protected TextCodegenBase {
     void genAddrOf(const ir::Expr &operand);   // &slot or &slot[idx]
     void genLocalArrayInit(const ir::Slot *slot);
     // old (ax) <op> rhs (bx) -> raw result in ax, not yet truncated. type is never wide here.
-    void genCompoundOp(const std::string &op, Type type);
+    void genCompoundOp(const std::string &op, Type type, bool rhsUnsigned);
+    // Whether a compound assignment's right operand was an unsigned int (or wider) before
+    // IRBuilder converted it to the left operand's type - see docs/known-bugs.md.
+    bool compoundRhsUnsigned(const ir::Expr &e) const {
+        return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && e.rhs->lhs->type.isUnsigned &&
+               widthOfType(e.rhs->lhs->type) >= 2;
+    }
     // Shared tail for an indexed CompoundAssign/CompoundDerefAssign; bx holds the resolved address.
     void genCompoundThroughBx(const ir::Expr &e);
 
@@ -189,6 +195,13 @@ class I8086Codegen : public Backend, protected TextCodegenBase {
     // result or a statement ends, so a narrow value pushed earlier pops back correctly and
     // a loop doesn't grow the stack.
     void wideScope(const std::function<void()> &gen);
+    // Frame cells below the Locals, allocated in nesting order and shared with wideScope():
+    // [bp-acquireCell()] holds a value across a nested expression's evaluation, which may
+    // use every register.
+    int acquireCell();
+    void releaseCell() { wideScopeDepth_--; }
+    // Evaluates two wide operands, leaving lhs's address in si and rhs's value in di.
+    void genWideOperands(const ir::Expr &lhs, const ir::Expr &rhs);
     // genExpr(), then for a wide value reduce it to a nonzero-if-true word in ax. At a
     // statement's top level nothing else is on the stack, so `sp` is just reset to the
     // frame's bottom (resetStackToFrame()) instead of saved and restored.

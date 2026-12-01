@@ -15,9 +15,8 @@
 #include "RccAsmParser.h"
 
 // This file's mnemonic vocabulary covers the following real R32C
-// instruction groups, each with its own invented opcode byte (see
-// M16cAssembler.cpp for why this project encodes its own dialect rather than
-// real R32C silicon object code):
+// instruction groups, each with its own invented opcode byte rather than
+// real R32C silicon object code:
 //   - byte/word/dword move, add, sub, and, or, xor, cmp, not, neg, shl/sha,
 //     rol/ror, adc/sbb (one opcode per mnemonic per operand size:
 //     `mov`/`movb`/`movl`, `add`/`addb`/`addl`, etc.)

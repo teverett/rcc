@@ -20,23 +20,24 @@ constexpr uint32_t kZ80BaseAddress = 0x8000;
 // absolute address.
 constexpr uint16_t kZ80RelocAbs16 = 1;
 
-// Two-pass, in-process assembler for the subset of real Z80 assembly this
-// backend's codegen emits (no macros, no conditional assembly), plus `in`/
-// `out` (`IN A,[n]`/`OUT [n],A`) for port-mapped hardware access from an
-// `asm{}` block, since no codegen needs those but a target like
-// src/rt/coleco/ (whose VDP/controller/sound are entirely port-mapped,
-// unlike memory-mapped TRS-80/Apple II hardware) does. Produces real,
-// standard Z80 opcodes (including the CB- and ED-prefixed groups), valid
-// input for any accurate Z80 (or 8080, for shared opcodes) emulator or
-// disassembler.
+// Two-pass, in-process assembler for the Zilog Z80's full documented instruction set (Zilog
+// UM0080, "Z80 CPU User Manual"), plus the undocumented index-register halves (ixh, ixl, iyh,
+// iyl), SLL, IN F,(C) and OUT (C),0. tests/isa/z80.txt lists every form and its encoding. No
+// macros or conditional assembly; `org`, `db` and `dw` are the only directives.
 //
-// `[expr]` always means "the 16-bit address expr names" (e.g. `ld a, [bc]`
-// loads through the address in bc), distinguishing a memory reference from
-// a register pair's bare value - unlike the 8080 dialect, which rejects
-// bracketed operands outright.
+// Syntax is Zilog's, except that a memory operand is written in brackets: `ld a, [hl]`,
+// `ld [ix+5], b`, `ld hl, [label]`, `in a, [254]`, `out [c], a`, `jp [hl]`, `ex [sp], hl`. A whole
+// operand in parentheses is rejected, since Zilog syntax would read it as memory. `m` is a
+// synonym for `[hl]` in 8-bit register positions. `af'` names the alternate AF (`ex af, af'`).
+// Register names are reserved: they can't be labels or appear in a value expression.
 //
-// An instruction's size is fixed by its mnemonic alone, never by an
-// operand's resolved value.
+// An instruction's size is fixed by its mnemonic and operand shapes alone, never by an operand's
+// resolved value. Immediates, displacements, port numbers, bit numbers, restart addresses and
+// JR/DJNZ distances are range-checked; in object mode a byte-sized field can't hold a relocatable
+// address, and JR/DJNZ must target a label in the same object.
+//
+// `__asmline N` maps the following lines to C source lines N, N+1, ... (`__asmline 0` ends the
+// mapping), so an error inside an `asm { }` block names its C line and quotes the statement.
 //
 // Throws std::runtime_error on any assembly error.
 std::string assembleZ80(const std::string &asmText);

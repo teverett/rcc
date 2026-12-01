@@ -20,51 +20,36 @@ constexpr uint32_t kAlphaBaseAddress = 0x00120000u;
 // Local relocation kinds, not GenericLinker::RelocKinds: an `ldah`/`lda` split address load
 // and a plain `dw` data word don't share one additive-patch shape.
 //
-// `ldah`/`lda` always appear as an adjacent pair (always 4 bytes apart - `ldah` first, `lda`
-// immediately after), materializing a 32-bit address the same way a real Alpha compiler does
-// when it can't assume a GP-relative literal pool: `lda`'s 16-bit displacement sign-extends
-// (a real `lda rd,disp(rb)` encoding - Alpha has no zero-extending 16-bit-immediate
-// instruction), so splitting an address naively at bit 16 is wrong whenever the low half's
-// own bit 15 is set; `ldah`'s half must then absorb a +1 "high adjust", exactly the standard
-// %hi/%lo convention real Alpha (and MIPS/PowerPC/SPARC) toolchains use for a non-GP-relative
-// 32-bit constant. kAlphaRelocHigh carries that adjustment; kAlphaRelocLow is a plain additive
-// 16-bit low half, no adjustment of its own.
+// A symbolic displacement on `ldah` takes the high half of a 32-bit address and on any other
+// memory-format instruction the low half, the %hi/%lo convention: the low half's 16-bit
+// displacement sign-extends, so the high half absorbs a +1 whenever the low half's bit 15 is
+// set. kAlphaRelocHigh carries that adjustment; kAlphaRelocLow is a plain additive 16-bit low
+// half.
 constexpr uint16_t kAlphaRelocHigh = 1;
 constexpr uint16_t kAlphaRelocLow = 2;
 // A plain 32-bit data word (`dw`); ordinary additive patch.
 constexpr uint16_t kAlphaRelocAbs32 = 3;
 
-// In-process two-pass assembler for the narrow Alpha AXP dialect AlphaCodegen.cpp emits, not a
-// general-purpose Alpha assembler. Parses via the shared grammar/rccasm/RccAsm.g4. Every encoding here
-// is a real, standard Alpha AXP instruction word (little-endian, fixed 4 bytes, no branch-delay
-// slot), bit-for-bit - this dialect only narrows which mnemonics/operand shapes exist:
+// In-process two-pass assembler for the DEC Alpha AXP, parsing the shared
+// grammar/rccasm/RccAsm.g4 with standard Alpha operand order and syntax. It encodes the whole
+// architected instruction set of a 21264-class CPU (base ISA plus the BWX, FIX, CIX and MVI
+// extensions); tests/isa/alpha.txt lists every accepted form with its instruction word.
 //
-//   Memory format   (opcode<<26 | Ra<<21 | Rb<<16 | disp16):
-//     lda/ldah rd,rb,disp        - address arithmetic, no memory access (`lda` sign-extends
-//                                  disp into a 64-bit add; `ldah` scales it by 0x10000 first)
-//     ldindbu/ldindhu/ldindl/ldindq base,reg[,disp]  - load, zero-extending (byte/word -
-//                                  Alpha's BWX extension has no signed byte/word load),
-//                                  sign-extending (`l`, 32-bit - real LDL always does),
-//                                  or full 64 bits (`q`); disp defaults to 0
-//     stindb/stindh/stindl/stindq base,reg[,disp]    - store (truncating)
-//   Jump format     (opcode 0x1A, Ra<<21 | Rb<<16 | action<<14 | hint):
-//     jmp/jsr/ret rd,(rb)        - rd is the link register (written with the return address
-//                                  by `jsr`; `zero` for `jmp`/`ret`, which don't need one),
-//                                  rb (in real VAX-style register-deferred syntax, since this
-//                                  grammar has no `0(rb)`) the branch target
-//   Branch format   (opcode<<26 | Ra<<21 | disp21, word-granular, PC-relative to the next
-//                     instruction):
-//     br label                  - unconditional (Ra forced to `zero`; written out as a plain
-//                                  `br`, since this dialect's calls go through `jsr` instead -
-//                                  see AlphaCodegen.h - so no mnemonic ever needs Ra=`ra`)
-//     beq/bne/blt/ble/bgt/bge reg,label  - tests `reg` against zero
-//   Operate format  (opcode<<26 | Ra<<21 | (Rb<<16 | SBZ<<13) or (lit8<<13 | 1<<12) | function<<5 | Rc):
-//     addq/subq/mulq/umulh/cmpeq/cmplt/cmple/cmpult/cmpule/and/bis/xor/sll/srl/sra
-//         rd,ra,rb-or-lit8       - `rb-or-lit8`'s literal form is used whenever that operand
-//                                  is a plain number 0..255 rather than a register name
+//   Memory      ldq ra,disp(rb)  stt fa,disp(rb)  lda ra,sym(rb)  ldq ra,(rb)  ldq ra,disp
+//   Misc        mb  rpcc ra  fetch 0(rb)  wh64 (rb)
+//   Branch      beq ra,label  fbne fa,label  br [ra,]label  bsr [ra,]label
+//   Jump        jsr [ra,](rb)[,hint]  ret [ra,(rb)[,hint]]  jmp  jsr_coroutine
+//   Operate     addq ra,rb,rc  addq ra,lit,rc (lit 0..255)  sextb rb,rc  implver rc
+//   FP operate  addt/sud fa,fb,fc  cvttq/svc fb,fc  itoft ra,fc  ftoit fa,rc  mt_fpcr fa
+//   PALcode     call_pal func  halt  bpt  bugchk  imb  rduniq  wruniq  gentrap  draina
+//   Pseudo      nop unop fnop mov clr not negl negq sextl fmov fneg fabs fclr, and the
+//               aliases or/andnot/xornot
 //
-// `db`/`dh`/`dw` emit 1/2/4-byte little-endian data. Throws std::runtime_error on any assembly
-// error.
+// Registers: v0 t0-t7 s0-s5 fp(s6) a0-a5 t8-t11 ra t12(pv) at gp sp zero or $0-$31; f0-f31
+// or $f0-$f31. Qualifiers follow a '/' (`addt/sud`, `addq/v`). `db`/`dh`/`dw` emit 1/2/4-byte
+// little-endian data. `__asmline N` maps the following lines to C source line N (0 clears
+// it) so an error inside an `asm { }` block names its source line. Throws std::runtime_error
+// on any assembly error.
 std::string assembleAlpha(const std::string &asmText);
 
 // The separate-compilation entry point (`--format=coff`/`elf`/`macho`/`aout`): assembles

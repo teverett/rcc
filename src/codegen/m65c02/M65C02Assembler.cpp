@@ -1,8 +1,10 @@
 #include "M65C02Assembler.h"
 
 #include <algorithm>
-#include <sstream>
+#include <array>
 #include <cstdint>
+#include <cstdlib>
+#include <sstream>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
@@ -19,11 +21,21 @@ namespace rcc {
 
 namespace {
 
-[[noreturn]] void fail(const std::string &msg) { throw std::runtime_error("M65C02Assembler: " + msg); }
+// `msg` without the "M65C02Assembler: " prefix, so an error inside an asm block can be re-thrown
+// with its C source line in front.
+struct AsmError : std::runtime_error {
+    explicit AsmError(const std::string &m) : std::runtime_error("M65C02Assembler: " + m), msg(m) {}
+    std::string msg;
+};
 
-// --- Parsing, via the one shared grammar/rccasm/RccAsm.g4 -----------------------
-// A signed sum of numbers/symbols/parenthesized groups. No register syntax
-// exists in this dialect, so every operand is just one of these.
+[[noreturn]] void fail(const std::string &msg) { throw AsmError(msg); }
+
+std::string toLower(std::string s) {
+    for (char &c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+// --- Parsing, via the shared grammar/rccasm/RccAsm.g4 ----------------------------
 
 enum class SylKind { Number, Symbol, Group };
 struct Syllable {
@@ -32,26 +44,59 @@ struct Syllable {
     std::string text;
     std::vector<Syllable> group;
 };
+using Expr = std::vector<Syllable>;
+
+bool isRegisterName(const std::string &name) {
+    std::string n = toLower(name);
+    return n == "a" || n == "x" || n == "y";
+}
+
+// True when `e` is exactly the unsigned register name `reg`.
+bool isRegister(const Expr &e, const char *reg) {
+    return e.size() == 1 && e[0].sign == 0 && e[0].kind == SylKind::Symbol && toLower(e[0].text) == reg;
+}
 
 struct Line {
     std::vector<std::string> labels;
     enum Kind { None, Equate, Org, Db, DbLo, DbHi, Times, Instr, DebugLine } kind = None;
-    int debugLine = 0;  // DebugLine
-    std::string equateName;                       // Equate
-    std::vector<std::vector<Syllable>> exprList;  // Equate (1)/Org (1)/Db/DbLo/DbHi (N)/Times' inner db (1)
-    std::string mnemonic;                         // Instr
-    std::vector<std::vector<Syllable>> operands;  // Instr
-    std::vector<Syllable> timesCount;              // Times
-    std::string innerMnemonic;                      // Times: the inner mnemonic (always "db")
+    int debugLine = 0;
+    std::string equateName;
+    std::vector<Expr> exprList;  // Equate (1)/Org (1)/Db/DbLo/DbHi (N)/Times' db value (0 or 1)
+    std::string mnemonic;
+    std::vector<Expr> operands;
+    Expr timesCount;
+    int srcLine = 0;   // C source line inside an asm block, else 0
+    std::string text;  // the statement's own text, for error messages
 };
 
-std::string toLower(std::string s) {
-    for (char &c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
+std::string withSourceLine(int srcLine, const std::string &text, const std::string &msg) {
+    if (srcLine <= 0) return text.empty() ? msg : msg + " in '" + text + "'";
+    return "line " + std::to_string(srcLine) + ": asm { ... }: " + msg + (text.empty() ? "" : " in '" + text + "'");
 }
 
-std::vector<Syllable> exprToSyllables(RccAsmParser::ExprContext *ctx) {
-    std::vector<Syllable> result;
+// Maps each physical line of the assembly text to its C source line: `__asmline N` makes the
+// following lines N, N+1, ...; `__asmline 0` ends the mapping.
+std::vector<int> sourceLineMap(const std::string &text) {
+    std::vector<int> map{0};
+    std::istringstream in(text);
+    std::string raw;
+    int mapped = 0;
+    while (std::getline(in, raw)) {
+        size_t b = raw.find_first_not_of(" \t");
+        if (b != std::string::npos && raw.compare(b, 9, "__asmline") == 0) {
+            map.push_back(0);
+            mapped = std::atoi(raw.c_str() + b + 9);
+            continue;
+        }
+        map.push_back(mapped);
+        if (mapped > 0) mapped++;
+    }
+    map.push_back(0);
+    return map;
+}
+
+Expr exprToSyllables(RccAsmParser::ExprContext *ctx) {
+    Expr result;
     for (auto *syl : ctx->syllable()) {
         char sign = 0;
         if (auto *s = syl->sign()) sign = s->PLUS() ? '+' : '-';
@@ -74,43 +119,47 @@ std::vector<Syllable> exprToSyllables(RccAsmParser::ExprContext *ctx) {
 
 class ThrowingErrorListener : public antlr4::BaseErrorListener {
    public:
+    explicit ThrowingErrorListener(const std::vector<int> &srcLines) : srcLines_(srcLines) {}
     void syntaxError(antlr4::Recognizer *, antlr4::Token *, size_t line, size_t col, const std::string &msg,
-                      std::exception_ptr) override {
+                     std::exception_ptr) override {
+        int src = line < srcLines_.size() ? srcLines_[line] : 0;
+        if (src > 0) fail(withSourceLine(src, "", "syntax error: " + msg));
         fail(std::to_string(line) + ":" + std::to_string(col) + ": " + msg);
     }
+
+   private:
+    const std::vector<int> &srcLines_;
 };
 
-std::vector<Syllable> buildOperand(RccAsmParser::OperandContext *ctx) {
-    if (ctx->LBRACKET()) fail("bracketed memory operands aren't part of this target's dialect");
+Expr buildOperand(RccAsmParser::OperandContext *ctx) {
+    if (ctx->LBRACKET()) {
+        fail("bracketed operands aren't part of this target's dialect - indirect addressing is written with "
+             "parentheses, e.g. '(zp), y'");
+    }
     return exprToSyllables(ctx->expr());
 }
 
-Line buildLine(RccAsmParser::LineContext *ctx) {
+Line buildLine(RccAsmParser::LineContext *ctx, antlr4::ANTLRInputStream &input) {
     Line line;
     for (auto *lbl : ctx->label()) line.labels.push_back(lbl->IDENT()->getText());
 
     auto *stmt = ctx->statement();
-    if (stmt == nullptr) {
-        line.kind = Line::None;
-        return line;
-    }
-    // A compile-time symbol=value binding, independent of the location
-    // counter (used for the fixed zero-page pseudo-registers).
+    if (stmt == nullptr) return line;
+    line.text = input.getText(antlr4::misc::Interval(stmt->getStart()->getStartIndex(), stmt->getStop()->getStopIndex()));
+    // A compile-time symbol=value binding, independent of the location counter (the fixed
+    // zero-page pseudo-registers).
     if (auto *assign = dynamic_cast<RccAsmParser::AssignStmtContext *>(stmt)) {
         line.kind = Line::Equate;
         line.equateName = assign->lhs->getText();
         line.exprList.push_back(exprToSyllables(assign->rhs));
         return line;
     }
-    // `'@' addr` placement (M65C02Codegen.cpp's emitPlacement()): pads
-    // forward to a byte offset from the current `org` via
-    // `times (addr-($-$$)) db 0`, matching the 8086 backend's own
-    // placement idiom (see I8086Assembler.cpp).
+    // `times (addr-($-$$)) db 0`: '@' placement padding (M65C02Codegen.cpp's emitPlacement()).
     if (auto *times = dynamic_cast<RccAsmParser::TimesStmtContext *>(stmt)) {
         line.kind = Line::Times;
         line.timesCount = exprToSyllables(times->count);
-        line.innerMnemonic = toLower(times->mnemonic->getText());
-        if (line.innerMnemonic != "db") fail("'times' only supports a 'db' body in this dialect");
+        if (toLower(times->mnemonic->getText()) != "db") fail("'times' only supports a 'db' body in this dialect");
+        if (times->operand().size() > 1) fail("'times ... db' takes at most one value");
         for (auto *op : times->operand()) line.exprList.push_back(buildOperand(op));
         return line;
     }
@@ -120,33 +169,25 @@ Line buildLine(RccAsmParser::LineContext *ctx) {
     std::string mnemonic = toLower(instr->mnemonic->getText());
     if (mnemonic == "org") {
         line.kind = Line::Org;
-        if (instr->operand().empty() || instr->operand(0)->LBRACKET()) fail("'org' needs a plain address operand");
-        line.exprList.push_back(exprToSyllables(instr->operand(0)->expr()));
+        if (instr->operand().size() != 1) fail("'org' needs one address operand");
+        line.exprList.push_back(buildOperand(instr->operand(0)));
         return line;
     }
-    if (mnemonic == "db") {
-        line.kind = Line::Db;
+    // db: plain byte values; dblo/dbhi: the low/high byte of a 16-bit expression (e.g. a
+    // label's address).
+    if (mnemonic == "db" || mnemonic == "dblo" || mnemonic == "dbhi") {
+        line.kind = mnemonic == "db" ? Line::Db : mnemonic == "dblo" ? Line::DbLo : Line::DbHi;
+        if (instr->operand().empty()) fail("'" + mnemonic + "' needs at least one value");
         for (auto *op : instr->operand()) line.exprList.push_back(buildOperand(op));
         return line;
     }
-    // dblo/dbhi: the low/high byte of a 16-bit expression (e.g. a label's
-    // address) rather than an already-8-bit value, since there's no 16-bit
-    // data directive that can resolve a symbol's address in one piece.
-    if (mnemonic == "dblo" || mnemonic == "dbhi") {
-        line.kind = mnemonic == "dblo" ? Line::DbLo : Line::DbHi;
-        for (auto *op : instr->operand()) line.exprList.push_back(buildOperand(op));
-        return line;
-    }
-
-    // "__line N" is a debug-map-only pseudo-op - not a real instruction, so
-    // it's intercepted here the same way "org" is. Emits no byte and doesn't
-    // advance `offset_`; Assembler::processLine() just records (current
-    // address, N) into debugLines_ when it sees one.
+    // "__line N" is a debug-map-only pseudo-op: it emits nothing and records (current address, N)
+    // for the debug map.
     if (mnemonic == "__line") {
-        if (instr->operand().empty() || instr->operand(0)->LBRACKET()) {
+        if (instr->operand().size() != 1 || instr->operand(0)->LBRACKET()) {
             fail("__line takes exactly one bare non-negative number");
         }
-        std::vector<Syllable> syls = exprToSyllables(instr->operand(0)->expr());
+        Expr syls = exprToSyllables(instr->operand(0)->expr());
         if (syls.size() != 1 || syls[0].kind != SylKind::Number || syls[0].sign != 0) {
             fail("__line takes exactly one bare non-negative number");
         }
@@ -154,7 +195,6 @@ Line buildLine(RccAsmParser::LineContext *ctx) {
         line.debugLine = std::stoi(syls[0].text);
         return line;
     }
-
     line.kind = Line::Instr;
     line.mnemonic = mnemonic;
     for (auto *op : instr->operand()) line.operands.push_back(buildOperand(op));
@@ -162,9 +202,11 @@ Line buildLine(RccAsmParser::LineContext *ctx) {
 }
 
 std::vector<Line> parseProgram(const std::string &text) {
+    std::vector<int> srcLines = sourceLineMap(text);
+
     antlr4::ANTLRInputStream input(text);
     RccAsmLexer lexer(&input);
-    ThrowingErrorListener errors;
+    ThrowingErrorListener errors(srcLines);
     lexer.removeErrorListeners();
     lexer.addErrorListener(&errors);
 
@@ -176,21 +218,213 @@ std::vector<Line> parseProgram(const std::string &text) {
     RccAsmParser::ProgramContext *prog = parser.program();
 
     std::vector<Line> lines;
-    for (auto *lineCtx : prog->line()) lines.push_back(buildLine(lineCtx));
+    for (auto *lineCtx : prog->line()) {
+        size_t phys = lineCtx->getStart()->getLine();
+        int srcLine = phys < srcLines.size() ? srcLines[phys] : 0;
+        auto *stmt = lineCtx->statement();
+        if (stmt != nullptr) {
+            auto *instr = dynamic_cast<RccAsmParser::InstrStmtContext *>(stmt);
+            if (instr && toLower(instr->mnemonic->getText()) == "__asmline") continue;
+        }
+        Line line;
+        try {
+            line = buildLine(lineCtx, input);
+        } catch (const AsmError &e) {
+            std::string t = stmt ? input.getText(antlr4::misc::Interval(stmt->getStart()->getStartIndex(),
+                                                                         stmt->getStop()->getStopIndex()))
+                                 : std::string();
+            fail(withSourceLine(srcLine, t, e.msg));
+        }
+        line.srcLine = srcLine;
+        lines.push_back(std::move(line));
+    }
     return lines;
 }
 
-// --- Two-pass assembly ----------------------------------------------------
+// --- The W65C02S instruction set ------------------------------------------------
+
+enum Mode {
+    Imp,      // implied
+    Acc,      // accumulator: `asl` or `asl a`
+    Imm,      // immediate: `ldai v` (low byte of v) / `ldai_hi v` (high byte)
+    Zp,       // `lda.z zp`
+    ZpX,      // `lda.z zp, x`
+    ZpY,      // `ldx.z zp, y`
+    Abs,      // `lda addr`
+    AbsX,     // `lda addr, x`
+    AbsY,     // `lda addr, y`
+    ZpInd,    // `lda (zp)`
+    ZpIndX,   // `lda (zp+x)`: (zp,X)
+    ZpIndY,   // `lda (zp), y`: (zp),Y
+    AbsInd,   // `jmp (addr)`
+    AbsIndX,  // `jmp (addr+x)`: (addr,X)
+    Rel,      // branch: `beq label`
+    ZpRel,    // `bbr0 zp, label`
+    kModeCount
+};
+
+const char *modeName(Mode m) {
+    switch (m) {
+        case Imp: return "implied";
+        case Acc: return "accumulator";
+        case Imm: return "immediate";
+        case Zp: return "zero-page";
+        case ZpX: return "zero-page,X";
+        case ZpY: return "zero-page,Y";
+        case Abs: return "absolute";
+        case AbsX: return "absolute,X";
+        case AbsY: return "absolute,Y";
+        case ZpInd: return "(zero-page)";
+        case ZpIndX: return "(zero-page,X)";
+        case ZpIndY: return "(zero-page),Y";
+        case AbsInd: return "(absolute)";
+        case AbsIndX: return "(absolute,X)";
+        case Rel: return "relative";
+        case ZpRel: return "zero-page,relative";
+        case kModeCount: break;
+    }
+    return "?";
+}
+
+using OpcodeRow = std::array<int, kModeCount>;
+
+OpcodeRow row(std::initializer_list<std::pair<Mode, int>> modes) {
+    OpcodeRow r;
+    r.fill(-1);
+    for (const auto &[m, op] : modes) r[m] = op;
+    return r;
+}
+
+const std::unordered_map<std::string, OpcodeRow> &opcodeTable() {
+    static const std::unordered_map<std::string, OpcodeRow> table = [] {
+        std::unordered_map<std::string, OpcodeRow> t;
+        // The eight cc=01 ALU/load/store instructions share one addressing-mode layout:
+        // opcode = aaa<<5 | mode bits, plus the 65C02's (zp) form at aaa<<5 | 0x12.
+        const std::pair<const char *, int> alu[] = {{"ora", 0x00}, {"and", 0x20}, {"eor", 0x40}, {"adc", 0x60},
+                                                    {"sta", 0x80}, {"lda", 0xA0}, {"cmp", 0xC0}, {"sbc", 0xE0}};
+        for (const auto &[name, base] : alu) {
+            t[name] = row({{ZpIndX, base | 0x01}, {Zp, base | 0x05}, {Imm, base | 0x09}, {Abs, base | 0x0D},
+                           {ZpIndY, base | 0x11}, {ZpInd, base | 0x12}, {ZpX, base | 0x15}, {AbsY, base | 0x19},
+                           {AbsX, base | 0x1D}});
+        }
+        t["sta"][Imm] = -1;  // 0x89 is BIT #imm
+        const std::pair<const char *, int> shifts[] = {{"asl", 0x00}, {"rol", 0x20}, {"lsr", 0x40}, {"ror", 0x60}};
+        for (const auto &[name, base] : shifts) {
+            t[name] = row({{Zp, base | 0x06}, {Acc, base | 0x0A}, {Abs, base | 0x0E}, {ZpX, base | 0x16},
+                           {AbsX, base | 0x1E}});
+        }
+        t["inc"] = row({{Acc, 0x1A}, {Zp, 0xE6}, {ZpX, 0xF6}, {Abs, 0xEE}, {AbsX, 0xFE}});
+        t["dec"] = row({{Acc, 0x3A}, {Zp, 0xC6}, {ZpX, 0xD6}, {Abs, 0xCE}, {AbsX, 0xDE}});
+        t["ldx"] = row({{Imm, 0xA2}, {Zp, 0xA6}, {ZpY, 0xB6}, {Abs, 0xAE}, {AbsY, 0xBE}});
+        t["ldy"] = row({{Imm, 0xA0}, {Zp, 0xA4}, {ZpX, 0xB4}, {Abs, 0xAC}, {AbsX, 0xBC}});
+        t["stx"] = row({{Zp, 0x86}, {ZpY, 0x96}, {Abs, 0x8E}});
+        t["sty"] = row({{Zp, 0x84}, {ZpX, 0x94}, {Abs, 0x8C}});
+        t["stz"] = row({{Zp, 0x64}, {ZpX, 0x74}, {Abs, 0x9C}, {AbsX, 0x9E}});
+        t["cpx"] = row({{Imm, 0xE0}, {Zp, 0xE4}, {Abs, 0xEC}});
+        t["cpy"] = row({{Imm, 0xC0}, {Zp, 0xC4}, {Abs, 0xCC}});
+        t["bit"] = row({{Imm, 0x89}, {Zp, 0x24}, {ZpX, 0x34}, {Abs, 0x2C}, {AbsX, 0x3C}});
+        t["tsb"] = row({{Zp, 0x04}, {Abs, 0x0C}});
+        t["trb"] = row({{Zp, 0x14}, {Abs, 0x1C}});
+        t["jmp"] = row({{Abs, 0x4C}, {AbsInd, 0x6C}, {AbsIndX, 0x7C}});
+        t["jsr"] = row({{Abs, 0x20}});
+        const std::pair<const char *, int> branches[] = {{"bpl", 0x10}, {"bmi", 0x30}, {"bvc", 0x50},
+                                                         {"bvs", 0x70}, {"bra", 0x80}, {"bcc", 0x90},
+                                                         {"bcs", 0xB0}, {"bne", 0xD0}, {"beq", 0xF0}};
+        for (const auto &[name, op] : branches) t[name] = row({{Rel, op}});
+        const std::pair<const char *, int> implied[] = {
+            {"brk", 0x00}, {"php", 0x08}, {"clc", 0x18}, {"plp", 0x28}, {"sec", 0x38}, {"rti", 0x40},
+            {"pha", 0x48}, {"cli", 0x58}, {"phy", 0x5A}, {"rts", 0x60}, {"pla", 0x68}, {"sei", 0x78},
+            {"ply", 0x7A}, {"dey", 0x88}, {"txa", 0x8A}, {"tya", 0x98}, {"txs", 0x9A}, {"tay", 0xA8},
+            {"tax", 0xAA}, {"clv", 0xB8}, {"tsx", 0xBA}, {"iny", 0xC8}, {"dex", 0xCA}, {"wai", 0xCB},
+            {"cld", 0xD8}, {"phx", 0xDA}, {"stp", 0xDB}, {"inx", 0xE8}, {"nop", 0xEA}, {"sed", 0xF8},
+            {"plx", 0xFA}};
+        for (const auto &[name, op] : implied) t[name] = row({{Imp, op}});
+        for (int bit = 0; bit < 8; bit++) {
+            std::string n = std::to_string(bit);
+            t["rmb" + n] = row({{Zp, 0x07 + bit * 0x10}});
+            t["smb" + n] = row({{Zp, 0x87 + bit * 0x10}});
+            t["bbr" + n] = row({{ZpRel, 0x0F + bit * 0x10}});
+            t["bbs" + n] = row({{ZpRel, 0x8F + bit * 0x10}});
+        }
+        return t;
+    }();
+    return table;
+}
+
+// The mnemonic's base instruction plus whatever its spelling forces: `.z` (zero page), `i`
+// (immediate, low byte), `i_hi` (immediate, high byte), or one of the fixed-mode aliases.
+struct Mnemonic {
+    std::string base;
+    bool zeroPage = false;
+    bool immediate = false;
+    bool immHigh = false;
+    int aliasMode = -1;  // ldaind/staind (ZpIndY), jmpi (AbsInd), stzp (Zp)
+};
+
+Mnemonic splitMnemonic(const std::string &m) {
+    const auto &table = opcodeTable();
+    if (table.count(m)) return {m};
+    static const std::unordered_map<std::string, std::pair<std::string, Mode>> aliases = {
+        {"ldaind", {"lda", ZpIndY}}, {"staind", {"sta", ZpIndY}}, {"jmpi", {"jmp", AbsInd}}, {"stzp", {"stz", Zp}}};
+    if (auto it = aliases.find(m); it != aliases.end()) {
+        Mnemonic r{it->second.first};
+        r.aliasMode = it->second.second;
+        return r;
+    }
+    auto endsWith = [&](const std::string &suffix) {
+        return m.size() > suffix.size() && m.compare(m.size() - suffix.size(), suffix.size(), suffix) == 0;
+    };
+    auto hasImm = [&](const std::string &base) {
+        auto it = table.find(base);
+        return it != table.end() && it->second[Imm] >= 0;
+    };
+    if (endsWith(".z")) {
+        std::string base = m.substr(0, m.size() - 2);
+        if (table.count(base)) {
+            Mnemonic r{base};
+            r.zeroPage = true;
+            return r;
+        }
+    }
+    if (endsWith("i_hi") && hasImm(m.substr(0, m.size() - 4))) {
+        Mnemonic r{m.substr(0, m.size() - 4)};
+        r.immediate = r.immHigh = true;
+        return r;
+    }
+    if (endsWith("i") && hasImm(m.substr(0, m.size() - 1))) {
+        Mnemonic r{m.substr(0, m.size() - 1)};
+        r.immediate = true;
+        return r;
+    }
+    for (const char *suffix : {"i_hi", "i"}) {
+        std::string base = endsWith(suffix) ? m.substr(0, m.size() - std::string(suffix).size()) : "";
+        if (table.count(base)) fail("'" + base + "' has no immediate addressing mode");
+    }
+    fail("unknown instruction '" + m + "'");
+}
+
+// --- Two-pass assembly ----------------------------------------------------------
 //
-// Every instruction's size is fixed by its mnemonic alone, so pass 1 and
-// pass 2 run identical encoding logic. `labels_` isn't reset between
-// passes: pass 1 already resolves every value correctly (sizes never
-// depend on values), so pass 2 just re-derives the same bindings and emits
-// bytes using them.
+// Every instruction's size is fixed by its spelling alone (mnemonic suffix and operand shape),
+// never by an operand's value, so pass 1 and pass 2 run identical encoding logic.
+
 struct Relocation {
     uint32_t byteOffset;
     std::string symbolName;
     uint16_t type;
+};
+
+// An evaluated expression: its value plus, in object mode, what it refers to. `localNet` counts
+// this object's own label addresses (+1 added, -1 subtracted), so a label difference is a
+// constant; `localName` is the last label added.
+struct Val {
+    uint32_t v = 0;
+    int localNet = 0;
+    std::string localName;
+    std::string external;
+    int externalCount = 0;
+    bool externalSubtracted = false;
+    bool relocatable() const { return localNet != 0 || externalCount != 0; }
 };
 
 class Assembler {
@@ -208,9 +442,7 @@ class Assembler {
     uint32_t orgBase() const { return orgBase_; }
     const std::unordered_map<std::string, uint32_t> &labels() const { return labels_; }
     const std::vector<Relocation> &relocations() const { return relocations_; }
-    // (address, source line) pairs recorded from every "__line N"
-    // pseudo-op (see Line::DebugLine), in program order - which is also
-    // address order, same as Pdp7Assembler.cpp's own debugLines().
+    // (address, source line) pairs from every "__line N" pseudo-op, in address order.
     const std::vector<std::pair<uint32_t, int>> &debugLines() const { return debugLines_; }
 
    private:
@@ -218,342 +450,371 @@ class Assembler {
         bytes_.clear();
         relocations_.clear();
         debugLines_.clear();
+        definedThisPass_.clear();
         offset_ = 0;
         orgBase_ = 0;
-        for (const auto &line : lines) processLine(line);
+        for (const auto &line : lines) {
+            try {
+                processLine(line);
+            } catch (const AsmError &e) {
+                fail(withSourceLine(line.srcLine, line.text, e.msg));
+            }
+        }
     }
 
-    // A label and an Equate both bind a name in the same symbol table: a
-    // label's value is the current location, an Equate's is its own
-    // expression's value, independent of location. `equates_` tracks which
-    // names came from an Equate, since those (the fixed zero-page
-    // pseudo-registers) must never get the ".." base-shift relocation an
-    // ordinary label reference needs (see resolveSyllable() below).
+    void define(const std::string &name, uint32_t value) {
+        if (isRegisterName(name)) fail("'" + name + "' is a register name and can't be defined as a symbol");
+        if (!definedThisPass_.insert(name).second) fail("symbol '" + name + "' is defined more than once");
+        labels_[name] = value;
+    }
+
+    // A label's value is the current location; an Equate's is its own expression's value.
+    // `equates_` tracks the Equate names: they're constants, never relocated.
     void processLine(const Line &line) {
-        for (const auto &lbl : line.labels) labels_[lbl] = orgBase_ + offset_;
+        for (const auto &lbl : line.labels) define(lbl, orgBase_ + offset_);
         switch (line.kind) {
             case Line::None:
                 return;
-            case Line::Equate:
-                labels_[line.equateName] = evalExpr(line.exprList.at(0));
+            case Line::Equate: {
+                Val v = eval(line.exprList.at(0));
+                if (stage_ == 2 && allowExternal_ && v.relocatable()) {
+                    fail("'" + line.equateName + "' must be bound to a constant, not an address");
+                }
+                define(line.equateName, v.v);
                 equates_.insert(line.equateName);
                 return;
+            }
             case Line::Org:
-                orgBase_ = evalExpr(line.exprList.at(0));
+                orgBase_ = constant(line.exprList.at(0), "'org' address");
                 return;
             case Line::Db:
-                for (const auto &e : line.exprList) emitByteOperand(e);
+                for (const auto &e : line.exprList) {
+                    Val v = eval(e);
+                    if (stage_ == 2 && allowExternal_ && v.relocatable()) {
+                        fail("'db' value can't be an address - use dblo/dbhi for an address's low/high byte");
+                    }
+                    emit8(checkedByte(v.v, "'db' value"));
+                }
                 return;
             case Line::DbLo:
-                for (const auto &e : line.exprList) emitImmLow(e);
+                for (const auto &e : line.exprList) emitImm(e, false, "'dblo'");
                 return;
             case Line::DbHi:
-                for (const auto &e : line.exprList) emitImmHigh(e);
+                for (const auto &e : line.exprList) emitImm(e, true, "'dbhi'");
                 return;
             case Line::Times: {
-                uint32_t count = evalExpr(line.timesCount);
-                // A negative "times (addr-($-$$))" count wraps to a huge uint32_t -
-                // reject it rather than silently emitting megabytes of padding
-                // (it means `addr` is behind the current position already).
+                uint32_t count = constant(line.timesCount, "'times' count");
+                // A negative "times (addr-($-$$))" count wraps to a huge uint32_t: `addr` is
+                // behind the current position already.
                 if (count > 0x10000) fail("'@' placement address is before the current position");
-                uint32_t v = line.exprList.empty() ? 0 : evalExpr(line.exprList.at(0));
-                for (uint32_t i = 0; i < count; i++) emit8(static_cast<uint8_t>(v));
+                uint8_t v = line.exprList.empty() ? 0 : checkedByte(constant(line.exprList[0], "'db' value"), "'db' value");
+                for (uint32_t i = 0; i < count; i++) emit8(v);
                 return;
             }
             case Line::Instr:
                 encodeInstr(line.mnemonic, line.operands);
                 return;
             case Line::DebugLine:
-                // No byte emitted, `offset_` untouched - this marker just
-                // attributes whatever address the NEXT real instruction
-                // lands at to a source line, same as a label would.
                 if (stage_ == 2) debugLines_.push_back({orgBase_ + offset_, line.debugLine});
                 return;
         }
     }
 
-    uint32_t evalExpr(const std::vector<Syllable> &syls, std::string *externalName = nullptr,
-                       bool *needsBaseShift = nullptr, std::string *localName = nullptr) {
-        uint32_t total = 0;
+    // --- expressions ---------------------------------------------------------
+
+    uint32_t parseNumber(const std::string &t) {
+        unsigned long long n = 0;
+        try {
+            bool hex = t.size() > 2 && t[0] == '0' && (t[1] == 'x' || t[1] == 'X');
+            n = hex ? std::stoull(t.substr(2), nullptr, 16) : std::stoull(t);
+        } catch (const std::exception &) {
+            fail("number '" + t + "' is too large");
+        }
+        if (n > 0xFFFFFFFFull) fail("number '" + t + "' is too large");
+        return static_cast<uint32_t>(n);
+    }
+
+    void accumulate(const Expr &syls, int sign, Val &out) {
         for (const auto &syl : syls) {
-            bool wasExternal = false, wasLocalAddress = false;
-            uint32_t v = resolveSyllable(syl, &wasExternal, &wasLocalAddress);
-            if (wasExternal && externalName) *externalName = syl.text;
-            if (wasLocalAddress && needsBaseShift) *needsBaseShift = true;
-            if (wasLocalAddress && localName) *localName = syl.text;
-            if (syl.sign == '-') {
-                total -= v;
-            } else {
-                total += v;
+            int s = syl.sign == '-' ? -sign : sign;
+            uint32_t mag = 0;
+            if (syl.kind == SylKind::Group) {
+                accumulate(syl.group, s, out);
+                continue;
             }
+            if (syl.kind == SylKind::Number) {
+                mag = parseNumber(syl.text);
+            } else if (syl.text == "$" || syl.text == "$$") {
+                mag = syl.text == "$" ? orgBase_ + offset_ : orgBase_;
+                out.localNet += s;
+            } else if (isRegisterName(syl.text)) {
+                fail("register '" + syl.text + "' can't be used as a value here");
+            } else if (auto it = labels_.find(syl.text); it != labels_.end()) {
+                mag = it->second;
+                if (!equates_.count(syl.text)) {
+                    out.localNet += s;
+                    if (s > 0) out.localName = syl.text;
+                }
+            } else if (stage_ == 2) {
+                if (!allowExternal_) fail("undefined symbol '" + syl.text + "'");
+                out.externalCount++;
+                out.external = syl.text;
+                if (s < 0) out.externalSubtracted = true;
+            }
+            out.v += s > 0 ? mag : 0u - mag;
         }
-        return total;
     }
 
-    uint32_t resolveSyllable(const Syllable &syl, bool *wasExternal = nullptr, bool *wasLocalAddress = nullptr) {
-        if (syl.kind == SylKind::Group) return evalExpr(syl.group);
-        if (syl.kind == SylKind::Number) {
-            const std::string &t = syl.text;
-            if (t.size() > 2 && t[0] == '0' && (t[1] == 'x' || t[1] == 'X')) {
-                return static_cast<uint32_t>(std::stoul(t.substr(2), nullptr, 16));
-            }
-            return static_cast<uint32_t>(std::stoul(t));
-        }
-        // `$`/`$$`: the current location / the current `org` base - only
-        // meaningful inside a `times (addr-($-$$))` placement-padding count.
-        if (syl.text == "$") return orgBase_ + offset_;
-        if (syl.text == "$$") return orgBase_;
-        auto it = labels_.find(syl.text);
-        if (it != labels_.end()) {
-            if (allowExternal_ && wasLocalAddress && !equates_.count(syl.text)) *wasLocalAddress = true;
-            return it->second;
-        }
-        if (stage_ == 2) {
-            if (allowExternal_) {
-                if (wasExternal) *wasExternal = true;
-                return 0;
-            }
-            fail("undefined symbol '" + syl.text + "'");
-        }
-        return 0;
+    Val eval(const Expr &e) {
+        Val v;
+        accumulate(e, 1, v);
+        return v;
     }
 
-    // --- byte emission --------------------------------------------
+    uint32_t constant(const Expr &e, const std::string &what) {
+        Val v = eval(e);
+        if (stage_ == 2 && allowExternal_ && v.relocatable()) fail(what + " must be a constant, not an address");
+        return v.v;
+    }
+
+    // Object mode only: an expression a linker relocation can express exactly - at most one
+    // label of this object or one external symbol, added (never subtracted), plus a constant.
+    void checkRelocatable(const Val &v) {
+        if (v.externalCount > 1) fail("only one external symbol may appear in an address expression");
+        if (v.externalSubtracted) fail("external symbol '" + v.external + "' can't be subtracted");
+        if (v.localNet != 0 && v.localNet != 1) fail("can't patch an expression that counts a local address " +
+                                                     std::to_string(v.localNet) + " times");
+        if (v.localNet == 1 && v.externalCount == 1) {
+            fail("expression adds a local address to external symbol '" + v.external + "'");
+        }
+    }
+
+    static bool fitsSigned16OrUnsigned16(uint32_t v) { return v <= 0xFFFF || v >= 0xFFFF8000u; }
+
+    uint8_t checkedByte(uint32_t v, const std::string &what) {
+        if (stage_ == 2 && v > 0xFF && v < 0xFFFFFF80u) {
+            fail(what + " " + std::to_string(static_cast<int32_t>(v)) + " doesn't fit in a byte (-128..255)");
+        }
+        return static_cast<uint8_t>(v & 0xFF);
+    }
+
+    // --- byte emission -------------------------------------------------------
 
     void emit8(uint8_t b) {
         bytes_.push_back(b);
         offset_ += 1;
     }
 
-    // db's operand is a standalone byte value, so (unlike the other emit*
-    // helpers) it's a hard error for it not to fit in a byte.
-    void emitByteOperand(const std::vector<Syllable> &e) {
-        uint32_t v = evalExpr(e);
-        if (stage_ == 2 && v > 0xFF) fail("'db' value doesn't fit in a byte");
-        emit8(static_cast<uint8_t>(v & 0xFF));
+    // A 2-byte little-endian absolute address.
+    void emitAbs(const Expr &e, const std::string &what) {
+        Val v = eval(e);
+        if (stage_ == 2) {
+            if (allowExternal_) {
+                checkRelocatable(v);
+                if (v.localNet == 1) relocations_.push_back({offset_, "..", kM65C02RelocAbs16});
+                if (v.externalCount == 1) relocations_.push_back({offset_, v.external, kM65C02RelocAbs16});
+            }
+            if (!fitsSigned16OrUnsigned16(v.v)) {
+                fail(what + " address " + std::to_string(static_cast<int32_t>(v.v)) + " doesn't fit in 16 bits");
+            }
+        }
+        emit8(static_cast<uint8_t>(v.v & 0xFF));
+        emit8(static_cast<uint8_t>((v.v >> 8) & 0xFF));
     }
 
-    // Absolute addressing's 2-byte little-endian operand; no range check.
-    void emitAbsOperand(const std::vector<Syllable> &e) {
-        std::string externalName;
-        bool needsBaseShift = false;
-        uint32_t v = evalExpr(e, &externalName, &needsBaseShift);
-        if (stage_ == 2 && allowExternal_) {
-            if (needsBaseShift) relocations_.push_back({offset_, "..", kM65C02RelocAbs16});
-            if (!externalName.empty()) relocations_.push_back({offset_, externalName, kM65C02RelocAbs16});
+    // A 1-byte zero-page address: a constant 0-255 (the fixed pseudo-registers are equates).
+    void emitZp(const Expr &e, const std::string &what) {
+        Val v = eval(e);
+        if (stage_ == 2) {
+            if (allowExternal_ && v.relocatable()) {
+                fail(what + " operand must be a constant zero-page address, not a relocatable one");
+            }
+            if (v.v > 0xFF) {
+                fail(what + " operand " + std::to_string(static_cast<int32_t>(v.v)) +
+                     " isn't a zero-page address (0-255)");
+            }
         }
-        emit8(static_cast<uint8_t>(v & 0xFF));
-        emit8(static_cast<uint8_t>((v >> 8) & 0xFF));
+        emit8(static_cast<uint8_t>(v.v & 0xFF));
     }
 
-    // The LOW byte of e's resolved value - equivalent to a real assembler's
-    // #<label low-byte operator, just spelled as a plain mnemonic.
-    //
-    // A bare locally-defined-label operand (`bareLocalLabel`) is relocated
-    // by NAME here, not via the generic ".." same-object shift
-    // `emitAbsOperand()` uses above - deliberately: GenericLinker.cpp's ".."
-    // patch applies the object's own base-shift to this low byte and the
-    // matching emitImmHigh() call's high byte as two independent 8-bit
-    // additions, with no way to carry the low byte's overflow into the high
-    // byte (they aren't even adjacent bytes of one field - the low/high
-    // halves come from two separate instructions). Once (local pre-link low
-    // byte + the shift's own low byte) >= 256, the resulting address comes
-    // out exactly 0x100 low - see docs/known-bugs.md and
-    // M6502Assembler.cpp's identical fix (the same bug, same mechanism, in
-    // the sibling backend). Relocating by name instead reuses
-    // GenericLinker's `globalSymbols` lookup, which holds each symbol's
-    // already-fully-resolved final address (one correct integer addition,
-    // not a byte-split one). An expression with more than the bare label
-    // (e.g. `Lret-1`, used for a manually-computed return address) keeps
-    // the old ".." path, since there's no residual adjustment to carry
-    // through a by-name relocation here.
-    void emitImmLow(const std::vector<Syllable> &e) {
-        std::string externalName, localName;
-        bool needsBaseShift = false;
-        uint32_t v = evalExpr(e, &externalName, &needsBaseShift, &localName);
-        bool bareLocalLabel = needsBaseShift && e.size() == 1 && e[0].sign != '-';
-        if (stage_ == 2 && allowExternal_) {
-            if (needsBaseShift && !bareLocalLabel) relocations_.push_back({offset_, "..", kM65C02RelocAbsLo8});
-            if (bareLocalLabel) externalName = localName;
-            if (!externalName.empty()) relocations_.push_back({offset_, externalName, kM65C02RelocAbsLo8});
+    // The low (`high` false) or high byte of a 16-bit value. A relocatable value is relocated by
+    // name against its label, so the linker patches it from the label's fully resolved address.
+    // The high byte of a relocatable address plus a nonzero offset can't be patched exactly (the
+    // low byte's carry into it isn't known), so that's an error.
+    void emitImm(const Expr &e, bool high, const std::string &what) {
+        Val v = eval(e);
+        uint32_t value = v.v;
+        if (stage_ == 2) {
+            if (allowExternal_ && v.relocatable()) {
+                checkRelocatable(v);
+                if (!v.externalCount && v.localName.empty()) fail(what + ": '$' can't be relocated here");
+                std::string name = v.externalCount ? v.external : v.localName;
+                uint32_t addend = v.externalCount ? v.v : v.v - labels_.at(v.localName);
+                if (high && (addend & 0xFF) != 0) {
+                    fail(what + ": the high byte of a relocatable address plus an offset can't be patched exactly - "
+                                "use a label at the wanted address");
+                }
+                relocations_.push_back({offset_, name, high ? kM65C02RelocAbsHi8 : kM65C02RelocAbsLo8});
+                value = addend;
+            } else if (!fitsSigned16OrUnsigned16(v.v)) {
+                fail(what + " value " + std::to_string(static_cast<int32_t>(v.v)) +
+                     " doesn't fit in 16 bits (-32768..65535)");
+            }
         }
-        emit8(static_cast<uint8_t>(bareLocalLabel ? 0 : (v & 0xFF)));
-    }
-    // The HIGH byte of e's resolved value (a real assembler's #>label). See
-    // emitImmLow()'s own comment on `bareLocalLabel`.
-    void emitImmHigh(const std::vector<Syllable> &e) {
-        std::string externalName, localName;
-        bool needsBaseShift = false;
-        uint32_t v = evalExpr(e, &externalName, &needsBaseShift, &localName);
-        bool bareLocalLabel = needsBaseShift && e.size() == 1 && e[0].sign != '-';
-        if (stage_ == 2 && allowExternal_) {
-            if (needsBaseShift && !bareLocalLabel) relocations_.push_back({offset_, "..", kM65C02RelocAbsHi8});
-            if (bareLocalLabel) externalName = localName;
-            if (!externalName.empty()) relocations_.push_back({offset_, externalName, kM65C02RelocAbsHi8});
-        }
-        emit8(static_cast<uint8_t>(bareLocalLabel ? 0 : ((v >> 8) & 0xFF)));
-    }
-    // A single-byte zero-page address operand: ldaind/staind's own operand
-    // (zero-page indirect-indexed addressing is only legal for an address
-    // that fits in zero page), and rmb0-7/smb0-7/bbr0-7/bbs0-7's own bit-
-    // addressed byte (zero-page-only on real 65C02 hardware too).
-    void emitZpOperand(const std::vector<Syllable> &e) {
-        uint32_t v = evalExpr(e);
-        if (stage_ == 2 && v > 0xFF) fail("operand must be a zero-page address");
-        emit8(static_cast<uint8_t>(v & 0xFF));
-    }
-    // A branch's signed rel8 operand, relative to the address right after
-    // this field (the real 65C02 convention, also correct for bbr0-7/
-    // bbs0-7's own trailing branch operand - callers emit any earlier
-    // operand byte(s) first, so `offset_` is already past them here).
-    // safeBranch() in M65C02Codegen.cpp guarantees every codegen-emitted
-    // branch targets the very next instruction; a hand-written `asm { }`
-    // bbr/bbs/beq/etc. branch has no such guarantee and can legitimately
-    // fail this range check.
-    void emitBranchOperand(const std::vector<Syllable> &target) {
-        uint32_t endAddr = orgBase_ + offset_ + 1;  // 1-byte field, right after the opcode
-        uint32_t targetAddr = evalExpr(target);
-        int32_t rel = static_cast<int32_t>(targetAddr) - static_cast<int32_t>(endAddr);
-        if (stage_ == 2 && (rel < -128 || rel > 127)) {
-            fail("branch target out of range (more than 127 bytes away)");
-        }
-        emit8(static_cast<uint8_t>(static_cast<int8_t>(rel)));
+        emit8(static_cast<uint8_t>(high ? (value >> 8) & 0xFF : value & 0xFF));
     }
 
-    // Not a general 65C02 encoder: only the mnemonic/operand-shape
-    // combinations M65C02Codegen.cpp emits, plus (rmb0-7/smb0-7/bbr0-7/
-    // bbs0-7/wai/stp) real WDC 65C02 instructions no C-level construct maps
-    // to, plus `ldxi` (immediate-only LDX, same reason and same opcode as
-    // M6502Assembler.cpp's own - CIO IOCB-number selection in
-    // src/rt/atari400/) and absolute `ldx`/`ldy`/`sty` (real opcodes $AE/
-    // $AC/$8C, same reason and same opcodes as M6502Assembler.cpp's own -
-    // src/rt/apple2/'s a2_hplot()/a2_hlineto()/a2_pread() need a dynamic
-    // byte in X or Y, and apple2.c is compiled for both `--target=6502`
-    // and `--target=65c02` - see tests/run_apple2_format_tests.sh's own
-    // `for target in 6502 65c02` loop) - these are never emitted by
-    // M65C02Codegen.cpp itself, only reachable by a user's own `asm { }`
-    // block (see docs/language.md's "Inline asm" - exactly the escape
-    // hatch that comment describes).
-    void encodeInstr(const std::string &mnemonic, const std::vector<std::vector<Syllable>> &ops) {
-        auto one = [&]() -> const std::vector<Syllable> & {
-            if (ops.size() != 1) fail("'" + mnemonic + "' needs exactly one operand");
-            return ops[0];
-        };
-        auto two = [&]() -> const std::vector<std::vector<Syllable>> & {
-            if (ops.size() != 2) fail("'" + mnemonic + "' needs exactly two operands");
-            return ops;
-        };
-        static const std::unordered_map<std::string, uint8_t> implied = {
-            {"rts", 0x60}, {"clc", 0x18}, {"sec", 0x38}, {"pha", 0x48}, {"pla", 0x68}, {"cli", 0x58}, {"sei", 0x78},
-            {"wai", 0xCB}, {"stp", 0xDB},
-        };
-        if (auto it = implied.find(mnemonic); it != implied.end()) {
-            if (!ops.empty()) fail("'" + mnemonic + "' takes no operand");
-            emit8(it->second);
+    // A branch's signed 8-bit displacement, relative to the address after this 1-byte field (so
+    // also correct for bbr/bbs, whose zero-page byte precedes it).
+    void emitBranch(const Expr &target, const std::string &what) {
+        uint32_t endAddr = orgBase_ + offset_ + 1;
+        Val v = eval(target);
+        if (stage_ == 2) {
+            if (allowExternal_ && (v.externalCount != 0 || v.localNet != 1)) {
+                fail(what + " target must be a label in this same object");
+            }
+            int32_t rel = static_cast<int32_t>(v.v) - static_cast<int32_t>(endAddr);
+            if (rel < -128 || rel > 127) {
+                fail(what + " target out of range (" + std::to_string(rel) + " bytes; a branch reaches -128..127)");
+            }
+            emit8(static_cast<uint8_t>(static_cast<int8_t>(rel)));
             return;
         }
-        static const std::unordered_map<std::string, uint8_t> absolute = {
-            {"lda", 0xAD}, {"sta", 0x8D}, {"adc", 0x6D}, {"sbc", 0xED}, {"and", 0x2D}, {"ora", 0x0D}, {"eor", 0x4D},
-            {"asl", 0x0E}, {"lsr", 0x4E}, {"rol", 0x2E}, {"ror", 0x6E}, {"inc", 0xEE}, {"dec", 0xCE},
-            {"ldx", 0xAE}, {"ldy", 0xAC}, {"sty", 0x8C},
-            {"jmp", 0x4C}, {"jsr", 0x20},
-            {"jmpi", 0x6C},  // JMP indirect ($6C): operand is the address of a two-byte jump-target cell
-        };
-        if (auto it = absolute.find(mnemonic); it != absolute.end()) {
-            emit8(it->second);
-            emitAbsOperand(one());
+        emit8(0);
+    }
+
+    // The operand shapes of the shared grammar: `v`, `v, x`, `v, y`, `(v)`, `(v+x)`, `(v), y`,
+    // `a`, or none. `inner` receives the address expression.
+    Mode classify(const Mnemonic &mn, const std::vector<Expr> &ops, Expr &inner) {
+        const std::string &m = mn.base;
+        auto isIndirect = [](const Expr &e) { return e.size() == 1 && e[0].sign == 0 && e[0].kind == SylKind::Group; };
+        if (ops.empty()) return opcodeTable().at(m)[Acc] >= 0 ? Acc : Imp;
+        if (ops.size() == 1 && isRegister(ops[0], "a")) return Acc;
+        if (ops.size() > 2) fail("'" + m + "' takes at most two operands");
+        if (isRegister(ops[0], "x") || isRegister(ops[0], "y")) {
+            fail("register '" + ops[0][0].text + "' can't be the first operand");
+        }
+        if (ops.size() == 1 && isIndirect(ops[0])) {
+            const Expr &g = ops[0][0].group;
+            if (g.size() >= 2 && g.back().sign == '+' && g.back().kind == SylKind::Symbol && toLower(g.back().text) == "x") {
+                inner.assign(g.begin(), g.end() - 1);
+                return (m == "jmp" || m == "jsr") ? AbsIndX : ZpIndX;
+            }
+            inner = g;
+            return (m == "jmp" || m == "jsr") ? AbsInd : ZpInd;
+        }
+        if (ops.size() == 2) {
+            const Expr &idx = ops[1];
+            bool x = isRegister(idx, "x"), y = isRegister(idx, "y");
+            if (isIndirect(ops[0])) {
+                if (y) {
+                    inner = ops[0][0].group;
+                    return ZpIndY;
+                }
+                if (x) fail("'(zp), x' isn't a 65C02 addressing mode - (zp,X) is written '(zp+x)'");
+                fail("indirect operand '(...)' can only be indexed by y");
+            }
+            if (!x && !y) return ZpRel;  // bbr/bbs: zp, target
+            inner = ops[0];
+            return x ? AbsX : AbsY;
+        }
+        inner = ops[0];
+        return Abs;
+    }
+
+    void encodeInstr(const std::string &mnemonic, const std::vector<Expr> &ops) {
+        Mnemonic mn = splitMnemonic(mnemonic);
+        const OpcodeRow &codes = opcodeTable().at(mn.base);
+        const std::string what = "'" + mnemonic + "'";
+
+        // BRK's optional signature byte (the byte after it, skipped by the interrupt).
+        if (mn.base == "brk" && !mn.zeroPage && ops.size() == 1) {
+            emit8(0x00);
+            emit8(checkedByte(constant(ops[0], "'brk' signature byte"), "'brk' signature byte"));
             return;
         }
-        static const std::unordered_map<std::string, uint8_t> immLow = {
-            {"ldai", 0xA9}, {"ldyi", 0xA0}, {"ldxi", 0xA2}, {"adci", 0x69}, {"andi", 0x29}, {"eori", 0x49},
-        };
-        if (auto it = immLow.find(mnemonic); it != immLow.end()) {
-            emit8(it->second);
-            emitImmLow(one());
-            return;
+
+        Expr inner;
+        Mode mode;
+        if (mn.immediate) {
+            if (ops.size() != 1) fail(what + " needs exactly one operand");
+            inner = ops[0];
+            mode = Imm;
+        } else if (mn.aliasMode >= 0) {
+            if (ops.size() != 1) fail(what + " needs exactly one operand");
+            inner = ops[0];
+            mode = static_cast<Mode>(mn.aliasMode);
+        } else {
+            mode = classify(mn, ops, inner);
+            if (codes[Rel] >= 0) {
+                if (ops.size() != 1 || mode != Abs) fail(what + " needs exactly one branch-target operand");
+                mode = Rel;
+            } else if (codes[ZpRel] >= 0) {
+                if (mode != ZpRel) fail(what + " needs a zero-page address and a branch target");
+            } else if (mode == ZpRel) {
+                fail(what + "'s second operand must be x or y");
+            }
+            if (mn.zeroPage) {
+                if (mode == Abs) {
+                    mode = Zp;
+                } else if (mode == AbsX) {
+                    mode = ZpX;
+                } else if (mode == AbsY) {
+                    mode = ZpY;
+                } else {
+                    fail("'.z' only applies to zero-page direct and indexed operands");
+                }
+            }
+            // Zero-page-only instructions written without `.z` (rmb/smb).
+            if (mode == Abs && codes[Abs] < 0 && codes[Zp] >= 0 && codes[Rel] < 0) mode = Zp;
         }
-        static const std::unordered_map<std::string, uint8_t> immHigh = {
-            {"ldai_hi", 0xA9},
-            {"adci_hi", 0x69},
-        };
-        if (auto it = immHigh.find(mnemonic); it != immHigh.end()) {
-            emit8(it->second);
-            emitImmHigh(one());
-            return;
+
+        int opcode = codes[mode];
+        if (opcode < 0) {
+            if (mode == Imp) fail(what + " needs an operand");
+            if (codes[Imp] >= 0) fail(what + " takes no operand");
+            fail(what + " has no " + std::string(modeName(mode)) + " addressing mode");
         }
-        static const std::unordered_map<std::string, uint8_t> indY = {
-            {"ldaind", 0xB1},
-            {"staind", 0x91},
-        };
-        if (auto it = indY.find(mnemonic); it != indY.end()) {
-            emit8(it->second);
-            emitZpOperand(one());
-            return;
+        emit8(static_cast<uint8_t>(opcode));
+        switch (mode) {
+            case Imp:
+            case Acc:
+                return;
+            case Imm:
+                emitImm(inner, mn.immHigh, what);
+                return;
+            case Zp:
+            case ZpX:
+            case ZpY:
+            case ZpInd:
+            case ZpIndX:
+            case ZpIndY:
+                emitZp(inner, what);
+                return;
+            case Abs:
+            case AbsX:
+            case AbsY:
+            case AbsInd:
+            case AbsIndX:
+                emitAbs(inner, what);
+                return;
+            case Rel:
+                emitBranch(inner, what);
+                return;
+            case ZpRel:
+                emitZp(ops[0], what);
+                emitBranch(ops[1], what);
+                return;
+            case kModeCount:
+                break;
         }
-        static const std::unordered_map<std::string, uint8_t> branch = {
-            {"beq", 0xF0}, {"bne", 0xD0}, {"bcs", 0xB0}, {"bcc", 0x90},
-            {"bmi", 0x30}, {"bpl", 0x10}, {"bvc", 0x50},
-        };
-        if (auto it = branch.find(mnemonic); it != branch.end()) {
-            emit8(it->second);
-            emitBranchOperand(one());
-            return;
-        }
-        // STZ: the one CMOS-only instruction this backend uses. Two
-        // distinct mnemonics, not one disambiguated by operand value, so
-        // every mnemonic keeps a single fixed size: stzp is zero-page
-        // (opcode $64), stz absolute (opcode $9C).
-        if (mnemonic == "stzp") {
-            emit8(0x64);
-            uint32_t v = evalExpr(one());
-            if (stage_ == 2 && v > 0xFF) fail("'stzp' operand must be a zero-page address");
-            emit8(static_cast<uint8_t>(v & 0xFF));
-            return;
-        }
-        if (mnemonic == "stz") {
-            emit8(0x9C);
-            emitAbsOperand(one());
-            return;
-        }
-        // rmb0-7/smb0-7: reset/set bit n of a zero-page byte directly, no
-        // register involved - a single two-byte instruction, opcode plus
-        // the zero-page address.
-        static const std::unordered_map<std::string, uint8_t> bitZp = {
-            {"rmb0", 0x07}, {"rmb1", 0x17}, {"rmb2", 0x27}, {"rmb3", 0x37},
-            {"rmb4", 0x47}, {"rmb5", 0x57}, {"rmb6", 0x67}, {"rmb7", 0x77},
-            {"smb0", 0x87}, {"smb1", 0x97}, {"smb2", 0xA7}, {"smb3", 0xB7},
-            {"smb4", 0xC7}, {"smb5", 0xD7}, {"smb6", 0xE7}, {"smb7", 0xF7},
-        };
-        if (auto it = bitZp.find(mnemonic); it != bitZp.end()) {
-            emit8(it->second);
-            emitZpOperand(one());
-            return;
-        }
-        // bbr0-7/bbs0-7: branch if bit n of a zero-page byte is reset/set -
-        // a three-byte instruction (opcode, zero-page address, signed rel8
-        // branch displacement); emitBranchOperand() computes that
-        // displacement relative to the end of this instruction regardless
-        // of how many bytes already preceded it in this call, so it's
-        // correct here exactly as it is for an ordinary two-byte branch.
-        static const std::unordered_map<std::string, uint8_t> bitBranch = {
-            {"bbr0", 0x0F}, {"bbr1", 0x1F}, {"bbr2", 0x2F}, {"bbr3", 0x3F},
-            {"bbr4", 0x4F}, {"bbr5", 0x5F}, {"bbr6", 0x6F}, {"bbr7", 0x7F},
-            {"bbs0", 0x8F}, {"bbs1", 0x9F}, {"bbs2", 0xAF}, {"bbs3", 0xBF},
-            {"bbs4", 0xCF}, {"bbs5", 0xDF}, {"bbs6", 0xEF}, {"bbs7", 0xFF},
-        };
-        if (auto it = bitBranch.find(mnemonic); it != bitBranch.end()) {
-            const auto &operands = two();
-            emit8(it->second);
-            emitZpOperand(operands[0]);
-            emitBranchOperand(operands[1]);
-            return;
-        }
-        fail("unsupported instruction '" + mnemonic + "'");
+        fail("internal: unhandled addressing mode");
     }
 
     std::vector<uint8_t> bytes_;
     std::unordered_map<std::string, uint32_t> labels_;
     std::unordered_set<std::string> equates_;
+    std::unordered_set<std::string> definedThisPass_;
     std::vector<Relocation> relocations_;
     std::vector<std::pair<uint32_t, int>> debugLines_;
     uint32_t offset_ = 0;
@@ -562,7 +823,6 @@ class Assembler {
     bool allowExternal_;
 };
 
-// Builds the format-neutral ObjectFile from a completed object-mode Assembler.
 ObjectFile buildObjectFile(const Assembler &a) {
     ObjectFile obj;
     obj.machineType = kM65C02CoffMachine;
@@ -587,21 +847,17 @@ ObjectFile buildObjectFile(const Assembler &a) {
     return obj;
 }
 
-// Plain-text FILE/SYM/LINE debug map (see Pdp7Assembler.cpp's own
-// writeDebugMap(), which this mirrors - minus any RELATIVE-flag/base-shift
-// handling, since labels() already holds plain final addresses for a
-// whole-program org <realBase> compile). `symbols` is the exact
-// (label, isFunc) list the codegen's own debugSymbols_ collects, not a
-// prefix guess over every label this assembler ever sees.
+// Plain-text FILE/SYM/LINE debug map (the format Pdp7Assembler.h's assemblePdp7DebugMap()
+// describes). `symbols` is the exact (label, isFunc) list the codegen collects.
 std::string writeDebugMap(const Assembler &a, const std::string &sourcePath,
-                           const std::vector<std::pair<std::string, bool>> &symbols) {
+                          const std::vector<std::pair<std::string, bool>> &symbols) {
     std::ostringstream out;
     out << "FILE 1 " << sourcePath << "\n";
     std::vector<std::pair<std::string, bool>> sorted = symbols;
     std::sort(sorted.begin(), sorted.end());
     for (const auto &[name, isFunc] : sorted) {
         uint32_t addr = a.labels().at(name);
-        std::string bare = name.substr(isFunc ? 3 : 2);  // strip "fn_"/"g_" - see label()
+        std::string bare = name.substr(isFunc ? 3 : 2);  // strip "fn_"/"g_"
         out << "SYM " << addr << " " << bare << " " << (isFunc ? "FUNC" : "DATA") << "\n";
     }
     for (const auto &[addr, line] : a.debugLines()) {
@@ -621,8 +877,7 @@ std::string assembleM65C02(const std::string &asmText) {
 }
 
 std::string assembleM65C02DebugMap(const std::string &asmText, const std::string &sourcePath,
-                       const std::vector<std::pair<std::string, bool>> &symbols,
-                                     bool allowExternal) {
+                                   const std::vector<std::pair<std::string, bool>> &symbols, bool allowExternal) {
     std::vector<Line> lines = parseProgram(asmText);
     Assembler assembler(/*allowExternal=*/allowExternal);
     assembler.run(lines);

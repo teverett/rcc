@@ -1,0 +1,803 @@
+# Intel 8086/8088 and 80286 instruction manifest for rcc's 8086, 8088, 8086-dos, i286 and
+# i286-dos targets (one assembler, src/codegen/x86_8086/I8086Assembler.cpp).
+#
+# Sources:
+#  - Intel, "The 8086 Family User's Manual", order no. 9800722-03, October 1979: table 4-12
+#    "8086 Instruction Encoding" (pp. 4-22 to 4-26), table 4-13 (machine instructions by first
+#    byte), and tables 4-8 to 4-11 (MOD, REG, R/M and field keys). The 8088 executes the same
+#    instruction set with an 8-bit bus.
+#  - Intel, "80286 and 80287 Programmer's Reference Manual", order no. 210498-005, 1987:
+#    appendix B "The 80286 Instruction Set" for the instructions the 80286 adds (variant
+#    80286 below).
+#
+# Every expected byte sequence below, except the few marked with a hand-encoded source (ESC and
+# the rcc-only spellings), was produced by NASM 2.x - an assembler independent of rcc - with
+# `CPU 8086` for 8086 entries and `CPU 286` for 80286 entries; NASM also rejected every 80286
+# entry under `CPU 8086`, confirming the variant column. Spot checks against table 4-12's bit
+# patterns and `ndisasm -b16` decodes agree. rcc chooses the same encoding NASM does wherever
+# the manual allows two (accumulator short forms, the sign-extended 83/6A/6B immediates for a
+# literal number in -128..127, the shortest displacement for a literal number, A0..A3 for
+# AL/AX with a direct address, the r/m,reg direction of reg,reg ALU and MOV forms).
+#
+# Columns: mnemonic | form | variant | real syntax / manual form | example line(s) | bytes.
+# Variant: 8086 (every target), 80286 (i286/i286-dos only; the 8086 targets reject it with
+# "is an 80286 instruction"), rcc (an rcc spelling or directive, every target), rcc286 (an rcc
+# spelling of an 80286 instruction). In examples, ' | ' separates assembly lines and 'L:'
+# defines a label. A REJECT entry's last field is text the error message must contain.
+#
+# Not implemented, by design:
+#  - Undocumented 8086 behaviour: POP CS (0F, which the 80286 reuses as its two-byte opcode
+#    prefix), MOV CS,r/m (8E /1), SALC (D6), the 60..6F aliases of 70..7F, D0..D3 /6, AAM/AAD
+#    with a base other than 10, and 80286 LOADALL (0F 05) - none are in the manuals above.
+#  - 8087/80287 coprocessor mnemonics (separate chip, separate manual). The 8086's own ESC
+#    instruction (D8..DF) is implemented, so coprocessor opcodes can be emitted with it.
+#  - 80386-and-later instructions, registers and operand sizes.
+# --- MOV - Intel table 4-12 DATA TRANSFER (100010dw, 1100011w, 1011wreg, 101000xw, 10001110/10001100)
+mov | r16,r16 | 8086 | MOV reg16,reg16 (89 /r) | mov ax, bx | 0x89 0xD8
+mov | r16,r16 | 8086 | MOV reg16,reg16 (89 /r) | mov cx, bx | 0x89 0xD9
+mov | r16,r16 | 8086 | MOV reg16,reg16 (89 /r) | mov dx, bx | 0x89 0xDA
+mov | r16,r16 | 8086 | MOV reg16,reg16 (89 /r) | mov bx, bx | 0x89 0xDB
+mov | r16,r16 | 8086 | MOV reg16,reg16 (89 /r) | mov sp, bx | 0x89 0xDC
+mov | r16,r16 | 8086 | MOV reg16,reg16 (89 /r) | mov bp, bx | 0x89 0xDD
+mov | r16,r16 | 8086 | MOV reg16,reg16 (89 /r) | mov si, bx | 0x89 0xDE
+mov | r16,r16 | 8086 | MOV reg16,reg16 (89 /r) | mov di, bx | 0x89 0xDF
+mov | r8,r8 | 8086 | MOV reg8,reg8 (88 /r) | mov al, ch | 0x88 0xE8
+mov | r8,r8 | 8086 | MOV reg8,reg8 (88 /r) | mov cl, ch | 0x88 0xE9
+mov | r8,r8 | 8086 | MOV reg8,reg8 (88 /r) | mov dl, ch | 0x88 0xEA
+mov | r8,r8 | 8086 | MOV reg8,reg8 (88 /r) | mov bl, ch | 0x88 0xEB
+mov | r8,r8 | 8086 | MOV reg8,reg8 (88 /r) | mov ah, ch | 0x88 0xEC
+mov | r8,r8 | 8086 | MOV reg8,reg8 (88 /r) | mov ch, ch | 0x88 0xED
+mov | r8,r8 | 8086 | MOV reg8,reg8 (88 /r) | mov dh, ch | 0x88 0xEE
+mov | r8,r8 | 8086 | MOV reg8,reg8 (88 /r) | mov bh, ch | 0x88 0xEF
+mov | r16,imm16 | 8086 | MOV reg16,immed16 (B8+reg iw) | mov ax, 0x1234 | 0xB8 0x34 0x12
+mov | r16,imm16 | 8086 | MOV reg16,immed16 (B8+reg iw) | mov cx, 0x1234 | 0xB9 0x34 0x12
+mov | r16,imm16 | 8086 | MOV reg16,immed16 (B8+reg iw) | mov dx, 0x1234 | 0xBA 0x34 0x12
+mov | r16,imm16 | 8086 | MOV reg16,immed16 (B8+reg iw) | mov bx, 0x1234 | 0xBB 0x34 0x12
+mov | r16,imm16 | 8086 | MOV reg16,immed16 (B8+reg iw) | mov sp, 0x1234 | 0xBC 0x34 0x12
+mov | r16,imm16 | 8086 | MOV reg16,immed16 (B8+reg iw) | mov bp, 0x1234 | 0xBD 0x34 0x12
+mov | r16,imm16 | 8086 | MOV reg16,immed16 (B8+reg iw) | mov si, 0x1234 | 0xBE 0x34 0x12
+mov | r16,imm16 | 8086 | MOV reg16,immed16 (B8+reg iw) | mov di, 0x1234 | 0xBF 0x34 0x12
+mov | r8,imm8 | 8086 | MOV reg8,immed8 (B0+reg ib) | mov al, 0x5a | 0xB0 0x5A
+mov | r8,imm8 | 8086 | MOV reg8,immed8 (B0+reg ib) | mov cl, 0x5a | 0xB1 0x5A
+mov | r8,imm8 | 8086 | MOV reg8,immed8 (B0+reg ib) | mov dl, 0x5a | 0xB2 0x5A
+mov | r8,imm8 | 8086 | MOV reg8,immed8 (B0+reg ib) | mov bl, 0x5a | 0xB3 0x5A
+mov | r8,imm8 | 8086 | MOV reg8,immed8 (B0+reg ib) | mov ah, 0x5a | 0xB4 0x5A
+mov | r8,imm8 | 8086 | MOV reg8,immed8 (B0+reg ib) | mov ch, 0x5a | 0xB5 0x5A
+mov | r8,imm8 | 8086 | MOV reg8,immed8 (B0+reg ib) | mov dh, 0x5a | 0xB6 0x5A
+mov | r8,imm8 | 8086 | MOV reg8,immed8 (B0+reg ib) | mov bh, 0x5a | 0xB7 0x5A
+mov | r16,imm16 | 8086 | MOV reg16,immed16 negative | mov cx, -2 | 0xB9 0xFE 0xFF
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bx+si] | 0x8B 0x10
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bx+si+5] | 0x8B 0x50 0x05
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bx+si-128] | 0x8B 0x50 0x80
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bx+si+0x1234] | 0x8B 0x90 0x34 0x12
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bx+di] | 0x8B 0x11
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bx+di+5] | 0x8B 0x51 0x05
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bx+di-128] | 0x8B 0x51 0x80
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bx+di+0x1234] | 0x8B 0x91 0x34 0x12
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bp+si] | 0x8B 0x12
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bp+si+5] | 0x8B 0x52 0x05
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bp+si-128] | 0x8B 0x52 0x80
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bp+si+0x1234] | 0x8B 0x92 0x34 0x12
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bp+di] | 0x8B 0x13
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bp+di+5] | 0x8B 0x53 0x05
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bp+di-128] | 0x8B 0x53 0x80
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bp+di+0x1234] | 0x8B 0x93 0x34 0x12
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [si] | 0x8B 0x14
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [si+5] | 0x8B 0x54 0x05
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [si-128] | 0x8B 0x54 0x80
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [si+0x1234] | 0x8B 0x94 0x34 0x12
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [di] | 0x8B 0x15
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [di+5] | 0x8B 0x55 0x05
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [di-128] | 0x8B 0x55 0x80
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [di+0x1234] | 0x8B 0x95 0x34 0x12
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bp+5] | 0x8B 0x56 0x05
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bp-128] | 0x8B 0x56 0x80
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bp+0x1234] | 0x8B 0x96 0x34 0x12
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bx] | 0x8B 0x17
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bx+5] | 0x8B 0x57 0x05
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bx-128] | 0x8B 0x57 0x80
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [bx+0x1234] | 0x8B 0x97 0x34 0x12
+mov | r16,mem16 | 8086 | MOV reg16,mem16 (8B /r) - every effective address | mov dx, [0x1234] | 0x8B 0x16 0x34 0x12
+mov | r8,mem8 | 8086 | MOV reg8,mem8 (8A /r) | mov dh, [bx+si] | 0x8A 0x30
+mov | mem16,r16 | 8086 | MOV mem16,reg16 (89 /r) | mov [bx+si], si | 0x89 0x30
+mov | mem8,r8 | 8086 | MOV mem8,reg8 (88 /r) | mov [bx+si], bl | 0x88 0x18
+mov | mem8,imm8 | 8086 | MOV mem8,immed8 (C6 /0 ib) | mov byte [bx+si], 0x7f | 0xC6 0x00 0x7F
+mov | mem16,imm16 | 8086 | MOV mem16,immed16 (C7 /0 iw) | mov word [bx+si], 0x1234 | 0xC7 0x00 0x34 0x12
+mov | r8,mem8 | 8086 | MOV reg8,mem8 (8A /r) | mov dh, [bp+5] | 0x8A 0x76 0x05
+mov | mem16,r16 | 8086 | MOV mem16,reg16 (89 /r) | mov [bp+5], si | 0x89 0x76 0x05
+mov | mem8,r8 | 8086 | MOV mem8,reg8 (88 /r) | mov [bp+5], bl | 0x88 0x5E 0x05
+mov | mem8,imm8 | 8086 | MOV mem8,immed8 (C6 /0 ib) | mov byte [bp+5], 0x7f | 0xC6 0x46 0x05 0x7F
+mov | mem16,imm16 | 8086 | MOV mem16,immed16 (C7 /0 iw) | mov word [bp+5], 0x1234 | 0xC7 0x46 0x05 0x34 0x12
+mov | r8,mem8 | 8086 | MOV reg8,mem8 (8A /r) | mov dh, [di+0x1234] | 0x8A 0xB5 0x34 0x12
+mov | mem16,r16 | 8086 | MOV mem16,reg16 (89 /r) | mov [di+0x1234], si | 0x89 0xB5 0x34 0x12
+mov | mem8,r8 | 8086 | MOV mem8,reg8 (88 /r) | mov [di+0x1234], bl | 0x88 0x9D 0x34 0x12
+mov | mem8,imm8 | 8086 | MOV mem8,immed8 (C6 /0 ib) | mov byte [di+0x1234], 0x7f | 0xC6 0x85 0x34 0x12 0x7F
+mov | mem16,imm16 | 8086 | MOV mem16,immed16 (C7 /0 iw) | mov word [di+0x1234], 0x1234 | 0xC7 0x85 0x34 0x12 0x34 0x12
+mov | r8,mem8 | 8086 | MOV reg8,mem8 (8A /r) | mov dh, [0x1234] | 0x8A 0x36 0x34 0x12
+mov | mem16,r16 | 8086 | MOV mem16,reg16 (89 /r) | mov [0x1234], si | 0x89 0x36 0x34 0x12
+mov | mem8,r8 | 8086 | MOV mem8,reg8 (88 /r) | mov [0x1234], bl | 0x88 0x1E 0x34 0x12
+mov | mem8,imm8 | 8086 | MOV mem8,immed8 (C6 /0 ib) | mov byte [0x1234], 0x7f | 0xC6 0x06 0x34 0x12 0x7F
+mov | mem16,imm16 | 8086 | MOV mem16,immed16 (C7 /0 iw) | mov word [0x1234], 0x1234 | 0xC7 0x06 0x34 0x12 0x34 0x12
+mov | al,moffs | 8086 | MOV AL,mem8 direct (A0 addr) | mov al, [0x1234] | 0xA0 0x34 0x12
+mov | ax,moffs | 8086 | MOV AX,mem16 direct (A1 addr) | mov ax, [0x1234] | 0xA1 0x34 0x12
+mov | moffs,al | 8086 | MOV mem8,AL direct (A2 addr) | mov [0x1234], al | 0xA2 0x34 0x12
+mov | moffs,ax | 8086 | MOV mem16,AX direct (A3 addr) | mov [0x1234], ax | 0xA3 0x34 0x12
+mov | ax,mem16 | 8086 | MOV AX,mem16 based (8B /r, not A1) | mov ax, [bx+2] | 0x8B 0x47 0x02
+mov | sreg,r16 | 8086 | MOV segreg,reg16 (8E /sr) | mov es, ax | 0x8E 0xC0
+mov | sreg,mem16 | 8086 | MOV segreg,mem16 (8E /sr) | mov es, [bx+4] | 0x8E 0x47 0x04
+mov | sreg,r16 | 8086 | MOV segreg,reg16 (8E /sr) | mov ss, ax | 0x8E 0xD0
+mov | sreg,mem16 | 8086 | MOV segreg,mem16 (8E /sr) | mov ss, [bx+4] | 0x8E 0x57 0x04
+mov | sreg,r16 | 8086 | MOV segreg,reg16 (8E /sr) | mov ds, ax | 0x8E 0xD8
+mov | sreg,mem16 | 8086 | MOV segreg,mem16 (8E /sr) | mov ds, [bx+4] | 0x8E 0x5F 0x04
+mov | r16,sreg | 8086 | MOV reg16,segreg (8C /sr) | mov dx, es | 0x8C 0xC2
+mov | mem16,sreg | 8086 | MOV mem16,segreg (8C /sr) | mov [bp+si], es | 0x8C 0x02
+mov | r16,sreg | 8086 | MOV reg16,segreg (8C /sr) | mov dx, cs | 0x8C 0xCA
+mov | mem16,sreg | 8086 | MOV mem16,segreg (8C /sr) | mov [bp+si], cs | 0x8C 0x0A
+mov | r16,sreg | 8086 | MOV reg16,segreg (8C /sr) | mov dx, ss | 0x8C 0xD2
+mov | mem16,sreg | 8086 | MOV mem16,segreg (8C /sr) | mov [bp+si], ss | 0x8C 0x12
+mov | r16,sreg | 8086 | MOV reg16,segreg (8C /sr) | mov dx, ds | 0x8C 0xDA
+mov | mem16,sreg | 8086 | MOV mem16,segreg (8C /sr) | mov [bp+si], ds | 0x8C 0x1A
+
+# --- Segment override prefixes - ES 26, CS 2E, SS 36, DS 3E (Intel table 4-12 SEGMENT = Override prefix 001reg110)
+mov | seg:mem | 8086 | segment override ES: on a memory operand | mov ax, es:[bx] | 0x26 0x8B 0x07
+mov | [seg:mem] | 8086 | segment override written inside the brackets | mov [es:bx+si+4], cl | 0x26 0x88 0x48 0x04
+mov | seg:moffs | 8086 | segment override on the AL/AX direct form | mov al, es:[0x10] | 0x26 0xA0 0x10 0x00
+es | prefix line | 8086 | ES: prefix alone on a line | es | lodsb | 0x26 0xAC
+mov | seg:mem | 8086 | segment override CS: on a memory operand | mov ax, cs:[bx] | 0x2E 0x8B 0x07
+mov | [seg:mem] | 8086 | segment override written inside the brackets | mov [cs:bx+si+4], cl | 0x2E 0x88 0x48 0x04
+mov | seg:moffs | 8086 | segment override on the AL/AX direct form | mov al, cs:[0x10] | 0x2E 0xA0 0x10 0x00
+cs | prefix line | 8086 | CS: prefix alone on a line | cs | lodsb | 0x2E 0xAC
+mov | seg:mem | 8086 | segment override SS: on a memory operand | mov ax, ss:[bx] | 0x36 0x8B 0x07
+mov | [seg:mem] | 8086 | segment override written inside the brackets | mov [ss:bx+si+4], cl | 0x36 0x88 0x48 0x04
+mov | seg:moffs | 8086 | segment override on the AL/AX direct form | mov al, ss:[0x10] | 0x36 0xA0 0x10 0x00
+ss | prefix line | 8086 | SS: prefix alone on a line | ss | lodsb | 0x36 0xAC
+mov | seg:mem | 8086 | segment override DS: on a memory operand | mov ax, ds:[bx] | 0x3E 0x8B 0x07
+mov | [seg:mem] | 8086 | segment override written inside the brackets | mov [ds:bx+si+4], cl | 0x3E 0x88 0x48 0x04
+mov | seg:moffs | 8086 | segment override on the AL/AX direct form | mov al, ds:[0x10] | 0x3E 0xA0 0x10 0x00
+ds | prefix line | 8086 | DS: prefix alone on a line | ds | lodsb | 0x3E 0xAC
+add | seg:mem | 8086 | segment override on an ALU instruction | add word es:[di+2], 3 | 0x26 0x83 0x45 0x02 0x03
+inc | seg:mem | 8086 | segment override on a group instruction | inc byte cs:[0x40] | 0x2E 0xFE 0x06 0x40 0x00
+
+# --- PUSH / POP - Intel table 4-12 (FF /6, 50+reg, 000sr110; 8F /0, 58+reg, 000sr111)
+push | r16 | 8086 | PUSH reg16 (50+reg) | push ax | 0x50
+pop | r16 | 8086 | POP reg16 (58+reg) | pop ax | 0x58
+push | r16 | 8086 | PUSH reg16 (50+reg) | push cx | 0x51
+pop | r16 | 8086 | POP reg16 (58+reg) | pop cx | 0x59
+push | r16 | 8086 | PUSH reg16 (50+reg) | push dx | 0x52
+pop | r16 | 8086 | POP reg16 (58+reg) | pop dx | 0x5A
+push | r16 | 8086 | PUSH reg16 (50+reg) | push bx | 0x53
+pop | r16 | 8086 | POP reg16 (58+reg) | pop bx | 0x5B
+push | r16 | 8086 | PUSH reg16 (50+reg) | push sp | 0x54
+pop | r16 | 8086 | POP reg16 (58+reg) | pop sp | 0x5C
+push | r16 | 8086 | PUSH reg16 (50+reg) | push bp | 0x55
+pop | r16 | 8086 | POP reg16 (58+reg) | pop bp | 0x5D
+push | r16 | 8086 | PUSH reg16 (50+reg) | push si | 0x56
+pop | r16 | 8086 | POP reg16 (58+reg) | pop si | 0x5E
+push | r16 | 8086 | PUSH reg16 (50+reg) | push di | 0x57
+pop | r16 | 8086 | POP reg16 (58+reg) | pop di | 0x5F
+push | sreg | 8086 | PUSH segreg (000sr110) | push es | 0x06
+push | sreg | 8086 | PUSH segreg (000sr110) | push cs | 0x0E
+push | sreg | 8086 | PUSH segreg (000sr110) | push ss | 0x16
+push | sreg | 8086 | PUSH segreg (000sr110) | push ds | 0x1E
+pop | sreg | 8086 | POP segreg (000sr111) | pop es | 0x07
+pop | sreg | 8086 | POP segreg (000sr111) | pop ss | 0x17
+pop | sreg | 8086 | POP segreg (000sr111) | pop ds | 0x1F
+push | mem16 | 8086 | PUSH mem16 (FF /6) | push word [bx] | 0xFF 0x37
+pop | mem16 | 8086 | POP mem16 (8F /0) | pop word [bx] | 0x8F 0x07
+push | mem16 | 8086 | PUSH mem16 (FF /6) | push word [bp+6] | 0xFF 0x76 0x06
+pop | mem16 | 8086 | POP mem16 (8F /0) | pop word [bp+6] | 0x8F 0x46 0x06
+push | mem16 | 8086 | PUSH mem16 (FF /6) | push word [0x1234] | 0xFF 0x36 0x34 0x12
+pop | mem16 | 8086 | POP mem16 (8F /0) | pop word [0x1234] | 0x8F 0x06 0x34 0x12
+push | mem16 | 8086 | PUSH mem16 without a size keyword | push [si] | 0xFF 0x34
+
+# --- XCHG - Intel table 4-12 (1000011w /r, 10010reg)
+xchg | ax,r16 | 8086 | XCHG AX,reg16 (90+reg) | xchg ax, ax | 0x90
+xchg | ax,r16 | 8086 | XCHG AX,reg16 (90+reg) | xchg ax, cx | 0x91
+xchg | ax,r16 | 8086 | XCHG AX,reg16 (90+reg) | xchg ax, dx | 0x92
+xchg | ax,r16 | 8086 | XCHG AX,reg16 (90+reg) | xchg ax, bx | 0x93
+xchg | ax,r16 | 8086 | XCHG AX,reg16 (90+reg) | xchg ax, sp | 0x94
+xchg | ax,r16 | 8086 | XCHG AX,reg16 (90+reg) | xchg ax, bp | 0x95
+xchg | ax,r16 | 8086 | XCHG AX,reg16 (90+reg) | xchg ax, si | 0x96
+xchg | ax,r16 | 8086 | XCHG AX,reg16 (90+reg) | xchg ax, di | 0x97
+xchg | r16,ax | 8086 | XCHG reg16,AX (90+reg) | xchg si, ax | 0x96
+xchg | r16,r16 | 8086 | XCHG reg16,reg16 (87 /r) | xchg bx, cx | 0x87 0xD9
+xchg | r8,r8 | 8086 | XCHG reg8,reg8 (86 /r) | xchg al, ah | 0x86 0xC4
+xchg | r16,mem16 | 8086 | XCHG reg16,mem16 (87 /r) | xchg dx, [bx+si+2] | 0x87 0x50 0x02
+xchg | mem16,r16 | 8086 | XCHG mem16,reg16 (87 /r) | xchg [bx+si+2], dx | 0x87 0x50 0x02
+xchg | r8,mem8 | 8086 | XCHG reg8,mem8 (86 /r) | xchg cl, [di] | 0x86 0x0D
+
+# --- IN / OUT - Intel table 4-12 (1110010w port, 1110110w; 1110011w port, 1110111w)
+in | al,imm8 | 8086 | IN AL,port (E4 ib) | in al, 0x60 | 0xE4 0x60
+in | ax,imm8 | 8086 | IN AX,port (E5 ib) | in ax, 0xff | 0xE5 0xFF
+in | al,dx | 8086 | IN AL,DX (EC) | in al, dx | 0xEC
+in | ax,dx | 8086 | IN AX,DX (ED) | in ax, dx | 0xED
+out | imm8,al | 8086 | OUT port,AL (E6 ib) | out 0x43, al | 0xE6 0x43
+out | imm8,ax | 8086 | OUT port,AX (E7 ib) | out 0x40, ax | 0xE7 0x40
+out | dx,al | 8086 | OUT DX,AL (EE) | out dx, al | 0xEE
+out | dx,ax | 8086 | OUT DX,AX (EF) | out dx, ax | 0xEF
+
+# --- XLAT, LEA, LDS, LES, LAHF, SAHF, PUSHF, POPF - Intel table 4-12
+xlat | - | 8086 | XLAT (D7) | xlat | 0xD7
+xlatb | - | 8086 | XLATB (D7) | xlatb | 0xD7
+lea | r16,mem | 8086 | LEA reg16,mem (8D /r) | lea ax, [bx+si] | 0x8D 0x00
+lea | r16,mem | 8086 | LEA reg16,mem (8D /r) | lea ax, [bp-2] | 0x8D 0x46 0xFE
+lea | r16,mem | 8086 | LEA reg16,mem (8D /r) | lea ax, [di+0x200] | 0x8D 0x85 0x00 0x02
+lea | r16,mem | 8086 | LEA reg16,mem (8D /r) | lea ax, [0x1234] | 0x8D 0x06 0x34 0x12
+lds | r16,mem | 8086 | LDS reg16,mem32 (C5 /r) | lds si, [bx] | 0xC5 0x37
+lds | r16,mem | 8086 | LDS reg16,mem32 (C5 /r) | lds di, [bp+8] | 0xC5 0x7E 0x08
+les | r16,mem | 8086 | LES reg16,mem32 (C4 /r) | les di, [0x10] | 0xC4 0x3E 0x10 0x00
+les | r16,mem | 8086 | LES reg16,mem32 (C4 /r) | les bx, dword [si] | 0xC4 0x1C
+lahf | - | 8086 | LAHF (9F) | lahf | 0x9F
+sahf | - | 8086 | SAHF (9E) | sahf | 0x9E
+pushf | - | 8086 | PUSHF (9C) | pushf | 0x9C
+popf | - | 8086 | POPF (9D) | popf | 0x9D
+
+# --- ADD/OR/ADC/SBB/AND/SUB/XOR/CMP - Intel table 4-12 ARITHMETIC/LOGIC (00xxx0dw /r, 100000sw /xxx, 00xxx10w)
+add | r16,r16 | 8086 | ADD reg16,reg16 (r/m16,reg16 form) | add ax, bx | 0x01 0xD8
+add | r8,r8 | 8086 | ADD reg8,reg8 | add dl, bh | 0x00 0xFA
+add | mem16,r16 | 8086 | ADD mem16,reg16 | add [bx+di+4], cx | 0x01 0x49 0x04
+add | mem8,r8 | 8086 | ADD mem8,reg8 | add [bp], al | 0x00 0x46 0x00
+add | r16,mem16 | 8086 | ADD reg16,mem16 (d=1) | add si, [0x1234] | 0x03 0x36 0x34 0x12
+add | r8,mem8 | 8086 | ADD reg8,mem8 (d=1) | add ch, [si-3] | 0x02 0x6C 0xFD
+add | al,imm8 | 8086 | ADD AL,immed8 (accumulator form) | add al, 0x12 | 0x04 0x12
+add | ax,imm16 | 8086 | ADD AX,immed16 (accumulator form) | add ax, 0x1234 | 0x05 0x34 0x12
+add | ax,imm8sx | 8086 | ADD AX,immed8 sign-extended (83 /n ib) | add ax, -3 | 0x83 0xC0 0xFD
+add | r8,imm8 | 8086 | ADD reg8,immed8 (80 /n ib) | add bl, 0x80 | 0x80 0xC3 0x80
+add | r16,imm16 | 8086 | ADD reg16,immed16 (81 /n iw) | add dx, 0x4321 | 0x81 0xC2 0x21 0x43
+add | r16,imm8sx | 8086 | ADD reg16,immed8 sign-extended (83 /n ib) | add dx, 0x7f | 0x83 0xC2 0x7F
+add | mem8,imm8 | 8086 | ADD mem8,immed8 (80 /n ib) | add byte [bx], 0xff | 0x80 0x07 0xFF
+add | mem16,imm16 | 8086 | ADD mem16,immed16 (81 /n iw) | add word [bp+si+0x100], 1000 | 0x81 0x82 0x00 0x01 0xE8 0x03
+add | mem16,imm8sx | 8086 | ADD mem16,immed8 sign-extended (83 /n ib) | add word [0x1234], -1 | 0x83 0x06 0x34 0x12 0xFF
+add | r16,strict word | 8086 | ADD reg16,immed16 forced (81 /n iw) | add cx, strict word 5 | 0x81 0xC1 0x05 0x00
+add | ax,label | 8086 | ADD AX,label address (accumulator form) | L: | add ax, L | 0x05 0x00 0x00
+or | r16,r16 | 8086 | OR reg16,reg16 (r/m16,reg16 form) | or ax, bx | 0x09 0xD8
+or | r8,r8 | 8086 | OR reg8,reg8 | or dl, bh | 0x08 0xFA
+or | mem16,r16 | 8086 | OR mem16,reg16 | or [bx+di+4], cx | 0x09 0x49 0x04
+or | mem8,r8 | 8086 | OR mem8,reg8 | or [bp], al | 0x08 0x46 0x00
+or | r16,mem16 | 8086 | OR reg16,mem16 (d=1) | or si, [0x1234] | 0x0B 0x36 0x34 0x12
+or | r8,mem8 | 8086 | OR reg8,mem8 (d=1) | or ch, [si-3] | 0x0A 0x6C 0xFD
+or | al,imm8 | 8086 | OR AL,immed8 (accumulator form) | or al, 0x12 | 0x0C 0x12
+or | ax,imm16 | 8086 | OR AX,immed16 (accumulator form) | or ax, 0x1234 | 0x0D 0x34 0x12
+or | ax,imm8sx | 8086 | OR AX,immed8 sign-extended (83 /n ib) | or ax, -3 | 0x83 0xC8 0xFD
+or | r8,imm8 | 8086 | OR reg8,immed8 (80 /n ib) | or bl, 0x80 | 0x80 0xCB 0x80
+or | r16,imm16 | 8086 | OR reg16,immed16 (81 /n iw) | or dx, 0x4321 | 0x81 0xCA 0x21 0x43
+or | r16,imm8sx | 8086 | OR reg16,immed8 sign-extended (83 /n ib) | or dx, 0x7f | 0x83 0xCA 0x7F
+or | mem8,imm8 | 8086 | OR mem8,immed8 (80 /n ib) | or byte [bx], 0xff | 0x80 0x0F 0xFF
+or | mem16,imm16 | 8086 | OR mem16,immed16 (81 /n iw) | or word [bp+si+0x100], 1000 | 0x81 0x8A 0x00 0x01 0xE8 0x03
+or | mem16,imm8sx | 8086 | OR mem16,immed8 sign-extended (83 /n ib) | or word [0x1234], -1 | 0x83 0x0E 0x34 0x12 0xFF
+or | r16,strict word | 8086 | OR reg16,immed16 forced (81 /n iw) | or cx, strict word 5 | 0x81 0xC9 0x05 0x00
+or | ax,label | 8086 | OR AX,label address (accumulator form) | L: | or ax, L | 0x0D 0x00 0x00
+adc | r16,r16 | 8086 | ADC reg16,reg16 (r/m16,reg16 form) | adc ax, bx | 0x11 0xD8
+adc | r8,r8 | 8086 | ADC reg8,reg8 | adc dl, bh | 0x10 0xFA
+adc | mem16,r16 | 8086 | ADC mem16,reg16 | adc [bx+di+4], cx | 0x11 0x49 0x04
+adc | mem8,r8 | 8086 | ADC mem8,reg8 | adc [bp], al | 0x10 0x46 0x00
+adc | r16,mem16 | 8086 | ADC reg16,mem16 (d=1) | adc si, [0x1234] | 0x13 0x36 0x34 0x12
+adc | r8,mem8 | 8086 | ADC reg8,mem8 (d=1) | adc ch, [si-3] | 0x12 0x6C 0xFD
+adc | al,imm8 | 8086 | ADC AL,immed8 (accumulator form) | adc al, 0x12 | 0x14 0x12
+adc | ax,imm16 | 8086 | ADC AX,immed16 (accumulator form) | adc ax, 0x1234 | 0x15 0x34 0x12
+adc | ax,imm8sx | 8086 | ADC AX,immed8 sign-extended (83 /n ib) | adc ax, -3 | 0x83 0xD0 0xFD
+adc | r8,imm8 | 8086 | ADC reg8,immed8 (80 /n ib) | adc bl, 0x80 | 0x80 0xD3 0x80
+adc | r16,imm16 | 8086 | ADC reg16,immed16 (81 /n iw) | adc dx, 0x4321 | 0x81 0xD2 0x21 0x43
+adc | r16,imm8sx | 8086 | ADC reg16,immed8 sign-extended (83 /n ib) | adc dx, 0x7f | 0x83 0xD2 0x7F
+adc | mem8,imm8 | 8086 | ADC mem8,immed8 (80 /n ib) | adc byte [bx], 0xff | 0x80 0x17 0xFF
+adc | mem16,imm16 | 8086 | ADC mem16,immed16 (81 /n iw) | adc word [bp+si+0x100], 1000 | 0x81 0x92 0x00 0x01 0xE8 0x03
+adc | mem16,imm8sx | 8086 | ADC mem16,immed8 sign-extended (83 /n ib) | adc word [0x1234], -1 | 0x83 0x16 0x34 0x12 0xFF
+adc | r16,strict word | 8086 | ADC reg16,immed16 forced (81 /n iw) | adc cx, strict word 5 | 0x81 0xD1 0x05 0x00
+adc | ax,label | 8086 | ADC AX,label address (accumulator form) | L: | adc ax, L | 0x15 0x00 0x00
+sbb | r16,r16 | 8086 | SBB reg16,reg16 (r/m16,reg16 form) | sbb ax, bx | 0x19 0xD8
+sbb | r8,r8 | 8086 | SBB reg8,reg8 | sbb dl, bh | 0x18 0xFA
+sbb | mem16,r16 | 8086 | SBB mem16,reg16 | sbb [bx+di+4], cx | 0x19 0x49 0x04
+sbb | mem8,r8 | 8086 | SBB mem8,reg8 | sbb [bp], al | 0x18 0x46 0x00
+sbb | r16,mem16 | 8086 | SBB reg16,mem16 (d=1) | sbb si, [0x1234] | 0x1B 0x36 0x34 0x12
+sbb | r8,mem8 | 8086 | SBB reg8,mem8 (d=1) | sbb ch, [si-3] | 0x1A 0x6C 0xFD
+sbb | al,imm8 | 8086 | SBB AL,immed8 (accumulator form) | sbb al, 0x12 | 0x1C 0x12
+sbb | ax,imm16 | 8086 | SBB AX,immed16 (accumulator form) | sbb ax, 0x1234 | 0x1D 0x34 0x12
+sbb | ax,imm8sx | 8086 | SBB AX,immed8 sign-extended (83 /n ib) | sbb ax, -3 | 0x83 0xD8 0xFD
+sbb | r8,imm8 | 8086 | SBB reg8,immed8 (80 /n ib) | sbb bl, 0x80 | 0x80 0xDB 0x80
+sbb | r16,imm16 | 8086 | SBB reg16,immed16 (81 /n iw) | sbb dx, 0x4321 | 0x81 0xDA 0x21 0x43
+sbb | r16,imm8sx | 8086 | SBB reg16,immed8 sign-extended (83 /n ib) | sbb dx, 0x7f | 0x83 0xDA 0x7F
+sbb | mem8,imm8 | 8086 | SBB mem8,immed8 (80 /n ib) | sbb byte [bx], 0xff | 0x80 0x1F 0xFF
+sbb | mem16,imm16 | 8086 | SBB mem16,immed16 (81 /n iw) | sbb word [bp+si+0x100], 1000 | 0x81 0x9A 0x00 0x01 0xE8 0x03
+sbb | mem16,imm8sx | 8086 | SBB mem16,immed8 sign-extended (83 /n ib) | sbb word [0x1234], -1 | 0x83 0x1E 0x34 0x12 0xFF
+sbb | r16,strict word | 8086 | SBB reg16,immed16 forced (81 /n iw) | sbb cx, strict word 5 | 0x81 0xD9 0x05 0x00
+sbb | ax,label | 8086 | SBB AX,label address (accumulator form) | L: | sbb ax, L | 0x1D 0x00 0x00
+and | r16,r16 | 8086 | AND reg16,reg16 (r/m16,reg16 form) | and ax, bx | 0x21 0xD8
+and | r8,r8 | 8086 | AND reg8,reg8 | and dl, bh | 0x20 0xFA
+and | mem16,r16 | 8086 | AND mem16,reg16 | and [bx+di+4], cx | 0x21 0x49 0x04
+and | mem8,r8 | 8086 | AND mem8,reg8 | and [bp], al | 0x20 0x46 0x00
+and | r16,mem16 | 8086 | AND reg16,mem16 (d=1) | and si, [0x1234] | 0x23 0x36 0x34 0x12
+and | r8,mem8 | 8086 | AND reg8,mem8 (d=1) | and ch, [si-3] | 0x22 0x6C 0xFD
+and | al,imm8 | 8086 | AND AL,immed8 (accumulator form) | and al, 0x12 | 0x24 0x12
+and | ax,imm16 | 8086 | AND AX,immed16 (accumulator form) | and ax, 0x1234 | 0x25 0x34 0x12
+and | ax,imm8sx | 8086 | AND AX,immed8 sign-extended (83 /n ib) | and ax, -3 | 0x83 0xE0 0xFD
+and | r8,imm8 | 8086 | AND reg8,immed8 (80 /n ib) | and bl, 0x80 | 0x80 0xE3 0x80
+and | r16,imm16 | 8086 | AND reg16,immed16 (81 /n iw) | and dx, 0x4321 | 0x81 0xE2 0x21 0x43
+and | r16,imm8sx | 8086 | AND reg16,immed8 sign-extended (83 /n ib) | and dx, 0x7f | 0x83 0xE2 0x7F
+and | mem8,imm8 | 8086 | AND mem8,immed8 (80 /n ib) | and byte [bx], 0xff | 0x80 0x27 0xFF
+and | mem16,imm16 | 8086 | AND mem16,immed16 (81 /n iw) | and word [bp+si+0x100], 1000 | 0x81 0xA2 0x00 0x01 0xE8 0x03
+and | mem16,imm8sx | 8086 | AND mem16,immed8 sign-extended (83 /n ib) | and word [0x1234], -1 | 0x83 0x26 0x34 0x12 0xFF
+and | r16,strict word | 8086 | AND reg16,immed16 forced (81 /n iw) | and cx, strict word 5 | 0x81 0xE1 0x05 0x00
+and | ax,label | 8086 | AND AX,label address (accumulator form) | L: | and ax, L | 0x25 0x00 0x00
+sub | r16,r16 | 8086 | SUB reg16,reg16 (r/m16,reg16 form) | sub ax, bx | 0x29 0xD8
+sub | r8,r8 | 8086 | SUB reg8,reg8 | sub dl, bh | 0x28 0xFA
+sub | mem16,r16 | 8086 | SUB mem16,reg16 | sub [bx+di+4], cx | 0x29 0x49 0x04
+sub | mem8,r8 | 8086 | SUB mem8,reg8 | sub [bp], al | 0x28 0x46 0x00
+sub | r16,mem16 | 8086 | SUB reg16,mem16 (d=1) | sub si, [0x1234] | 0x2B 0x36 0x34 0x12
+sub | r8,mem8 | 8086 | SUB reg8,mem8 (d=1) | sub ch, [si-3] | 0x2A 0x6C 0xFD
+sub | al,imm8 | 8086 | SUB AL,immed8 (accumulator form) | sub al, 0x12 | 0x2C 0x12
+sub | ax,imm16 | 8086 | SUB AX,immed16 (accumulator form) | sub ax, 0x1234 | 0x2D 0x34 0x12
+sub | ax,imm8sx | 8086 | SUB AX,immed8 sign-extended (83 /n ib) | sub ax, -3 | 0x83 0xE8 0xFD
+sub | r8,imm8 | 8086 | SUB reg8,immed8 (80 /n ib) | sub bl, 0x80 | 0x80 0xEB 0x80
+sub | r16,imm16 | 8086 | SUB reg16,immed16 (81 /n iw) | sub dx, 0x4321 | 0x81 0xEA 0x21 0x43
+sub | r16,imm8sx | 8086 | SUB reg16,immed8 sign-extended (83 /n ib) | sub dx, 0x7f | 0x83 0xEA 0x7F
+sub | mem8,imm8 | 8086 | SUB mem8,immed8 (80 /n ib) | sub byte [bx], 0xff | 0x80 0x2F 0xFF
+sub | mem16,imm16 | 8086 | SUB mem16,immed16 (81 /n iw) | sub word [bp+si+0x100], 1000 | 0x81 0xAA 0x00 0x01 0xE8 0x03
+sub | mem16,imm8sx | 8086 | SUB mem16,immed8 sign-extended (83 /n ib) | sub word [0x1234], -1 | 0x83 0x2E 0x34 0x12 0xFF
+sub | r16,strict word | 8086 | SUB reg16,immed16 forced (81 /n iw) | sub cx, strict word 5 | 0x81 0xE9 0x05 0x00
+sub | ax,label | 8086 | SUB AX,label address (accumulator form) | L: | sub ax, L | 0x2D 0x00 0x00
+xor | r16,r16 | 8086 | XOR reg16,reg16 (r/m16,reg16 form) | xor ax, bx | 0x31 0xD8
+xor | r8,r8 | 8086 | XOR reg8,reg8 | xor dl, bh | 0x30 0xFA
+xor | mem16,r16 | 8086 | XOR mem16,reg16 | xor [bx+di+4], cx | 0x31 0x49 0x04
+xor | mem8,r8 | 8086 | XOR mem8,reg8 | xor [bp], al | 0x30 0x46 0x00
+xor | r16,mem16 | 8086 | XOR reg16,mem16 (d=1) | xor si, [0x1234] | 0x33 0x36 0x34 0x12
+xor | r8,mem8 | 8086 | XOR reg8,mem8 (d=1) | xor ch, [si-3] | 0x32 0x6C 0xFD
+xor | al,imm8 | 8086 | XOR AL,immed8 (accumulator form) | xor al, 0x12 | 0x34 0x12
+xor | ax,imm16 | 8086 | XOR AX,immed16 (accumulator form) | xor ax, 0x1234 | 0x35 0x34 0x12
+xor | ax,imm8sx | 8086 | XOR AX,immed8 sign-extended (83 /n ib) | xor ax, -3 | 0x83 0xF0 0xFD
+xor | r8,imm8 | 8086 | XOR reg8,immed8 (80 /n ib) | xor bl, 0x80 | 0x80 0xF3 0x80
+xor | r16,imm16 | 8086 | XOR reg16,immed16 (81 /n iw) | xor dx, 0x4321 | 0x81 0xF2 0x21 0x43
+xor | r16,imm8sx | 8086 | XOR reg16,immed8 sign-extended (83 /n ib) | xor dx, 0x7f | 0x83 0xF2 0x7F
+xor | mem8,imm8 | 8086 | XOR mem8,immed8 (80 /n ib) | xor byte [bx], 0xff | 0x80 0x37 0xFF
+xor | mem16,imm16 | 8086 | XOR mem16,immed16 (81 /n iw) | xor word [bp+si+0x100], 1000 | 0x81 0xB2 0x00 0x01 0xE8 0x03
+xor | mem16,imm8sx | 8086 | XOR mem16,immed8 sign-extended (83 /n ib) | xor word [0x1234], -1 | 0x83 0x36 0x34 0x12 0xFF
+xor | r16,strict word | 8086 | XOR reg16,immed16 forced (81 /n iw) | xor cx, strict word 5 | 0x81 0xF1 0x05 0x00
+xor | ax,label | 8086 | XOR AX,label address (accumulator form) | L: | xor ax, L | 0x35 0x00 0x00
+cmp | r16,r16 | 8086 | CMP reg16,reg16 (r/m16,reg16 form) | cmp ax, bx | 0x39 0xD8
+cmp | r8,r8 | 8086 | CMP reg8,reg8 | cmp dl, bh | 0x38 0xFA
+cmp | mem16,r16 | 8086 | CMP mem16,reg16 | cmp [bx+di+4], cx | 0x39 0x49 0x04
+cmp | mem8,r8 | 8086 | CMP mem8,reg8 | cmp [bp], al | 0x38 0x46 0x00
+cmp | r16,mem16 | 8086 | CMP reg16,mem16 (d=1) | cmp si, [0x1234] | 0x3B 0x36 0x34 0x12
+cmp | r8,mem8 | 8086 | CMP reg8,mem8 (d=1) | cmp ch, [si-3] | 0x3A 0x6C 0xFD
+cmp | al,imm8 | 8086 | CMP AL,immed8 (accumulator form) | cmp al, 0x12 | 0x3C 0x12
+cmp | ax,imm16 | 8086 | CMP AX,immed16 (accumulator form) | cmp ax, 0x1234 | 0x3D 0x34 0x12
+cmp | ax,imm8sx | 8086 | CMP AX,immed8 sign-extended (83 /n ib) | cmp ax, -3 | 0x83 0xF8 0xFD
+cmp | r8,imm8 | 8086 | CMP reg8,immed8 (80 /n ib) | cmp bl, 0x80 | 0x80 0xFB 0x80
+cmp | r16,imm16 | 8086 | CMP reg16,immed16 (81 /n iw) | cmp dx, 0x4321 | 0x81 0xFA 0x21 0x43
+cmp | r16,imm8sx | 8086 | CMP reg16,immed8 sign-extended (83 /n ib) | cmp dx, 0x7f | 0x83 0xFA 0x7F
+cmp | mem8,imm8 | 8086 | CMP mem8,immed8 (80 /n ib) | cmp byte [bx], 0xff | 0x80 0x3F 0xFF
+cmp | mem16,imm16 | 8086 | CMP mem16,immed16 (81 /n iw) | cmp word [bp+si+0x100], 1000 | 0x81 0xBA 0x00 0x01 0xE8 0x03
+cmp | mem16,imm8sx | 8086 | CMP mem16,immed8 sign-extended (83 /n ib) | cmp word [0x1234], -1 | 0x83 0x3E 0x34 0x12 0xFF
+cmp | r16,strict word | 8086 | CMP reg16,immed16 forced (81 /n iw) | cmp cx, strict word 5 | 0x81 0xF9 0x05 0x00
+cmp | ax,label | 8086 | CMP AX,label address (accumulator form) | L: | cmp ax, L | 0x3D 0x00 0x00
+
+# --- INC / DEC - Intel table 4-12 (1111111w /0, 01000reg; 1111111w /1, 01001reg)
+inc | r16 | 8086 | INC reg16 (40+reg) | inc ax | 0x40
+dec | r16 | 8086 | DEC reg16 (48+reg) | dec ax | 0x48
+inc | r16 | 8086 | INC reg16 (40+reg) | inc cx | 0x41
+dec | r16 | 8086 | DEC reg16 (48+reg) | dec cx | 0x49
+inc | r16 | 8086 | INC reg16 (40+reg) | inc dx | 0x42
+dec | r16 | 8086 | DEC reg16 (48+reg) | dec dx | 0x4A
+inc | r16 | 8086 | INC reg16 (40+reg) | inc bx | 0x43
+dec | r16 | 8086 | DEC reg16 (48+reg) | dec bx | 0x4B
+inc | r16 | 8086 | INC reg16 (40+reg) | inc sp | 0x44
+dec | r16 | 8086 | DEC reg16 (48+reg) | dec sp | 0x4C
+inc | r16 | 8086 | INC reg16 (40+reg) | inc bp | 0x45
+dec | r16 | 8086 | DEC reg16 (48+reg) | dec bp | 0x4D
+inc | r16 | 8086 | INC reg16 (40+reg) | inc si | 0x46
+dec | r16 | 8086 | DEC reg16 (48+reg) | dec si | 0x4E
+inc | r16 | 8086 | INC reg16 (40+reg) | inc di | 0x47
+dec | r16 | 8086 | DEC reg16 (48+reg) | dec di | 0x4F
+inc | r8 | 8086 | INC reg8 (FE /0) | inc cl | 0xFE 0xC1
+inc | mem8 | 8086 | INC mem8 (FE /0) | inc byte [bx+si] | 0xFE 0x00
+inc | mem16 | 8086 | INC mem16 (FF /0) | inc word [bp+2] | 0xFF 0x46 0x02
+dec | r8 | 8086 | DEC reg8 (FE /1) | dec cl | 0xFE 0xC9
+dec | mem8 | 8086 | DEC mem8 (FE /1) | dec byte [bx+si] | 0xFE 0x08
+dec | mem16 | 8086 | DEC mem16 (FF /1) | dec word [bp+2] | 0xFF 0x4E 0x02
+
+# --- NEG / NOT / MUL / IMUL / DIV / IDIV - Intel table 4-12 (1111011w /3 /2 /4 /5 /6 /7)
+neg | r8 | 8086 | NEG reg8 (F6) | neg bl | 0xF6 0xDB
+neg | r16 | 8086 | NEG reg16 (F7) | neg cx | 0xF7 0xD9
+neg | mem8 | 8086 | NEG mem8 (F6) | neg byte [di] | 0xF6 0x1D
+neg | mem16 | 8086 | NEG mem16 (F7) | neg word [bx+0x300] | 0xF7 0x9F 0x00 0x03
+not | r8 | 8086 | NOT reg8 (F6) | not bl | 0xF6 0xD3
+not | r16 | 8086 | NOT reg16 (F7) | not cx | 0xF7 0xD1
+not | mem8 | 8086 | NOT mem8 (F6) | not byte [di] | 0xF6 0x15
+not | mem16 | 8086 | NOT mem16 (F7) | not word [bx+0x300] | 0xF7 0x97 0x00 0x03
+mul | r8 | 8086 | MUL reg8 (F6) | mul bl | 0xF6 0xE3
+mul | r16 | 8086 | MUL reg16 (F7) | mul cx | 0xF7 0xE1
+mul | mem8 | 8086 | MUL mem8 (F6) | mul byte [di] | 0xF6 0x25
+mul | mem16 | 8086 | MUL mem16 (F7) | mul word [bx+0x300] | 0xF7 0xA7 0x00 0x03
+imul | r8 | 8086 | IMUL reg8 (F6) | imul bl | 0xF6 0xEB
+imul | r16 | 8086 | IMUL reg16 (F7) | imul cx | 0xF7 0xE9
+imul | mem8 | 8086 | IMUL mem8 (F6) | imul byte [di] | 0xF6 0x2D
+imul | mem16 | 8086 | IMUL mem16 (F7) | imul word [bx+0x300] | 0xF7 0xAF 0x00 0x03
+div | r8 | 8086 | DIV reg8 (F6) | div bl | 0xF6 0xF3
+div | r16 | 8086 | DIV reg16 (F7) | div cx | 0xF7 0xF1
+div | mem8 | 8086 | DIV mem8 (F6) | div byte [di] | 0xF6 0x35
+div | mem16 | 8086 | DIV mem16 (F7) | div word [bx+0x300] | 0xF7 0xB7 0x00 0x03
+idiv | r8 | 8086 | IDIV reg8 (F6) | idiv bl | 0xF6 0xFB
+idiv | r16 | 8086 | IDIV reg16 (F7) | idiv cx | 0xF7 0xF9
+idiv | mem8 | 8086 | IDIV mem8 (F6) | idiv byte [di] | 0xF6 0x3D
+idiv | mem16 | 8086 | IDIV mem16 (F7) | idiv word [bx+0x300] | 0xF7 0xBF 0x00 0x03
+
+# --- Decimal/ASCII adjust and conversions - Intel table 4-12
+aaa | - | 8086 | AAA | aaa | 0x37
+daa | - | 8086 | DAA | daa | 0x27
+aas | - | 8086 | AAS | aas | 0x3F
+das | - | 8086 | DAS | das | 0x2F
+aam | - | 8086 | AAM | aam | 0xD4 0x0A
+aad | - | 8086 | AAD | aad | 0xD5 0x0A
+cbw | - | 8086 | CBW | cbw | 0x98
+cwd | - | 8086 | CWD | cwd | 0x99
+
+# --- TEST - Intel table 4-12 (1000010w /r, 1111011w /0, 1010100w)
+test | r16,r16 | 8086 | TEST reg16,reg16 (85 /r) | test bx, cx | 0x85 0xCB
+test | r8,r8 | 8086 | TEST reg8,reg8 (84 /r) | test al, dh | 0x84 0xF0
+test | mem16,r16 | 8086 | TEST mem16,reg16 (85 /r) | test [bx], ax | 0x85 0x07
+test | r16,mem16 | 8086 | TEST reg16,mem16 (85 /r) | test cx, [bp+si+4] | 0x85 0x4A 0x04
+test | r8,mem8 | 8086 | TEST reg8,mem8 (84 /r) | test bl, [0x55] | 0x84 0x1E 0x55 0x00
+test | al,imm8 | 8086 | TEST AL,immed8 (A8 ib) | test al, 0x80 | 0xA8 0x80
+test | ax,imm16 | 8086 | TEST AX,immed16 (A9 iw) | test ax, 5 | 0xA9 0x05 0x00
+test | r8,imm8 | 8086 | TEST reg8,immed8 (F6 /0 ib) | test bh, 1 | 0xF6 0xC7 0x01
+test | r16,imm16 | 8086 | TEST reg16,immed16 (F7 /0 iw) | test si, 0x8000 | 0xF7 0xC6 0x00 0x80
+test | mem8,imm8 | 8086 | TEST mem8,immed8 (F6 /0 ib) | test byte [bx+1], 0x0f | 0xF6 0x47 0x01 0x0F
+test | mem16,imm16 | 8086 | TEST mem16,immed16 (F7 /0 iw) | test word [di], 0x0f0f | 0xF7 0x05 0x0F 0x0F
+
+# --- Shifts and rotates - Intel table 4-12 (110100vw /n: by 1 or by CL); 80286 C0/C1 /n ib (by immediate)
+rol | r8,1 | 8086 | ROL reg8,1 (D0) | rol al, 1 | 0xD0 0xC0
+rol | r16,1 | 8086 | ROL reg16,1 (D1) | rol bx, 1 | 0xD1 0xC3
+rol | r8,cl | 8086 | ROL reg8,CL (D2) | rol dh, cl | 0xD2 0xC6
+rol | r16,cl | 8086 | ROL reg16,CL (D3) | rol si, cl | 0xD3 0xC6
+rol | mem8,1 | 8086 | ROL mem8,1 (D0) | rol byte [bx], 1 | 0xD0 0x07
+rol | mem16,cl | 8086 | ROL mem16,CL (D3) | rol word [bp+4], cl | 0xD3 0x46 0x04
+rol | r16,imm8 | 80286 | ROL reg16,immed8 (C1 ib) | rol cx, 4 | 0xC1 0xC1 0x04
+rol | r8,imm8 | 80286 | ROL reg8,immed8 (C0 ib) | rol bl, 3 | 0xC0 0xC3 0x03
+rol | mem16,imm8 | 80286 | ROL mem16,immed8 (C1 ib) | rol word [si], 7 | 0xC1 0x04 0x07
+ror | r8,1 | 8086 | ROR reg8,1 (D0) | ror al, 1 | 0xD0 0xC8
+ror | r16,1 | 8086 | ROR reg16,1 (D1) | ror bx, 1 | 0xD1 0xCB
+ror | r8,cl | 8086 | ROR reg8,CL (D2) | ror dh, cl | 0xD2 0xCE
+ror | r16,cl | 8086 | ROR reg16,CL (D3) | ror si, cl | 0xD3 0xCE
+ror | mem8,1 | 8086 | ROR mem8,1 (D0) | ror byte [bx], 1 | 0xD0 0x0F
+ror | mem16,cl | 8086 | ROR mem16,CL (D3) | ror word [bp+4], cl | 0xD3 0x4E 0x04
+ror | r16,imm8 | 80286 | ROR reg16,immed8 (C1 ib) | ror cx, 4 | 0xC1 0xC9 0x04
+ror | r8,imm8 | 80286 | ROR reg8,immed8 (C0 ib) | ror bl, 3 | 0xC0 0xCB 0x03
+ror | mem16,imm8 | 80286 | ROR mem16,immed8 (C1 ib) | ror word [si], 7 | 0xC1 0x0C 0x07
+rcl | r8,1 | 8086 | RCL reg8,1 (D0) | rcl al, 1 | 0xD0 0xD0
+rcl | r16,1 | 8086 | RCL reg16,1 (D1) | rcl bx, 1 | 0xD1 0xD3
+rcl | r8,cl | 8086 | RCL reg8,CL (D2) | rcl dh, cl | 0xD2 0xD6
+rcl | r16,cl | 8086 | RCL reg16,CL (D3) | rcl si, cl | 0xD3 0xD6
+rcl | mem8,1 | 8086 | RCL mem8,1 (D0) | rcl byte [bx], 1 | 0xD0 0x17
+rcl | mem16,cl | 8086 | RCL mem16,CL (D3) | rcl word [bp+4], cl | 0xD3 0x56 0x04
+rcl | r16,imm8 | 80286 | RCL reg16,immed8 (C1 ib) | rcl cx, 4 | 0xC1 0xD1 0x04
+rcl | r8,imm8 | 80286 | RCL reg8,immed8 (C0 ib) | rcl bl, 3 | 0xC0 0xD3 0x03
+rcl | mem16,imm8 | 80286 | RCL mem16,immed8 (C1 ib) | rcl word [si], 7 | 0xC1 0x14 0x07
+rcr | r8,1 | 8086 | RCR reg8,1 (D0) | rcr al, 1 | 0xD0 0xD8
+rcr | r16,1 | 8086 | RCR reg16,1 (D1) | rcr bx, 1 | 0xD1 0xDB
+rcr | r8,cl | 8086 | RCR reg8,CL (D2) | rcr dh, cl | 0xD2 0xDE
+rcr | r16,cl | 8086 | RCR reg16,CL (D3) | rcr si, cl | 0xD3 0xDE
+rcr | mem8,1 | 8086 | RCR mem8,1 (D0) | rcr byte [bx], 1 | 0xD0 0x1F
+rcr | mem16,cl | 8086 | RCR mem16,CL (D3) | rcr word [bp+4], cl | 0xD3 0x5E 0x04
+rcr | r16,imm8 | 80286 | RCR reg16,immed8 (C1 ib) | rcr cx, 4 | 0xC1 0xD9 0x04
+rcr | r8,imm8 | 80286 | RCR reg8,immed8 (C0 ib) | rcr bl, 3 | 0xC0 0xDB 0x03
+rcr | mem16,imm8 | 80286 | RCR mem16,immed8 (C1 ib) | rcr word [si], 7 | 0xC1 0x1C 0x07
+shl | r8,1 | 8086 | SHL reg8,1 (D0) | shl al, 1 | 0xD0 0xE0
+shl | r16,1 | 8086 | SHL reg16,1 (D1) | shl bx, 1 | 0xD1 0xE3
+shl | r8,cl | 8086 | SHL reg8,CL (D2) | shl dh, cl | 0xD2 0xE6
+shl | r16,cl | 8086 | SHL reg16,CL (D3) | shl si, cl | 0xD3 0xE6
+shl | mem8,1 | 8086 | SHL mem8,1 (D0) | shl byte [bx], 1 | 0xD0 0x27
+shl | mem16,cl | 8086 | SHL mem16,CL (D3) | shl word [bp+4], cl | 0xD3 0x66 0x04
+shl | r16,imm8 | 80286 | SHL reg16,immed8 (C1 ib) | shl cx, 4 | 0xC1 0xE1 0x04
+shl | r8,imm8 | 80286 | SHL reg8,immed8 (C0 ib) | shl bl, 3 | 0xC0 0xE3 0x03
+shl | mem16,imm8 | 80286 | SHL mem16,immed8 (C1 ib) | shl word [si], 7 | 0xC1 0x24 0x07
+sal | r8,1 | 8086 | SAL reg8,1 (D0) | sal al, 1 | 0xD0 0xE0
+sal | r16,1 | 8086 | SAL reg16,1 (D1) | sal bx, 1 | 0xD1 0xE3
+sal | r8,cl | 8086 | SAL reg8,CL (D2) | sal dh, cl | 0xD2 0xE6
+sal | r16,cl | 8086 | SAL reg16,CL (D3) | sal si, cl | 0xD3 0xE6
+sal | mem8,1 | 8086 | SAL mem8,1 (D0) | sal byte [bx], 1 | 0xD0 0x27
+sal | mem16,cl | 8086 | SAL mem16,CL (D3) | sal word [bp+4], cl | 0xD3 0x66 0x04
+sal | r16,imm8 | 80286 | SAL reg16,immed8 (C1 ib) | sal cx, 4 | 0xC1 0xE1 0x04
+sal | r8,imm8 | 80286 | SAL reg8,immed8 (C0 ib) | sal bl, 3 | 0xC0 0xE3 0x03
+sal | mem16,imm8 | 80286 | SAL mem16,immed8 (C1 ib) | sal word [si], 7 | 0xC1 0x24 0x07
+shr | r8,1 | 8086 | SHR reg8,1 (D0) | shr al, 1 | 0xD0 0xE8
+shr | r16,1 | 8086 | SHR reg16,1 (D1) | shr bx, 1 | 0xD1 0xEB
+shr | r8,cl | 8086 | SHR reg8,CL (D2) | shr dh, cl | 0xD2 0xEE
+shr | r16,cl | 8086 | SHR reg16,CL (D3) | shr si, cl | 0xD3 0xEE
+shr | mem8,1 | 8086 | SHR mem8,1 (D0) | shr byte [bx], 1 | 0xD0 0x2F
+shr | mem16,cl | 8086 | SHR mem16,CL (D3) | shr word [bp+4], cl | 0xD3 0x6E 0x04
+shr | r16,imm8 | 80286 | SHR reg16,immed8 (C1 ib) | shr cx, 4 | 0xC1 0xE9 0x04
+shr | r8,imm8 | 80286 | SHR reg8,immed8 (C0 ib) | shr bl, 3 | 0xC0 0xEB 0x03
+shr | mem16,imm8 | 80286 | SHR mem16,immed8 (C1 ib) | shr word [si], 7 | 0xC1 0x2C 0x07
+sar | r8,1 | 8086 | SAR reg8,1 (D0) | sar al, 1 | 0xD0 0xF8
+sar | r16,1 | 8086 | SAR reg16,1 (D1) | sar bx, 1 | 0xD1 0xFB
+sar | r8,cl | 8086 | SAR reg8,CL (D2) | sar dh, cl | 0xD2 0xFE
+sar | r16,cl | 8086 | SAR reg16,CL (D3) | sar si, cl | 0xD3 0xFE
+sar | mem8,1 | 8086 | SAR mem8,1 (D0) | sar byte [bx], 1 | 0xD0 0x3F
+sar | mem16,cl | 8086 | SAR mem16,CL (D3) | sar word [bp+4], cl | 0xD3 0x7E 0x04
+sar | r16,imm8 | 80286 | SAR reg16,immed8 (C1 ib) | sar cx, 4 | 0xC1 0xF9 0x04
+sar | r8,imm8 | 80286 | SAR reg8,immed8 (C0 ib) | sar bl, 3 | 0xC0 0xFB 0x03
+sar | mem16,imm8 | 80286 | SAR mem16,immed8 (C1 ib) | sar word [si], 7 | 0xC1 0x3C 0x07
+
+# --- String instructions - Intel table 4-12 STRING MANIPULATION (1010010w etc.) and REP 1111001z
+movsb | - | 8086 | MOVSB (A4) | movsb | 0xA4
+movsw | - | 8086 | MOVSW (A5) | movsw | 0xA5
+cmpsb | - | 8086 | CMPSB (A6) | cmpsb | 0xA6
+cmpsw | - | 8086 | CMPSW (A7) | cmpsw | 0xA7
+scasb | - | 8086 | SCASB (AE) | scasb | 0xAE
+scasw | - | 8086 | SCASW (AF) | scasw | 0xAF
+lodsb | - | 8086 | LODSB (AC) | lodsb | 0xAC
+lodsw | - | 8086 | LODSW (AD) | lodsw | 0xAD
+stosb | - | 8086 | STOSB (AA) | stosb | 0xAA
+stosw | - | 8086 | STOSW (AB) | stosw | 0xAB
+rep | movsb | 8086 | REP MOVSB (F3/F2 prefix) | rep movsb | 0xF3 0xA4
+rep | stosw | 8086 | REP STOSW (F3/F2 prefix) | rep stosw | 0xF3 0xAB
+rep | cmpsb | 8086 | REP CMPSB (F3/F2 prefix) | rep cmpsb | 0xF3 0xA6
+rep | scasw | 8086 | REP SCASW (F3/F2 prefix) | rep scasw | 0xF3 0xAF
+rep | lodsw | 8086 | REP LODSW (F3/F2 prefix) | rep lodsw | 0xF3 0xAD
+repe | movsb | 8086 | REPE MOVSB (F3/F2 prefix) | repe movsb | 0xF3 0xA4
+repe | stosw | 8086 | REPE STOSW (F3/F2 prefix) | repe stosw | 0xF3 0xAB
+repe | cmpsb | 8086 | REPE CMPSB (F3/F2 prefix) | repe cmpsb | 0xF3 0xA6
+repe | scasw | 8086 | REPE SCASW (F3/F2 prefix) | repe scasw | 0xF3 0xAF
+repe | lodsw | 8086 | REPE LODSW (F3/F2 prefix) | repe lodsw | 0xF3 0xAD
+repz | movsb | 8086 | REPZ MOVSB (F3/F2 prefix) | repz movsb | 0xF3 0xA4
+repz | stosw | 8086 | REPZ STOSW (F3/F2 prefix) | repz stosw | 0xF3 0xAB
+repz | cmpsb | 8086 | REPZ CMPSB (F3/F2 prefix) | repz cmpsb | 0xF3 0xA6
+repz | scasw | 8086 | REPZ SCASW (F3/F2 prefix) | repz scasw | 0xF3 0xAF
+repz | lodsw | 8086 | REPZ LODSW (F3/F2 prefix) | repz lodsw | 0xF3 0xAD
+repne | movsb | 8086 | REPNE MOVSB (F3/F2 prefix) | repne movsb | 0xF2 0xA4
+repne | stosw | 8086 | REPNE STOSW (F3/F2 prefix) | repne stosw | 0xF2 0xAB
+repne | cmpsb | 8086 | REPNE CMPSB (F3/F2 prefix) | repne cmpsb | 0xF2 0xA6
+repne | scasw | 8086 | REPNE SCASW (F3/F2 prefix) | repne scasw | 0xF2 0xAF
+repne | lodsw | 8086 | REPNE LODSW (F3/F2 prefix) | repne lodsw | 0xF2 0xAD
+repnz | movsb | 8086 | REPNZ MOVSB (F3/F2 prefix) | repnz movsb | 0xF2 0xA4
+repnz | stosw | 8086 | REPNZ STOSW (F3/F2 prefix) | repnz stosw | 0xF2 0xAB
+repnz | cmpsb | 8086 | REPNZ CMPSB (F3/F2 prefix) | repnz cmpsb | 0xF2 0xA6
+repnz | scasw | 8086 | REPNZ SCASW (F3/F2 prefix) | repnz scasw | 0xF2 0xAF
+repnz | lodsw | 8086 | REPNZ LODSW (F3/F2 prefix) | repnz lodsw | 0xF2 0xAD
+rep | prefix line | 8086 | REP alone on a line, applying to the next | rep | movsw | 0xF3 0xA5
+lock | prefix line | 8086 | LOCK (F0) alone on a line, applying to the next | lock | inc word [bx] | 0xF0 0xFF 0x07
+lock | prefix line | 8086 | LOCK (F0) before XCHG | lock | xchg ax, [si] | 0xF0 0x87 0x04
+
+# --- CALL / JMP / RET - Intel table 4-12 CONTROL TRANSFER
+call | near label | 8086 | CALL near-proc (E8 rel16) | call L | L: | 0xE8 0x00 0x00
+call | near label backward | 8086 | CALL near-proc (E8 rel16) | L: | nop | call L | 0x90 0xE8 0xFC 0xFF
+call | r16 | 8086 | CALL reg16 (FF /2) | call bx | 0xFF 0xD3
+call | mem16 | 8086 | CALL mem16 (FF /2) | call [bx+si+2] | 0xFF 0x50 0x02
+call | mem16 | 8086 | CALL word mem16 (FF /2) | call word [0x1234] | 0xFF 0x16 0x34 0x12
+call | far mem | 8086 | CALL far mem32 (FF /3) | call far [bx] | 0xFF 0x1F
+call | far mem | 8086 | CALL far mem32 (FF /3) | call far [bp+di+8] | 0xFF 0x5B 0x08
+call | seg:off | 8086 | CALL far-proc direct (9A off seg) | call 0x1234:0x5678 | 0x9A 0x78 0x56 0x34 0x12
+jmp | near label | 8086 | JMP near-label (E9 rel16) - rcc's plain 'jmp' is always near | jmp L | L: | 0xE9 0x00 0x00
+jmp | near label | 8086 | JMP near (E9 rel16) written 'near' | L: | jmp near L | 0xE9 0xFD 0xFF
+jmp | short label | 8086 | JMP short-label (EB rel8) | L: | nop | jmp short L | 0x90 0xEB 0xFD
+jmp | short label | 8086 | JMP short-label (EB rel8) forward | jmp short L | nop | L: | 0xEB 0x01 0x90
+jmp | r16 | 8086 | JMP reg16 (FF /4) | jmp ax | 0xFF 0xE0
+jmp | mem16 | 8086 | JMP mem16 (FF /4) | jmp [bx] | 0xFF 0x27
+jmp | far mem | 8086 | JMP far mem32 (FF /5) | jmp far [si+4] | 0xFF 0x6C 0x04
+jmp | seg:off | 8086 | JMP far-label direct (EA off seg) | jmp 0xf000:0xfff0 | 0xEA 0xF0 0xFF 0x00 0xF0
+ret | - | 8086 | RET near (C3) | ret | 0xC3
+ret | imm16 | 8086 | RET near, pop immed16 (C2 iw) | ret 4 | 0xC2 0x04 0x00
+retn | - | 8086 | RETN near (C3) | retn | 0xC3
+retf | - | 8086 | RET far (CB) | retf | 0xCB
+retf | imm16 | 8086 | RET far, pop immed16 (CA iw) | retf 6 | 0xCA 0x06 0x00
+
+# --- Conditional jumps - Intel table 4-12 (0111cccc rel8), every mnemonic alias
+jo | short | 8086 | JO short-label (70 rel8) | L: | nop | jo L | 0x90 0x70 0xFD
+jno | short | 8086 | JNO short-label (71 rel8) | L: | nop | jno L | 0x90 0x71 0xFD
+jb | short | 8086 | JB short-label (72 rel8) | L: | nop | jb L | 0x90 0x72 0xFD
+jc | short | 8086 | JC short-label (72 rel8) | L: | nop | jc L | 0x90 0x72 0xFD
+jnae | short | 8086 | JNAE short-label (72 rel8) | L: | nop | jnae L | 0x90 0x72 0xFD
+jae | short | 8086 | JAE short-label (73 rel8) | L: | nop | jae L | 0x90 0x73 0xFD
+jnb | short | 8086 | JNB short-label (73 rel8) | L: | nop | jnb L | 0x90 0x73 0xFD
+jnc | short | 8086 | JNC short-label (73 rel8) | L: | nop | jnc L | 0x90 0x73 0xFD
+je | short | 8086 | JE short-label (74 rel8) | L: | nop | je L | 0x90 0x74 0xFD
+jz | short | 8086 | JZ short-label (74 rel8) | L: | nop | jz L | 0x90 0x74 0xFD
+jne | short | 8086 | JNE short-label (75 rel8) | L: | nop | jne L | 0x90 0x75 0xFD
+jnz | short | 8086 | JNZ short-label (75 rel8) | L: | nop | jnz L | 0x90 0x75 0xFD
+jbe | short | 8086 | JBE short-label (76 rel8) | L: | nop | jbe L | 0x90 0x76 0xFD
+jna | short | 8086 | JNA short-label (76 rel8) | L: | nop | jna L | 0x90 0x76 0xFD
+ja | short | 8086 | JA short-label (77 rel8) | L: | nop | ja L | 0x90 0x77 0xFD
+jnbe | short | 8086 | JNBE short-label (77 rel8) | L: | nop | jnbe L | 0x90 0x77 0xFD
+js | short | 8086 | JS short-label (78 rel8) | L: | nop | js L | 0x90 0x78 0xFD
+jns | short | 8086 | JNS short-label (79 rel8) | L: | nop | jns L | 0x90 0x79 0xFD
+jp | short | 8086 | JP short-label (7A rel8) | L: | nop | jp L | 0x90 0x7A 0xFD
+jpe | short | 8086 | JPE short-label (7A rel8) | L: | nop | jpe L | 0x90 0x7A 0xFD
+jnp | short | 8086 | JNP short-label (7B rel8) | L: | nop | jnp L | 0x90 0x7B 0xFD
+jpo | short | 8086 | JPO short-label (7B rel8) | L: | nop | jpo L | 0x90 0x7B 0xFD
+jl | short | 8086 | JL short-label (7C rel8) | L: | nop | jl L | 0x90 0x7C 0xFD
+jnge | short | 8086 | JNGE short-label (7C rel8) | L: | nop | jnge L | 0x90 0x7C 0xFD
+jge | short | 8086 | JGE short-label (7D rel8) | L: | nop | jge L | 0x90 0x7D 0xFD
+jnl | short | 8086 | JNL short-label (7D rel8) | L: | nop | jnl L | 0x90 0x7D 0xFD
+jle | short | 8086 | JLE short-label (7E rel8) | L: | nop | jle L | 0x90 0x7E 0xFD
+jng | short | 8086 | JNG short-label (7E rel8) | L: | nop | jng L | 0x90 0x7E 0xFD
+jg | short | 8086 | JG short-label (7F rel8) | L: | nop | jg L | 0x90 0x7F 0xFD
+jnle | short | 8086 | JNLE short-label (7F rel8) | L: | nop | jnle L | 0x90 0x7F 0xFD
+je | short keyword | 8086 | JE written 'short' | je short L | L: | 0x74 0x00
+jne | out of short range | 8086 | rcc: a conditional jump beyond -128..127 becomes the reversed jump over a near JMP | jne L | times (128) db 0x90 | L: | 0x74 0x03 0xE9 0x80 0x00 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90
+
+# --- LOOP / LOOPE / LOOPNE / JCXZ - Intel table 4-12 (111000xx rel8)
+loop | short | 8086 | LOOP short-label (E2 rel8) | L: | nop | loop L | 0x90 0xE2 0xFD
+loope | short | 8086 | LOOPE short-label (E1 rel8) | L: | nop | loope L | 0x90 0xE1 0xFD
+loopz | short | 8086 | LOOPZ short-label (E1 rel8) | L: | nop | loopz L | 0x90 0xE1 0xFD
+loopne | short | 8086 | LOOPNE short-label (E0 rel8) | L: | nop | loopne L | 0x90 0xE0 0xFD
+loopnz | short | 8086 | LOOPNZ short-label (E0 rel8) | L: | nop | loopnz L | 0x90 0xE0 0xFD
+jcxz | short | 8086 | JCXZ short-label (E3 rel8) | L: | nop | jcxz L | 0x90 0xE3 0xFD
+
+# --- Interrupts - Intel table 4-12 (CD ib, CC, CE, CF)
+int | imm8 | 8086 | INT immed8 (CD ib) | int 0x21 | 0xCD 0x21
+int | imm8 | 8086 | INT 3 written with its number (CD 03) | int 3 | 0xCD 0x03
+int3 | - | 8086 | INT 3 one-byte form (CC) | int3 | 0xCC
+into | - | 8086 | INTO (CE) | into | 0xCE
+iret | - | 8086 | IRET (CF) | iret | 0xCF
+
+# --- Processor control - Intel table 4-12 PROCESSOR CONTROL
+clc | - | 8086 | CLC | clc | 0xF8
+cmc | - | 8086 | CMC | cmc | 0xF5
+stc | - | 8086 | STC | stc | 0xF9
+cld | - | 8086 | CLD | cld | 0xFC
+std | - | 8086 | STD | std | 0xFD
+cli | - | 8086 | CLI | cli | 0xFA
+sti | - | 8086 | STI | sti | 0xFB
+hlt | - | 8086 | HLT | hlt | 0xF4
+wait | - | 8086 | WAIT | wait | 0x9B
+fwait | - | 8086 | FWAIT | fwait | 0x9B
+nop | - | 8086 | NOP | nop | 0x90
+esc | imm6,mem | 8086 | ESC opcode,mem (11011xxx mod yyy r/m) | esc 0, [bx] | 0xD8 0x07
+esc | imm6,mem | 8086 | ESC opcode,mem (11011xxx mod yyy r/m) | esc 0x3f, [bp+si+2] | 0xDF 0x7A 0x02
+esc | imm6,mem | 8086 | ESC opcode,mem direct | esc 13, [0x1234] | 0xD9 0x2E 0x34 0x12
+esc | imm6,reg | 8086 | ESC opcode,reg (mod=11) | esc 9, cx | 0xD9 0xC9
+
+# --- rcc dialect: directives and older spellings
+db | values | rcc | byte data | db 1, 0xff, -1 | 0x01 0xFF 0xFF
+dw | values | rcc | word data | dw 0x1234, -2 | 0x34 0x12 0xFE 0xFF
+dw | label | rcc | word holding a label's address | org 0x100 | L: dw L | 0x00 0x01
+times | db | rcc | repeated bytes | times (3) db 0x90 | 0x90 0x90 0x90
+org | address | rcc | origin for labels | org 0x200 | L: dw L+1 | 0x01 0x02
+movb | ax,mem | rcc | 'mov al, mem' (8A /r) | movb ax, [bx+2] | 0x8A 0x47 0x02
+movb | mem,ax | rcc | 'mov mem, al' (88 /r) | movb [bp-4], ax | 0x88 0x46 0xFC
+callf | mem | rcc | 'call far mem' (FF /3) | callf [0x1234] | 0xFF 0x1E 0x34 0x12
+pushb | imm8 | rcc286 | 'push strict byte' (6A ib) | pushb 0x7f | 0x6A 0x7F
+
+# --- 80286 additions - 80286 and 80287 Programmer's Reference Manual, appendix B
+push | imm8sx | 80286 | PUSH db (6A ib) | push 5 | 0x6A 0x05
+push | imm8sx | 80286 | PUSH db (6A ib) negative | push -1 | 0x6A 0xFF
+push | imm16 | 80286 | PUSH dw (68 iw) | push 0x1234 | 0x68 0x34 0x12
+push | strict word | 80286 | PUSH dw forced (68 iw) | push strict word 5 | 0x68 0x05 0x00
+push | label | 80286 | PUSH dw of a label (68 iw) | L: | push L | 0x68 0x00 0x00
+pusha | - | 80286 | PUSHA (60) | pusha | 0x60
+popa | - | 80286 | POPA (61) | popa | 0x61
+imul | r16,imm8 | 80286 | IMUL rw,db (6B /r ib, rm=reg) | imul cx, 5 | 0x6B 0xC9 0x05
+imul | r16,imm16 | 80286 | IMUL rw,dw (69 /r iw, rm=reg) | imul cx, 300 | 0x69 0xC9 0x2C 0x01
+imul | r16,r16,imm8 | 80286 | IMUL rw,ew,db (6B /r ib) | imul ax, dx, -7 | 0x6B 0xC2 0xF9
+imul | r16,mem,imm16 | 80286 | IMUL rw,ew,dw (69 /r iw) | imul si, [bx+di], 1000 | 0x69 0x31 0xE8 0x03
+bound | r16,mem | 80286 | BOUND rw,md (62 /r) | bound cx, [bx] | 0x62 0x0F
+bound | r16,mem | 80286 | BOUND rw,md (62 /r) | bound ax, [0x1234] | 0x62 0x06 0x34 0x12
+enter | imm16,imm8 | 80286 | ENTER dw,db (C8 iw ib) | enter 8, 0 | 0xC8 0x08 0x00 0x00
+enter | imm16,imm8 | 80286 | ENTER dw,db (C8 iw ib) | enter 0x100, 3 | 0xC8 0x00 0x01 0x03
+leave | - | 80286 | LEAVE (C9) | leave | 0xC9
+insb | - | 80286 | INSB (6C) | insb | 0x6C
+rep | insb | 80286 | REP INSB | rep insb | 0xF3 0x6C
+insw | - | 80286 | INSW (6D) | insw | 0x6D
+rep | insw | 80286 | REP INSW | rep insw | 0xF3 0x6D
+outsb | - | 80286 | OUTSB (6E) | outsb | 0x6E
+rep | outsb | 80286 | REP OUTSB | rep outsb | 0xF3 0x6E
+outsw | - | 80286 | OUTSW (6F) | outsw | 0x6F
+rep | outsw | 80286 | REP OUTSW | rep outsw | 0xF3 0x6F
+clts | - | 80286 | CLTS (0F 06) | clts | 0x0F 0x06
+sgdt | mem | 80286 | SGDT m (0F 01 /0) | sgdt [bx] | 0x0F 0x01 0x07
+sgdt | mem | 80286 | SGDT m (0F 01 /0) direct | sgdt [0x1234] | 0x0F 0x01 0x06 0x34 0x12
+sidt | mem | 80286 | SIDT m (0F 01 /1) | sidt [bx] | 0x0F 0x01 0x0F
+sidt | mem | 80286 | SIDT m (0F 01 /1) direct | sidt [0x1234] | 0x0F 0x01 0x0E 0x34 0x12
+lgdt | mem | 80286 | LGDT m (0F 01 /2) | lgdt [bx] | 0x0F 0x01 0x17
+lgdt | mem | 80286 | LGDT m (0F 01 /2) direct | lgdt [0x1234] | 0x0F 0x01 0x16 0x34 0x12
+lidt | mem | 80286 | LIDT m (0F 01 /3) | lidt [bx] | 0x0F 0x01 0x1F
+lidt | mem | 80286 | LIDT m (0F 01 /3) direct | lidt [0x1234] | 0x0F 0x01 0x1E 0x34 0x12
+sldt | r16 | 80286 | SLDT ew register (0F 00 /0) | sldt cx | 0x0F 0x00 0xC1
+sldt | mem16 | 80286 | SLDT ew memory (0F 00 /0) | sldt [bp+2] | 0x0F 0x00 0x46 0x02
+str | r16 | 80286 | STR ew register (0F 00 /1) | str cx | 0x0F 0x00 0xC9
+str | mem16 | 80286 | STR ew memory (0F 00 /1) | str [bp+2] | 0x0F 0x00 0x4E 0x02
+lldt | r16 | 80286 | LLDT ew register (0F 00 /2) | lldt cx | 0x0F 0x00 0xD1
+lldt | mem16 | 80286 | LLDT ew memory (0F 00 /2) | lldt [bp+2] | 0x0F 0x00 0x56 0x02
+ltr | r16 | 80286 | LTR ew register (0F 00 /3) | ltr cx | 0x0F 0x00 0xD9
+ltr | mem16 | 80286 | LTR ew memory (0F 00 /3) | ltr [bp+2] | 0x0F 0x00 0x5E 0x02
+verr | r16 | 80286 | VERR ew register (0F 00 /4) | verr cx | 0x0F 0x00 0xE1
+verr | mem16 | 80286 | VERR ew memory (0F 00 /4) | verr [bp+2] | 0x0F 0x00 0x66 0x02
+verw | r16 | 80286 | VERW ew register (0F 00 /5) | verw cx | 0x0F 0x00 0xE9
+verw | mem16 | 80286 | VERW ew memory (0F 00 /5) | verw [bp+2] | 0x0F 0x00 0x6E 0x02
+smsw | r16 | 80286 | SMSW ew register (0F 01 /4) | smsw dx | 0x0F 0x01 0xE2
+smsw | mem16 | 80286 | SMSW ew memory (0F 01 /4) | smsw [si] | 0x0F 0x01 0x24
+lmsw | r16 | 80286 | LMSW ew register (0F 01 /6) | lmsw dx | 0x0F 0x01 0xF2
+lmsw | mem16 | 80286 | LMSW ew memory (0F 01 /6) | lmsw [si] | 0x0F 0x01 0x34
+arpl | r16,r16 | 80286 | ARPL ew,rw register (63 /r) | arpl cx, dx | 0x63 0xD1
+arpl | mem16,r16 | 80286 | ARPL ew,rw memory (63 /r) | arpl [bx+4], ax | 0x63 0x47 0x04
+lar | r16,r16 | 80286 | LAR rw,ew (0F 02 /r) | lar ax, cx | 0x0F 0x02 0xC1
+lar | r16,mem16 | 80286 | LAR rw,ew (0F 02 /r) | lar dx, [bx] | 0x0F 0x02 0x17
+lsl | r16,r16 | 80286 | LSL rw,ew (0F 03 /r) | lsl bx, si | 0x0F 0x03 0xDE
+lsl | r16,mem16 | 80286 | LSL rw,ew (0F 03 /r) | lsl cx, [0x40] | 0x0F 0x03 0x0E 0x40 0x00
+
+# --- Rejected: undocumented opcodes, invalid operand combinations, out-of-range values,
+# --- later processors (80386, 8087) and sibling architectures
+loadall | undocumented | 80286 | - | loadall | REJECT 'loadall' is undocumented
+salc | undocumented | 8086 | - | salc | REJECT unsupported instruction 'salc'
+pop | cs | 8086 | - | pop cs | REJECT 'pop cs' isn't a valid instruction
+mov | cs,r16 | 8086 | - | mov cs, ax | REJECT 'mov cs, ...' isn't a valid instruction
+aam | imm8 | 8086 | - | aam 16 | REJECT 'aam' takes no operands
+aad | imm8 | 8086 | - | aad 16 | REJECT 'aad' takes no operands
+mov | mem,mem | 8086 | - | mov [bx], [si] | REJECT 'mov' has no form with these operands
+add | mem,mem | 8086 | - | add [bx], [si] | REJECT 'add' has no form with these operands
+mov | r16,r8 | 8086 | - | mov ax, bl | REJECT operand sizes don't match
+add | r8,r16 | 8086 | - | add al, bx | REJECT operand sizes don't match
+mov | byte mem,r16 | 8086 | - | mov byte [bx], ax | REJECT operand sizes don't match
+inc | mem no size | 8086 | - | inc [bx] | REJECT needs an operand size
+mov | mem,imm no size | 8086 | - | mov [bx], 5 | REJECT needs an operand size
+shl | mem no size | 8086 | - | shl [bx], 1 | REJECT needs an operand size
+mov | [ax] | 8086 | - | mov ax, [ax] | REJECT 'ax' can't address memory
+mov | [bx+bp] | 8086 | - | mov ax, [bx+bp] | REJECT at most one base register
+mov | [si+di] | 8086 | - | mov ax, [si+di] | REJECT at most one index register
+mov | [-bx] | 8086 | - | mov ax, [4-bx] | REJECT a register can't be subtracted
+mov | bad segment override | 8086 | - | mov ax, bx:[si] | REJECT isn't a segment register
+mov | sreg,imm | 8086 | - | mov ds, 0x40 | REJECT segment register needs a 16-bit register or memory source
+mov | sreg,r8 | 8086 | - | mov es, al | REJECT segment register needs a 16-bit register or memory source
+push | r8 | 8086 | - | push al | REJECT 'push' needs a 16-bit register
+push | byte mem | 8086 | - | push byte [bx] | REJECT word-sized only
+pop | imm | 8086 | - | pop 5 | REJECT 'pop' needs a register
+shl | count register not cl | 8086 | - | shl ax, dl | REJECT shift count register must be cl
+in | non-accumulator | 8086 | - | in bx, dx | REJECT transfers through al or ax only
+out | port register not dx | 8086 | - | out cx, al | REJECT port must be a number 0..255 or dx
+lea | r16,r16 | 8086 | - | lea ax, bx | REJECT 'lea' source must be memory
+lea | r8 destination | 8086 | - | lea al, [bx] | REJECT destination must be a 16-bit register
+lds | word memory | 8086 | - | lds si, word [bx] | REJECT loads a far pointer
+xchg | imm | 8086 | - | xchg ax, 5 | REJECT 'xchg' needs a register and a register or memory operand
+test | imm,reg | 8086 | - | test 5, ax | REJECT 'test' has no form with these operands
+call | byte mem | 8086 | - | call byte [bx] | REJECT not a byte
+call | short | 8086 | - | call short 0 | REJECT 'call' has no short form
+call | r8 | 8086 | - | call al | REJECT needs a 16-bit register
+jmp | far label | 8086 | - | jmp far L | L: | REJECT needs a segment:offset address
+je | near | 8086 | - | je near L | L: | REJECT near conditional jump is an 80386 instruction
+loop | near | 8086 | - | loop near L | L: | REJECT 'loop' is short only
+esc | opcode out of range | 8086 | - | esc 64, [bx] | REJECT 'esc' opcode must be a number 0..63
+esc | imm source | 8086 | - | esc 1, 5 | REJECT 'esc' needs an opcode 0..63 and a register or memory operand
+rep | non-string | 8086 | - | rep add ax, bx | REJECT must be followed by a string instruction
+rep | non-string mnemonic | 8086 | - | rep nop | REJECT only repeats a string instruction
+lock | operand on the same line | 8086 | - | lock nop | REJECT is a prefix
+mov | one operand | 8086 | - | mov ax | REJECT 'mov' takes 2 operands, not 1
+nop | an operand | 8086 | - | nop 1 | REJECT 'nop' takes no operands
+inc | two operands | 8086 | - | inc ax, bx | REJECT 'inc' takes 1 operand, not 2
+int | no operand | 8086 | - | int | REJECT 'int' takes 1 operand, not 0
+ret | register | 8086 | - | ret ax | REJECT takes an optional byte count
+mov | imm8 too large | 8086 | - | mov al, 256 | REJECT doesn't fit in 8 bits
+mov | imm8 too small | 8086 | - | mov cl, -129 | REJECT doesn't fit in 8 bits
+mov | imm16 too large | 8086 | - | mov ax, 70000 | REJECT doesn't fit in 16 bits
+add | imm16 too large | 8086 | - | add bx, 0x10000 | REJECT doesn't fit in 16 bits
+mov | disp too large | 8086 | - | mov ax, [bx+0x12345] | REJECT doesn't fit in 16 bits
+int | vector too large | 8086 | - | int 256 | REJECT isn't in 0..255
+in | port too large | 8086 | - | in al, 0x100 | REJECT isn't in 0..255
+jmp | short out of range | 8086 | - | jmp short L | times (200) db 0 | L: | REJECT out of short (-128..127) range
+loop | out of range | 8086 | - | L: | times (200) db 0 | loop L | REJECT out of short (-128..127) range
+jcxz | out of range | 8086 | - | jcxz L | times (130) db 0 | L: | REJECT out of short (-128..127) range
+je | short out of range | 8086 | - | je short L | times (128) db 0 | L: | REJECT out of short (-128..127) range
+enter | level too large | 80286 | - | enter 4, 32 | REJECT nesting level must be 0..31
+push | strict byte too large | 80286 | - | push strict byte 200 | REJECT 'strict byte' immediate must be a number
+db | too large | 8086 | - | db 300 | REJECT doesn't fit in 8 bits
+dw | too large | 8086 | - | dw 0x10000 | REJECT doesn't fit in 16 bits
+mov | huge number | 8086 | - | mov ax, 99999999999999999999999 | REJECT is too large
+mov | undefined symbol | 8086 | - | mov ax, nowhere | REJECT undefined symbol 'nowhere'
+imul | r16,r/m16 | 80286 | - | imul ax, bx | REJECT 80386 instruction
+movzx | 80386 | 8086 | - | movzx ax, bl | REJECT 80386-or-later instruction
+pushad | 80386 | 8086 | - | pushad | REJECT 80386-or-later instruction
+jecxz | 80386 | 8086 | - | jecxz L | L: | REJECT 80386-or-later instruction
+bt | 80386 | 8086 | - | bt ax, 3 | REJECT 80386-or-later instruction
+sete | 80386 | 8086 | - | sete al | REJECT 80386-or-later instruction
+mov | eax | 8086 | - | mov eax, 1 | REJECT 'eax' is an 80386 register
+mov | fs | 8086 | - | mov fs, ax | REJECT 'fs' is an 80386 register
+cpuid | 80486+ | 8086 | - | cpuid | REJECT 80386-or-later instruction
+fld | 8087 | 8086 | - | fld word [bx] | REJECT 8087/80287 coprocessor instruction
+fadd | 8087 | 8086 | - | fadd | REJECT 8087/80287 coprocessor instruction
+ld | Z80 | 8086 | - | ld a, b | REJECT unsupported instruction 'ld'
+djnz | Z80 | 8086 | - | L: | djnz L | REJECT unsupported instruction 'djnz'
+mvi | 8080 | 8086 | - | mvi a, 5 | REJECT unsupported instruction 'mvi'
+lxi | 8080 | 8086 | - | lxi h, 0x1234 | REJECT unsupported instruction 'lxi'
+move.w | 68000 | 8086 | - | move.w d0, d1 | REJECT unsupported instruction 'move.w'
+lda | 6502 | 8086 | - | lda 0x10 | REJECT unsupported instruction 'lda'
+ldr | ARM | 8086 | - | ldr r0, [r1] | REJECT unsupported instruction 'ldr'
+addu | MIPS | 8086 | - | addu $t0, $t1, $t2 | REJECT unsupported instruction 'addu'
+foo | unknown | 8086 | - | foo ax | REJECT unsupported instruction 'foo'

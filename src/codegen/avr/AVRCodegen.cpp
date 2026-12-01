@@ -972,7 +972,11 @@ void AVRCodegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            // `__asmline` lets AVRAssembler.cpp report an error inside the block against its
+            // C source line (the block's first text line is on s.line).
+            emit("__asmline", s.line);
             emitVerbatim(s.asmText);
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {

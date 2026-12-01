@@ -7,44 +7,34 @@
 
 namespace rcc {
 
-// In-process two-pass assembler for the narrow TMS320C6713 (TI C67x) dialect
-// Tms320C6713Codegen.cpp emits, not a general-purpose C6000 assembler. Parses via the shared
-// grammar/rccasm/RccAsm.g4 (see AlphaAssembler.h's own comment on that grammar). Every encoding below
-// is a real, verified TMS320C6713/C62x+ bit-level opcode (extracted from binutils' own
-// include/opcode/tic6x*.h - see Tms320C6713Codegen.h's header comment on why), narrowed to a
-// fixed, always-valid subset: every word's `p` bit is 0 (never packs two instructions into one
-// execute packet), `s` bit is 1 (side B only), `x` bit is 0 (no cross-path read) - see
-// Tms320C6713Codegen.h's own header comment for why that's a real, always-correct restriction
-// rather than an approximation. Every 32-bit word is little-endian, fixed 4 bytes, no delay
-// slot the hardware fills for you - Tms320C6713Codegen.cpp is responsible for emitting every
-// required NOP itself; this assembler only encodes exactly the instructions it's given.
+// In-process two-pass assembler for the TMS320C6713 (TI C67x), parsing TI's own syntax through
+// the shared grammar/rccasm/RccAsm.g4. It encodes every C62x/C67x instruction SPRU733A (the
+// TMS320C67x/C67x+ DSP CPU and Instruction Set Reference Guide) defines, on all eight functional
+// units (.L1/.S1/.M1/.D1 on the A side, .L2/.S2/.M2/.D2 on the B side), with A0-A15 and B0-B15,
+// odd:even register pairs for 40-bit longs and doubles, cross-path (X) operands, every load/
+// store address mode including the 15-bit B14/B15 offsets, MVC control registers and [creg]/
+// [!creg] predication on B0, B1, B2, A1 and A2. tests/isa/tms320c6713.txt lists every form.
 //
-//   S-unit MVK/MVKH   (base 0x28): `MVK rd,imm16`  dst = sign_extend_16(imm16)
-//                                  `MVKH rd,imm16` dst = (dst&0xFFFF) | (imm16<<16)
-//                                  `imm16` may be a label; the assembler takes its address's
-//                                  low (MVK) or high (MVKH) 16 bits.
-//   L-unit ALU        (base 0x18): `ADD/SUB/AND/OR/XOR/CMPEQ/CMPGT/CMPGTU/CMPLT/CMPLTU
-//                                  rd,ra,rb` - three register operands, dst first.
-//   S-unit ALU        (base 0x20): `SHL/SHR/SHRU rd,rvalue,rshift` - dst = rvalue shifted by
-//                                  rshift (SHL left, SHR arithmetic right, SHRU logical right).
-//   M-unit multiply    (base 0x0): `MPY/MPYH/MPYHL/MPYLH rd,ra,rb` - 16x16->32 multiply (see
-//                                  Tms320C6713Codegen.h's own header comment for each one's
-//                                  exact halfword selection).
-//   D-unit load/store   (base 0x4): `LDB/LDH/LDW rbase,rd` (load, dest zero/sign-extended only
-//                                  by the codegen that issued it, never by hardware here) /
-//                                  `STB/STH/STW rbase,rsrc` (store) - always `mode=1,offsetR=0`
-//                                  (i.e. the effective address is exactly `rbase`'s own value;
-//                                  see Tms320C6713Codegen.h's own header comment on why this
-//                                  backend always computes a full address into a register
-//                                  first rather than ever using a nonzero offsetR).
-//   S-unit branch, register form (base 0x360): `BR (rb)` - branch to the address in `rb`.
-//   S-unit branch, constant form   (base 0x10): `B label` (creg=0, unconditional) /
-//                                  `BZ label` (creg=1,z=1 - branches if B0==0) /
-//                                  `BNZ label` (creg=1,z=0 - branches if B0!=0).
-//   `NOP` - the all-zero 32-bit word.
+//   `ADD (.unit) src1, src2, dst`   destination last; the destination picks the side, an X unit
+//                                   lets one source come from the other side. The unit may be
+//                                   written as its own word (`ADD .L2X A4,B5,B3`), glued to the
+//                                   mnemonic (`ADD.L2`) or left out, in which case the first unit
+//                                   and form in SPRU733A's order that takes the operands is used.
+//   `LDW (.unit) *mem, dst`, `STW (.unit) src, *mem` with `*R`, `*+R[n]`, `*-R[n]`, `*++R[n]`,
+//                                   `*--R[n]`, `*R++[n]`, `*R--[n]` (n a constant or register,
+//                                   scaled by the access size) or `(n)` for a byte offset.
+//   `B label`                       cst21 = (label - PCE1) >> 2, PCE1 being the address of the
+//                                   32-byte fetch packet holding the branch.
+//   `MVK`/`MVKL`/`MVKH`/`MVKLH`     MVK takes a signed 16-bit value; MVKL and MVKH take the low
+//                                   and high halves of any 32-bit value or label; MVKLH puts a
+//                                   16-bit value in the high half.
 //
-// `db`/`dh`/`dw` emit 1/2/4-byte little-endian data, same as every other target's dialect here.
-// Throws std::runtime_error on any assembly error.
+// Every instruction is its own execute packet: the p bit is always 0 and a `||` parallel bar is
+// rejected. The assembler inserts no NOPs - delay slots are the caller's job. C64x and C67x+
+// instructions, registers and unit spellings are rejected with a message naming the family.
+// `db`/`dh`/`dw` emit 1/2/4-byte little-endian data, `org` sets the address, `name = value`
+// defines an equate. `__asmline N` maps the following lines to C source line N for error
+// messages; `__line N` records a debug-map line. Throws std::runtime_error on any error.
 std::string assembleTms320C6713(const std::string &asmText);
 
 std::string assembleTms320C6713DebugMap(const std::string &asmText, const std::string &sourcePath,

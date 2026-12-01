@@ -106,6 +106,11 @@ class Backend {
     // doesn't implement debugMap() at all.
     virtual void setDebugMapEnabled(bool enabled) { (void)enabled; }
 
+    // True for a backend whose assembler parses its own syntax rather than the shared rccasm
+    // grammar (and reports an `asm { }` block's errors against its C source line itself), so the
+    // frontend skips its rccasm syntax check of the block's text.
+    virtual bool parsesOwnAsmSyntax() const { return false; }
+
     // Whether re-reading `slot` a second time inside `fn`/`body`, instead
     // of keeping its first-read value in a temp, costs real instructions
     // on this target - i.e. whether LocalCSE.cpp's own extended pass (see

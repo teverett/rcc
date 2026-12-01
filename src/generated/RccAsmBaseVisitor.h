@@ -1,5 +1,5 @@
 
-// Generated from /Users/tom/projects/pcc/grammar/rccasm/RccAsm.g4 by ANTLR 4.13.2
+// Generated from /Users/tom/projects/rcc/grammar/rccasm/RccAsm.g4 by ANTLR 4.13.2
 
 #pragma once
 
@@ -23,6 +23,10 @@ public:
     return visitChildren(ctx);
   }
 
+  virtual std::any visitPredicate(RccAsmParser::PredicateContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
   virtual std::any visitLabel(RccAsmParser::LabelContext *ctx) override {
     return visitChildren(ctx);
   }
@@ -40,6 +44,22 @@ public:
   }
 
   virtual std::any visitOperand(RccAsmParser::OperandContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitFarAddr(RccAsmParser::FarAddrContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitMemRef(RccAsmParser::MemRefContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitMemModifier(RccAsmParser::MemModifierContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitMemIncDec(RccAsmParser::MemIncDecContext *ctx) override {
     return visitChildren(ctx);
   }
 

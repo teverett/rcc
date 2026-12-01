@@ -60,8 +60,12 @@ void PIC16Codegen::clear2(const std::string &lbl) {
     emit("clrf", lbl + "+1");
 }
 
-void PIC16Codegen::shiftOneBit(const std::string &lbl, bool isLeft) {
+void PIC16Codegen::shiftOneBit(const std::string &lbl, bool isLeft, bool arithmetic) {
     emit("bcf", "STATUS,0");
+    if (arithmetic) {
+        emit("btfsc", cat(lbl, "+1,7"));
+        emit("bsf", "STATUS,0");
+    }
     if (isLeft) {
         emit("rlf", cat(lbl, ",f"));
         emit("rlf", cat(lbl, "+1,f"));
@@ -86,19 +90,51 @@ void PIC16Codegen::add16(const std::string &dst, const std::string &a, const std
     emit("movwf", cat(dst, "+1"));
 }
 
-// dst = a - b via SUBWF (f - W -> dest, subtrahend in W first).
-// STATUS<C> = 1 means no borrow (like 6502 SBC); when the low byte borrows
-// (C=0), BTFSS + ADDLW 1 folds that borrow into the high byte before the
-// second SUBWF.
-void PIC16Codegen::sub16(const std::string &dst, const std::string &a, const std::string &b) {
+// dst = a - b via SUBWF (f - W -> dest, subtrahend in W first). With
+// `wantBorrow`, it also leaves STATUS<C> = 1 iff there was no borrow out
+// of the whole 16-bit subtract (a >= b unsigned): when the low byte
+// borrows (C=0), INCFSZ folds that borrow into the high byte's
+// subtrahend; if that wraps b's high byte 0xFF to 0, the high byte is a's
+// own and the borrow (C still 0) stands, so that case skips the second
+// SUBWF rather than subtracting 0, which would report no borrow.
+void PIC16Codegen::sub16(const std::string &dst, const std::string &a, const std::string &b, bool wantBorrow) {
     emit("movf", cat(b, ",w"));
     emit("subwf", cat(a, ",w"));
     emit("movwf", dst);
     emit("movf", cat(b, "+1,w"));
+    if (!wantBorrow) {
+        // ADDLW 1 folds the borrow in; its own wrap of 0xFF to 0 only
+        // loses STATUS<C>, never the difference's bytes.
+        emit("btfss", "STATUS,0");
+        emit("addlw", "1");
+        emit("subwf", cat(a, "+1,w"));
+        emit("movwf", cat(dst, "+1"));
+        return;
+    }
+    std::string Lsub = newLabel(), Ldone = newLabel();
     emit("btfss", "STATUS,0");
-    emit("addlw", "1");
+    emit("incfsz", cat(b, "+1,w"));
+    emit("goto", Lsub);
+    emit("movf", cat(a, "+1,w"));
+    emit("movwf", cat(dst, "+1"));
+    emit("goto", Ldone);
+    emitLabel(Lsub);
     emit("subwf", cat(a, "+1,w"));
     emit("movwf", cat(dst, "+1"));
+    emitLabel(Ldone);
+}
+
+// STATUS<C> = 1 iff a >= b (unsigned), without keeping the difference:
+// the high bytes decide unless they're equal, then the low bytes do.
+void PIC16Codegen::cmp16(const std::string &a, const std::string &b) {
+    std::string Ldone = newLabel();
+    emit("movf", cat(b, "+1,w"));
+    emit("subwf", cat(a, "+1,w"));
+    emit("btfss", "STATUS,2");
+    emit("goto", Ldone);
+    emit("movf", cat(b, ",w"));
+    emit("subwf", cat(a, ",w"));
+    emitLabel(Ldone);
 }
 
 // 16-bit increment via INCFSZ's "increment, skip next if result is zero":
@@ -110,6 +146,13 @@ void PIC16Codegen::inc16(const std::string &lbl) {
     emit("goto", Lskip);
     emit("incf", cat(lbl, "+1,f"));
     emitLabel(Lskip);
+}
+
+void PIC16Codegen::loadAcConst(uint16_t v) {
+    emit("movlw", (v & 0xFF));
+    emit("movwf", "ac");
+    emit("movlw", ((v >> 8) & 0xFF));
+    emit("movwf", "ac+1");
 }
 
 void PIC16Codegen::testAcZero() {
@@ -282,10 +325,8 @@ std::string PIC16Codegen::generate(const ir::Program &prog, bool objectMode) {
     // --dump-asm wants one file per input, not one combined dump - see
     // AlphaCodegen.cpp's own generate() for the pattern this mirrors
     // (tellp()-position ranges, sliced into perFileAsm_ at the end).
-    // `globalInit`'s own content is tracked against itself (not
-    // wherever it's later spliced to - `header` or `code_`, depending
-    // on `objectMode`), so the function loop below must skip over the
-    // `emitVerbatim(globalInit.str())` span rather than re-counting it.
+    // `globalInit`'s own content is tracked against itself, not wherever
+    // it's later spliced to (`header`, or the object-mode init routine).
     std::vector<std::tuple<std::string, size_t, size_t>> initRanges;
     std::vector<std::tuple<std::string, size_t, size_t>> ramRanges;
     std::vector<std::tuple<std::string, size_t, size_t>> codeRanges;
@@ -321,30 +362,28 @@ std::string PIC16Codegen::generate(const ir::Program &prog, bool objectMode) {
         initRanges.push_back({slot->sourceFile, initStart, static_cast<size_t>(globalInit.tellp())});
     }
 
-    for (const auto &fb : prog.functionBodies) {
-        if (objectMode && fb.func == mainFn) {
-            // globalInit has nowhere else to run in object mode, so it
-            // runs in fn_main's own prologue instead, which still needs
-            // its own frame (no params, but may have Locals).
-            lastDebugLine_ = 0;
-            if (debugMapEnabled_) debugSymbols_.push_back({label(fb.func), /*isFunc=*/true});
-            curNumParams_ = 0;
-            size_t codeStart = static_cast<size_t>(code_.tellp());
-            emitLabel(label(fb.func));
-            emitPrologue(/*numParams=*/0, fb.func->frameSize);
-            codeRanges.push_back({fb.func->sourceFile, codeStart, static_cast<size_t>(code_.tellp())});
-            emitVerbatim(globalInit.str());
-            codeStart = static_cast<size_t>(code_.tellp());
-            genStmt(*fb.body);
-            emitEpilogue(/*numParams=*/0);
-            emit("return");
-            emitRaw("");
-            codeRanges.push_back({fb.func->sourceFile, codeStart, static_cast<size_t>(code_.tellp())});
-        } else {
-            size_t codeStart = static_cast<size_t>(code_.tellp());
-            genFunction(fb);
-            codeRanges.push_back({fb.func->sourceFile, codeStart, static_cast<size_t>(code_.tellp())});
+    std::string firstGlobal;
+    for (const auto &slot : prog.slots) {
+        if (slot->kind == ir::SlotKind::Global && !slot->isExternal) {
+            firstGlobal = label(slot.get());
+            break;
         }
+    }
+
+    for (const auto &fb : prog.functionBodies) {
+        size_t codeStart = static_cast<size_t>(code_.tellp());
+        genFunction(fb);
+        codeRanges.push_back({fb.func->sourceFile, codeStart, static_cast<size_t>(code_.tellp())});
+    }
+
+    // In object mode each object's globals are written by its own init
+    // routine, named after its first global (unique across objects, since
+    // a global's own name is), which PIC16LinkerFactory.cpp's entry
+    // sequence calls before `main`.
+    if (objectMode && !firstGlobal.empty()) {
+        emitLabel(kPIC16InitPrefix + firstGlobal);
+        emitVerbatim(globalInit.str());
+        emit("return");
     }
 
     std::string codeStr = code_.str();
@@ -540,7 +579,11 @@ void PIC16Codegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            // `__asmline` lets PIC16Assembler.cpp report an error inside the block against its
+            // C source line (the block's first text line is on s.line).
+            emit("__asmline", s.line);
             emitVerbatim(s.asmText);
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {
@@ -565,7 +608,13 @@ void PIC16Codegen::requireNarrow(const ir::Expr &e) const {
 // sign-extends bit 7 back across it; every other conversion is already a
 // pure reinterpretation at this cell's fixed 2-byte width.
 void PIC16Codegen::genConvert(const ir::Expr &e) {
-    genExpr(*e.lhs);
+    // A constant too big for `int` is typed `long`, but narrowing it only needs its low bytes, so
+    // it's loaded directly instead of going through the (unsupported) wide path.
+    if (e.lhs->kind == ir::ExprKind::IntLit && widthOfType(e.lhs->type) > 2) {
+        loadAcConst(static_cast<uint16_t>(e.lhs->intValue));
+    } else {
+        genExpr(*e.lhs);
+    }
     if (widthOfType(e.type) != 1) return;
     signExtendAcHighByte(e.type.isUnsigned);
 }
@@ -575,14 +624,9 @@ void PIC16Codegen::genExpr(const ir::Expr &e) {
     switch (e.kind) {
         case ir::ExprKind::FloatLit:
             err(e.line, "float/double is not supported on this target (floatSupport() == None)");
-        case ir::ExprKind::IntLit: {
-            uint16_t v16 = static_cast<uint16_t>(e.intValue);
-            emit("movlw", (v16 & 0xFF));
-            emit("movwf", "ac");
-            emit("movlw", ((v16 >> 8) & 0xFF));
-            emit("movwf", "ac+1");
+        case ir::ExprKind::IntLit:
+            loadAcConst(static_cast<uint16_t>(e.intValue));
             return;
-        }
         case ir::ExprKind::Var: {
             // e.slot is always a scalar here; a bare array Var is rejected
             // outside of `&`.
@@ -647,7 +691,7 @@ void PIC16Codegen::genExpr(const ir::Expr &e) {
             copy2("bc", "ac");  // bc = old - genCompoundOp()'s precondition
             if (e.yieldOld) pushCell2("bc");  // old, saved across genCompoundOp()
             copy2("ac", "dx");  // ac = rhs - genCompoundOp()'s other precondition
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowAcTo(e.type);
             if (e.slot->kind == ir::SlotKind::Global) {
                 storeAcToLabel(label(e.slot), widthOfType(e.slot->type));
@@ -712,11 +756,12 @@ void PIC16Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // No indirect CALL/GOTO exists on this core (see genAddrOf's
-            // ir::ExprKind::Func case) - a function pointer can be stored,
-            // compared, or passed around, but never called through.
+            // CALL/GOTO only take an inline literal target; the core's one
+            // computed jump (writing PCL, with PCLATH supplying the high
+            // bits) isn't used, so a function pointer can be stored,
+            // compared, or passed around, but not called through.
             err(e.line, "calling through a function pointer isn't supported on this target - "
-                        "no indirect CALL/GOTO exists on this core");
+                        "CALL/GOTO only take a literal address, and rcc doesn't generate a computed jump through PCL");
         }
         case ir::ExprKind::Binary: {
             genBinary(e);
@@ -743,8 +788,7 @@ void PIC16Codegen::genExpr(const ir::Expr &e) {
 // every pseudo-register this function uses.
 void PIC16Codegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr) {
     genExpr(idxExpr);  // ac = index
-    // ac *= element width (elemShift()); a char element needs no shift.
-    for (int i = 0, n = elemShift(slot->type); i < n; i++) shiftOneBit("ac", /*isLeft=*/true);
+    scaleAc(widthOfType(slot->type));
     if (slot->kind == ir::SlotKind::Global) {
         std::string lbl = label(slot);
         if (slot->arraySize > 0) {
@@ -765,6 +809,22 @@ void PIC16Codegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr) {
     }
     emit("addwf", "ac,w");
     emit("movwf", "ptr");
+}
+
+// ac *= width, a compile-time constant: a power of two is that many
+// shifts; any other width (a 3-byte struct, say) adds `index << bit` into
+// the product for each bit set in it, using `cx` for the shifted index.
+void PIC16Codegen::scaleAc(int width) {
+    if ((width & (width - 1)) == 0) {
+        for (int w = width; w > 1; w >>= 1) shiftOneBit("ac", /*isLeft=*/true);
+        return;
+    }
+    copy2("cx", "ac");
+    clear2("ac");
+    for (int bit = 0; (width >> bit) != 0; bit++) {
+        if (bit > 0) shiftOneBit("cx", /*isLeft=*/true);
+        if ((width >> bit) & 1) add16("ac", "ac", "cx");
+    }
 }
 
 void PIC16Codegen::genIndex(const ir::Expr &e) {
@@ -794,9 +854,8 @@ void PIC16Codegen::genAddrOf(const ir::Expr &operand) {
     }
     if (operand.kind == ir::ExprKind::Func) {
         // `ac` holds fn's program-memory word address, split low/high
-        // byte. No indirect CALL/GOTO exists on this core (CALL/GOTO only
-        // take an inline literal target), so this value can be stored,
-        // compared, or passed around, but never called through.
+        // byte. It can be stored, compared, or passed around, but not
+        // called through (see the CallPtr case in genExpr()).
         emit("movlwcl", label(operand.func));
         emit("movwf", "ac");
         emit("movlwch", label(operand.func));
@@ -902,7 +961,7 @@ void PIC16Codegen::genBinary(const ir::Expr &e) {
         return;
     }
     if (op == "<<" || op == ">>") {
-        genShift(*e.lhs, *e.rhs, op == "<<");
+        genShift(*e.lhs, *e.rhs, op == "<<", isUnsignedInt(e.lhs->type));
         return;
     }
     if (op == "&&") {
@@ -917,8 +976,9 @@ void PIC16Codegen::genBinary(const ir::Expr &e) {
 }
 
 // No variable-count shift instruction (RLF/RRF rotate exactly one bit),
-// so loop `rhs` times via shiftOneBit().
-void PIC16Codegen::genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft) {
+// so loop `rhs` times via shiftOneBit(). A signed right shift copies the
+// sign bit in.
+void PIC16Codegen::genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned) {
     genExpr(lhs);
     pushCell2("ac");
     genExpr(rhs);
@@ -930,7 +990,7 @@ void PIC16Codegen::genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLef
     emit("movf", "cx,w");  // MOVF also sets Z
     emit("btfsc", "STATUS,2");
     emit("goto", Ldone);
-    shiftOneBit("ac", isLeft);
+    shiftOneBit("ac", isLeft, /*arithmetic=*/!isLeft && !isUnsigned);
     emit("decf", "cx,f");
     emit("goto", Lloop);
     emitLabel(Ldone);
@@ -939,7 +999,7 @@ void PIC16Codegen::genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLef
 // Textbook shift-and-add multiply (no hardware multiply): `bc` is the
 // multiplicand (doubled each iteration), `dx` the multiplier (halved
 // each iteration, consumed one bit at a time), `ac` the accumulating
-// product. Only verified against non-negative operands.
+// product.
 void PIC16Codegen::genMul(const ir::Expr &lhs, const ir::Expr &rhs) {
     genExpr(lhs);
     pushCell2("ac");
@@ -967,34 +1027,104 @@ void PIC16Codegen::genMul(const ir::Expr &lhs, const ir::Expr &rhs) {
     emitLabel(Ldone);
 }
 
-// Repeated subtraction (no hardware divide): `dx` is the running
-// remainder (starts as the dividend), `bc` the fixed divisor, `ac`
-// the quotient, counting how many times `bc` was subtracted out of
-// `dx` before it would've gone negative. Only verified against non-
-// negative operands.
+// No hardware divide: genDivModCore() does the division, once both
+// operands are in place.
 void PIC16Codegen::genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder) {
+    bool isUnsigned = isUnsignedInt(lhs.type) || isUnsignedInt(rhs.type);
     genExpr(lhs);
     pushCell2("ac");
     genExpr(rhs);
     copy2("bc", "ac");  // bc = divisor
-    popCell2("dx");     // dx = dividend (running remainder)
-    clear2("ac");
-    std::string Lloop = newLabel(), Ldone = newLabel();
+    popCell2("dx");     // dx = dividend
+    genDivModCore(wantRemainder, isUnsigned);
+}
+
+void PIC16Codegen::neg16(const std::string &lbl) {
+    emit("comf", cat(lbl, ",f"));
+    emit("comf", cat(lbl, "+1,f"));
+    inc16(lbl);
+}
+
+// dx / bc, leaving the quotient or remainder in `ac`. 16-step shift-and-
+// subtract long division: each step shifts the next dividend bit (from
+// `dx`'s top) into the remainder `cx`, and subtracts `bc` from it when it
+// fits, shifting a 1 quotient bit into `dx`'s bottom. A remainder bit
+// shifted out of `cx`'s top means the remainder is already larger than any
+// 16-bit divisor, so that step always subtracts. FSR counts the steps
+// (nothing else uses it until the loop ends).
+//
+// A signed division divides the magnitudes, then negates the quotient when
+// the operand signs differ and the remainder when the dividend is negative
+// (C's truncation toward zero). Those two flags are kept on `SSTACK` across
+// the loop. Division by zero gives quotient 0xFFFF and remainder = dividend.
+void PIC16Codegen::genDivModCore(bool wantRemainder, bool isUnsigned) {
+    std::string Lneg = newLabel();
+    if (!isUnsigned) {
+        std::string Ldiv = newLabel();
+        emit("clrf", "ac");
+        emit("btfss", "dx+1,7");
+        emit("goto", Lneg);
+        emit("movlw", "3");  // bit 0: negate the remainder, bit 1: negate the quotient
+        emit("movwf", "ac");
+        neg16("dx");
+        emitLabel(Lneg);
+        emit("btfss", "bc+1,7");
+        emit("goto", Ldiv);
+        emit("movlw", "2");
+        emit("xorwf", "ac,f");
+        neg16("bc");
+        emitLabel(Ldiv);
+        pushCell2("ac");
+    }
+    std::string Lloop = newLabel(), Lforce = newLabel(), Ltake = newLabel(), Lskip = newLabel();
+    clear2("cx");
+    emit("movlw", "16");
+    emit("movwf", "FSR");
     emitLabel(Lloop);
-    sub16("cx", "dx", "bc");  // cx = dx - bc (tentative); STATUS<C> = 1 iff no borrow (dx >= bc)
+    emit("bcf", "STATUS,0");
+    emit("rlf", "dx,f");
+    emit("rlf", "dx+1,f");
+    emit("rlf", "cx,f");
+    emit("rlf", "cx+1,f");
+    emit("btfsc", "STATUS,0");
+    emit("goto", Lforce);
+    sub16("ac", "cx", "bc", /*wantBorrow=*/true);  // STATUS<C> = 1 iff no borrow (cx >= bc)
     emit("btfss", "STATUS,0");
-    emit("goto", Ldone);
-    copy2("dx", "cx");
-    inc16("ac");
+    emit("goto", Lskip);
+    emit("goto", Ltake);
+    emitLabel(Lforce);
+    sub16("ac", "cx", "bc");
+    emitLabel(Ltake);
+    copy2("cx", "ac");
+    emit("bsf", "dx,0");
+    emitLabel(Lskip);
+    emit("decfsz", "FSR,f");
     emit("goto", Lloop);
-    emitLabel(Ldone);
-    if (wantRemainder) copy2("ac", "dx");
+    if (!isUnsigned) {
+        std::string Lq = newLabel(), Lr = newLabel();
+        popCell2("ac");
+        emit("btfss", "ac,1");
+        emit("goto", Lq);
+        neg16("dx");
+        emitLabel(Lq);
+        emit("btfss", "ac,0");
+        emit("goto", Lr);
+        neg16("cx");
+        emitLabel(Lr);
+    }
+    copy2("ac", wantRemainder ? "cx" : "dx");
 }
 
 // Precondition: `bc` holds `old`, `ac` holds `rhs` - the same register
 // roles genBinary()'s operator bodies settle into after evaluating their
 // own lhs/rhs. Leaves the raw new value in `ac`.
-void PIC16Codegen::genCompoundOp(const std::string &op, Type) {
+// `x op= y` divides unsigned when `y` is `unsigned int`, even though the
+// IR has already converted `y` to `x`'s type.
+bool PIC16Codegen::compoundRhsUnsigned(const ir::Expr &e) const {
+    return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && isUnsignedInt(e.rhs->lhs->type);
+}
+
+void PIC16Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     if (op == "+") {
         add16("ac", "bc", "ac");
         return;
@@ -1029,17 +1159,7 @@ void PIC16Codegen::genCompoundOp(const std::string &op, Type) {
     if (op == "/" || op == "%") {
         copy2("dx", "bc");  // dx = dividend (old) - copied before bc is overwritten below
         copy2("bc", "ac");   // bc = divisor (rhs)
-        clear2("ac");
-        std::string Lloop = newLabel(), Ldone = newLabel();
-        emitLabel(Lloop);
-        sub16("cx", "dx", "bc");
-        emit("btfss", "STATUS,0");
-        emit("goto", Ldone);
-        copy2("dx", "cx");
-        inc16("ac");
-        emit("goto", Lloop);
-        emitLabel(Ldone);
-        if (op == "%") copy2("ac", "dx");
+        genDivModCore(op == "%", isUnsignedInt(type) || rhsUnsigned);
         return;
     }
     if (op == "&" || op == "|" || op == "^") {
@@ -1061,7 +1181,7 @@ void PIC16Codegen::genCompoundOp(const std::string &op, Type) {
     emit("movf", "cx,w");
     emit("btfsc", "STATUS,2");
     emit("goto", Ldone);
-    shiftOneBit("ac", op == "<<");
+    shiftOneBit("ac", op == "<<", /*arithmetic=*/op == ">>" && !isUnsignedInt(type));
     emit("decf", "cx,f");
     emit("goto", Lloop);
     emitLabel(Ldone);
@@ -1080,7 +1200,7 @@ void PIC16Codegen::genCompoundThroughPtr(const ir::Expr &e) {
     copy2("bc", "ac");                                         // bc = old - genCompoundOp()'s precondition
     if (e.yieldOld) pushCell2("bc");  // old, saved across genCompoundOp()
     copy2("ac", "dx");                  // ac = rhs - genCompoundOp()'s other precondition
-    genCompoundOp(e.op, e.type);          // ac = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));          // ac = new (raw)
     narrowAcTo(e.type);
     storeAcIndirect(widthOfType(e.type));  // ptr still untouched since popPtrCell()
     if (e.yieldOld) popCell2("ac");          // ac = old (final result)
@@ -1123,21 +1243,24 @@ void PIC16Codegen::emitEqualityCompare(const ir::Expr &lhs, const ir::Expr &rhs,
     emitLabel(Ldone);
 }
 
-// Signed 16-bit "a < b" via the sign-bit-bias trick: flipping the top bit
-// of each operand's high byte maps signed order onto unsigned order, then
-// sub16()'s STATUS<C> gives the answer.
+// 16-bit "a < b" from cmp16()'s STATUS<C>, an unsigned comparison. A
+// signed one first flips the top bit of each operand's high byte (the
+// sign-bit-bias trick), which maps signed order onto unsigned order.
 void PIC16Codegen::emitLessCompare(const ir::Expr &a, const ir::Expr &b, bool invert) {
+    bool isUnsigned = isUnsignedInt(a.type) || isUnsignedInt(b.type);
     genExpr(a);
     pushCell2("ac");
     genExpr(b);
     popCell2("bc");  // bc = a, ac = b
-    emit("movf", "bc+1,w");
-    emit("xorlw", "0x80");
-    emit("movwf", "bc+1");
-    emit("movf", "ac+1,w");
-    emit("xorlw", "0x80");
-    emit("movwf", "ac+1");
-    sub16("cx", "bc", "ac");  // cx = a - b (biased); STATUS<C> = 0 iff a < b
+    if (!isUnsigned) {
+        emit("movf", "bc+1,w");
+        emit("xorlw", "0x80");
+        emit("movwf", "bc+1");
+        emit("movf", "ac+1,w");
+        emit("xorlw", "0x80");
+        emit("movwf", "ac+1");
+    }
+    cmp16("bc", "ac");  // STATUS<C> = 0 iff a < b (biased)
     std::string Ltrue = newLabel(), Ldone = newLabel();
     emit((invert ? "btfsc" : "btfss"), "STATUS,0");
     emit("goto", Ltrue);

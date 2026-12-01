@@ -999,22 +999,19 @@ void M6502Codegen::genExpr(const ir::Expr &e) {
             // e.args is always empty: there's no per-callee p_<fn>_<i> cell
             // to write into until the callee is known.
             //
-            // The 6502 has no indirect-call instruction, only indirect JMP
-            // ("jmpi", opcode $6C). A call through a computed address is
-            // built by hand from JSR's return-address convention: JSR
-            // pushes (return address - 1), RTS adds 1 back after popping.
-            // Pushing (Lret-1) the same way, then jumping indirectly
-            // through `ptr`, leaves the stack exactly as a real `jsr`
-            // would, so `rts` returns to right after "jmpi ptr".
+            // The 6502 has no indirect JSR. `jsr Lt` pushes the return address of the `jmp`
+            // after it, and Lt jumps through ptr ("jmpi", opcode $6C), so the callee's rts lands
+            // on that `jmp`. Every address here is a whole 16-bit relocation, so the sequence
+            // links correctly at any object base.
             genExpr(*e.lhs);  // ac = the callee's own entry address
             copy16("ptr", "ac");
-            std::string Lret = newLabel();
-            emit("ldai_hi", Lret + "-1");
-            emit("pha");
-            emit("ldai", Lret + "-1");
-            emit("pha");
+            std::string Lt = newLabel();
+            std::string Ldone = newLabel();
+            emit("jsr", Lt);
+            emit("jmp", Ldone);
+            emitLabel(Lt);
             emit("jmpi", "ptr");
-            emitLabel(Lret);
+            emitLabel(Ldone);
             return;
         }
         case ir::ExprKind::Binary: {

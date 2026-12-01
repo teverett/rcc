@@ -2,45 +2,46 @@
 
 #include <map>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "codegen/Codegen.h"
+#include "codegen/parrotvm/ParrotVmAsm.h"
 #include "ir/IR.h"
 
 namespace rcc {
 
 // Generates PIR (Parrot Intermediate Representation) text for the IR built by IRBuilder.
 // Parrot has no raw-memory instruction and no fixed register count - its $I/$N/$S/$P
-// registers are typed, per-sub, and allocated on demand by Parrot's own compiler, not by
-// this backend. Since every C type this project supports is integer-valued (src/Type.h's
-// BaseType has no float/double at all), the whole language maps onto Parrot's $I registers
-// plus one synthetic flat memory:
+// registers are typed, per-sub, and allocated by IMCC (Parrot's PIR compiler), not by this
+// backend. Every C type this backend supports is integer-valued, so the whole language maps
+// onto Parrot's 64-bit $I registers plus one synthetic flat memory:
 //
-//  - A single global `ResizableIntegerArray` PMC (looked up under the global name "$mem")
-//    is the entire flat, byte-addressable address space. EVERY Slot - Global, Local, Param,
-//    scalar or array - lives in it, addressed the same way Slot::address/frameOffset already
-//    describe addressing on every other backend; only expression-evaluation intermediates
-//    ever live in a bare $I register. This mirrors every other backend's own philosophy (a
-//    slot is a memory cell; only a handful of scratch registers are "real" registers) and
-//    needs no "is this local's address ever taken" analysis - correct by construction for
-//    arrays, structs, and arbitrary '&'/'*' use.
-//  - Unlike every other backend, this one does NOT reuse ir::Slot::frameOffset's sign
-//    convention: that convention exists to match a real hardware stack's fixed growth
-//    direction, which this backend has none of (its "stack" is just a bump allocator into an
-//    array it fully controls). genFunction() instead assigns each Local/Param its own
-//    monotonically increasing offset within the current call's frame, in encounter order -
-//    see localOffsets_.
-//  - Globals are laid out the same way, once, at the low end of `mem`; the "stack" (per-call
-//    frames) bump-allocates downward from the high end, tracked by a 2-element
-//    ResizableIntegerArray PMC under the global name "$regs" (regs[0] = sp, regs[1] = fp).
-//  - Control transfer (call/return, argument passing) uses Parrot's own native sub-call
-//    mechanism - a direct call (ir::ExprKind::Call) is just `$I0 = 'fn_<name>'(args)`. A
-//    function pointer value (ir::ExprKind::Func / CallPtr) is an index into a third global,
-//    "$funcs" (a ResizablePMCArray of every function's Sub PMC, built once at start via
-//    find_sub), since Parrot has no way to call through a raw integer address.
+//  - A single global `ResizableIntegerArray` PMC (global name "$mem", the `mem` local in every
+//    sub) is the entire address space, one cell per byte address. Every Slot - Global, Local,
+//    Param, scalar or array - lives in it; a value is stored whole in the cell at its address,
+//    wrapped to its C type's width. Only expression intermediates live in $I registers.
+//    Address 0 is never allocated, so a null pointer never equals a real object's address.
+//  - Globals are laid out once from address 1 up. Each call's frame is bump-allocated downward
+//    from the top of `mem`; the stack pointer is regs[0] of a second ResizableIntegerArray
+//    ("$regs"), and each sub keeps its own frame base in the `rcc_fp` local. A Local/Param's
+//    offset within the frame is assigned in encounter order (localOffsets_).
+//  - Calls use Parrot's own sub calls: `$I1000 = 'fn_<name>'(args)`. Every sub returns one int
+//    (0 for a void C function), so a call through a function pointer needs no knowledge of the
+//    callee. A function pointer is an index into "$funcs", a ResizablePMCArray of every
+//    function's Sub PMC, since Parrot cannot call through an integer address.
+//  - `_start` (the :main sub) builds those globals, calls main and passes its return value to
+//    the `exit` op, so it becomes the process exit status.
+//  - int and long are 32 bits and wrap; long long is the full 64-bit INTVAL. Parrot's `mod` op
+//    rounds toward negative infinity, so C's `%` is computed from the truncating `div`.
+//    unsigned long long comparisons, division, remainder and right shifts are built from
+//    signed ops, since Parrot has no unsigned integer ops besides `lsr`.
+//  - An `asm { }` block holds Parrot op instructions and labels, checked against Parrot's core
+//    op table (ParrotVmAsm.h) and copied into the sub. Generated temporaries are numbered from
+//    $I1000 up and generated labels start with `rcc`, so neither collides with asm code.
 class ParrotVmCodegen : public Backend, protected TextCodegenBase {
    public:
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
@@ -55,22 +56,19 @@ class ParrotVmCodegen : public Backend, protected TextCodegenBase {
         return std::nullopt;
     }
     std::map<std::string, std::string> perFileAsm() const override { return perFileAsm_; }
+    bool parsesOwnAsmSyntax() const override { return true; }
 
    private:
-    // This dialect's own convention uses 3 spaces, not TextCodegenBase's 4-space default.
     std::string indent() const override { return "   "; }
 
     void genFunction(const ir::FunctionBody &fn);
-    // Assigns every LocalDecl reachable from `s` its own offset in localOffsets_, in
-    // encounter order - see the class comment on why this backend doesn't reuse
-    // ir::Slot::frameOffset's own sign convention.
     void collectLocalDecls(const ir::Stmt *s);
     void emitEpilogueAndReturn(bool hasValue, const std::string &retReg);
     void genStmt(const ir::Stmt &s);
     // Evaluates `e` and returns the $I register holding its value.
     std::string genExpr(const ir::Expr &e);
     // Evaluates an addressable operand (Var/Index/Func) and returns the $I register holding
-    // its mem[] address, or (Func) its $funcs index - the common path for '&'.
+    // its mem[] address, or (Func) its $funcs index.
     std::string genAddress(const ir::Expr &e);
 
     std::string loadSlot(const ir::Slot *slot);
@@ -80,17 +78,20 @@ class ParrotVmCodegen : public Backend, protected TextCodegenBase {
 
     std::string loadMem(const std::string &addrReg, Type t);
     void storeMem(const std::string &addrReg, const std::string &valueReg, Type t);
-    // Masks/sign-extends a value already narrowed to `to`'s representable range - see
-    // Pdp1Codegen::narrowAC for the two's-complement-free analogue this simplifies, since
-    // Parrot's $I registers are ordinary two's-complement native ints.
+    // Wraps a value to `to`'s width and sign- or zero-extends it back to 64 bits.
     std::string narrow(const std::string &reg, Type to);
+    long normalizeConst(long v, Type t) const;
+    std::string loadConst(long v);
+    bool isWideUnsigned(Type t) const;
 
     std::string genBinary(const ir::Expr &e);
+    std::string applyBinOp(const std::string &op, const std::string &a, const std::string &b, Type type, int line);
+    std::string unsignedLess(const std::string &a, const std::string &b);
+    std::string unsignedDivMod(const std::string &a, const std::string &b, bool wantRemainder);
     std::string genCompare(const std::string &op, const ir::Expr &lhs, const ir::Expr &rhs);
     std::string genLogicalAnd(const ir::Expr &lhs, const ir::Expr &rhs);
     std::string genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs);
     void genCondBranch(const ir::Expr &cond, const std::string &Lfalse);
-    // `(slot (op)= rhs)`/`(*lhs (op)= rhs)`'s op, applied to already-evaluated operands.
     std::string applyCompoundOp(const ir::Expr &e, const std::string &oldVal, const std::string &rhsVal);
 
     int widthOfType(Type t) const { return rcc::widthOf(t, typeWidths()); }
@@ -99,10 +100,9 @@ class ParrotVmCodegen : public Backend, protected TextCodegenBase {
     }
 
     static std::string label(const ir::Function *fn) { return "fn_" + fn->sourceName; }
-    // sigil: "I" for an integer register (every value in this backend is one), "P" for a
-    // PMC register (only ever used to hold a looked-up Sub for CallPtr).
+    // sigil: "I" for an integer register, "P" for a PMC register (a looked-up Sub).
     std::string newReg(const std::string &sigil = "I") { return "$" + sigil + std::to_string(regCounter_++); }
-    std::string newLabel() { return "L" + std::to_string(labelCounter_++); }
+    std::string newLabel() { return "rcc_L" + std::to_string(labelCounter_++); }
     std::string irLabel(int id) {
         auto it = irLabels_.find(id);
         if (it != irLabels_.end()) return it->second;
@@ -111,24 +111,25 @@ class ParrotVmCodegen : public Backend, protected TextCodegenBase {
         return name;
     }
 
-    // Function-table index assigned to every ir::Function with a body, for CallPtr/'&fn'
-    // (see the class comment's "$funcs" global).
     int funcIndex(const ir::Function *fn);
 
     std::map<std::string, std::string> perFileAsm_;
-    std::string curFile_;
 
-    // Global Slot -> fixed byte offset in mem's low (globals) region, assigned once in
-    // generate(). Local/Param Slot -> offset within the CURRENT call's frame, reassigned at
-    // the start of every genFunction() - see the class comment.
+    // Global Slot -> fixed address in mem's low (globals) region, assigned once in generate().
+    // Local/Param Slot -> offset within the current call's frame, reassigned per genFunction().
     std::unordered_map<const ir::Slot *, long> globalOffsets_;
     std::unordered_map<const ir::Slot *, long> localOffsets_;
     long currentFrameSize_ = 0;
+    const ir::Function *currentFn_ = nullptr;
+
+    // Labels defined and referenced by the current function's asm { } blocks.
+    std::set<std::string> asmLabels_;
+    std::vector<std::pair<std::string, int>> asmLabelRefs_;
 
     std::unordered_map<const ir::Function *, int> funcIndices_;
     std::vector<const ir::Function *> funcTable_;
 
-    int regCounter_ = 0;
+    int regCounter_ = parrotvm::kFirstCodegenRegister;
     int labelCounter_ = 0;
     std::map<int, std::string> irLabels_;
     std::vector<std::pair<std::string, std::string>> loopLabels_;  // {continueLabel, breakLabel}

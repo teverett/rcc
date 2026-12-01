@@ -20,18 +20,18 @@ void put32BE(std::vector<uint8_t> &image, size_t idx, uint32_t v) {
 }
 
 // `call` format 1: op(2)=01 disp30(30). PC-relative from this instruction's own address, no
-// ARM-style pipeline offset.
+// ARM-style pipeline offset. The field already holds the target's constant offset in words
+// (`call ext+8`), so the displacement to the symbol adds onto it.
 void patchSparcCall30(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t siteFinalAddr) {
-    int32_t rel = static_cast<int32_t>(value) - static_cast<int32_t>(siteFinalAddr);
-    uint32_t disp30 = (static_cast<uint32_t>(rel) >> 2) & 0x3FFFFFFFu;
+    uint32_t rel = value - siteFinalAddr;
     uint32_t word = get32BE(image, siteOffset);
-    word = (word & 0xC0000000u) | disp30;
-    put32BE(image, siteOffset, word);
+    uint32_t disp30 = ((word & 0x3FFFFFFFu) + (rel >> 2)) & 0x3FFFFFFFu;
+    put32BE(image, siteOffset, (word & 0xC0000000u) | disp30);
 }
 
-// Upper 22 bits of a `sethi`/`or` address-load pair. The linker's correction to each field can
+// Upper 22 bits of a `sethi %hi(sym)` / `%lo(sym)` pair. The linker's correction to each field can
 // carry from the 10-bit Lo field into Hi, so this reads the paired Lo site (siteOffset+4, always
-// the next instruction) for its pre-patch value; relocations are patched in code order, so Hi is
+// the next instruction - SparcAssembler.cpp requires it) for its pre-patch value; relocations are patched in code order, so Hi is
 // applied before Lo.
 void patchSparcHi(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t) {
     uint32_t loWord = get32BE(image, siteOffset + 4);
@@ -66,8 +66,10 @@ constexpr const char *kEntryAsm =
     "    sethi 1024,sp\n"
     "    or sp,0,sp\n"
     "    call fn_main\n"
+    "    nop\n"
     "halt:\n"
-    "    ba halt\n";
+    "    ba halt\n"
+    "    nop\n";
 
 }  // namespace
 

@@ -178,6 +178,7 @@ struct FunctionDecl {
     std::string sourceFile;  // originating .c file
 
     bool isExternDecl = false;  // 'extern': defined in another file
+    bool isPrototype = false;   // bodyless, non-'extern' declaration
     bool isStatic = false;      // 'static': internal linkage, not externally resolvable
 
     // '@nonrecursive': the programmer's assertion that this function is

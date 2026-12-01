@@ -1,5 +1,5 @@
 
-// Generated from /Users/tom/projects/pcc/grammar/rccasm/RccAsm.g4 by ANTLR 4.13.2
+// Generated from /Users/tom/projects/rcc/grammar/rccasm/RccAsm.g4 by ANTLR 4.13.2
 
 #pragma once
 
@@ -13,13 +13,15 @@ class  RccAsmParser : public antlr4::Parser {
 public:
   enum {
     T__0 = 1, IDENT = 2, NUMBER = 3, COLON = 4, EQUALS = 5, COMMA = 6, PLUS = 7, 
-    MINUS = 8, LBRACKET = 9, RBRACKET = 10, LPAREN = 11, RPAREN = 12, COMMENT = 13, 
-    NEWLINE = 14, WS = 15
+    MINUS = 8, LBRACKET = 9, RBRACKET = 10, LPAREN = 11, RPAREN = 12, STAR = 13, 
+    BANG = 14, PARALLEL = 15, COMMENT = 16, NEWLINE = 17, WS = 18
   };
 
   enum {
-    RuleProgram = 0, RuleLine = 1, RuleLabel = 2, RuleStatement = 3, RuleOperand = 4, 
-    RuleExpr = 5, RuleSyllable = 6, RuleSign = 7, RuleAtom = 8
+    RuleProgram = 0, RuleLine = 1, RulePredicate = 2, RuleLabel = 3, RuleStatement = 4, 
+    RuleOperand = 5, RuleFarAddr = 6, RuleMemRef = 7, RuleMemModifier = 8, 
+    RuleMemIncDec = 9, RuleExpr = 10, RuleSyllable = 11, RuleSign = 12, 
+    RuleAtom = 13
   };
 
   explicit RccAsmParser(antlr4::TokenStream *input);
@@ -41,9 +43,14 @@ public:
 
   class ProgramContext;
   class LineContext;
+  class PredicateContext;
   class LabelContext;
   class StatementContext;
   class OperandContext;
+  class FarAddrContext;
+  class MemRefContext;
+  class MemModifierContext;
+  class MemIncDecContext;
   class ExprContext;
   class SyllableContext;
   class SignContext;
@@ -71,6 +78,8 @@ public:
     antlr4::tree::TerminalNode *NEWLINE();
     std::vector<LabelContext *> label();
     LabelContext* label(size_t i);
+    antlr4::tree::TerminalNode *PARALLEL();
+    PredicateContext *predicate();
     StatementContext *statement();
 
 
@@ -79,6 +88,22 @@ public:
   };
 
   LineContext* line();
+
+  class  PredicateContext : public antlr4::ParserRuleContext {
+  public:
+    PredicateContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *LBRACKET();
+    antlr4::tree::TerminalNode *IDENT();
+    antlr4::tree::TerminalNode *RBRACKET();
+    antlr4::tree::TerminalNode *BANG();
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  PredicateContext* predicate();
 
   class  LabelContext : public antlr4::ParserRuleContext {
   public:
@@ -159,12 +184,21 @@ public:
   class  OperandContext : public antlr4::ParserRuleContext {
   public:
     antlr4::Token *size = nullptr;
+    antlr4::Token *segOuter = nullptr;
+    antlr4::Token *segInner = nullptr;
+    antlr4::Token *pairHi = nullptr;
+    antlr4::Token *pairLo = nullptr;
     OperandContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
     antlr4::tree::TerminalNode *LBRACKET();
     ExprContext *expr();
     antlr4::tree::TerminalNode *RBRACKET();
-    antlr4::tree::TerminalNode *IDENT();
+    std::vector<antlr4::tree::TerminalNode *> COLON();
+    antlr4::tree::TerminalNode* COLON(size_t i);
+    std::vector<antlr4::tree::TerminalNode *> IDENT();
+    antlr4::tree::TerminalNode* IDENT(size_t i);
+    MemRefContext *memRef();
+    FarAddrContext *farAddr();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
@@ -172,6 +206,81 @@ public:
   };
 
   OperandContext* operand();
+
+  class  FarAddrContext : public antlr4::ParserRuleContext {
+  public:
+    RccAsmParser::ExprContext *seg = nullptr;
+    RccAsmParser::ExprContext *off = nullptr;
+    FarAddrContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *COLON();
+    std::vector<ExprContext *> expr();
+    ExprContext* expr(size_t i);
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  FarAddrContext* farAddr();
+
+  class  MemRefContext : public antlr4::ParserRuleContext {
+  public:
+    RccAsmParser::MemModifierContext *pre = nullptr;
+    antlr4::Token *base = nullptr;
+    RccAsmParser::MemIncDecContext *post = nullptr;
+    RccAsmParser::ExprContext *scaled = nullptr;
+    RccAsmParser::ExprContext *bytes = nullptr;
+    MemRefContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *STAR();
+    antlr4::tree::TerminalNode *IDENT();
+    antlr4::tree::TerminalNode *LBRACKET();
+    antlr4::tree::TerminalNode *RBRACKET();
+    antlr4::tree::TerminalNode *LPAREN();
+    antlr4::tree::TerminalNode *RPAREN();
+    MemModifierContext *memModifier();
+    MemIncDecContext *memIncDec();
+    ExprContext *expr();
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  MemRefContext* memRef();
+
+  class  MemModifierContext : public antlr4::ParserRuleContext {
+  public:
+    MemModifierContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    std::vector<antlr4::tree::TerminalNode *> PLUS();
+    antlr4::tree::TerminalNode* PLUS(size_t i);
+    std::vector<antlr4::tree::TerminalNode *> MINUS();
+    antlr4::tree::TerminalNode* MINUS(size_t i);
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  MemModifierContext* memModifier();
+
+  class  MemIncDecContext : public antlr4::ParserRuleContext {
+  public:
+    MemIncDecContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    std::vector<antlr4::tree::TerminalNode *> PLUS();
+    antlr4::tree::TerminalNode* PLUS(size_t i);
+    std::vector<antlr4::tree::TerminalNode *> MINUS();
+    antlr4::tree::TerminalNode* MINUS(size_t i);
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  MemIncDecContext* memIncDec();
 
   class  ExprContext : public antlr4::ParserRuleContext {
   public:

@@ -63,15 +63,12 @@ std::string I8086Codegen::generate(const ir::Program &prog, bool objectMode) {
     } else if (dosAbi_) {
         // DOS's own loader already made CS=DS=ES=SS the one segment this process gets
         // (the PSP) and gave it a valid stack, so there's no segment/stack setup here -
-        // just call main and exit via INT 21h/4Ch. This dialect's `mov` has no `ah`
-        // register to load just the function number into (I8086Assembler.cpp has none
-        // at all - see its own "movb"/"and" comments), so AX is reloaded wholesale with
-        // `0x4C00`: function 4Ch, exit code 0 - main's own return value doesn't survive
-        // as a real DOS exit code this way, only up until this mov.
+        // just call main and exit via INT 21h function 4Ch, whose return code (AL) is the
+        // low byte of main's return value.
         { emitRaw(cat("ORG 0x", std::hex, kI8086DosBaseAddress, std::dec)); emitRaw(""); }
         emitLabel("_start");
         emit("call", label(mainFn));
-        emit("mov", "ax, 0x4C00");
+        emit("mov", "ah, 0x4C");
         { emit("int", "0x21"); emitRaw(""); }
         codeRanges.push_back({mainFn->sourceFile, rangeStart, static_cast<size_t>(code_.tellp())});
     } else {
@@ -103,7 +100,6 @@ std::string I8086Codegen::generate(const ir::Program &prog, bool objectMode) {
     // Fixed scratch for a wide Return value (its address may point into the frame
     // the epilogue is about to tear down); 4 words covers even a `long long`.
     trailer_.push_back("__wret: dw 0, 0, 0, 0");
-    trailer_.push_back("__wargsp: dw 0");
 
     for (const auto &slot : prog.slots) {
         if (slot->kind != ir::SlotKind::Global) continue;
@@ -134,7 +130,7 @@ std::string I8086Codegen::generate(const ir::Program &prog, bool objectMode) {
             }
             line << "  ; " << slot->sourceName;
             trailer_.push_back(line.str());
-        } else if (slot->type.base == BaseType::Struct) {
+        } else if (isStructValue(slot->type)) {
             // No struct initializer exists in this subset, so this is
             // always zero-filled; reuses declareArray's own element-list
             // emission (byte-exact for any size) rather than the
@@ -214,14 +210,28 @@ bool I8086Codegen::involvesWide(const ir::Expr &e) const {
     return false;
 }
 
-void I8086Codegen::wideScope(const std::function<void()> &gen) {
-    int cell = curFrameSize_ + 2 * (wideScopeDepth_ + 1);
+int I8086Codegen::acquireCell() {
     wideScopeDepth_++;
     maxWideScopeDepth_ = std::max(maxWideScopeDepth_, wideScopeDepth_);
+    return curFrameSize_ + 2 * wideScopeDepth_;
+}
+
+void I8086Codegen::wideScope(const std::function<void()> &gen) {
+    int cell = acquireCell();
     emit("mov", cat("[bp-", cell, "], sp"));
     gen();
     emit("mov", cat("sp, [bp-", cell, "]"));
-    wideScopeDepth_--;
+    releaseCell();
+}
+
+void I8086Codegen::genWideOperands(const ir::Expr &lhs, const ir::Expr &rhs) {
+    genExpr(lhs);
+    int cell = acquireCell();
+    emit("mov", cat("[bp-", cell, "], ax"));
+    genExpr(rhs);
+    emit("mov", "di, ax");
+    emit("mov", cat("si, [bp-", cell, "]"));
+    releaseCell();
 }
 
 void I8086Codegen::resetStackToFrame() {
@@ -352,9 +362,12 @@ void I8086Codegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
-            // Verbatim passthrough: emitted exactly as written, no reformatting.
+            // Verbatim passthrough. `__asmline` lets I8086Assembler.cpp report an error inside
+            // the block against its C source line (the block's first text line is on s.line).
+            emit("__asmline", s.line);
             emitRaw(s.asmText);
             if (!s.asmText.empty() && s.asmText.back() != '\n') emitRaw("");
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {
@@ -409,7 +422,8 @@ void I8086Codegen::genExpr(const ir::Expr &e) {
                 genExpr(*e.rhs);       // ax = source address
                 emit("mov", "bx, ax");
                 copyWideBlock(n, n, /*isUnsignedExt=*/false);  // ax = fresh copy's address
-                emit("mov", "di, ax");  // di = fresh copy's own address
+                int cell = acquireCell();
+                emit("mov", cat("[bp-", cell, "], ax"));
                 // An indexed destination needs the element's own address (bx, from
                 // computeElementAddr); an unindexed one uses genWideSlotAddr instead.
                 if (e.lhs) {
@@ -419,6 +433,8 @@ void I8086Codegen::genExpr(const ir::Expr &e) {
                     genWideSlotAddr(e.slot);
                     emit("mov", "si, ax");
                 }
+                emit("mov", cat("di, [bp-", cell, "]"));  // di = fresh copy's own address
+                releaseCell();
                 // Copy the fresh stack copy (di) into the real destination (si), then
                 // free the stack copy's space.
                 for (int i = 0; i < n; i++) {
@@ -454,7 +470,7 @@ void I8086Codegen::genExpr(const ir::Expr &e) {
             emit("mov", "bx, ax");
             loadOperand(mem, e.type);  // ax = old
             if (e.yieldOld) emit("push", "ax");
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowAxTo(e.type);
             storeOperand(mem, e.type);
             if (e.yieldOld) emit("pop", "ax");
@@ -488,9 +504,12 @@ void I8086Codegen::genExpr(const ir::Expr &e) {
                 genExpr(*e.rhs);  // ax = source address
                 emit("mov", "bx, ax");
                 copyWideBlock(n, n, /*isUnsignedExt=*/false);  // ax = fresh protected copy's address
-                emit("mov", "di, ax");
+                int cell = acquireCell();
+                emit("mov", cat("[bp-", cell, "], ax"));
                 genExpr(*e.lhs);  // ax = pointer value = destination address
                 emit("mov", "si, ax");
+                emit("mov", cat("di, [bp-", cell, "]"));
+                releaseCell();
                 for (int i = 0; i < n; i++) {
                     { emit("mov", "bx, di"); emit("mov", cat("ax, [bx+", (2 * i), "]")); }
                     { emit("mov", "bx, si"); emit("mov", cat("[bx+", (2 * i), "], ax")); }
@@ -510,8 +529,13 @@ void I8086Codegen::genExpr(const ir::Expr &e) {
             if (e.op == "-") {
                 genExpr(*e.rhs);
                 if (isWide(e.rhs->type)) {
+                    // Negates a fresh copy: the operand's address may be a variable's storage.
+                    int n = widthOfType(e.rhs->type) / 2;
                     emit("mov", "bx, ax");
-                    genWideNegate(widthOfType(e.rhs->type) / 2);
+                    copyWideBlock(n, n, /*isUnsignedExt=*/false);
+                    emit("mov", "bx, ax");
+                    genWideNegate(n);
+                    emit("mov", "ax, bx");
                 } else {
                     emit("neg", "ax");
                 }
@@ -528,8 +552,11 @@ void I8086Codegen::genExpr(const ir::Expr &e) {
             } else if (e.op == "~") {
                 genExpr(*e.rhs);
                 if (isWide(e.rhs->type)) {
+                    int n = widthOfType(e.rhs->type) / 2;
                     emit("mov", "bx, ax");
-                    for (int i = 0; i < widthOfType(e.rhs->type) / 2; i++) {
+                    copyWideBlock(n, n, /*isUnsignedExt=*/false);
+                    emit("mov", "bx, ax");
+                    for (int i = 0; i < n; i++) {
                         { emit("mov", cat("ax, [bx+", (2 * i), "]")); emit("not", "ax"); }
                         emit("mov", cat("[bx+", (2 * i), "], ax"));
                     }
@@ -553,13 +580,17 @@ void I8086Codegen::genExpr(const ir::Expr &e) {
                     // stack. Since several arguments are pushed within this same
                     // statement, an earlier temp would be displaced by a later one's -
                     // so each argument's real copy is written at (sp before it ran) -
-                    // n words, and sp is reset there, reclaiming the temp.
+                    // n words, and sp is reset there, reclaiming the temp. That
+                    // destination is never below the temp it copies from, so copying
+                    // the highest word first is safe even when the two overlap.
                     int n = widthOfType(e.args[i]->type) / 2;
-                    emit("mov", "[__wargsp], sp");
+                    int cell = acquireCell();
+                    emit("mov", cat("[bp-", cell, "], sp"));
                     genExpr(*e.args[i]);  // ax = this argument's own address
                     emit("mov", "si, ax");
-                    { emit("mov", "ax, [__wargsp]"); emit("sub", cat("ax, ", (2 * n))); emit("mov", "di, ax"); }
-                    for (int w = 0; w < n; w++) {
+                    { emit("mov", cat("ax, [bp-", cell, "]")); emit("sub", cat("ax, ", (2 * n))); emit("mov", "di, ax"); }
+                    releaseCell();
+                    for (int w = n - 1; w >= 0; w--) {
                         { emit("mov", "bx, si"); emit("mov", cat("ax, [bx+", (2 * w), "]")); }
                         { emit("mov", "bx, di"); emit("mov", cat("[bx+", (2 * w), "], ax")); }
                     }
@@ -573,6 +604,12 @@ void I8086Codegen::genExpr(const ir::Expr &e) {
             }
             emit("call", label(e.func));
             if (totalBytes > 0) emit("add", cat("sp, ", totalBytes));
+            if (isWide(e.type)) {
+                // The result sits in the shared __wret block, which the next wide call
+                // overwrites, so it moves to a stack temporary of its own.
+                emit("mov", "bx, ax");
+                copyWideBlock(widthOfType(e.type) / 2, widthOfType(e.type) / 2, /*isUnsignedExt=*/false);
+            }
             return;
         }
         case ir::ExprKind::CallPtr: {
@@ -629,7 +666,7 @@ std::string I8086Codegen::computeElementAddr(const ir::Slot *slot, const ir::Exp
     return "[bx]";
 }
 
-void I8086Codegen::genCompoundOp(const std::string &op, Type type) {
+void I8086Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("add", "ax, bx"); return; }
     if (op == "-") { emit("sub", "ax, bx"); return; }
@@ -644,7 +681,9 @@ void I8086Codegen::genCompoundOp(const std::string &op, Type type) {
         emit((op == "<<" ? "shl" : (isUnsigned ? "shr" : "sar")), "ax, cl");
         return;
     }
-    // "/" or "%": div/idiv only forbid ax/dx (the dividend) as the divisor.
+    // "/" or "%": div/idiv only forbid ax/dx (the dividend) as the divisor. An unsigned
+    // right operand makes the division unsigned (C's usual arithmetic conversions).
+    isUnsigned = isUnsigned || rhsUnsigned;
     emit((isUnsigned ? "xor dx, dx\n" : "cwd\n"));
     emit((isUnsigned ? "div" : "idiv"), "bx");
     if (op == "%") emit("mov", "ax, dx");
@@ -663,7 +702,7 @@ void I8086Codegen::genCompoundThroughBx(const ir::Expr &e) {
     emit("push", "bx");        // re-stash address for the store below
     if (e.yieldOld) emit("push", "ax");  // stash old too
     emit("mov", "bx, cx");                // bx = rhs
-    genCompoundOp(e.op, e.type);                  // ax = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));                  // ax = new (raw)
     narrowAxTo(e.type);
     if (e.yieldOld) {
         emit("mov", "cx, ax");  // cx = new
@@ -857,12 +896,7 @@ void I8086Codegen::genWideNegate(int n) {
 // long/long long add/sub: ripple carry/borrow across N words low-to-high via ADC/SBB.
 void I8086Codegen::genWideAdd(const ir::Expr &lhs, const ir::Expr &rhs, bool isAdd) {
     int n = widthOfType(lhs.type) / 2;
-    genExpr(lhs);
-    // si holds the address as a value (not a bracket base), so rhs's own evaluation
-    // (which may push its own scratch, moving sp) can't disturb it.
-    emit("mov", "si, ax");
-    genExpr(rhs);
-    emit("mov", "di, ax");  // di = rhs address
+    genWideOperands(lhs, rhs);
     emit("sub", cat("sp, ", (2 * n)));
     // Only bx/bp can address memory here, so bx is repointed per base via `mov`
     // (never `add`, since `mov` doesn't touch FLAGS - preserving the carry chain).
@@ -879,10 +913,7 @@ void I8086Codegen::genWideAdd(const ir::Expr &lhs, const ir::Expr &rhs, bool isA
 // each 16x16->32 partial product, keeping only the low N words (discarding overflow).
 void I8086Codegen::genWideMul(const ir::Expr &lhs, const ir::Expr &rhs) {
     int n = widthOfType(lhs.type) / 2;
-    genExpr(lhs);
-    emit("mov", "si, ax");  // si = lhs address, held across rhs's own evaluation
-    genExpr(rhs);
-    emit("mov", "di, ax");  // di = rhs address
+    genWideOperands(lhs, rhs);
     emit("sub", cat("sp, ", (2 * n)));
     emit("mov", "bx, sp");
     emit("mov", "ax, 0");
@@ -928,10 +959,7 @@ void I8086Codegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool 
     int n = widthOfType(lhs.type) / 2;
     emitWideDivModSubroutine(n);
     std::string blk = "__wdm" + std::to_string(n) + "_blk";
-    genExpr(lhs);
-    emit("mov", "si, ax");  // lhs address
-    genExpr(rhs);
-    emit("mov", "di, ax");  // rhs address
+    genWideOperands(lhs, rhs);
     emit("mov", cat("ax, ", (isUnsigned ? 1 : 0)));
     { emit("mov", cat("bx, ", blk)); emit("mov", cat("[bx+", (2 * (4 * n + 3)), "], ax")); }
     for (int w = 0; w < n; w++) {
@@ -1003,11 +1031,13 @@ void I8086Codegen::emitWideDivModSubroutine(int n) {
     std::string Lcarry0 = newLabel(), Lcarry1 = newLabel();
     { emit("jc", Lcarry1); emit("mov", "cx, 0"); emit("jmp", Lcarry0); }
     { emitLabel(Lcarry1); emit("mov", "cx, 1"); emitLabel(Lcarry0); }  // cx = n's own old top bit (the one shifted out)
-    // r = (r << 1) | cx
-    { emit("mov", cat("ax, [bx+", (2 * 2 * n), "]")); emit("shl", "ax, 1"); emit("or", "ax, cx"); emit("mov", cat("[bx+", (2 * 2 * n), "], ax")); }
+    // r = (r << 1) | cx. `or` clears the carry flag, so the new low bit goes in only
+    // after the shl/rcl chain has carried every word's top bit into the next.
+    { emit("mov", cat("ax, [bx+", (2 * 2 * n), "]")); emit("shl", "ax, 1"); emit("mov", cat("[bx+", (2 * 2 * n), "], ax")); }
     for (int w = 1; w < n; w++) {
         { emit("mov", cat("ax, [bx+", (2 * (2 * n + w)), "]")); emit("rcl", "ax, 1"); emit("mov", cat("[bx+", (2 * (2 * n + w)), "], ax")); }
     }
+    { emit("mov", cat("ax, [bx+", (2 * 2 * n), "]")); emit("or", "ax, cx"); emit("mov", cat("[bx+", (2 * 2 * n), "], ax")); }
     // if (r >= d) { r -= d; quotient bit = 1 } else { quotient bit = 0 } - always an unsigned
     // magnitude compare, N words, most significant first.
     for (int k = n - 1; k >= 0; k--) {
@@ -1029,11 +1059,12 @@ void I8086Codegen::emitWideDivModSubroutine(int n) {
     { emit("mov", "cx, 1"); emit("jmp", LhiDiff); }
     { emitLabel(LsubNo); emit("mov", "cx, 0"); }
     emitLabel(LhiDiff);
-    // q = (q << 1) | cx
-    { emit("mov", cat("ax, [bx+", (2 * 3 * n), "]")); emit("shl", "ax, 1"); emit("or", "ax, cx"); emit("mov", cat("[bx+", (2 * 3 * n), "], ax")); }
+    // q = (q << 1) | cx, ordered the same way as r above.
+    { emit("mov", cat("ax, [bx+", (2 * 3 * n), "]")); emit("shl", "ax, 1"); emit("mov", cat("[bx+", (2 * 3 * n), "], ax")); }
     for (int w = 1; w < n; w++) {
         { emit("mov", cat("ax, [bx+", (2 * (3 * n + w)), "]")); emit("rcl", "ax, 1"); emit("mov", cat("[bx+", (2 * (3 * n + w)), "], ax")); }
     }
+    { emit("mov", cat("ax, [bx+", (2 * 3 * n), "]")); emit("or", "ax, cx"); emit("mov", cat("[bx+", (2 * 3 * n), "], ax")); }
     emit("jmp", Lloop);
     emitLabel(Ldone);
     std::string LskipSignExit = newLabel();
@@ -1081,10 +1112,12 @@ void I8086Codegen::genWideNegateAt(int wordOffset, int n) {
 // (unsigned) on the most significant word; `<<` doesn't care about signedness.
 void I8086Codegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned) {
     int n = widthOfType(lhs.type) / 2;
-    genExpr(lhs);
-    emit("mov", "si, ax");  // si = value's address, held across rhs's own evaluation
-    genExpr(rhs);                  // ax = shift count
-    emit("mov", "cx, ax");
+    genWideOperands(lhs, rhs);  // di = shift count
+    // Shifts a fresh copy: lhs's own address may be a variable's storage.
+    emit("mov", "bx, si");
+    copyWideBlock(n, n, /*isUnsignedExt=*/false);
+    emit("mov", "si, ax");
+    emit("mov", "cx, di");
     std::string Lloop = newLabel(), Ldone = newLabel();
     { emitLabel(Lloop); emit("cmp", "cx, 0"); emit("je", Ldone); emit("sub", "cx, 1"); }
     if (isLeft) {
@@ -1107,10 +1140,7 @@ void I8086Codegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool i
 // below is an unsigned magnitude compare.
 void I8086Codegen::genWideCompare(const std::string &op, const ir::Expr &lhs, const ir::Expr &rhs, bool isUnsigned) {
     int n = widthOfType(lhs.type) / 2;
-    genExpr(lhs);
-    emit("mov", "si, ax");  // si = lhs address, held across rhs's own evaluation
-    genExpr(rhs);
-    emit("mov", "di, ax");
+    genWideOperands(lhs, rhs);
     std::string Ltrue = newLabel(), Lfalse = newLabel(), Ldone = newLabel();
     if (op == "==" || op == "!=") {
         for (int k = 0; k < n; k++) {
@@ -1197,10 +1227,7 @@ void I8086Codegen::genBinary(const ir::Expr &e) {
         const char *insn = (op == "&") ? "and" : (op == "|") ? "or" : "xor";
         if (wide) {
             int n = widthOfType(operandType) / 2;
-            genExpr(*e.lhs);
-            emit("mov", "si, ax");  // si = lhs address, held across rhs's own evaluation
-            genExpr(*e.rhs);
-            emit("mov", "di, ax");
+            genWideOperands(*e.lhs, *e.rhs);
             emit("sub", cat("sp, ", (2 * n)));
             for (int i = 0; i < n; i++) {
                 { emit("mov", "bx, si"); emit("mov", cat("ax, [bx+", (2 * i), "]")); }

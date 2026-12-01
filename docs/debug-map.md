@@ -14,7 +14,7 @@ altitude of information those tools actually want: `address <-> line`,
 `M6502Codegen` via `Variant`), `65c02`, `z80`, `z8000`, `i386`,
 `arm`/`arm64`/`armm`, `m68k`/`mc68328`, `mips`, `riscv32`/`riscv64`,
 `powerpc`, `sparc`, `stm8`, `mcs51`, `tms9900`, `cp1610`, `i8008`/`i8080`,
-`alpha`, `vax`, `avr`, `m16c`/`m32c`/`r32c`, `pic16`, `pic18`, `stm32`,
+`alpha`, `vax780`, `avr`, `m16c`/`m32c`/`r32c`, `pic16`, `pic18`, `stm32`,
 `vex`, `i8086`, `saturn`, `tms320c6713`, `m6809` (covers both `6809` and
 `6809-vectrex`) - for a whole-program-final `--format` (`rim` for
 pdp7/pdp1, `raw` for everything else except `pic16`/`pic18`'s own `hex`),
@@ -135,7 +135,7 @@ section below, each one on the first try):
   address (`$8000` for 2a03's NROM window, etc.) just flows through the
   same `orgBase_`/`labels()` machinery unchanged.
 
-## Implementation (the other 23: pdp10/pdp11/65c02/i386/arm family/m68k family/z8000/mips/riscv32/riscv64/powerpc/sparc/stm8/mcs51/tms9900/cp1610/i8008/i8080/alpha/vax/avr/m16c/m32c/r32c)
+## Implementation (the other 23: pdp10/pdp11/65c02/i386/arm family/m68k family/z8000/mips/riscv32/riscv64/powerpc/sparc/stm8/mcs51/tms9900/cp1610/i8008/i8080/alpha/vax780/avr/m16c/m32c/r32c)
 
 Every one of these turned out to share the 6502/z80 `Line::Kind`/
 `orgBase_+offset_` assembler shape - confirmed by grep across all of them
@@ -146,10 +146,7 @@ letting the whole port (both the assembler-side pseudo-op/side-table/
 instead of 23 one-off ports:
 
 - The `"__line"` interception goes right before each assembler's own
-  `line.kind = Line::Instr;` fallback (the trailing `line.mnemonic =
-  ...` assignment right after it isn't a safe anchor - `m16c`'s own
-  `stripSizeSuffix(mnemonic)` differs from the literal `mnemonic` every
-  other target uses there).
+  `line.kind = Line::Instr;` fallback.
 - The `DebugLine` enum value is inserted right before the enum's own
   closing `} kind = None;`, not assumed to always follow `Instr` -
   `mcs51`'s own `Xdata` kind is declared after `Instr`.

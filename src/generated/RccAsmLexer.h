@@ -1,5 +1,5 @@
 
-// Generated from /Users/tom/projects/pcc/grammar/rccasm/RccAsm.g4 by ANTLR 4.13.2
+// Generated from /Users/tom/projects/rcc/grammar/rccasm/RccAsm.g4 by ANTLR 4.13.2
 
 #pragma once
 
@@ -13,8 +13,8 @@ class  RccAsmLexer : public antlr4::Lexer {
 public:
   enum {
     T__0 = 1, IDENT = 2, NUMBER = 3, COLON = 4, EQUALS = 5, COMMA = 6, PLUS = 7, 
-    MINUS = 8, LBRACKET = 9, RBRACKET = 10, LPAREN = 11, RPAREN = 12, COMMENT = 13, 
-    NEWLINE = 14, WS = 15
+    MINUS = 8, LBRACKET = 9, RBRACKET = 10, LPAREN = 11, RPAREN = 12, STAR = 13, 
+    BANG = 14, PARALLEL = 15, COMMENT = 16, NEWLINE = 17, WS = 18
   };
 
   explicit RccAsmLexer(antlr4::CharStream *input);

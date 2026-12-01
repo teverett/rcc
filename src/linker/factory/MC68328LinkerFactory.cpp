@@ -7,13 +7,13 @@ namespace rcc {
 
 namespace {
 // 0x100000 must match MC68328Codegen.cpp's private kInitialSP.
-// `dl _start` lets the assembler relocate reset vector 1 itself.
+// `dc.l _start` lets the assembler relocate reset vector 1 itself.
 constexpr const char *kEntryAsm =
     "org 0\n"
-    "dl 1048576\n"
-    "dl _start\n"
+    "    dc.l 1048576\n"
+    "    dc.l _start\n"
     "_start:\n"
-    "    movel 1048576,a7\n"
+    "    move.l #1048576,sp\n"
     "    jsr fn_main\n"
     "halt:\n"
     "    bra halt\n";

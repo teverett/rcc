@@ -19,28 +19,42 @@ constexpr uint32_t kArmBaseAddress = 0x1000u;
 
 // This dialect's three relocation kinds, patched by
 // ../../linker/factory/ArmLinkerFactory.cpp:
-//   Rel24    - `B`/`BL`'s 24-bit PC-relative branch field.
+//   Rel24    - `B`/`BL`/`BLX`'s 24-bit PC-relative branch field.
 //   MovWLo   - `MOVW`'s low 16 bits of a full address.
 //   MovTHi   - `MOVT`'s high 16 bits of a full address.
 constexpr uint16_t kArmRelocRel24 = 1;
 constexpr uint16_t kArmRelocMovWLo = 2;
 constexpr uint16_t kArmRelocMovTHi = 3;
 
-// An in-process two-pass assembler for the narrow ARMv7-A "A32" dialect
-// ArmCodegen.cpp emits, not a general-purpose ARM assembler. Parses via
-// the shared grammar ../../../grammar/rccasm/RccAsm.g4. Every operand is a plain
-// expression (a number, register name, or label), not real ARM UAL
-// syntax: no `#` immediate prefix, no `[Rn, #imm]` memory operand, no
-// shifted-register operand2 syntax. Addressing modes the grammar can't
-// express get a dedicated mnemonic instead (`ldind`/`stind`, always a
-// fixed zero offset; `lsl`/`lsr` with a register or immediate third
-// operand), and `MOVW`/`MOVT` resolve a label operand to its lower/upper
-// 16 bits automatically, with no `:lower16:`/`:upper16:` syntax needed.
+// An in-process two-pass assembler for the ARMv7-A A32 instruction set
+// (ARM state only, not Thumb), including the Security, Multiprocessing,
+// Virtualization and integer-divide extensions of a Cortex-A15-class core.
+// VFP/Advanced SIMD are not modeled: the generic coprocessor instructions
+// reject coprocessors p10/p11.
 //
-// Only A32 (not Thumb) encodings are emitted; every instruction is a
-// fixed 4 bytes.
+// Parses via the shared grammar ../../../grammar/rccasm/RccAsm.g4, so the
+// syntax is ARM UAL with these spellings, all forced by that grammar (and,
+// for braces, by C's `asm { }` block ending at the first `}`):
+//   UAL                           this dialect
+//   #imm                          imm
+//   rm, lsl #n / rm, lsl rs       rm, lsl n / rm, lsl rs
+//   [rn, #-imm]                   [rn-imm]
+//   [rn, -rm, lsl #n]             [rn-rm lsl n]
+//   [rn, #imm]!                   wb [rn+imm]
+//   [rn], #imm / [rn], -rm        [rn], imm / [rn], -rm
+//   ldm rn!, {r0, r4-r6}^         ldm wb rn, r0, r4-r6, user
+//   push {r4-r11, lr}             push r4-r11, lr
+//   ldc p1, c2, [rn], {opt}       ldc p1, c2, [rn], option opt
+// Mnemonics take UAL suffix order: base, then `s`, then the condition
+// (`addseq`). `mov rd, imm` falls back to `MOVW` for a 16-bit value that
+// isn't a rotated 8-bit constant; `adr` and a bare-label `ldr`/`ldrh`/
+// `ldrd`/`pld`/`ldc` operand are PC-relative. `movw`/`movt` with a label
+// operand take that address's low/high 16 bits. The code generator's own
+// `ldind`/`stind` (and `b`/`h`/`sb`/`sh` variants) take `addrReg, reg` and
+// encode the zero-offset LDR/STR family.
 //
-// Throws std::runtime_error on any assembly error.
+// Throws std::runtime_error on any assembly error; inside an `asm { }`
+// block (`__asmline N` markers) the message names the C source line.
 std::string assembleArm(const std::string &asmText);
 
 // The separate-compilation entry point (`--format=coff`/`elf`/`macho`/

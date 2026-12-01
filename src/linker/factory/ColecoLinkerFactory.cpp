@@ -2,6 +2,9 @@
 
 #include "linker/GenericLinker.h"
 #include "codegen/z80/Z80Assembler.h"
+#include "linker/factory/Z80LinkerFactory.h"
+
+#include <string>
 
 namespace rcc {
 
@@ -35,19 +38,14 @@ constexpr const char *kEntryAsm =
     "    call fn_main\n"
     "    ld hl, [ac]\n"
     "halt:\n"
-    "    jp halt\n"
-    "ac: db 0, 0\n"
-    "_bc: db 0, 0\n"
-    "cx: db 0, 0\n"
-    "dx: db 0, 0\n"
-    "ptr: db 0, 0\n";
+    "    jp halt\n";
 }  // namespace
 
 std::unique_ptr<TargetLinker> makeColecoLinker() {
     GenericLinkerConfig config;
     config.baseAddress = kZ80BaseAddress;
     config.machineType = kZ80CoffMachine;
-    config.entryObject = assembleZ80Object(kEntryAsm);
+    config.entryObject = assembleZ80Object(std::string(kEntryAsm) + kZ80SharedCellsAsm);
     config.relocPatchers[kZ80RelocAbs16] = RelocKinds::patchAbs16;
     config.outputFormats = {"raw", "coff", "elf", "aout", "colecorom"};
     return std::make_unique<GenericLinker>(std::move(config));

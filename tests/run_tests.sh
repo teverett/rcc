@@ -6,7 +6,7 @@
 # on every target (see ../src/Backend.h: a .c file means the same
 # thing regardless of --target).
 #
-# Usage: tests/run_tests.sh [path/to/rcc] [--target=pdp1|pdp7|pdp11|pdp10|vax|avr|alpha|saturn|tms320c6713|r10000|riscv32|riscv64|powerpc|cortex-m3|8086|8088|i286|i286-dos|6502|65c02|68000|mc68328|8080|z80|6809|6809-vectrex|tms9900|z8000|cp1610|cp1610-intv|8008|8051|stm32|i386|i486|i586|armv7a|armv8a|m32c|r32c|vex] [--optimize]
+# Usage: tests/run_tests.sh [path/to/rcc] [--target=pdp1|pdp7|pdp11|pdp10|vax780|avr|alpha|saturn|tms320c6713|r10000|sparc|riscv32|riscv64|powerpc|cortex-m3|8086|8088|8086-dos|i286|i286-dos|6502|65c02|68000|mc68328|8080|z80|6809|6809-vectrex|tms9900|z8000|cp1610|cp1610-intv|8008|8051|stm32|stm8|i386|i486|i586|armv7a|armv8a|m16c|m32c|r32c|vex|moarvm|parrotvm|pic16|pic18] [--optimize]
 #
 # --optimize passes rcc's own --optimize straight through to every
 # compile below, so the exact same checks also confirm the IR
@@ -66,7 +66,7 @@ case "$TARGET" in
             exit 1
         fi
         ;;
-    vax)
+    vax780)
         if ! command -v vax780 >/dev/null 2>&1; then
             echo "vax780 (open-simh) not found on PATH - install it (e.g. 'brew install open-simh' or 'apt install simh')" >&2
             exit 1
@@ -75,6 +75,16 @@ case "$TARGET" in
     r10000)
         if ! command -v qemu-system-mips >/dev/null 2>&1; then
             echo "qemu-system-mips not found on PATH - install it (e.g. 'brew install qemu')" >&2
+            exit 1
+        fi
+        if ! command -v python3 >/dev/null 2>&1; then
+            echo "python3 not found on PATH - needed to talk to qemu's monitor" >&2
+            exit 1
+        fi
+        ;;
+    sparc)
+        if ! command -v qemu-system-sparc >/dev/null 2>&1; then
+            echo "qemu-system-sparc not found on PATH - install it (e.g. 'brew install qemu')" >&2
             exit 1
         fi
         if ! command -v python3 >/dev/null 2>&1; then
@@ -126,20 +136,17 @@ case "$TARGET" in
             exit 1
         fi
         ;;
-    8086|8088|i286|i286-dos)
-        # Disabled for now: this target's --format=raw used to be a BIOS-bootable
-        # 512-byte boot sector, which check_8086() ran by handing the whole image to
-        # `qemu-system-i386 -fda`. Building a boot sector is out of scope for rcc, so
-        # --format=raw is now a plain flat binary with no boot-sector framing at all -
-        # and nothing here can get qemu to start executing a bare flat 16-bit real-mode
-        # image without one. i286/i286-dos inherit this unchanged (I286Codegen's
-        # generate() is I8086Codegen's own, unmodified - see
-        # ../src/codegen/x86_8086/I286Codegen.h's own header comment), so
-        # check_i286() below has the identical problem check_8086() does and isn't
-        # wired into the dispatch case below for the same reason. See
-        # docs/known-bugs.md.
-        echo "--target=$TARGET: qemu-based testing is disabled for now (no boot-sector image to execute - see docs/known-bugs.md)" >&2
-        exit 1
+    8086|8088|8086-dos|i286|i286-dos)
+        # tests/qemu_8086_run.py drives qemu through its gdb stub: no BIOS,
+        # boot sector or disk image, just the flat binary in memory.
+        if ! command -v qemu-system-i386 >/dev/null 2>&1; then
+            echo "qemu-system-i386 not found on PATH - install it (e.g. 'brew install qemu')" >&2
+            exit 1
+        fi
+        if ! command -v python3 >/dev/null 2>&1; then
+            echo "python3 not found on PATH - needed to drive qemu's gdb stub" >&2
+            exit 1
+        fi
         ;;
     6502)
         # No real simulator here (py65's own CLI monitor can't easily
@@ -285,15 +292,23 @@ case "$TARGET" in
         # install.
         ;;
     8051)
-        # No PyPI package exists for this one either (nothing on PyPI
-        # models the 8051's own genuinely Harvard CODE/XDATA split -
-        # see ../src/codegen/mcs51/MCS51Codegen.h's own header
-        # comment), so check_8051() below drives a small from-scratch
-        # MCS-51 core written just for this - standard library only,
-        # nothing to install. --target=8052/8031/8032 aren't run here
-        # too, for the same "provably byte-identical output" reason
-        # --target=8088 isn't (see ../src/main.cpp's own makeBackend()
-        # comment) - all four part numbers share this one backend.
+        # check_8051() runs each program on ucsim's `s51` (shipped with
+        # sdcc). --target=8052/8031/8032 aren't run here too, for the
+        # same "provably byte-identical output" reason --target=8088
+        # isn't (see ../src/main.cpp's own makeBackend() comment) - all
+        # four part numbers share this one backend.
+        if ! command -v s51 >/dev/null 2>&1; then
+            echo "s51 (ucsim, part of sdcc) not found - install sdcc" >&2
+            exit 1
+        fi
+        ;;
+    pic16|pic18)
+        # check_pic16()/check_pic18() run each program on gpsim's PIC16F84/PIC18F2420
+        # (tests/pic16_sim.py, tests/pic18_sim.py).
+        if ! command -v gpsim >/dev/null 2>&1; then
+            echo "gpsim (the GNU PIC simulator) not found - install it (e.g. 'brew install gpsim' or 'apt install gpsim')" >&2
+            exit 1
+        fi
         ;;
     stm32)
         # qemu's own `stm32vldiscovery` board (a real STM32F100,
@@ -314,6 +329,14 @@ case "$TARGET" in
         fi
         if ! command -v python3 >/dev/null 2>&1; then
             echo "python3 not found on PATH - needed to talk to qemu's monitor" >&2
+            exit 1
+        fi
+        ;;
+    stm8)
+        # check_stm8() runs each program from reset on ucsim's STM8 simulator (`ucsim_stm8`,
+        # shipped with sdcc) through tests/stm8_sim.py, with RAM pre-filled with 0xA5.
+        if ! command -v ucsim_stm8 >/dev/null 2>&1 && ! command -v sstm8 >/dev/null 2>&1; then
+            echo "ucsim_stm8/sstm8 (ucsim, part of sdcc) not found - install sdcc" >&2
             exit 1
         fi
         ;;
@@ -397,17 +420,21 @@ case "$TARGET" in
         # library only, nothing to install.
         ;;
     tms320c6713)
-        # No mainstream standalone TMS320C6713 simulator is suitable for headless, scriptable
-        # register checks (TI's own Code Composer Studio simulator is a full interactive IDE,
-        # not a scriptable bare core), and this backend's instruction stream depends on real
-        # pipeline hazards (branch/load/multiply delay slots) no generic tool would model the
-        # way this project's own codegen expects anyway - so check_tms320c6713() below drives a
-        # small from-scratch C67x core written just for this, the same idea as check_alpha()/
-        # check_saturn(). Standard library only, nothing to install.
+        # No open-source TMS320C6713 simulator exists (TI's Code Composer Studio simulator is
+        # proprietary and interactive), so check_tms320c6713() runs tests/tms320c6713_sim.py,
+        # an instruction-level C67x model written from TI's SPRU733A. Standard library only.
         ;;
     vex)
         if ! command -v "${CC:-cc}" >/dev/null 2>&1; then
             echo "no C compiler (\$CC or 'cc') found on PATH - needed to build the vendored vex interpreter" >&2
+            exit 1
+        fi
+        ;;
+    m16c)
+        # Runs on tests/m16c_sim.py, this project's own instruction-level M16C/60 simulator (no
+        # third-party M16C simulator is installed here; see check_m16c()).
+        if ! command -v python3 >/dev/null 2>&1; then
+            echo "python3 not found on PATH - needed for tests/m16c_sim.py" >&2
             exit 1
         fi
         ;;
@@ -418,13 +445,27 @@ case "$TARGET" in
         # this script entirely): it compiles+assembles every test but can't execute any of
         # them, so it reports a compile result only and never checks the "// EXPECT: N" value.
         ;;
+    moarvm)
+        if ! command -v moar >/dev/null 2>&1; then
+            echo "moar not found on PATH - install it (e.g. 'brew install moarvm')" >&2
+            exit 1
+        fi
+        ;;
+    parrotvm)
+        # Runs on tests/parrot_pir_sim.py, this project's own interpreter for the PIR subset
+        # ParrotVmCodegen emits (no `parrot` binary is packaged any more; see check_parrotvm()).
+        if ! command -v python3 >/dev/null 2>&1; then
+            echo "python3 not found on PATH - needed for tests/parrot_pir_sim.py" >&2
+            exit 1
+        fi
+        ;;
     r32c)
         # Same situation as m32c just above: no verified R32C simulator/emulator of any kind
         # (Python package, qemu, a vendor tool) was found for this project - see
         # docs/known-bugs.md. check_r32c() below is genuinely compile-only for the same reason.
         ;;
     *)
-        echo "unknown --target '$TARGET' (known: pdp7, pdp11, pdp10, vax, avr, alpha, saturn, tms320c6713, r10000, riscv32, riscv64, powerpc, cortex-m3, 8086, 8088, i286, i286-dos, 6502, 65c02, 68000, mc68328, 8080, z80, 6809, 6809-vectrex, tms9900, z8000, cp1610, cp1610-intv, 8008, 8051, stm32, i386, i486, i586, armv7a, armv8a, m32c, r32c, vex)" >&2
+        echo "unknown --target '$TARGET' (known: pdp7, pdp11, pdp10, vax780, avr, alpha, saturn, tms320c6713, r10000, sparc, riscv32, riscv64, powerpc, cortex-m3, 8086, 8088, 8086-dos, i286, i286-dos, 6502, 65c02, 68000, mc68328, 8080, z80, 6809, 6809-vectrex, tms9900, z8000, cp1610, cp1610-intv, 8008, 8051, stm32, stm8, i386, i486, i586, armv7a, armv8a, m16c, m32c, r32c, vex, moarvm, parrotvm)" >&2
         exit 1
         ;;
 esac
@@ -574,19 +615,12 @@ SIMH
     return 1
 }
 
-# open-simh's own `pdp11` has no RIM-tape-style `load <file> <addr>`
-# convention the way `pdp7` does (see check_pdp7() above) - the real
-# PDP-11 `load` command expects an absolute-loader paper-tape image,
-# not a bare flat binary - so this deposits the compiled `--format=raw`
-# bytes into memory one word at a time instead (`d <addr> <word>`,
-# both in SimH's own default octal radix), then sets `pc` the same
-# way. Pdp11Codegen.cpp's own entry stub (`generate()`'s own header
-# comment) already sets up its own real stack pointer before calling
-# `fn_main`, so this harness never has to - unlike a from-scratch
-# core (check_8008() below), every real instruction here runs on
-# SimH's own independent PDP-11 CPU implementation. The program's own
-# result sits in R0 the instant it reaches its `halt: halt \ br halt`
-# spin loop, see Pdp11Codegen.cpp's own entry-sequence comment.
+# open-simh's `pdp11` `load` command expects an absolute-loader paper
+# tape, not a flat binary, so this deposits the compiled `--format=raw`
+# bytes one word at a time (`d <addr> <word>`, octal) on a PDP-11/70,
+# sets `pc` and runs. The entry stub sets up its own stack pointer before
+# calling `fn_main`; main's result is in R0 when the stub's HALT (at
+# 010010) stops the CPU.
 check_pdp11() {
     local src="$1" name="$2"
     local binfile="$tmpdir/$name.bin"
@@ -607,7 +641,7 @@ with open(binpath, "rb") as f:
 if len(data) % 2:
     data += b"\x00"
 base = 0o10000
-lines = []
+lines = ["set cpu 11/70"]
 for i in range(0, len(data), 2):
     word = data[i] | (data[i + 1] << 8)
     lines.append(f"d {base + i:o} {word:o}")
@@ -624,6 +658,12 @@ PY
     r0_octal="$(grep '^R0:' "$outfile" | awk '{print $2}')"
     if [ -z "$r0_octal" ]; then
         echo "FAIL $name: simulator produced no R0 (timed out or crashed)"
+        return 1
+    fi
+    # Only the entry sequence's own HALT (at 010010) ends a run that returned from main.
+    if ! grep -q "^HALT instruction, PC: 010012 " "$outfile"; then
+        echo "FAIL $name: stopped somewhere other than the program's final HALT"
+        sed 's/^/    /' "$outfile"
         return 1
     fi
 
@@ -733,7 +773,7 @@ check_vax() {
     local src="$1" name="$2"
     local binfile="$tmpdir/$name.bin"
 
-    if ! "$RCC" --target=vax --format=raw \
+    if ! "$RCC" --target=vax780 --format=raw \
             $OPTFLAGS --dump-ir --out="$binfile" "$src" >"$tmpdir/$name.log" 2>&1; then
         echo "FAIL $name: compile error"
         sed 's/^/    /' "$tmpdir/$name.log"
@@ -867,21 +907,21 @@ for _ in range(STEP_LIMIT):
             setreg(ra, getreg(rb) + disp)
         elif opcode == 0x09:  # ldah
             setreg(ra, getreg(rb) + (disp << 16))
-        elif opcode == 0x0A:  # ldindbu
+        elif opcode == 0x0A:  # ldbu
             setreg(ra, rdmem(addr, 1))
-        elif opcode == 0x0C:  # ldindhu
+        elif opcode == 0x0C:  # ldwu
             setreg(ra, rdmem(addr, 2))
-        elif opcode == 0x0E:  # stindb
+        elif opcode == 0x0E:  # stb
             wrmem(addr, getreg(ra), 1)
-        elif opcode == 0x0D:  # stindh
+        elif opcode == 0x0D:  # stw
             wrmem(addr, getreg(ra), 2)
-        elif opcode == 0x28:  # ldindl
+        elif opcode == 0x28:  # ldl
             setreg(ra, s32(rdmem(addr, 4)) & MASK64)
-        elif opcode == 0x29:  # ldindq
+        elif opcode == 0x29:  # ldq
             setreg(ra, rdmem(addr, 8))
-        elif opcode == 0x2C:  # stindl
+        elif opcode == 0x2C:  # stl
             wrmem(addr, getreg(ra), 4)
-        elif opcode == 0x2D:  # stindq
+        elif opcode == 0x2D:  # stq
             wrmem(addr, getreg(ra), 8)
         continue
 
@@ -960,9 +1000,9 @@ PY
 # project's own invention, not real HP Saturn machine code (see SaturnAssembler.h's own header
 # comment) - the real chip is 4-bit/nibble-addressed and this backend deliberately models it as
 # a simplified, byte-addressed, 32-bit-register machine instead. There's no real or mainstream
-# emulator for this backend's own dialect, so check_saturn() drives a small from-scratch
-# interpreter written just for it, the same idea as check_8008()/check_alpha(). It decodes every
-# opcode SaturnAssembler.cpp's own encodeInstr() can emit and runs the raw image from
+# emulator for this backend's own dialect, so check_saturn() drives tests/saturn_sim.py, a small
+# from-scratch interpreter written just for it, the same idea as check_8008()/check_alpha(). It
+# decodes every opcode SaturnAssembler.cpp's own encodeInstr() can emit and runs the raw image from
 # SaturnCodegen.cpp's own kSaturnBaseAddress until it hits the `halt` opcode (0x00); the result
 # is whatever register `a` (this backend's accumulator-by-convention) holds at that point, since
 # every return value - direct from `main` or any nested call - ends up there.
@@ -978,197 +1018,7 @@ check_saturn() {
     fi
 
     local outfile="$tmpdir/$name.sim.out"
-    python3 -I - "$binfile" > "$outfile" <<'PY'
-import sys
-
-BASE = 0x1000
-MEMSIZE = 0x10000
-STEP_LIMIT = 2_000_000
-NO_BASE = 0xFF
-
-path = sys.argv[1]
-with open(path, "rb") as f:
-    data = f.read()
-mem = bytearray(MEMSIZE)
-mem[BASE:BASE + len(data)] = data  # the raw image's byte 0 is logical address BASE, not 0
-
-regs = [0, 0, 0, 0, 0]  # a, c, b, d0, d1 (SaturnAssembler.cpp's regNumber())
-
-
-def u32(v):
-    return v & 0xFFFFFFFF
-
-
-def s32(v):
-    v &= 0xFFFFFFFF
-    return v - 0x100000000 if v & 0x80000000 else v
-
-
-def rd32(addr):
-    addr &= 0xFFFFFFFF
-    return int.from_bytes(mem[addr:addr + 4], "little")
-
-
-def wr32(addr, v):
-    addr &= 0xFFFFFFFF
-    mem[addr:addr + 4] = u32(v).to_bytes(4, "little")
-
-
-def rd16(addr):
-    addr &= 0xFFFFFFFF
-    return int.from_bytes(mem[addr:addr + 2], "little")
-
-
-def wr16(addr, v):
-    addr &= 0xFFFFFFFF
-    mem[addr:addr + 2] = (v & 0xFFFF).to_bytes(2, "little")
-
-
-pc = BASE
-cmp_a = 0
-cmp_b = 0
-halted = False
-for _ in range(STEP_LIMIT):
-    op = mem[pc]
-    pc += 1
-
-    def fetch8():
-        global pc
-        v = mem[pc]
-        pc += 1
-        return v
-
-    def fetch32():
-        global pc
-        v = rd32(pc)
-        pc += 4
-        return v
-
-    def read_src():
-        tag = fetch8()
-        return regs[fetch8()] if tag == 0 else fetch32()
-
-    def mem_addr():
-        base = fetch8()
-        disp = fetch32()
-        return u32(disp if base == NO_BASE else regs[base] + disp)
-
-    if op == 0x00:  # halt
-        halted = True
-        break
-    elif op == 0x01:  # clr
-        regs[fetch8()] = 0
-    elif op == 0x02:  # mov
-        rd = fetch8()
-        regs[rd] = u32(read_src())
-    elif op == 0x03:  # ld
-        rd = fetch8()
-        regs[rd] = rd32(mem_addr())
-    elif op == 0x04:  # st
-        addr = mem_addr()
-        wr32(addr, read_src())
-    elif op == 0x05:  # add
-        rd = fetch8()
-        regs[rd] = u32(regs[rd] + read_src())
-    elif op == 0x06:  # sub
-        rd = fetch8()
-        regs[rd] = u32(regs[rd] - read_src())
-    elif op == 0x07:  # inc
-        rd = fetch8()
-        regs[rd] = u32(regs[rd] + 1)
-    elif op == 0x08:  # dec
-        rd = fetch8()
-        regs[rd] = u32(regs[rd] - 1)
-    elif op == 0x09:  # neg
-        rd = fetch8()
-        regs[rd] = u32(-regs[rd])
-    elif op == 0x0A:  # and
-        rd = fetch8()
-        regs[rd] = u32(regs[rd] & read_src())
-    elif op == 0x0B:  # or
-        rd = fetch8()
-        regs[rd] = u32(regs[rd] | read_src())
-    elif op == 0x0C:  # xor
-        rd = fetch8()
-        regs[rd] = u32(regs[rd] ^ read_src())
-    elif op == 0x0D:  # not
-        rd = fetch8()
-        regs[rd] = u32(~regs[rd])
-    elif op == 0x0E:  # shl
-        rd = fetch8()
-        regs[rd] = u32(regs[rd] << (read_src() & 31))
-    elif op == 0x0F:  # shr (logical)
-        rd = fetch8()
-        regs[rd] = u32(regs[rd]) >> (read_src() & 31)
-    elif op == 0x10:  # sar (arithmetic)
-        rd = fetch8()
-        regs[rd] = u32(s32(regs[rd]) >> (read_src() & 31))
-    elif op == 0x11:  # cmp
-        rd = fetch8()
-        cmp_a = regs[rd]
-        cmp_b = read_src()
-    elif op == 0x12:  # goto
-        pc = fetch32()
-    elif op == 0x13:  # gosbvl
-        target = fetch32()
-        regs[3] = u32(regs[3] - 4)
-        wr32(regs[3], pc)
-        pc = target
-    elif op == 0x14:  # rtn
-        pc = rd32(regs[3])
-        regs[3] = u32(regs[3] + 4)
-    elif 0x15 <= op <= 0x1E:  # jcc
-        target = fetch32()
-        cond = {
-            0x15: cmp_a == cmp_b, 0x16: cmp_a != cmp_b,
-            0x17: s32(cmp_a) < s32(cmp_b), 0x18: s32(cmp_a) <= s32(cmp_b),
-            0x19: s32(cmp_a) > s32(cmp_b), 0x1A: s32(cmp_a) >= s32(cmp_b),
-            0x1B: u32(cmp_a) < u32(cmp_b), 0x1C: u32(cmp_a) <= u32(cmp_b),
-            0x1D: u32(cmp_a) > u32(cmp_b), 0x1E: u32(cmp_a) >= u32(cmp_b),
-        }[op]
-        if cond:
-            pc = target
-    elif op == 0x1F:  # push
-        val = read_src()
-        regs[3] = u32(regs[3] - 4)
-        wr32(regs[3], val)
-    elif op == 0x20:  # pop
-        rd = fetch8()
-        regs[rd] = rd32(regs[3])
-        regs[3] = u32(regs[3] + 4)
-    elif op == 0x21:  # jmpr
-        rd = fetch8()
-        pc = regs[rd]
-    elif op == 0x22:  # gosbvlr
-        rd = fetch8()
-        target = regs[rd]
-        regs[3] = u32(regs[3] - 4)
-        wr32(regs[3], pc)
-        pc = target
-    elif op == 0x23:  # ldb
-        rd = fetch8()
-        regs[rd] = mem[mem_addr()]
-    elif op == 0x24:  # stb
-        addr = mem_addr()
-        mem[addr] = read_src() & 0xFF
-    elif op == 0x25:  # ldh
-        rd = fetch8()
-        regs[rd] = rd16(mem_addr())
-    elif op == 0x26:  # sth
-        addr = mem_addr()
-        wr16(addr, read_src())
-    else:
-        raise RuntimeError(f"unsupported opcode {op:#x} at {pc - 1:#x}")
-else:
-    print("TIMEOUT")
-    sys.exit(0)
-
-if not halted:
-    print("TIMEOUT")
-    sys.exit(0)
-
-print(s32(regs[0]))  # a
-PY
+    python3 -I "$SCRIPT_DIR/saturn_sim.py" "$binfile" > "$outfile"
     local result
     result="$(cat "$outfile")"
     if [ "$result" = "TIMEOUT" ]; then
@@ -1183,15 +1033,9 @@ PY
     return 1
 }
 
-# No mainstream standalone TMS320C6713 simulator is scriptable/headless-suitable (see this
-# target's own case comment above), and a correct test here specifically needs to prove this
-# backend's own delay-slot NOP insertion is right, not just assumed - so check_tms320c6713()
-# drives a small from-scratch C67x core, decoding exactly the instruction words
-# Tms320C6713Assembler.cpp ever emits (see its own header comment for the bit layouts) and
-# modeling the branch/load/multiply pipeline hazards faithfully: a scheduled register write (a
-# load's destination, a multiply's product) only lands in the register file after the real
-# number of intervening instructions have executed, exactly mirroring real hardware timing,
-# the same idea as check_alpha()'s own from-scratch core.
+# tests/tms320c6713_sim.py runs the image instruction by instruction with the C67x's real
+# delay slots, predication and PCE1-relative branches (see its own docstring), so a missing or
+# misplaced NOP in the generated code changes the result.
 check_tms320c6713() {
     local src="$1" name="$2"
     local binfile="$tmpdir/$name.bin"
@@ -1204,242 +1048,9 @@ check_tms320c6713() {
     fi
 
     local outfile="$tmpdir/$name.sim.out"
-    python3 -I - "$binfile" > "$outfile" <<'PY'
-import struct
-import sys
-
-BASE = 0x00020000
-MASK32 = 0xFFFFFFFF
-MEM_SIZE = 0x00200000
-STEP_LIMIT = 4_000_000
-
-path = sys.argv[1]
-with open(path, "rb") as f:
-    data = f.read()
-mem = bytearray(MEM_SIZE)
-mem[0:len(data)] = data
-
-
-def s32(v):
-    v &= MASK32
-    return v - (1 << 32) if v & 0x80000000 else v
-
-
-def rd32(addr):
-    return struct.unpack_from("<I", mem, addr - BASE)[0]
-
-
-def rdmem(addr, n):
-    off = addr - BASE
-    return int.from_bytes(mem[off:off + n], "little")
-
-
-def wrmem(addr, v, n):
-    off = addr - BASE
-    mem[off:off + n] = (v & ((1 << (8 * n)) - 1)).to_bytes(n, "little")
-
-
-regs = [0] * 16  # B0..B15
-
-
-def decode(word):
-    if word == 0:
-        return ("NOP",)
-    if word & 0x4:
-        op = (word >> 4) & 0x7
-        base = (word >> 18) & 0x1F
-        srcdst = (word >> 23) & 0x1F
-        names = {2: "LDB", 4: "LDH", 6: "LDW", 3: "STB", 5: "STH", 7: "STW"}
-        return ("MEM", names[op], base, srcdst)
-    b3 = (word >> 3) & 1
-    b4 = (word >> 4) & 1
-    if b3 and b4:
-        op = (word >> 5) & 0x7F
-        src1 = (word >> 13) & 0x1F
-        src2 = (word >> 18) & 0x1F
-        dst = (word >> 23) & 0x1F
-        names = {0x03: "ADD", 0x07: "SUB", 0x7b: "AND", 0x7f: "OR", 0x6f: "XOR",
-                 0x53: "CMPEQ", 0x47: "CMPGT", 0x4f: "CMPGTU", 0x57: "CMPLT", 0x5f: "CMPLTU"}
-        return ("ALUL", names[op], src1, src2, dst)
-    if b3 and not b4:
-        h = (word >> 6) & 1
-        cst = (word >> 7) & 0xFFFF
-        dst = (word >> 23) & 0x1F
-        return ("MVK", h, cst, dst)
-    if (not b3) and b4:
-        z = (word >> 28) & 1
-        creg = (word >> 29) & 0x7
-        cst = (word >> 7) & 0x1FFFFF
-        if cst & (1 << 20):
-            cst -= 1 << 21
-        return ("BCONST", z, creg, cst)
-    # b3==0, b4==0
-    if not ((word >> 5) & 1):
-        op = (word >> 7) & 0x1F
-        src1 = (word >> 13) & 0x1F
-        src2 = (word >> 18) & 0x1F
-        dst = (word >> 23) & 0x1F
-        names = {0x19: "MPY", 0x01: "MPYH", 0x09: "MPYHL", 0x11: "MPYLH"}
-        return ("MPY", names[op], src1, src2, dst)
-    if (word >> 9) & 1:
-        src2 = (word >> 18) & 0x1F
-        return ("BREG", src2)
-    op = (word >> 6) & 0x3F
-    src1 = (word >> 13) & 0x1F  # shift count register
-    src2 = (word >> 18) & 0x1F  # value register
-    dst = (word >> 23) & 0x1F
-    names = {0x33: "SHL", 0x37: "SHR", 0x27: "SHRU"}
-    return ("ALUS", names[op], src1, src2, dst)
-
-
-pc = BASE
-pending_loads = []   # [(fire_step, reg, value), ...]
-pending_mul = []     # [(fire_step, reg, value), ...]
-pending_branch = None  # (fire_step, target) or None
-halted = False
-
-for step in range(STEP_LIMIT):
-    still = []
-    for fire, reg, val in pending_loads:
-        if fire == step:
-            regs[reg] = val & MASK32
-        else:
-            still.append((fire, reg, val))
-    pending_loads = still
-    still = []
-    for fire, reg, val in pending_mul:
-        if fire == step:
-            regs[reg] = val & MASK32
-        else:
-            still.append((fire, reg, val))
-    pending_mul = still
-
-    this_pc = pc
-    word = rd32(pc)
-    decoded = decode(word)
-    pc_next = pc + 4
-
-    kind = decoded[0]
-    if kind == "NOP":
-        pass
-    elif kind == "ALUL":
-        _, name, src1, src2, dst = decoded
-        a, b = regs[src1], regs[src2]
-        if name == "ADD":
-            v = a + b
-        elif name == "SUB":
-            v = a - b
-        elif name == "AND":
-            v = a & b
-        elif name == "OR":
-            v = a | b
-        elif name == "XOR":
-            v = a ^ b
-        elif name == "CMPEQ":
-            v = 1 if (a & MASK32) == (b & MASK32) else 0
-        elif name == "CMPGT":
-            v = 1 if s32(a) > s32(b) else 0
-        elif name == "CMPGTU":
-            v = 1 if (a & MASK32) > (b & MASK32) else 0
-        elif name == "CMPLT":
-            v = 1 if s32(a) < s32(b) else 0
-        else:  # CMPLTU
-            v = 1 if (a & MASK32) < (b & MASK32) else 0
-        regs[dst] = v & MASK32
-    elif kind == "ALUS":
-        _, name, src1, src2, dst = decoded
-        value = regs[src2] & MASK32
-        shamt = regs[src1] & 0x1F
-        if name == "SHL":
-            v = (value << shamt) & MASK32
-        elif name == "SHRU":
-            v = (value >> shamt) & MASK32
-        else:  # SHR (arithmetic)
-            v = (s32(value) >> shamt) & MASK32
-        regs[dst] = v
-    elif kind == "MVK":
-        _, h, cst, dst = decoded
-        if h:
-            regs[dst] = (regs[dst] & 0xFFFF) | ((cst & 0xFFFF) << 16)
-        else:
-            v = cst & 0xFFFF
-            if v & 0x8000:
-                v -= 0x10000
-            regs[dst] = v & MASK32
-    elif kind == "MPY":
-        _, name, src1, src2, dst = decoded
-        a, b = regs[src1] & MASK32, regs[src2] & MASK32
-
-        def lo16s(x):
-            x &= 0xFFFF
-            return x - 0x10000 if x & 0x8000 else x
-
-        def hi16s(x):
-            return lo16s((x >> 16) & 0xFFFF)
-
-        if name == "MPY":
-            v = lo16s(a) * lo16s(b)
-        elif name == "MPYH":
-            v = hi16s(a) * hi16s(b)
-        elif name == "MPYHL":
-            v = hi16s(a) * lo16s(b)
-        else:  # MPYLH
-            v = lo16s(a) * hi16s(b)
-        pending_mul.append((step + 2, dst, v & MASK32))
-    elif kind == "MEM":
-        _, name, base, srcdst = decoded
-        addr = regs[base] & MASK32
-        if name == "LDB":
-            pending_loads.append((step + 5, srcdst, rdmem(addr, 1)))
-        elif name == "LDH":
-            pending_loads.append((step + 5, srcdst, rdmem(addr, 2)))
-        elif name == "LDW":
-            pending_loads.append((step + 5, srcdst, rdmem(addr, 4)))
-        elif name == "STB":
-            wrmem(addr, regs[srcdst], 1)
-        elif name == "STH":
-            wrmem(addr, regs[srcdst], 2)
-        else:  # STW
-            wrmem(addr, regs[srcdst], 4)
-    elif kind == "BCONST":
-        _, z, creg, cst = decoded
-        taken = True
-        if creg == 1:
-            taken = (regs[0] == 0) if z == 1 else (regs[0] != 0)
-        target = (this_pc + cst * 4) & MASK32
-        if taken:
-            if creg == 0 and target == this_pc:
-                halted = True
-                break
-            pending_branch = (step + 5, target)
-    elif kind == "BREG":
-        _, src2 = decoded
-        target = regs[src2] & MASK32
-        pending_branch = (step + 5, target)
-    else:
-        raise RuntimeError(f"unsupported decode {decoded} at {this_pc:#x}")
-
-    if pending_branch is not None and pending_branch[0] == step:
-        pc_next = pending_branch[1]
-        pending_branch = None
-
-    pc = pc_next
-else:
-    print("TIMEOUT")
-    sys.exit(0)
-
-if not halted:
-    print("TIMEOUT")
-    sys.exit(0)
-
-print(s32(regs[0]))
-PY
+    python3 -I "$SCRIPT_DIR/tms320c6713_sim.py" "$binfile" > "$outfile" 2>&1
     local result
     result="$(cat "$outfile")"
-    if [ "$result" = "TIMEOUT" ]; then
-        echo "FAIL $name: simulator never reached the halt loop (step limit exceeded)"
-        return 1
-    fi
     if [ "$result" -eq "$expect" ] 2>/dev/null; then
         echo "PASS $name (B0=$result)"
         return 0
@@ -1467,9 +1078,15 @@ wait_for_qemu() {
     fi
 }
 
+# Runs the flat binary under qemu via tests/qemu_8086_run.py. The bare targets
+# (8086/8088/i286) stop at the entry stub's `hlt`, where AX is main's return value. The
+# DOS targets (8086-dos/i286-dos) build a .com and stop at its INT 21h/4Ch exit call,
+# whose AL (the exit status) is main's return value truncated to 8 bits.
 check_8086() {
     local target="$1" src="$2" name="$3"
     local binfile="$tmpdir/$name.bin"
+    local mode=bare
+    case "$target" in *-dos) mode=dos ;; esac
 
     if ! "$RCC" --target="$target" --format=raw \
             $OPTFLAGS --dump-ir --out="$binfile" "$src" >"$tmpdir/$name.log" 2>&1; then
@@ -1478,27 +1095,29 @@ check_8086() {
         return 1
     fi
 
-    qemu_count=$((qemu_count + 1))
-    local monitor="$sockdir/$qemu_count"
     local outfile="$tmpdir/$name.out"
-
-    qemu-system-i386 -fda "$binfile" -monitor "unix:$monitor,server,nowait" \
-        -display none -no-reboot >"$tmpdir/$name.qemu.log" 2>&1 &
-    local qemu_pid=$!
-    ( sleep 45; kill -9 "$qemu_pid" 2>/dev/null ) &
-    local watcher=$!
-
-    wait_for_qemu "$name" "$monitor" "$outfile" "$qemu_pid" "$watcher" \
-        --8086-image "$binfile" || return 1
-
-    local eax_hex
-    eax_hex="$(grep -oE 'EAX=[0-9a-fA-F]+' "$outfile" | head -1 | cut -d= -f2)"
-    if [ -z "$eax_hex" ]; then
-        echo "FAIL $name: qemu produced no EAX (timed out or crashed)"
+    if ! python3 -I "$SCRIPT_DIR/qemu_8086_run.py" --mode "$mode" "$binfile" \
+            >"$outfile" 2>"$tmpdir/$name.run.log"; then
+        echo "FAIL $name: qemu execution failed"
+        sed 's/^/    /' "$tmpdir/$name.run.log" "$outfile"
         return 1
     fi
 
-    local ax_dec=$((16#$eax_hex & 0xFFFF))  # only AX (the low word) is meaningful here
+    if [ "$mode" = dos ]; then
+        local status
+        status="$(grep -oE 'EXIT=[0-9]+' "$outfile" | cut -d= -f2)"
+        local want=$((expect & 0xFF))
+        if [ "$status" = "$want" ]; then
+            echo "PASS $name (exit status $status)"
+            return 0
+        fi
+        echo "FAIL $name: expected exit status $want, got ${status:-none}"
+        return 1
+    fi
+
+    local eax_hex
+    eax_hex="$(grep -oE 'EAX=[0-9a-fA-F]+' "$outfile" | head -1 | cut -d= -f2)"
+    local ax_dec=$((16#$eax_hex & 0xFFFF))
     ax_dec="$(to_signed "$ax_dec" 16)"
     if [ "$ax_dec" -eq "$expect" ]; then
         echo "PASS $name (AX=$ax_dec)"
@@ -1506,16 +1125,6 @@ check_8086() {
     fi
     echo "FAIL $name: expected $expect, got $ax_dec (EAX hex: $eax_hex)"
     return 1
-}
-
-# Scaffolded like check_6809() (see docs/known-bugs.md's own 6809 entry, which this
-# mirrors): i286 shares I8086Codegen::generate() unchanged (I286Codegen.h's own header
-# comment) and I8086LinkerFactory.cpp's identical flat-binary --format=raw, so this is
-# literally check_8086() under a different target name - same no-boot-sector problem,
-# same fix needed, not wired into the dispatch case below for the same reason.
-check_i286() {
-    local target="$1" src="$2" name="$3"
-    check_8086 "$target" "$src" "$name"
 }
 
 # Shared by check_i386()/check_i486()/check_i586(): identical Multiboot raw-image boot path for
@@ -1716,6 +1325,73 @@ check_vex() {
     return 1
 }
 
+# moar's exit status only carries the low byte of main's result, so each test is compiled
+# inside a wrapper whose own main calls the test's (renamed by #define) and prints the whole
+# 64-bit value through moarvm_say, which is then compared as text.
+check_moarvm() {
+    local src="$1" name="$2"
+    local wrapper="$tmpdir/${name%.c}_moarvm_wrap.c"
+    local bcfile="$tmpdir/$name.moarvm"
+    cat >"$wrapper" <<EOF
+#define main __rcc_moarvm_test_main
+#include "$src"
+#undef main
+extern void moarvm_say(char *s);
+int main() {
+    char __rcc_buf[24];
+    char __rcc_tmp[24];
+    long long v = __rcc_moarvm_test_main();
+    int n = 0;
+    int i = 0;
+    unsigned long long u;
+    if (v < 0) { __rcc_buf[i++] = '-'; u = 0 - (unsigned long long)v; } else u = v;
+    if (u == 0) __rcc_tmp[n++] = '0';
+    while (u != 0) { __rcc_tmp[n++] = '0' + (int)(u % 10); u = u / 10; }
+    while (n > 0) __rcc_buf[i++] = __rcc_tmp[--n];
+    __rcc_buf[i] = 0;
+    moarvm_say(&__rcc_buf[0]);
+    return 0;
+}
+EOF
+    if ! "$RCC" --target=moarvm --format=raw $OPTFLAGS --out="$bcfile" "$wrapper" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+    local got
+    run_with_timeout 20 moar "$bcfile" >"$tmpdir/$name.out" 2>&1
+    got="$(tail -n 1 "$tmpdir/$name.out")"
+    if [ "$got" = "$expect" ]; then
+        echo "PASS $name (main=$got)"
+        return 0
+    fi
+    echo "FAIL $name: expected $expect, got '$got'"
+    return 1
+}
+
+# The PIR runs on tests/parrot_pir_sim.py, which follows Parrot 8.2.0's op definitions but is not
+# Parrot itself. `_start` passes main's return value to the `exit` op; --print-exit reports the
+# whole value rather than the low byte a process status keeps.
+check_parrotvm() {
+    local src="$1" name="$2"
+    local pirfile="$tmpdir/$name.pir"
+    if ! "$RCC" --target=parrotvm --format=raw $OPTFLAGS --out="$pirfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+    local got
+    run_with_timeout 60 python3 "$SCRIPT_DIR/parrot_pir_sim.py" --print-exit "$pirfile" >"$tmpdir/$name.out" 2>&1
+    got="$(grep '^exit=' "$tmpdir/$name.out" | tail -n 1 | sed 's/^exit=//')"
+    if [ "$got" = "$expect" ]; then
+        echo "PASS $name (main=$got)"
+        return 0
+    fi
+    echo "FAIL $name: expected $expect, got '$got'"
+    sed 's/^/    /' "$tmpdir/$name.out" | tail -n 5
+    return 1
+}
+
 # qemu-system-avr's "uno" board (a real ATmega328P) boots with PC already at 0, matching this
 # backend's own `org 0` reset vector directly - no PC-forcing `loader` device needed the way
 # check_armv7a()/check_68000() need on a bare `-M none` CPU. The program's own result sits in
@@ -1817,6 +1493,52 @@ check_r10000() {
         return 0
     fi
     echo "FAIL $name: expected $expect, got $t0_dec (t0 hex: $t0_hex)"
+    return 1
+}
+
+# Runs a sparc --format=raw image on qemu's bare `-M none` machine (RAM from address 0) with a
+# SPARC V8 MB86904 CPU; see tests/sparc_qemu.py for why that machine runs it directly. The
+# program's result sits in %o0 (this backend's `t0`) once it reaches its `halt: ba halt` loop.
+check_sparc() {
+    local src="$1" name="$2"
+    local binfile="$tmpdir/$name.bin"
+
+    if ! "$RCC" --target=sparc --format=raw \
+            $OPTFLAGS --dump-ir --out="$binfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+
+    qemu_count=$((qemu_count + 1))
+    local monitor="$sockdir/$qemu_count"
+    local outfile="$tmpdir/$name.out"
+
+    qemu-system-sparc -M none -cpu Fujitsu-MB86904 -m 16M \
+        -device "loader,file=$binfile,addr=0x00004000,cpu-num=0" \
+        -device "loader,addr=0x00004000,cpu-num=0" \
+        -monitor "unix:$monitor,server,nowait" -nographic -serial none -display none -no-reboot \
+        >"$tmpdir/$name.qemu.log" 2>&1 &
+    local qemu_pid=$!
+    ( sleep 45; kill -9 "$qemu_pid" 2>/dev/null ) &
+    local watcher=$!
+
+    wait_for_qemu "$name" "$monitor" "$outfile" "$qemu_pid" "$watcher" || return 1
+
+    local o0_hex
+    o0_hex="$(grep '^%o0-7:' "$outfile" | head -1 | awk '{print $2}')"
+    if [ -z "$o0_hex" ]; then
+        echo "FAIL $name: qemu produced no %o0 (timed out or crashed)"
+        return 1
+    fi
+
+    local o0_dec
+    o0_dec="$(to_signed "$((16#$o0_hex))" 32)"
+    if [ "$o0_dec" -eq "$expect" ]; then
+        echo "PASS $name (o0=$o0_dec)"
+        return 0
+    fi
+    echo "FAIL $name: expected $expect, got $o0_dec (o0 hex: $o0_hex)"
     return 1
 }
 
@@ -2209,17 +1931,9 @@ PY
     return 1
 }
 
-# Identical to check_6502() above (same halt-loop-self-jump
-# detection, same reasoning), just --target=65c02 against py65's own
-# separate CMOS core (py65.devices.mpu65c02.MPU) instead of its NMOS
-# one - a real, independent check that this backend's STZ usage (see
-# ../src/codegen/m65c02/M65C02Codegen.h's own header comment) decodes
-# and executes exactly as a real WDC 65C02 would, not just as
-# whatever py65's NMOS core happens to do with that opcode (on real
-# NMOS silicon, and in py65's own mpu6502 core, $9C/$64 are illegal/
-# undefined - decoding this binary there at all would already be a
-# bug, since M65C02Assembler.cpp is the only assembler this backend
-# ever runs its own output through).
+# Same idea as check_6502() above (same halt-loop self-jump detection), on py65's 65C02 core
+# (tests/m65c02_sim.py, which adds the BBR0-7/BBS0-7/STP opcodes py65 lacks), so the CMOS-only
+# opcodes this backend emits execute as a real WDC 65C02 would.
 check_65c02() {
     local src="$1" name="$2"
     local binfile="$tmpdir/$name.bin"
@@ -2232,78 +1946,7 @@ check_65c02() {
     fi
 
     local outfile="$tmpdir/$name.sim.out"
-    python3 - "$binfile" > "$outfile" <<'PY'
-import sys
-from py65.devices.mpu65c02 import MPU
-
-path = sys.argv[1]
-with open(path, "rb") as f:
-    data = f.read()
-
-base = 0x0600
-mpu = MPU()
-mpu.memory[base:base + len(data)] = data
-mpu.pc = base
-
-# py65's own CMOS core (py65.devices.mpu65c02.MPU) implements rmb0-7/smb0-7/
-# wai directly (confirmed in its own source), but not bbr0-7/bbs0-7/stp at
-# all - those three fall through to whatever mpu6502's NMOS table happens to
-# define for the same opcode byte (illegal/undefined there), same gap this
-# file's own comment above already explains for stz/stzp before this backend
-# existed. Patched in here, the same "small from-scratch core for whatever a
-# mainstream tool doesn't model" idea this project's alpha/saturn/tms320c6713
-# targets already use for their own from-scratch interpreters - these three
-# are real WDC 65C02 opcodes (see ../src/codegen/m65c02/M65C02Assembler.cpp),
-# just not ones py65 happens to implement yet.
-def make_bbr_or_bbs(bit, branchOnZero):
-    mask = 1 << bit
-
-    def op(self):
-        zp = self.ByteAt(self.pc)
-        self.pc += 1
-        bitSet = (self.memory[zp] & mask) != 0
-        if bitSet != branchOnZero:
-            self.BranchRelAddr()
-        else:
-            self.pc += 1
-
-    return op
-
-
-for bit in range(8):
-    # mpu.instruct holds plain functions taking `self` explicitly (dispatch
-    # calls `self.instruct[opcode](self)` itself - see mpu6502.py's own
-    # step()), not bound methods - a types.MethodType here would make the
-    # dispatcher's own `self` argument land as an unwanted extra positional.
-    mpu.instruct[0x0F + bit * 0x10] = make_bbr_or_bbs(bit, True)  # bbr<bit>
-    mpu.instruct[0x8F + bit * 0x10] = make_bbr_or_bbs(bit, False)  # bbs<bit>
-    mpu.cycletime[0x0F + bit * 0x10] = 5
-    mpu.cycletime[0x8F + bit * 0x10] = 5
-
-
-def inst_stp(self):
-    self.waiting = True  # same permanent-stall convention WAI already uses
-
-
-mpu.instruct[0xDB] = inst_stp
-mpu.cycletime[0xDB] = 3
-
-for _ in range(2_000_000):
-    pc_before = mpu.pc
-    mpu.step()
-    if mpu.pc == pc_before:  # "halt: jmp halt" - a JMP targeting itself
-        break
-else:
-    print("TIMEOUT")
-    sys.exit(0)
-
-lo = mpu.memory[2]
-hi = mpu.memory[3]
-val = lo | (hi << 8)
-if val >= 0x8000:
-    val -= 0x10000
-print(val)
-PY
+    python3 -I "$SCRIPT_DIR/m65c02_sim.py" "$binfile" > "$outfile"
     local result
     result="$(cat "$outfile")"
     if [ "$result" = "TIMEOUT" ]; then
@@ -2448,6 +2091,31 @@ PY
     return 1
 }
 
+# Runs the linked flat image (loaded at 0x400) on tests/m16c_sim.py until main returns to the
+# entry stub's halt loop; main's int result is in R0.
+check_m16c() {
+    local src="$1" name="$2"
+    local binfile="$tmpdir/$name.bin"
+
+    if ! "$RCC" --target=m16c --format=raw \
+            $OPTFLAGS --out="$binfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+    local result
+    if ! result="$(python3 -I "$SCRIPT_DIR/m16c_sim.py" "$binfile" 2>&1)"; then
+        echo "FAIL $name: simulator error: $result"
+        return 1
+    fi
+    if [ "$result" -eq "$expect" ] 2>/dev/null; then
+        echo "PASS $name (r0=$result)"
+        return 0
+    fi
+    echo "FAIL $name: expected $expect, got $result"
+    return 1
+}
+
 # Genuinely compile-only, unlike check_6809()/check_tms9900()/check_z8000()/check_cp1610()
 # below (all unreachable - their own tool-check case arms above `exit 1` before this script
 # ever gets here): no verified M32C simulator/emulator of any kind exists for this project
@@ -2557,9 +2225,8 @@ PY
 # 8080/Z80 pairing above - see ../src/codegen/i8008/I8008Codegen.h's
 # own header comment on just how different its instruction set is) -
 # so this is a small from-scratch 8008 core, standard library only,
-# covering exactly the opcode subset I8008Assembler.cpp ever emits
-# (see that file's own header comment on where every opcode byte came
-# from). Same single-step/detect-the-self-jump idea as check_6502()/
+# covering exactly the opcode subset I8008Codegen.cpp emits (encodings
+# in tests/isa/i8008.txt). Same single-step/detect-the-self-jump idea as check_6502()/
 # check_8080()/check_z80() above. The result sits in the `ac` pseudo-
 # register's own fixed, known address (see
 # ../src/codegen/i8008/I8008Codegen.cpp's own `kPseudoBase` comment) -
@@ -2594,7 +2261,24 @@ R = [0, 0, 0, 0, 0, 0, 0]  # a,b,c,d,e,h,l - register codes 0..6 (see
 pc = 0
 Z = True
 C = False
-stack = []
+# The 8008's address stack: 8 registers, the one at `ssp` holding the live PC, so at most 7 return
+# addresses nest before a CAL overwrites the oldest one - modeled exactly, so a program nesting
+# deeper misbehaves here the same way it would on the chip.
+stack = [0] * 8
+ssp = 0
+
+
+def push_return(ret):
+    global ssp
+    stack[ssp] = ret
+    ssp = (ssp + 1) & 7
+
+
+def pop_return(cur):
+    global ssp
+    stack[ssp] = cur
+    ssp = (ssp - 1) & 7
+    return stack[ssp]
 
 
 def hl():
@@ -2667,12 +2351,12 @@ for _ in range(2_000_000):
         halted = True
         break
     elif op == 0x07:  # RET
-        pc = stack.pop()
+        pc = pop_return(pc)
     elif op == 0x44:  # JMP
         pc = fetch16()
     elif op == 0x46:  # CAL
         target = fetch16()
-        stack.append(pc)
+        push_return(pc)
         pc = target
     elif op in (0x02, 0x0A, 0x12, 0x1A):  # RLC/RRC/RAL/RAR
         a = R[0]
@@ -2697,7 +2381,7 @@ for _ in range(2_000_000):
     elif (op & 0b11000111) == 0b01000010:  # 01 ccc 010 - conditional call
         target = fetch16()
         if cond_true((op >> 3) & 7):
-            stack.append(pc)
+            push_return(pc)
             pc = target
     elif (op >> 6) == 3:  # 11 DDD SSS - MOV
         set_r((op >> 3) & 7, get_r(op & 7))
@@ -2802,247 +2486,94 @@ check_8051() {
         return 1
     fi
 
-    local outfile="$tmpdir/$name.sim.out"
-    python3 - "$binfile" > "$outfile" <<'PY'
-import sys
-
-path = sys.argv[1]
-with open(path, "rb") as f:
-    data = f.read()
-
-# A from-scratch MCS-51 core for exactly the narrow dialect
-# ../src/codegen/mcs51/MCS51Codegen.cpp emits (see that file's own
-# header comment) - two genuinely separate address spaces, matching
-# this target's own real Harvard architecture: `code` (fetched by
-# PC - ljmp/lcall/jz/etc.) and `xdata` (every global/local/array,
-# reached only via MOVX+DPTR - see MCS51Codegen.h's own comment on
-# why ordinary variables live here rather than in the 128-byte
-# internal RAM alongside the five fixed scratch pseudo-registers,
-# which is `iram` below).
-code = data + bytes(0x10000 - len(data))
-xdata = bytearray(0x10000)
-iram = bytearray(0x100)
-
-A = 0
-DPL = 0
-DPH = 0
-CY = 0
-OV = 0
-pc = 0
-sp = 7
-stack = bytearray(256)
-
-
-def rd_direct(addr):
-    if addr == 0x82:
-        return DPL
-    if addr == 0x83:
-        return DPH
-    return iram[addr]
-
-
-def wr_direct(addr, val):
-    global DPL, DPH
-    val &= 0xFF
-    if addr == 0x82:
-        DPL = val
-    elif addr == 0x83:
-        DPH = val
-    else:
-        iram[addr] = val
-
-
-def fetch8():
-    global pc
-    b = code[pc]
-    pc = (pc + 1) & 0xFFFF
-    return b
-
-
-def fetch16():
-    hi = fetch8()
-    lo = fetch8()
-    return (hi << 8) | lo
-
-
-def rel_target(rel_byte, after_pc):
-    rel = rel_byte - 256 if rel_byte >= 128 else rel_byte
-    return (after_pc + rel) & 0xFFFF
-
-
-# The only two bit addresses MCS51Codegen.cpp ever tests - ACC.7 (the
-# sign bit, for signed compares) and PSW.OV (that same compares' own
-# overflow fixup) - see MCS51Assembler.cpp's own "fixedBitBranch"
-# table; nothing here models a general bit-addressable SFR space.
-def get_fixed_bit(bitaddr):
-    if bitaddr == 0xE7:
-        return (A >> 7) & 1
-    if bitaddr == 0xD2:
-        return OV
-    raise RuntimeError("unsupported bit address 0x%02x" % bitaddr)
-
-
-halted = False
-for _ in range(20_000_000):
-    op = fetch8()
-    if op == 0x02:  # LJMP
-        start = pc - 1
-        addr = fetch16()
-        if addr == start:
-            halted = True
-            break
-        pc = addr
-    elif op == 0x12:  # LCALL
-        addr = fetch16()
-        sp += 1
-        stack[sp] = pc & 0xFF
-        sp += 1
-        stack[sp] = (pc >> 8) & 0xFF
-        pc = addr
-    elif op in (0x22, 0x32):  # RET / RETI
-        pc = (stack[sp] << 8) | stack[sp - 1]
-        sp -= 2
-    elif op == 0x00:  # NOP
-        pass
-    elif op == 0xE4:  # CLR A
-        A = 0
-    elif op == 0xF4:  # CPL A
-        A = (~A) & 0xFF
-    elif op == 0xC3:  # CLR C
-        CY = 0
-    elif op == 0x23:  # RL A
-        CY = (A >> 7) & 1
-        A = ((A << 1) | CY) & 0xFF
-    elif op == 0x03:  # RR A
-        lsb = A & 1
-        A = ((A >> 1) | (lsb << 7)) & 0xFF
-    elif op == 0x33:  # RLC A
-        newcy = (A >> 7) & 1
-        A = ((A << 1) | CY) & 0xFF
-        CY = newcy
-    elif op == 0x13:  # RRC A
-        newcy = A & 1
-        A = ((A >> 1) | (CY << 7)) & 0xFF
-        CY = newcy
-    elif op == 0xA3:  # INC DPTR
-        dptr = (((DPH << 8) | DPL) + 1) & 0xFFFF
-        DPL = dptr & 0xFF
-        DPH = (dptr >> 8) & 0xFF
-    elif op == 0xE0:  # MOVX A,@DPTR
-        A = xdata[(DPH << 8) | DPL]
-    elif op == 0xF0:  # MOVX @DPTR,A
-        xdata[(DPH << 8) | DPL] = A
-    elif op in (0xD2, 0xC2):  # SETB bit / CLR bit - only EA (IE.7) ever emitted, a no-op (no interrupt model)
-        bitaddr = fetch8()
-        if bitaddr != 0xAF:
-            raise RuntimeError("unsupported SETB/CLR bit 0x%02x" % bitaddr)
-    elif op == 0xE5:  # MOV A,direct
-        A = rd_direct(fetch8())
-    elif op == 0xF5:  # MOV direct,A
-        wr_direct(fetch8(), A)
-    elif op == 0x05:  # INC direct
-        d = fetch8()
-        wr_direct(d, (rd_direct(d) + 1) & 0xFF)
-    elif op == 0x15:  # DEC direct
-        d = fetch8()
-        wr_direct(d, (rd_direct(d) - 1) & 0xFF)
-    elif op in (0x25, 0x35, 0x24, 0x34):  # ADD/ADDC A,direct|#imm
-        v = rd_direct(fetch8()) if op in (0x25, 0x35) else fetch8()
-        carry_in = CY if op in (0x35, 0x34) else 0
-        total = A + v + carry_in
-        sa, sv = A & 0x80, v & 0x80
-        res = total & 0xFF
-        newcy = 1 if total > 0xFF else 0
-        OV = 1 if (sa == sv and (res & 0x80) != sa) else 0
-        CY = newcy
-        A = res
-    elif op in (0x95, 0x94):  # SUBB A,direct|#imm
-        v = rd_direct(fetch8()) if op == 0x95 else fetch8()
-        total = A - v - CY
-        sa, sv = A & 0x80, v & 0x80
-        res = total & 0xFF
-        newcy = 1 if total < 0 else 0
-        OV = 1 if (sa != sv and (res & 0x80) != sa) else 0
-        CY = newcy
-        A = res
-    elif op in (0x55, 0x54):  # ANL A,direct|#imm
-        A &= rd_direct(fetch8()) if op == 0x55 else fetch8()
-    elif op in (0x45, 0x44):  # ORL A,direct|#imm
-        A |= rd_direct(fetch8()) if op == 0x45 else fetch8()
-    elif op in (0x65, 0x64):  # XRL A,direct|#imm
-        A ^= rd_direct(fetch8()) if op == 0x65 else fetch8()
-    elif op == 0xC0:  # PUSH direct
-        d = fetch8()
-        sp += 1
-        stack[sp] = rd_direct(d)
-    elif op == 0xD0:  # POP direct
-        d = fetch8()
-        wr_direct(d, stack[sp])
-        sp -= 1
-    elif op == 0x74:  # MOV A,#imm
-        A = fetch8()
-    elif op == 0x85:  # MOV direct,direct (src byte first, then dst - real hardware order)
-        src = fetch8()
-        dst = fetch8()
-        wr_direct(dst, rd_direct(src))
-    elif op == 0x90:  # MOV DPTR,#imm16 (high byte first)
-        DPH = fetch8()
-        DPL = fetch8()
-    elif op == 0x75:  # MOV direct,#imm
-        d = fetch8()
-        wr_direct(d, fetch8())
-    elif op in (0x60, 0x70, 0x40, 0x50):  # JZ/JNZ/JC/JNC rel
-        rel = fetch8()
-        target = rel_target(rel, pc)
-        taken = {0x60: A == 0, 0x70: A != 0, 0x40: CY == 1, 0x50: CY == 0}[op]
-        if taken:
-            pc = target
-    elif op in (0x20, 0x30):  # JB/JNB bit,rel
-        bitaddr = fetch8()
-        rel = fetch8()
-        target = rel_target(rel, pc)
-        bit = get_fixed_bit(bitaddr)
-        if (op == 0x20 and bit) or (op == 0x30 and not bit):
-            pc = target
-    elif op == 0xD5:  # DJNZ direct,rel
-        d = fetch8()
-        rel = fetch8()
-        target = rel_target(rel, pc)
-        newv = (rd_direct(d) - 1) & 0xFF
-        wr_direct(d, newv)
-        if newv != 0:
-            pc = target
-    elif op == 0x73:  # JMP @A+DPTR
-        pc = (((DPH << 8) | DPL) + A) & 0xFFFF
-    elif op == 0xA4:  # MUL AB
-        product = A * iram[0xF0]
-        A = product & 0xFF
-        iram[0xF0] = (product >> 8) & 0xFF
-        CY = 0
-        OV = 1 if product > 0xFF else 0
-    else:
-        raise RuntimeError("unimplemented opcode 0x%02x at pc=0x%04x" % (op, pc - 1))
-else:
-    print("TIMEOUT")
-    sys.exit(0)
-
-if not halted:
-    print("TIMEOUT")
-    sys.exit(0)
-
-val = iram[0x30] | (iram[0x31] << 8)
-if val >= 0x8000:
-    val -= 0x10000
-print(val)
-PY
+    # ucsim's real 8051 simulator (tests/mcs51_sim.py), run until the halt loop with RAM
+    # zero-filled first like every other target's emulator; the result is the `_ac`
+    # pseudo-register at internal RAM 0x30.
     local result
-    result="$(cat "$outfile")"
+    result="$(python3 "$SCRIPT_DIR/mcs51_sim.py" "$binfile" 8051 0 2>&1)"
     if [ "$result" = "TIMEOUT" ]; then
-        echo "FAIL $name: simulator never reached the halt loop (step limit exceeded)"
+        echo "FAIL $name: simulator never reached the halt loop"
         return 1
     fi
     if [ "$result" -eq "$expect" ] 2>/dev/null; then
         echo "PASS $name (ac=$result)"
+        return 0
+    fi
+    echo "FAIL $name: expected $expect, got $result"
+    return 1
+}
+
+check_pic16() {
+    local src="$1" name="$2"
+    local hexfile="$tmpdir/$name.hex"
+
+    if ! "$RCC" --target=pic16 --format=hex \
+            $OPTFLAGS --out="$hexfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+
+    # gpsim's PIC16F84, run until the halt loop; the result is the `ac` pseudo-register at file
+    # registers 0x0C/0x0D, printed as a signed 16-bit value.
+    local result
+    if ! result="$(python3 "$SCRIPT_DIR/pic16_sim.py" --cycles 20000000 "$hexfile" 2>&1)"; then
+        echo "FAIL $name: simulator never reached the halt loop"
+        return 1
+    fi
+    if [ $(( (result - expect) % 65536 )) -eq 0 ] 2>/dev/null; then
+        echo "PASS $name (ac=$result)"
+        return 0
+    fi
+    echo "FAIL $name: expected $expect, got $result"
+    return 1
+}
+
+check_pic18() {
+    local src="$1" name="$2"
+    local hexfile="$tmpdir/$name.hex"
+
+    if ! "$RCC" --target=pic18 --format=hex \
+            $OPTFLAGS --out="$hexfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+
+    # gpsim's PIC18F2420, run until the halt loop; the result is the `ac` pseudo-register at file
+    # registers 0x00/0x01, printed as a signed 16-bit value.
+    local result
+    if ! result="$(python3 "$SCRIPT_DIR/pic18_sim.py" --cycles 20000000 "$hexfile" 2>&1)"; then
+        echo "FAIL $name: simulator never reached the halt loop"
+        return 1
+    fi
+    if [ $(( (result - expect) % 65536 )) -eq 0 ] 2>/dev/null; then
+        echo "PASS $name (ac=$result)"
+        return 0
+    fi
+    echo "FAIL $name: expected $expect, got $result"
+    return 1
+}
+
+check_stm8() {
+    local src="$1" name="$2"
+    local binfile="$tmpdir/$name.bin"
+
+    if ! "$RCC" --target=stm8 --format=raw \
+            $OPTFLAGS --out="$binfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+
+    local result
+    result="$(python3 -I "$SCRIPT_DIR/stm8_sim.py" "$binfile" 2>&1)"
+    if [ "$result" = "TIMEOUT" ]; then
+        echo "FAIL $name: simulator never reached the halt loop"
+        return 1
+    fi
+    if [ "$result" -eq "$expect" ] 2>/dev/null; then
+        echo "PASS $name (x=$result)"
         return 0
     fi
     echo "FAIL $name: expected $expect, got $result"
@@ -3105,9 +2636,85 @@ check_stm32() {
 # unaffected.
 is_known_unsupported() {
     case "$TARGET:$1" in
-        # Not yet root-caused - see docs/known-bugs.md's own entry for these two tests.
-        stm32:multidecl_array.c) return 0 ;;
-        stm32:multidecl_scalar.c) return 0 ;;
+        # pic16 (PIC16F84A model): no long/long long arithmetic (PIC16Codegen.h's requireNarrow()),
+        # no call through a function pointer, an 8-level hardware call stack, and 1K words of
+        # program memory that these programs' generated code doesn't fit in.
+        pic16:convert_int_to_longlong.c) return 0 ;;  # long/long long
+        pic16:hex_literal.c) return 0 ;;  # long/long long
+        pic16:literal_promotes_to_long.c) return 0 ;;  # long/long long
+        pic16:literal_promotion_arith.c) return 0 ;;  # long/long long
+        pic16:local_mixed_width_layout.c) return 0 ;;  # long/long long
+        pic16:local_wide_scalar_layout.c) return 0 ;;  # long/long long
+        pic16:longlong_add_carry_chain.c) return 0 ;;  # long/long long
+        pic16:longlong_sub_borrow_chain.c) return 0 ;;  # long/long long
+        pic16:pointer_through_int_sizeof_single_step.c) return 0 ;;  # long/long long
+        pic16:pointer_through_int_sizeof_through_call.c) return 0 ;;  # long/long long
+        pic16:struct_alignment_size.c) return 0 ;;  # long/long long
+        pic16:struct_packed_array.c) return 0 ;;  # long/long long
+        pic16:struct_packed_basic.c) return 0 ;;  # long/long long
+        pic16:test_long_arith.c) return 0 ;;  # long/long long
+        pic16:test_unsigned_long_arith.c) return 0 ;;  # long/long long
+        pic16:types_arrays.c) return 0 ;;  # long/long long
+        pic16:types_longlong_arith.c) return 0 ;;  # long/long long
+        pic16:types_longlong_divmod.c) return 0 ;;  # long/long long
+        pic16:types_longlong_divmod_repeated.c) return 0 ;;  # long/long long
+        pic16:types_longlong_equality_repeated.c) return 0 ;;  # long/long long
+        pic16:types_longlong_signed_cmp.c) return 0 ;;  # long/long long
+        pic16:types_params_return.c) return 0 ;;  # long/long long
+        pic16:unsigned_literal_above_long_max.c) return 0 ;;  # long/long long
+        pic16:wide_compare_in_expression.c) return 0 ;;  # long/long long
+        pic16:wide_loop_stack.c) return 0 ;;  # long/long long
+        pic16:func_ptr_call.c) return 0 ;;  # call through a function pointer
+        pic16:func_ptr_table_literal.c) return 0 ;;  # call through a function pointer
+        pic16:identical_code_folding.c) return 0 ;;  # call through a function pointer
+        pic16:pointer_through_int_dispatch.c) return 0 ;;  # call through a function pointer
+        pic16:test_func_ptr_array_loop.c) return 0 ;;  # call through a function pointer
+        pic16:local_array_recur.c) return 0 ;;  # recursion deeper than the 8-level hardware stack
+        pic16:recursion.c) return 0 ;;  # recursion deeper than the 8-level hardware stack
+        pic16:test_fibonacci_recursion.c) return 0 ;;  # recursion deeper than the 8-level hardware stack
+        pic16:test_mutual_recursion.c) return 0 ;;  # recursion deeper than the 8-level hardware stack
+        pic16:_tmp_multidim_local.c) return 0 ;;  # more than 1K words of code
+        pic16:array_store_paths.c) return 0 ;;  # more than 1K words of code
+        pic16:compound_assign_inc_dec_ternary.c) return 0 ;;  # more than 1K words of code
+        pic16:local_array_pointer_walk.c) return 0 ;;  # more than 1K words of code
+        pic16:local_char_array_layout.c) return 0 ;;  # more than 1K words of code
+        pic16:many_returns.c) return 0 ;;  # more than 1K words of code
+        pic16:multidim_array_local.c) return 0 ;;  # more than 1K words of code
+        pic16:octal_hex_initializers.c) return 0 ;;  # more than 1K words of code
+        pic16:pointer_compound_assign_increment.c) return 0 ;;  # more than 1K words of code
+        pic16:pointer_store_paths.c) return 0 ;;  # more than 1K words of code
+        pic16:pointer_types.c) return 0 ;;  # more than 1K words of code
+        pic16:shift_const.c) return 0 ;;  # more than 1K words of code
+        pic16:struct_member_array.c) return 0 ;;  # more than 1K words of code
+        pic16:test_signed_div_mod_signs.c) return 0 ;;  # more than 1K words of code
+        pic16:unsigned_div_mod.c) return 0 ;;  # more than 1K words of code
+        # pic18 (PIC18F2420 model): no long/long long arithmetic (PIC18Codegen.h's requireNarrow()).
+        pic18:convert_int_to_longlong.c) return 0 ;;  # long/long long
+        pic18:hex_literal.c) return 0 ;;  # long/long long
+        pic18:literal_promotes_to_long.c) return 0 ;;  # long/long long
+        pic18:literal_promotion_arith.c) return 0 ;;  # long/long long
+        pic18:local_mixed_width_layout.c) return 0 ;;  # long/long long
+        pic18:local_wide_scalar_layout.c) return 0 ;;  # long/long long
+        pic18:longlong_add_carry_chain.c) return 0 ;;  # long/long long
+        pic18:longlong_sub_borrow_chain.c) return 0 ;;  # long/long long
+        pic18:pointer_through_int_dispatch.c) return 0 ;;  # long/long long
+        pic18:pointer_through_int_sizeof_single_step.c) return 0 ;;  # long/long long
+        pic18:pointer_through_int_sizeof_through_call.c) return 0 ;;  # long/long long
+        pic18:struct_alignment_size.c) return 0 ;;  # long/long long
+        pic18:struct_packed_array.c) return 0 ;;  # long/long long
+        pic18:struct_packed_basic.c) return 0 ;;  # long/long long
+        pic18:test_long_arith.c) return 0 ;;  # long/long long
+        pic18:test_unsigned_long_arith.c) return 0 ;;  # long/long long
+        pic18:types_arrays.c) return 0 ;;  # long/long long
+        pic18:types_longlong_arith.c) return 0 ;;  # long/long long
+        pic18:types_longlong_divmod.c) return 0 ;;  # long/long long
+        pic18:types_longlong_divmod_repeated.c) return 0 ;;  # long/long long
+        pic18:types_longlong_equality_repeated.c) return 0 ;;  # long/long long
+        pic18:types_longlong_signed_cmp.c) return 0 ;;  # long/long long
+        pic18:types_params_return.c) return 0 ;;  # long/long long
+        pic18:unsigned_literal_above_long_max.c) return 0 ;;  # long/long long
+        pic18:wide_compare_in_expression.c) return 0 ;;  # long/long long
+        pic18:wide_loop_stack.c) return 0 ;;  # long/long long
         i386:multidecl_array.c) return 0 ;;
         i386:multidecl_scalar.c) return 0 ;;
         i486:multidecl_array.c) return 0 ;;
@@ -3197,15 +2804,12 @@ is_known_unsupported() {
         # documented range ceiling. Every test below specifically
         # exercises that top-of-range corner (UINT_MAX, UINT_MAX-N, or
         # `~` on an unsigned value).
-        pdp1:shift_const.c) return 0 ;;
         pdp1:types_shift_signedness.c) return 0 ;;
         pdp1:unsigned_compound_div.c) return 0 ;;
         pdp1:unsigned_div_edges.c) return 0 ;;
         pdp1:unsigned_div_mod.c) return 0 ;;
         pdp7:types_longlong_divmod.c) return 0 ;;          # no verified wide multiply/divide routine
         pdp7:types_longlong_divmod_repeated.c) return 0 ;; # same - no verified wide multiply/divide routine
-        saturn:types_longlong_divmod.c) return 0 ;;          # no verified multi-chunk multiply/divide routine
-        saturn:types_longlong_divmod_repeated.c) return 0 ;; # same - no verified multi-chunk multiply/divide routine
         saturn:place.c) return 0 ;;                          # '@' fixed placement isn't supported on this backend
         saturn:identical_code_folding_addr_exclusion.c) return 0 ;; # same - needs '@' fixed placement
         # '@' fixed placement is supported here (see M6502Codegen.cpp/
@@ -3219,36 +2823,14 @@ is_known_unsupported() {
         # offsets sized for this backend instead.
         6502:place.c) return 0 ;;
         65c02:place.c) return 0 ;;
-        8086:types_longlong_divmod.c) return 0 ;;          # routine doesn't fit the 512-byte boot sector
-        8088:types_longlong_divmod.c) return 0 ;;
-        8086:types_longlong_divmod_repeated.c) return 0 ;; # same - doesn't fit the 512-byte boot sector
-        8088:types_longlong_divmod_repeated.c) return 0 ;;
-        8086:types_longlong_equality_repeated.c) return 0 ;; # same - doesn't fit the 512-byte boot sector
-        8088:types_longlong_equality_repeated.c) return 0 ;;
-        8086:compound_assign_inc_dec_ternary.c) return 0 ;;  # this file's own compiled program doesn't fit the 512-byte boot sector either
-        8088:compound_assign_inc_dec_ternary.c) return 0 ;;
-        8086:many_returns.c) return 0 ;;                    # same - doesn't fit the 512-byte boot sector
-        8088:many_returns.c) return 0 ;;
-        8086:array_store_paths.c) return 0 ;;              # same - doesn't fit the 512-byte boot sector
-        8088:array_store_paths.c) return 0 ;;
-        8086:local_char_array_layout.c) return 0 ;;        # same - doesn't fit the 512-byte boot sector
-        8088:local_char_array_layout.c) return 0 ;;
-        8086:convert_int_to_longlong.c) return 0 ;;        # same - doesn't fit the 512-byte boot sector
-        8088:convert_int_to_longlong.c) return 0 ;;
-        8086:literal_promotion_arith.c) return 0 ;;        # same - doesn't fit the 512-byte boot sector
-        8088:literal_promotion_arith.c) return 0 ;;
-        8086:longlong_add_carry_chain.c) return 0 ;;        # same - doesn't fit the 512-byte boot sector
-        8088:longlong_add_carry_chain.c) return 0 ;;
-        8086:longlong_sub_borrow_chain.c) return 0 ;;
-        8088:longlong_sub_borrow_chain.c) return 0 ;;
-        8086:struct_packed_array.c) return 0 ;;             # same - doesn't fit the 512-byte boot sector
-        8088:struct_packed_array.c) return 0 ;;
         8080:types_longlong_divmod.c) return 0 ;;          # no verified wide multiply/divide routine
         8080:types_longlong_divmod_repeated.c) return 0 ;; # same - no verified wide multiply/divide routine
-        z80:types_longlong_divmod.c) return 0 ;;
-        z80:types_longlong_divmod_repeated.c) return 0 ;;  # same - no verified wide multiply/divide routine
         6809:types_longlong_divmod.c) return 0 ;;          # no verified wide multiply/divide routine
         6809:types_longlong_divmod_repeated.c) return 0 ;; # same - no verified wide multiply/divide routine
+        m16c:types_longlong_divmod.c) return 0 ;;          # no 'long'/'long long' multiply/divide routine
+                                                             # (MUL.W/DIVU.W only widen one word) - see
+                                                             # M16cCodegen.cpp's genWideMul()/genWideDivMod()
+        m16c:types_longlong_divmod_repeated.c) return 0 ;; # same
         m32c:types_longlong_divmod.c) return 0 ;;          # 'long' divide/modulo uses real 32-bit DIVUL/DIVXL
                                                              # hardware (see M32cCodegen.cpp's genWideDivMod()),
                                                              # but 'long long' (64-bit) has no corresponding
@@ -3283,6 +2865,10 @@ is_known_unsupported() {
         8051:longlong_sub_borrow_chain.c) return 0 ;;
         8051:test_unsigned_long_arith.c) return 0 ;;
         8051:types_longlong_divmod.c) return 0 ;;
+        8008:recursion.c) return 0 ;;                      # recursion 12 calls deep - past the 8008's 7-level hardware return-address stack
+        8008:local_array_recur.c) return 0 ;;              # same - 12 nested calls, past the 7-level hardware return stack
+        8008:test_mutual_recursion.c) return 0 ;;          # same - 12 nested calls, past the 7-level hardware return stack
+        8008:test_fibonacci_recursion.c) return 0 ;;       # same - 9 nested calls, past the 7-level hardware return stack
         8008:types_longlong_divmod.c) return 0 ;;          # exhaustive sign-combination coverage needs more RAM than the 8008's 16KB/14-bit address space has, even with every byte of pseudo-register reservation reclaimed
         8051:types_longlong_divmod_repeated.c) return 0 ;;
         8051:types_longlong_equality_repeated.c) return 0 ;;
@@ -3298,11 +2884,7 @@ is_known_unsupported() {
         pdp10:types_longlong_divmod_repeated.c) return 0 ;; # same - no verified wide multiply/divide routine
         pdp10:types_arrays.c) return 0 ;;                   # a wide (long/long long) ARRAY ELEMENT's own
                                                              # read/write still only moves one native word here -
-                                                             # same limitation as pdp11's own entry above (see
-                                                             # Pdp10Codegen.cpp's own genIndexAddr()/genIndex())
-        pdp11:types_arrays.c) return 0 ;;                   # a wide (long/long long) ARRAY ELEMENT's own
-                                                             # read/write still only moves one native word here -
-                                                             # see Pdp11Codegen.cpp's own genIndexAddr()/genIndex()
+                                                             # see Pdp10Codegen.cpp's own genIndexAddr()/genIndex()
         pdp11:string_literal.c) return 0 ;;                 # walks a string through a plain int-as-address
                                                              # (see string_literal.c's own header comment) - this
                                                              # style always reads/writes a full native WORD, never
@@ -3311,6 +2893,8 @@ is_known_unsupported() {
                                                              # byte happens to follow it in memory also being zero;
                                                              # a real `char*` (test_string_sum.c) reads true bytes
                                                              # and isn't affected by this at all
+        pdp11:string_literal_unaligned_store.c) return 0 ;; # same odd-address word store as the entry below -
+                                                             # a real PDP-11 traps through vector 4
         pdp11:string_literal_unaligned_compound.c) return 0 ;; # deliberately dereferences a plain int-as-address
                                                              # one byte off its own word alignment - real PDP-11
                                                              # hardware traps on an odd-address word access, so
@@ -3324,17 +2908,23 @@ is_known_unsupported() {
                                                              # a '@packed' struct's own un-padded placement -
                                                              # see docs/known-bugs.md's own entry on this
         r10000:struct_packed_array.c) return 0 ;;           # same
-        r10000:types_longlong_divmod.c) return 0 ;;         # MipsCodegen.cpp's genWideDivMod() gives a wrong
-                                                             # answer here - not yet root-caused, unlike the
-                                                             # i386/ARM/M68k ports of the same algorithm
-        r10000:types_longlong_divmod_repeated.c) return 0 ;; # same
-        r10000:types_params_return.c) return 0 ;;           # a long long parameter/return value comes back
-                                                             # wrong here - not yet root-caused
-        powerpc:types_longlong_divmod.c) return 0 ;;        # same symptom as r10000's own entry above -
-                                                             # not yet root-caused
-        powerpc:types_longlong_divmod_repeated.c) return 0 ;; # same
-        powerpc:types_params_return.c) return 0 ;;          # same symptom as r10000's own entry above -
-                                                             # not yet root-caused
+        r10000:string_literal_unaligned_store.c) return 0 ;; # same deliberately-misaligned word store -
+                                                             # a real MIPS address-error exception
+        sparc:string_literal.c) return 0 ;;                 # same plain-int-as-address misaligned word load -
+                                                             # SPARC traps it (mem_address_not_aligned)
+        sparc:string_literal_unaligned_compound.c) return 0 ;; # same deliberately-misaligned word access
+        sparc:string_literal_unaligned_store.c) return 0 ;; # same deliberately-misaligned word store
+        sparc:struct_packed_basic.c) return 0 ;;            # a '@packed' struct's int member at a misaligned
+                                                             # address traps - see docs/known-bugs.md
+        sparc:struct_packed_array.c) return 0 ;;            # same
+        tms320c6713:string_literal.c) return 0 ;;           # same plain-int-as-address misaligned word load -
+                                                             # C67x word addresses must be aligned (SPRU733A
+                                                             # LDW/STW), and tests/tms320c6713_sim.py rejects one
+        tms320c6713:string_literal_unaligned_compound.c) return 0 ;; # same deliberately-misaligned word access
+        tms320c6713:string_literal_unaligned_store.c) return 0 ;; # same deliberately-misaligned word store
+        tms320c6713:struct_packed_basic.c) return 0 ;;      # a '@packed' struct's int member at a misaligned
+                                                             # address - see docs/known-bugs.md
+        tms320c6713:struct_packed_array.c) return 0 ;;      # same
         *) return 1 ;;
     esac
 }
@@ -3344,9 +2934,12 @@ is_known_unsupported() {
 # release), which throws "unbound variable" on `"${arr[@]}"` under `set -u` when `arr` is empty
 # (fixed in bash 4) - "$SCRIPT_DIR"/*.c is never empty, so seeding `all_sources` from that glob
 # first sidesteps the bug entirely rather than needing bash 3.2's own `+` workaround idiom.
+# A target's own cases live in tests/<target>/, except vax780's, which live in tests/vax/.
 all_sources=("$SCRIPT_DIR"/*.c)
-if [ -d "$SCRIPT_DIR/$TARGET" ]; then
-    all_sources+=("$SCRIPT_DIR/$TARGET"/*.c)
+target_dir="$TARGET"
+[ "$TARGET" = "vax780" ] && target_dir="vax"
+if [ -d "$SCRIPT_DIR/$target_dir" ]; then
+    all_sources+=("$SCRIPT_DIR/$target_dir"/*.c)
 fi
 
 for src in "${all_sources[@]}"; do
@@ -3365,20 +2958,22 @@ for src in "${all_sources[@]}"; do
         pdp7) check_pdp7 "$src" "$name" || fail=1 ;;
         pdp11) check_pdp11 "$src" "$name" || fail=1 ;;
         pdp10) check_pdp10 "$src" "$name" || fail=1 ;;
-        vax) check_vax "$src" "$name" || fail=1 ;;
+        vax780) check_vax "$src" "$name" || fail=1 ;;
         avr) check_avr "$src" "$name" || fail=1 ;;
         alpha) check_alpha "$src" "$name" || fail=1 ;;
         saturn) check_saturn "$src" "$name" || fail=1 ;;
         tms320c6713) check_tms320c6713 "$src" "$name" || fail=1 ;;
         r10000) check_r10000 "$src" "$name" || fail=1 ;;
+        sparc) check_sparc "$src" "$name" || fail=1 ;;
         riscv32) check_riscv32 "$src" "$name" || fail=1 ;;
         riscv64) check_riscv64 "$src" "$name" || fail=1 ;;
         powerpc) check_powerpc "$src" "$name" || fail=1 ;;
         cortex-m3) check_cortex_m3 "$src" "$name" || fail=1 ;;
         8086) check_8086 8086 "$src" "$name" || fail=1 ;;
         8088) check_8086 8088 "$src" "$name" || fail=1 ;;
-        i286) check_i286 i286 "$src" "$name" || fail=1 ;;
-        i286-dos) check_i286 i286-dos "$src" "$name" || fail=1 ;;
+        8086-dos) check_8086 8086-dos "$src" "$name" || fail=1 ;;
+        i286) check_8086 i286 "$src" "$name" || fail=1 ;;
+        i286-dos) check_8086 i286-dos "$src" "$name" || fail=1 ;;
         6502) check_6502 "$src" "$name" || fail=1 ;;
         65c02) check_65c02 "$src" "$name" || fail=1 ;;
         68000) check_68000 "$src" "$name" || fail=1 ;;
@@ -3388,12 +2983,18 @@ for src in "${all_sources[@]}"; do
         8008) check_8008 "$src" "$name" || fail=1 ;;
         8051) check_8051 "$src" "$name" || fail=1 ;;
         stm32) check_stm32 "$src" "$name" || fail=1 ;;
+        stm8) check_stm8 "$src" "$name" || fail=1 ;;
+        pic16) check_pic16 "$src" "$name" || fail=1 ;;
+        pic18) check_pic18 "$src" "$name" || fail=1 ;;
         i386) check_i386 "$src" "$name" || fail=1 ;;
         i486) check_i486 "$src" "$name" || fail=1 ;;
         i586) check_i586 "$src" "$name" || fail=1 ;;
         armv7a) check_armv7a "$src" "$name" || fail=1 ;;
         armv8a) check_armv8a "$src" "$name" || fail=1 ;;
         vex) check_vex "$src" "$name" || fail=1 ;;
+        moarvm) check_moarvm "$src" "$name" || fail=1 ;;
+        parrotvm) check_parrotvm "$src" "$name" || fail=1 ;;
+        m16c) check_m16c "$src" "$name" || fail=1 ;;
         m32c) check_m32c "$src" "$name" || fail=1 ;;
         r32c) check_r32c "$src" "$name" || fail=1 ;;
     esac

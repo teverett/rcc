@@ -13,48 +13,41 @@
 
 namespace rcc {
 
-// Generates MCS-51 assembly (standard 8051 mnemonics, see
-// MCS51Assembler.h) from IRBuilder's IR, covering the 8051/8052/8031/
-// 8032 family as one target (software-identical for codegen purposes).
+// Generates MCS-51 assembly (Intel syntax, see MCS51Assembler.h) from IRBuilder's IR, covering
+// the 8051/8052/8031/8032 family as one target (software-identical for codegen purposes).
 //
-// Real Harvard architecture: CODE (fetched via PC) and external DATA
-// (XDATA, via MOVX/DPTR) are distinct address spaces. generate() emits
-// a self-contained program starting at CODE address 0 (the real reset
-// vector), looping forever at exit; objectMode omits that entry
-// sequence (left to MCS51LinkerFactory's synthesized entry object) and
-// instead runs global initializers in fn_main's prologue, since XDATA
-// is RAM with no static initial contents. A global only gets storage/
-// an initializer in the file that defines it; cross-file extern
-// globals are unsupported (parameters work fine, passed positionally
-// through the callee's frame regardless of which file defines it).
+// Real Harvard architecture: CODE (fetched via PC) and external DATA (XDATA, via MOVX/DPTR) are
+// distinct address spaces. generate() emits a self-contained program starting at CODE address 0
+// (the real reset vector): it sets SP, points `_ssp` at the frame stack, runs the global
+// initializers, calls `main` and loops forever. In object mode that entry sequence comes from
+// MCS51LinkerFactory's synthesized entry object instead, and each object's global initializers
+// become its own `__init` routine, which the entry object calls before `main`. A global only
+// gets storage/an initializer in the file that defines it; cross-file extern globals are
+// unsupported (parameters work fine, passed positionally through the callee's frame regardless
+// of which file defines it).
 //
-// No general-purpose 16-bit register, so every in-flight value lives
-// in one of seven fixed two-byte pseudo-registers in internal RAM:
-// `ac` (result), `bc` (other operand), `cx`/`dx` (mul/div scratch),
-// `ptr` (indirection target), `fp` (current frame base), `ssp` (frame-
-// stack top). Ordinary variables (globals/locals/arrays) live in
-// XDATA instead, reached only via MOVX+DPTR. `dpl`/`dph` name the real
-// DPL/DPH SFRs (0x82/0x83), used to read a just-loaded DPTR address
-// back into a pseudo-register pair. `b` names the real B SFR (0xF0),
-// the second operand `MUL AB`/`DIV AB` read directly from hardware
-// rather than from a pseudo-register.
+// No general-purpose 16-bit register, so every in-flight value lives in one of the fixed
+// two-byte pseudo-registers in internal RAM 0x30-0x3F (kMCS51PseudoRegisterEquates): `_ac`
+// (result), `_bc` (other operand), `_cx`/`_dx` (mul/div scratch), `_ptr` (indirection target),
+// `_fp` (current frame base), `_ssp` (frame-stack top), `_sg`/`_lc` (division sign flags and
+// loop counter). The hardware stack (return addresses, saved `_fp`, expression temporaries)
+// starts right above them at 0x40, leaving 64 bytes on an 8051/8031 and 192 on an 8052/8032.
+// Ordinary variables (globals/locals/arrays) live in XDATA, reached only via MOVX+DPTR. The real
+// B register (0xF0) is `MUL AB`'s second operand and the division's scratch byte.
 //
-// Each call gets a software frame in a shared `__frame_stack` buffer:
-// genPrologue() saves the caller's `fp` on the real hardware stack,
-// sets `fp` = `ssp`, and bumps `ssp` past locals; genEpilogue() resets
-// `ssp` to `fp` (reclaiming locals and arguments together, callee-
-// side) and restores `fp`. See loadFrameAddress() for how a Local/
-// Param becomes an `fp`-relative address.
+// Each call gets a software frame in a shared `__frame_stack` buffer: genPrologue() saves the
+// caller's `_fp` on the hardware stack, sets `_fp` = `_ssp`, and bumps `_ssp` past locals;
+// genEpilogue() resets `_ssp` to `_fp` (reclaiming locals and arguments together, callee-side)
+// and restores `_fp`. See loadFrameAddress() for how a Local/Param becomes an `_fp`-relative
+// address.
 //
-// No hardware 16-bit multiply/divide (`MUL AB`/`DIV AB` are only
-// 8x8->16 / 8/8) and no variable-count shift (`RLC`/`RRC` always
-// rotate one bit), so both are software loops (unsigned operands
-// only; see README's "Scope and limitations"). Signed comparisons use
-// the "N xor V" idiom against the real ACC.7 sign bit and OV flag.
+// No hardware 16-bit multiply/divide (`MUL AB`/`DIV AB` are only 8x8->16 / 8/8) and no
+// variable-count shift (`RLC`/`RRC` always rotate one bit), so both are software loops. Signed
+// comparisons use the "N xor V" idiom against the real ACC.7 sign bit and OV flag. `int` is 16
+// bits; `long`/`long long` arithmetic is rejected at compile time.
 //
-// Every jump/call uses full-range `LJMP`/`LCALL` rather than the
-// 8051's short, ±127-byte conditional branches, which could land out
-// of range on a large generated function; see safeBranch().
+// Every jump/call that can cross generated code of unbounded size uses full-range `LJMP`/`LCALL`
+// rather than the 8051's short, +/-127-byte conditional branches; see safeBranch().
 class MCS51Codegen : public Backend, protected TextCodegenBase {
    public:
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
@@ -62,6 +55,7 @@ class MCS51Codegen : public Backend, protected TextCodegenBase {
     std::string description() const override { return "Intel MCS-51 (8051 family)"; }
     TypeWidths typeWidths() const override { return {1, 2, 2, 4, 8}; }
     std::string sourceExtension() const override { return ".s51"; }
+    bool parsesOwnAsmSyntax() const override { return true; }
     std::vector<std::string> assembledFormats() const override {
         return {"raw", "coff", "elf", "macho", "aout", "objraw"};
     }
@@ -98,8 +92,8 @@ class MCS51Codegen : public Backend, protected TextCodegenBase {
     void genEpilogue();
 
     void genStmt(const ir::Stmt &s);
-    void genExpr(const ir::Expr &e);  // leaves the result in the `ac` pseudo-register
-    // `ac` is a fixed 2-byte cell; aborts at compile time rather than
+    void genExpr(const ir::Expr &e);  // leaves the result in the `_ac` pseudo-register
+    // `_ac` is a fixed 2-byte cell; aborts at compile time rather than
     // silently truncating a `long`/`long long` value.
     void requireNarrow(const ir::Expr &e) const;
 
@@ -114,7 +108,7 @@ class MCS51Codegen : public Backend, protected TextCodegenBase {
     void genMul(const ir::Expr &lhs, const ir::Expr &rhs);
     void genNarrowMul(const ir::Expr &lhs, const ir::Expr &rhs);
     // A widening Convert (e.g. unsigned char -> int, inserted by usual
-    // arithmetic conversions) produces the exact same `ac` contents as its
+    // arithmetic conversions) produces the exact same `_ac` contents as its
     // own operand, so unwrapping it to look for a narrow operand underneath
     // changes nothing observable.
     const ir::Expr &stripWideningConvert(const ir::Expr &e) const;
@@ -123,37 +117,43 @@ class MCS51Codegen : public Backend, protected TextCodegenBase {
     void genIndex(const ir::Expr &e);         // slot[idx] read
     void genAddrOf(const ir::Expr &operand);  // &slot or &slot[idx]
 
-    // Leaves slot[idxExpr]'s effective XDATA address in `ptr` - the
+    // Leaves slot[idxExpr]'s effective XDATA address in `_ptr` - the
     // only runtime-computed address this backend needs.
     void genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr);
 
     // CompoundAssign/CompoundDerefAssign's "new = old <op> rhs" step:
-    // `bc` must already hold `old` and `ac` must already hold `rhs`.
+    // `_bc` must already hold `old` and `_ac` must already hold `rhs`.
     // Leaves the raw (not yet re-narrowed - see narrowAcTo()) result
-    // in `ac`. `type` is never wide here.
-    void genCompoundOp(const std::string &op, Type type);
+    // in `_ac`. `type` is never wide here.
+    void genCompoundOp(const std::string &op, Type type, bool divUnsigned);
+    bool compoundDivUnsigned(const ir::Expr &e) const;
+    // `_dx` = dividend, `_bc` = divisor; leaves the quotient or remainder in `_ac`.
+    void emitDivModCore(bool isUnsigned, bool wantRemainder);
+    void negate16(const std::string &cell);
+    // Sets `reg`'s high byte from its low byte (which A must hold): zero or sign extension.
+    void extendByte(const std::string &reg, bool isUnsigned);
     // Shared tail for CompoundAssign's indexed/Local/Param-scalar form
-    // and CompoundDerefAssign - `ptr` must already hold the resolved
+    // and CompoundDerefAssign - `_ptr` must already hold the resolved
     // address on entry.
     void genCompoundThroughPtr(const ir::Expr &e);
-    // Re-narrows `ac` to `to`'s width/signedness after a raw
+    // Re-narrows `_ac` to `to`'s width/signedness after a raw
     // genCompoundOp() result.
     void narrowAcTo(Type to);
 
-    // `ptr` must already hold the target XDATA address (left
-    // untouched); writes `ac`'s low `width` bytes there via DPTR+MOVX.
+    // `_ptr` must already hold the target XDATA address (left
+    // untouched); writes `_ac`'s low `width` bytes there via DPTR+MOVX.
     // `width` must match the destination's real width, or this
     // overwrites whatever is packed right after it.
     void storeIndirect(const std::string &srcReg, int width);
 
     // Read-side counterpart of storeIndirect(): reads `width` bytes
     // from `[ptr]` into `dstReg`, sign/zero-extending its high byte
-    // when `width==1` (per `isUnsigned`). Not used when `ptr` holds a
+    // when `width==1` (per `isUnsigned`). Not used when `_ptr` holds a
     // pointer variable's own stored value, which stays a plain,
     // explicit `width=2` call.
     void loadIndirect(const std::string &dstReg, int width, bool isUnsigned);
 
-    // Copies one pseudo-register to another via `movdd dst,src`.
+    // Copies one pseudo-register to another via direct-to-direct `mov`.
     void copy16(const std::string &dst, const std::string &src);
 
     // Adds/subtracts a compile-time-constant 16-bit value to/from a
@@ -161,9 +161,9 @@ class MCS51Codegen : public Backend, protected TextCodegenBase {
     void addImm16(const std::string &reg, int value);
     void subImm16(const std::string &reg, int value);
 
-    // Address of a Local/Param in the current frame: `fp +
+    // Address of a Local/Param in the current frame: `_fp +
     // 2*paramIndex` for a Param (params occupy the frame's first
-    // words, in declaration order), `fp + 2*(curParamCount_ +
+    // words, in declaration order), `_fp + 2*(curParamCount_ +
     // frameOffset - 1)` for a Local (locals follow params). Unlike
     // x86/i386's `bp`-relative locals, element i of a Local array is
     // base-plus-i here, never base-minus-i. Never called for a
@@ -171,7 +171,7 @@ class MCS51Codegen : public Backend, protected TextCodegenBase {
     void loadFrameAddress(const std::string &dstReg, const ir::Slot *slot);
 
     // Pushes `srcReg`'s two bytes onto the frame stack at `[ssp]` and
-    // bumps `ssp` past them.
+    // bumps `_ssp` past them.
     void pushFrameWord(const std::string &srcReg);
 
     // Re-populates a Local array's frame words from `slot->arrayInit`
@@ -179,27 +179,27 @@ class MCS51Codegen : public Backend, protected TextCodegenBase {
     // Local's storage isn't pre-set. Element i's address is the
     // array's frame base (loadFrameAddress()) plus i words.
     void genLocalArrayInit(const ir::Slot *slot);
-    // Loads one array-initializer element into `ac`: a literal's
+    // Loads one array-initializer element into `_ac`: a literal's
     // bytes directly, or a referenced Slot's/Function's address via
     // loadXdataAddress()/loadCodeAddress(). Always loads a full 16-bit
     // value; the caller decides how many bytes to actually store.
     void loadArrayElemValue(const ir::ArrayInitElem &e);
 
-    // Reads/writes the two bytes at `xdataExpr`'s XDATA address via
-    // DPTR+MOVX. `xdataExpr` (a label, optionally `+<constant>` for an
-    // array element) is resolved against the assembler's XDATA label
-    // table and, in object mode, relocated against "..d".
-    void loadXdata(const std::string &dstReg, const std::string &xdataExpr);
-    void storeXdata(const std::string &xdataExpr, const std::string &srcReg);
+    // Reads/writes `width` bytes (1 or 2; a 1-byte read is sign/zero-extended) at `xdataExpr`'s
+    // XDATA address via DPTR+MOVX. `xdataExpr` (a label, optionally `+<constant>` for an array
+    // element) is resolved against the assembler's XDATA label table and, in object mode,
+    // relocated against "..d".
+    void loadXdata(const std::string &dstReg, const std::string &xdataExpr, int width, bool isUnsigned);
+    void storeXdata(const std::string &xdataExpr, const std::string &srcReg, int width);
 
     // Loads `xdataExpr`'s XDATA address itself (not its contents) into
-    // `dstReg`: `movdptr` resolves/relocates it into DPTR, then
+    // `dstReg`: `mov dptr,#` resolves/relocates it into DPTR, then
     // `dpl`/`dph` are copied out. Used by genAddrOf() (`&g`, `&arr[i]`)
     // and genIndexAddr()'s array-base case.
     void loadXdataAddress(const std::string &dstReg, const std::string &xdataExpr);
 
     // Loads `codeExpr`'s CODE-space address (a function entry label or
-    // a return-address label) into `dstReg` via `movdptrc`, then
+    // a return-address label) into `dstReg` via `mov dptr,#`, then
     // `dpl`/`dph` copied out, same as loadXdataAddress() but against
     // the CODE-space symbol table. Used by genAddrOf() (`&fn`) and
     // genExpr()'s `CallPtr` handling.
@@ -207,9 +207,8 @@ class MCS51Codegen : public Backend, protected TextCodegenBase {
 
     // "the short branch Bcc almost reaches, plus an always-in-range
     // LJMP from there" - see this file's own header comment.
-    // `branchMnemonic` is one of MCS51Assembler.cpp's own short
-    // conditional-branch mnemonics ("jz", "jnz", "jc", "jnc",
-    // "jbacc7", "jnbacc7", "jbov", "jnbov").
+    // `branchMnemonic` is a short conditional branch, including any
+    // leading bit operand ("jz", "jc", "jb acc.7,", ...).
     void safeBranch(const std::string &branchMnemonic, const std::string &targetIfTaken,
                      const std::string &targetIfNot);
 
@@ -234,16 +233,12 @@ class MCS51Codegen : public Backend, protected TextCodegenBase {
     void allocXdata(const std::string &lbl, int count);
 
     std::string allocTemp() { return "t" + std::to_string(tempCounter_++); }
-    // Allocates XDATA storage for a global and emits the MOVX writes
-    // that give it its initial value into `initCode_` - XDATA is RAM,
-    // with no static initial contents the way CODE/ROM has.
-    void declareGlobalTemp(const std::string &lbl, long initValue);
-    // A global struct can't have an initializer (IRBuilder rejects one),
-    // so this only needs to reserve its real size and zero it - unlike
-    // declareGlobalTemp(), which is always exactly 2 bytes regardless of
-    // the scalar's own type (every non-struct global is read/written as
-    // a full 16-bit cell via loadXdata()/storeXdata() - see those
-    // functions' own callers).
+    // Allocates `width` XDATA bytes for a scalar global and emits the MOVX writes that give it its
+    // initial value into `initCode_` - XDATA is RAM, with no static initial contents the way
+    // CODE/ROM has.
+    void declareGlobalTemp(const std::string &lbl, long initValue, int width);
+    // A global struct can't have an initializer (IRBuilder rejects one), so this only reserves
+    // its real size and zeroes it.
     void declareGlobalStruct(const std::string &lbl, int size);
     void declareGlobalArray(const std::string &lbl, int arraySize, int elemWidth,
                              const std::vector<ir::ArrayInitElem> &values);

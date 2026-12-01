@@ -1,0 +1,618 @@
+# Intel 8008 instruction manifest for rcc's 8008 target.
+#
+# Source: Intel MCS-8 Micro Computer Set User's Manual (8008/8008-1), "Basic Instruction Set" and
+# its opcode summary table. No 8008 assembler, disassembler or emulator (asl, MAME, naken_asm, ...)
+# is installed on the machine this was written on, so every expected byte below was computed from
+# that published bit-field table directly - by a generator independent of I8008Assembler.cpp's own
+# tables - rather than cross-assembled.
+#
+# Bit fields: DDD/SSS register (A=000 B=001 C=010 D=011 E=100 H=101 L=110 M=111, M = memory at
+# H,L); PPP ALU op (AD AC SU SB ND XR OR CP = 000..111); CC condition (C=00 carry, Z=01 zero,
+# S=10 sign, P=11 parity) with bit 5 = test for true (T) rather than false (F); addresses are two
+# bytes, low first, 14 bits (0x0000-0x3fff); immediates are one byte.
+#
+# Spellings ("extension" column): "mcs8" is Intel's original mnemonic set, "8080" the later
+# 8080-style one (MOV/MVI/INR/DCR/ADD r/ANI/JNC/CZ/RPO/IN ...), "rcc" this dialect's own
+# additions (mvilo/mvihi, and/xor/or, nop, db/dw/org). ADD/ADC/SUB/SBB/ORA/XRA/CPE exist in both
+# spellings with different meanings; the operand count picks one (no operand = mcs8).
+#
+# Don't-care encodings never emitted (the canonical form above is always used): RET is also
+# 00 XXX 111 (0x0f, 0x17, ... 0x3f); JMP 01 XXX 100 (0x4c ... 0x7c); CAL 01 XXX 110 (0x4e ...
+# 0x7e); HLT 0x01 and 0xff.
+#
+# Undefined opcodes (no mnemonic reaches them): 0x22, 0x2a, 0x32, 0x3a (rotate group with bit
+# 5 set) and 0x38, 0x39 (INr/DCr with DDD=111). INr/DCr with DDD=000 (0x00, 0x01) are HLT, and
+# Lr1r2 with M,M (0xff) is HLT, so INA/DCA/LMM don't exist either.
+#
+# Not part of the 8008 at all (REJECT "out-of-scope"): no stack pointer, so no PUSH/POP/XTHL/
+# SPHL; no direct-address load/store (LDA/STA/LHLD/SHLD), register-pair ops (LXI/DAD/INX/DCX/
+# LDAX/STAX/XCHG/PCHL) or DAA/CMA/STC/CMC/EI/DI - those are 8080 additions. The hardware
+# return-address stack is 8 entries (7 nested calls); that depth is a run-time property of the
+# program's call graph, not of any one instruction, so the assembler doesn't check it.
+#
+# In examples, '|' separates assembly lines and 'L:' defines a label at that point.
+#
+# mnemonic | form | extension | real syntax | example | expected bytes
+
+# --- Index register group: Lr1r2 / LrM / LMr (11 DDD SSS); LMM (0xFF) is HLT
+laa | Lr1r2 | mcs8 | LAA | laa | 0xC0
+mov | r1, r2 (Lr1r2) | 8080 | MOV A,A | mov a, a | 0xC0
+lab | Lr1r2 | mcs8 | LAB | lab | 0xC1
+mov | r1, r2 (Lr1r2) | 8080 | MOV A,B | mov a, b | 0xC1
+lac | Lr1r2 | mcs8 | LAC | lac | 0xC2
+mov | r1, r2 (Lr1r2) | 8080 | MOV A,C | mov a, c | 0xC2
+lad | Lr1r2 | mcs8 | LAD | lad | 0xC3
+mov | r1, r2 (Lr1r2) | 8080 | MOV A,D | mov a, d | 0xC3
+lae | Lr1r2 | mcs8 | LAE | lae | 0xC4
+mov | r1, r2 (Lr1r2) | 8080 | MOV A,E | mov a, e | 0xC4
+lah | Lr1r2 | mcs8 | LAH | lah | 0xC5
+mov | r1, r2 (Lr1r2) | 8080 | MOV A,H | mov a, h | 0xC5
+lal | Lr1r2 | mcs8 | LAL | lal | 0xC6
+mov | r1, r2 (Lr1r2) | 8080 | MOV A,L | mov a, l | 0xC6
+lam | LrM | mcs8 | LAM | lam | 0xC7
+mov | r1, r2 (LrM) | 8080 | MOV A,M | mov a, m | 0xC7
+lba | Lr1r2 | mcs8 | LBA | lba | 0xC8
+mov | r1, r2 (Lr1r2) | 8080 | MOV B,A | mov b, a | 0xC8
+lbb | Lr1r2 | mcs8 | LBB | lbb | 0xC9
+mov | r1, r2 (Lr1r2) | 8080 | MOV B,B | mov b, b | 0xC9
+lbc | Lr1r2 | mcs8 | LBC | lbc | 0xCA
+mov | r1, r2 (Lr1r2) | 8080 | MOV B,C | mov b, c | 0xCA
+lbd | Lr1r2 | mcs8 | LBD | lbd | 0xCB
+mov | r1, r2 (Lr1r2) | 8080 | MOV B,D | mov b, d | 0xCB
+lbe | Lr1r2 | mcs8 | LBE | lbe | 0xCC
+mov | r1, r2 (Lr1r2) | 8080 | MOV B,E | mov b, e | 0xCC
+lbh | Lr1r2 | mcs8 | LBH | lbh | 0xCD
+mov | r1, r2 (Lr1r2) | 8080 | MOV B,H | mov b, h | 0xCD
+lbl | Lr1r2 | mcs8 | LBL | lbl | 0xCE
+mov | r1, r2 (Lr1r2) | 8080 | MOV B,L | mov b, l | 0xCE
+lbm | LrM | mcs8 | LBM | lbm | 0xCF
+mov | r1, r2 (LrM) | 8080 | MOV B,M | mov b, m | 0xCF
+lca | Lr1r2 | mcs8 | LCA | lca | 0xD0
+mov | r1, r2 (Lr1r2) | 8080 | MOV C,A | mov c, a | 0xD0
+lcb | Lr1r2 | mcs8 | LCB | lcb | 0xD1
+mov | r1, r2 (Lr1r2) | 8080 | MOV C,B | mov c, b | 0xD1
+lcc | Lr1r2 | mcs8 | LCC | lcc | 0xD2
+mov | r1, r2 (Lr1r2) | 8080 | MOV C,C | mov c, c | 0xD2
+lcd | Lr1r2 | mcs8 | LCD | lcd | 0xD3
+mov | r1, r2 (Lr1r2) | 8080 | MOV C,D | mov c, d | 0xD3
+lce | Lr1r2 | mcs8 | LCE | lce | 0xD4
+mov | r1, r2 (Lr1r2) | 8080 | MOV C,E | mov c, e | 0xD4
+lch | Lr1r2 | mcs8 | LCH | lch | 0xD5
+mov | r1, r2 (Lr1r2) | 8080 | MOV C,H | mov c, h | 0xD5
+lcl | Lr1r2 | mcs8 | LCL | lcl | 0xD6
+mov | r1, r2 (Lr1r2) | 8080 | MOV C,L | mov c, l | 0xD6
+lcm | LrM | mcs8 | LCM | lcm | 0xD7
+mov | r1, r2 (LrM) | 8080 | MOV C,M | mov c, m | 0xD7
+lda | Lr1r2 | mcs8 | LDA | lda | 0xD8
+mov | r1, r2 (Lr1r2) | 8080 | MOV D,A | mov d, a | 0xD8
+ldb | Lr1r2 | mcs8 | LDB | ldb | 0xD9
+mov | r1, r2 (Lr1r2) | 8080 | MOV D,B | mov d, b | 0xD9
+ldc | Lr1r2 | mcs8 | LDC | ldc | 0xDA
+mov | r1, r2 (Lr1r2) | 8080 | MOV D,C | mov d, c | 0xDA
+ldd | Lr1r2 | mcs8 | LDD | ldd | 0xDB
+mov | r1, r2 (Lr1r2) | 8080 | MOV D,D | mov d, d | 0xDB
+lde | Lr1r2 | mcs8 | LDE | lde | 0xDC
+mov | r1, r2 (Lr1r2) | 8080 | MOV D,E | mov d, e | 0xDC
+ldh | Lr1r2 | mcs8 | LDH | ldh | 0xDD
+mov | r1, r2 (Lr1r2) | 8080 | MOV D,H | mov d, h | 0xDD
+ldl | Lr1r2 | mcs8 | LDL | ldl | 0xDE
+mov | r1, r2 (Lr1r2) | 8080 | MOV D,L | mov d, l | 0xDE
+ldm | LrM | mcs8 | LDM | ldm | 0xDF
+mov | r1, r2 (LrM) | 8080 | MOV D,M | mov d, m | 0xDF
+lea | Lr1r2 | mcs8 | LEA | lea | 0xE0
+mov | r1, r2 (Lr1r2) | 8080 | MOV E,A | mov e, a | 0xE0
+leb | Lr1r2 | mcs8 | LEB | leb | 0xE1
+mov | r1, r2 (Lr1r2) | 8080 | MOV E,B | mov e, b | 0xE1
+lec | Lr1r2 | mcs8 | LEC | lec | 0xE2
+mov | r1, r2 (Lr1r2) | 8080 | MOV E,C | mov e, c | 0xE2
+led | Lr1r2 | mcs8 | LED | led | 0xE3
+mov | r1, r2 (Lr1r2) | 8080 | MOV E,D | mov e, d | 0xE3
+lee | Lr1r2 | mcs8 | LEE | lee | 0xE4
+mov | r1, r2 (Lr1r2) | 8080 | MOV E,E | mov e, e | 0xE4
+leh | Lr1r2 | mcs8 | LEH | leh | 0xE5
+mov | r1, r2 (Lr1r2) | 8080 | MOV E,H | mov e, h | 0xE5
+lel | Lr1r2 | mcs8 | LEL | lel | 0xE6
+mov | r1, r2 (Lr1r2) | 8080 | MOV E,L | mov e, l | 0xE6
+lem | LrM | mcs8 | LEM | lem | 0xE7
+mov | r1, r2 (LrM) | 8080 | MOV E,M | mov e, m | 0xE7
+lha | Lr1r2 | mcs8 | LHA | lha | 0xE8
+mov | r1, r2 (Lr1r2) | 8080 | MOV H,A | mov h, a | 0xE8
+lhb | Lr1r2 | mcs8 | LHB | lhb | 0xE9
+mov | r1, r2 (Lr1r2) | 8080 | MOV H,B | mov h, b | 0xE9
+lhc | Lr1r2 | mcs8 | LHC | lhc | 0xEA
+mov | r1, r2 (Lr1r2) | 8080 | MOV H,C | mov h, c | 0xEA
+lhd | Lr1r2 | mcs8 | LHD | lhd | 0xEB
+mov | r1, r2 (Lr1r2) | 8080 | MOV H,D | mov h, d | 0xEB
+lhe | Lr1r2 | mcs8 | LHE | lhe | 0xEC
+mov | r1, r2 (Lr1r2) | 8080 | MOV H,E | mov h, e | 0xEC
+lhh | Lr1r2 | mcs8 | LHH | lhh | 0xED
+mov | r1, r2 (Lr1r2) | 8080 | MOV H,H | mov h, h | 0xED
+lhl | Lr1r2 | mcs8 | LHL | lhl | 0xEE
+mov | r1, r2 (Lr1r2) | 8080 | MOV H,L | mov h, l | 0xEE
+lhm | LrM | mcs8 | LHM | lhm | 0xEF
+mov | r1, r2 (LrM) | 8080 | MOV H,M | mov h, m | 0xEF
+lla | Lr1r2 | mcs8 | LLA | lla | 0xF0
+mov | r1, r2 (Lr1r2) | 8080 | MOV L,A | mov l, a | 0xF0
+llb | Lr1r2 | mcs8 | LLB | llb | 0xF1
+mov | r1, r2 (Lr1r2) | 8080 | MOV L,B | mov l, b | 0xF1
+llc | Lr1r2 | mcs8 | LLC | llc | 0xF2
+mov | r1, r2 (Lr1r2) | 8080 | MOV L,C | mov l, c | 0xF2
+lld | Lr1r2 | mcs8 | LLD | lld | 0xF3
+mov | r1, r2 (Lr1r2) | 8080 | MOV L,D | mov l, d | 0xF3
+lle | Lr1r2 | mcs8 | LLE | lle | 0xF4
+mov | r1, r2 (Lr1r2) | 8080 | MOV L,E | mov l, e | 0xF4
+llh | Lr1r2 | mcs8 | LLH | llh | 0xF5
+mov | r1, r2 (Lr1r2) | 8080 | MOV L,H | mov l, h | 0xF5
+lll | Lr1r2 | mcs8 | LLL | lll | 0xF6
+mov | r1, r2 (Lr1r2) | 8080 | MOV L,L | mov l, l | 0xF6
+llm | LrM | mcs8 | LLM | llm | 0xF7
+mov | r1, r2 (LrM) | 8080 | MOV L,M | mov l, m | 0xF7
+lma | LMr | mcs8 | LMA | lma | 0xF8
+mov | r1, r2 (LMr) | 8080 | MOV M,A | mov m, a | 0xF8
+lmb | LMr | mcs8 | LMB | lmb | 0xF9
+mov | r1, r2 (LMr) | 8080 | MOV M,B | mov m, b | 0xF9
+lmc | LMr | mcs8 | LMC | lmc | 0xFA
+mov | r1, r2 (LMr) | 8080 | MOV M,C | mov m, c | 0xFA
+lmd | LMr | mcs8 | LMD | lmd | 0xFB
+mov | r1, r2 (LMr) | 8080 | MOV M,D | mov m, d | 0xFB
+lme | LMr | mcs8 | LME | lme | 0xFC
+mov | r1, r2 (LMr) | 8080 | MOV M,E | mov m, e | 0xFC
+lmh | LMr | mcs8 | LMH | lmh | 0xFD
+mov | r1, r2 (LMr) | 8080 | MOV M,H | mov m, h | 0xFD
+lml | LMr | mcs8 | LML | lml | 0xFE
+mov | r1, r2 (LMr) | 8080 | MOV M,L | mov m, l | 0xFE
+
+# --- Index register group: LrI / LMI (00 DDD 110, data)
+lai | LrI | mcs8 | LAI 0 | lai 0 | 0x06 0x00
+lai | LrI | mcs8 | LAI 90 | lai 90 | 0x06 0x5A
+lai | LrI | mcs8 | LAI 255 | lai 255 | 0x06 0xFF
+mvi | r, data (LrI) | 8080 | MVI A,0A5H | mvi a, 0xa5 | 0x06 0xA5
+lbi | LrI | mcs8 | LBI 0 | lbi 0 | 0x0E 0x00
+lbi | LrI | mcs8 | LBI 90 | lbi 90 | 0x0E 0x5A
+lbi | LrI | mcs8 | LBI 255 | lbi 255 | 0x0E 0xFF
+mvi | r, data (LrI) | 8080 | MVI B,0A5H | mvi b, 0xa5 | 0x0E 0xA5
+lci | LrI | mcs8 | LCI 0 | lci 0 | 0x16 0x00
+lci | LrI | mcs8 | LCI 90 | lci 90 | 0x16 0x5A
+lci | LrI | mcs8 | LCI 255 | lci 255 | 0x16 0xFF
+mvi | r, data (LrI) | 8080 | MVI C,0A5H | mvi c, 0xa5 | 0x16 0xA5
+ldi | LrI | mcs8 | LDI 0 | ldi 0 | 0x1E 0x00
+ldi | LrI | mcs8 | LDI 90 | ldi 90 | 0x1E 0x5A
+ldi | LrI | mcs8 | LDI 255 | ldi 255 | 0x1E 0xFF
+mvi | r, data (LrI) | 8080 | MVI D,0A5H | mvi d, 0xa5 | 0x1E 0xA5
+lei | LrI | mcs8 | LEI 0 | lei 0 | 0x26 0x00
+lei | LrI | mcs8 | LEI 90 | lei 90 | 0x26 0x5A
+lei | LrI | mcs8 | LEI 255 | lei 255 | 0x26 0xFF
+mvi | r, data (LrI) | 8080 | MVI E,0A5H | mvi e, 0xa5 | 0x26 0xA5
+lhi | LrI | mcs8 | LHI 0 | lhi 0 | 0x2E 0x00
+lhi | LrI | mcs8 | LHI 90 | lhi 90 | 0x2E 0x5A
+lhi | LrI | mcs8 | LHI 255 | lhi 255 | 0x2E 0xFF
+mvi | r, data (LrI) | 8080 | MVI H,0A5H | mvi h, 0xa5 | 0x2E 0xA5
+lli | LrI | mcs8 | LLI 0 | lli 0 | 0x36 0x00
+lli | LrI | mcs8 | LLI 90 | lli 90 | 0x36 0x5A
+lli | LrI | mcs8 | LLI 255 | lli 255 | 0x36 0xFF
+mvi | r, data (LrI) | 8080 | MVI L,0A5H | mvi l, 0xa5 | 0x36 0xA5
+lmi | LMI | mcs8 | LMI 0 | lmi 0 | 0x3E 0x00
+lmi | LMI | mcs8 | LMI 90 | lmi 90 | 0x3E 0x5A
+lmi | LMI | mcs8 | LMI 255 | lmi 255 | 0x3E 0xFF
+mvi | r, data (LMI) | 8080 | MVI M,0A5H | mvi m, 0xa5 | 0x3E 0xA5
+mvi | r, negative data | 8080 | MVI A,-1 | mvi a, -1 | 0x06 0xFF
+mvi | r, -128 | 8080 | MVI B,-128 | mvi b, -128 | 0x0E 0x80
+lai | LrI, equate | mcs8 | LAI K | k = 0x42 | lai k | 0x06 0x42
+mvi | r, expression | 8080 | MVI C,10+5-1 | mvi c, 10+5-1 | 0x16 0x0E
+mvilo | r, low byte of 16-bit expr | rcc | MVI L,LOW 1234H | mvilo l, 0x1234 | 0x36 0x34
+mvihi | r, high byte of 16-bit expr | rcc | MVI H,HIGH 1234H | mvihi h, 0x1234 | 0x2E 0x12
+mvilo | r, label low byte | rcc | MVI L,LOW L1 | org 0x1234 | L1: mvilo l, L1 | 0x36 0x34
+mvihi | r, label high byte | rcc | MVI H,HIGH L1 | org 0x1234 | L1: mvihi h, L1 | 0x2E 0x12
+
+# --- Index register group: INr / DCr (00 DDD 000 / 00 DDD 001, r = B..L only)
+inb | INr | mcs8 | INB | inb | 0x08
+dcb | DCr | mcs8 | DCB | dcb | 0x09
+inr | r | 8080 | INR B | inr b | 0x08
+dcr | r | 8080 | DCR B | dcr b | 0x09
+inc | INr | mcs8 | INC | inc | 0x10
+dcc | DCr | mcs8 | DCC | dcc | 0x11
+inr | r | 8080 | INR C | inr c | 0x10
+dcr | r | 8080 | DCR C | dcr c | 0x11
+ind | INr | mcs8 | IND | ind | 0x18
+dcd | DCr | mcs8 | DCD | dcd | 0x19
+inr | r | 8080 | INR D | inr d | 0x18
+dcr | r | 8080 | DCR D | dcr d | 0x19
+ine | INr | mcs8 | INE | ine | 0x20
+dce | DCr | mcs8 | DCE | dce | 0x21
+inr | r | 8080 | INR E | inr e | 0x20
+dcr | r | 8080 | DCR E | dcr e | 0x21
+inh | INr | mcs8 | INH | inh | 0x28
+dch | DCr | mcs8 | DCH | dch | 0x29
+inr | r | 8080 | INR H | inr h | 0x28
+dcr | r | 8080 | DCR H | dcr h | 0x29
+inl | INr | mcs8 | INL | inl | 0x30
+dcl | DCr | mcs8 | DCL | dcl | 0x31
+inr | r | 8080 | INR L | inr l | 0x30
+dcr | r | 8080 | DCR L | dcr l | 0x31
+
+# --- Accumulator group: register/memory forms (10 PPP SSS)
+ada | ALU r | mcs8 | ADA | ada | 0x80
+add | r | 8080 | ADD A | add a | 0x80
+adb | ALU r | mcs8 | ADB | adb | 0x81
+add | r | 8080 | ADD B | add b | 0x81
+adc | ALU r | mcs8 | ADC | adc | 0x82
+add | r | 8080 | ADD C | add c | 0x82
+add | ALU r | mcs8 | ADD | add | 0x83
+add | r | 8080 | ADD D | add d | 0x83
+ade | ALU r | mcs8 | ADE | ade | 0x84
+add | r | 8080 | ADD E | add e | 0x84
+adh | ALU r | mcs8 | ADH | adh | 0x85
+add | r | 8080 | ADD H | add h | 0x85
+adl | ALU r | mcs8 | ADL | adl | 0x86
+add | r | 8080 | ADD L | add l | 0x86
+adm | ALU M | mcs8 | ADM | adm | 0x87
+add | r | 8080 | ADD M | add m | 0x87
+aca | ALU r | mcs8 | ACA | aca | 0x88
+adc | r | 8080 | ADC A | adc a | 0x88
+acb | ALU r | mcs8 | ACB | acb | 0x89
+adc | r | 8080 | ADC B | adc b | 0x89
+acc | ALU r | mcs8 | ACC | acc | 0x8A
+adc | r | 8080 | ADC C | adc c | 0x8A
+acd | ALU r | mcs8 | ACD | acd | 0x8B
+adc | r | 8080 | ADC D | adc d | 0x8B
+ace | ALU r | mcs8 | ACE | ace | 0x8C
+adc | r | 8080 | ADC E | adc e | 0x8C
+ach | ALU r | mcs8 | ACH | ach | 0x8D
+adc | r | 8080 | ADC H | adc h | 0x8D
+acl | ALU r | mcs8 | ACL | acl | 0x8E
+adc | r | 8080 | ADC L | adc l | 0x8E
+acm | ALU M | mcs8 | ACM | acm | 0x8F
+adc | r | 8080 | ADC M | adc m | 0x8F
+sua | ALU r | mcs8 | SUA | sua | 0x90
+sub | r | 8080 | SUB A | sub a | 0x90
+sub | ALU r | mcs8 | SUB | sub | 0x91
+sub | r | 8080 | SUB B | sub b | 0x91
+suc | ALU r | mcs8 | SUC | suc | 0x92
+sub | r | 8080 | SUB C | sub c | 0x92
+sud | ALU r | mcs8 | SUD | sud | 0x93
+sub | r | 8080 | SUB D | sub d | 0x93
+sue | ALU r | mcs8 | SUE | sue | 0x94
+sub | r | 8080 | SUB E | sub e | 0x94
+suh | ALU r | mcs8 | SUH | suh | 0x95
+sub | r | 8080 | SUB H | sub h | 0x95
+sul | ALU r | mcs8 | SUL | sul | 0x96
+sub | r | 8080 | SUB L | sub l | 0x96
+sum | ALU M | mcs8 | SUM | sum | 0x97
+sub | r | 8080 | SUB M | sub m | 0x97
+sba | ALU r | mcs8 | SBA | sba | 0x98
+sbb | r | 8080 | SBB A | sbb a | 0x98
+sbb | ALU r | mcs8 | SBB | sbb | 0x99
+sbb | r | 8080 | SBB B | sbb b | 0x99
+sbc | ALU r | mcs8 | SBC | sbc | 0x9A
+sbb | r | 8080 | SBB C | sbb c | 0x9A
+sbd | ALU r | mcs8 | SBD | sbd | 0x9B
+sbb | r | 8080 | SBB D | sbb d | 0x9B
+sbe | ALU r | mcs8 | SBE | sbe | 0x9C
+sbb | r | 8080 | SBB E | sbb e | 0x9C
+sbh | ALU r | mcs8 | SBH | sbh | 0x9D
+sbb | r | 8080 | SBB H | sbb h | 0x9D
+sbl | ALU r | mcs8 | SBL | sbl | 0x9E
+sbb | r | 8080 | SBB L | sbb l | 0x9E
+sbm | ALU M | mcs8 | SBM | sbm | 0x9F
+sbb | r | 8080 | SBB M | sbb m | 0x9F
+nda | ALU r | mcs8 | NDA | nda | 0xA0
+ana | r | 8080 | ANA A | ana a | 0xA0
+ndb | ALU r | mcs8 | NDB | ndb | 0xA1
+ana | r | 8080 | ANA B | ana b | 0xA1
+ndc | ALU r | mcs8 | NDC | ndc | 0xA2
+ana | r | 8080 | ANA C | ana c | 0xA2
+ndd | ALU r | mcs8 | NDD | ndd | 0xA3
+ana | r | 8080 | ANA D | ana d | 0xA3
+nde | ALU r | mcs8 | NDE | nde | 0xA4
+ana | r | 8080 | ANA E | ana e | 0xA4
+ndh | ALU r | mcs8 | NDH | ndh | 0xA5
+ana | r | 8080 | ANA H | ana h | 0xA5
+ndl | ALU r | mcs8 | NDL | ndl | 0xA6
+ana | r | 8080 | ANA L | ana l | 0xA6
+ndm | ALU M | mcs8 | NDM | ndm | 0xA7
+ana | r | 8080 | ANA M | ana m | 0xA7
+xra | ALU r | mcs8 | XRA | xra | 0xA8
+xra | r | 8080 | XRA A | xra a | 0xA8
+xrb | ALU r | mcs8 | XRB | xrb | 0xA9
+xra | r | 8080 | XRA B | xra b | 0xA9
+xrc | ALU r | mcs8 | XRC | xrc | 0xAA
+xra | r | 8080 | XRA C | xra c | 0xAA
+xrd | ALU r | mcs8 | XRD | xrd | 0xAB
+xra | r | 8080 | XRA D | xra d | 0xAB
+xre | ALU r | mcs8 | XRE | xre | 0xAC
+xra | r | 8080 | XRA E | xra e | 0xAC
+xrh | ALU r | mcs8 | XRH | xrh | 0xAD
+xra | r | 8080 | XRA H | xra h | 0xAD
+xrl | ALU r | mcs8 | XRL | xrl | 0xAE
+xra | r | 8080 | XRA L | xra l | 0xAE
+xrm | ALU M | mcs8 | XRM | xrm | 0xAF
+xra | r | 8080 | XRA M | xra m | 0xAF
+ora | ALU r | mcs8 | ORA | ora | 0xB0
+ora | r | 8080 | ORA A | ora a | 0xB0
+orb | ALU r | mcs8 | ORB | orb | 0xB1
+ora | r | 8080 | ORA B | ora b | 0xB1
+orc | ALU r | mcs8 | ORC | orc | 0xB2
+ora | r | 8080 | ORA C | ora c | 0xB2
+ord | ALU r | mcs8 | ORD | ord | 0xB3
+ora | r | 8080 | ORA D | ora d | 0xB3
+ore | ALU r | mcs8 | ORE | ore | 0xB4
+ora | r | 8080 | ORA E | ora e | 0xB4
+orh | ALU r | mcs8 | ORH | orh | 0xB5
+ora | r | 8080 | ORA H | ora h | 0xB5
+orl | ALU r | mcs8 | ORL | orl | 0xB6
+ora | r | 8080 | ORA L | ora l | 0xB6
+orm | ALU M | mcs8 | ORM | orm | 0xB7
+ora | r | 8080 | ORA M | ora m | 0xB7
+cpa | ALU r | mcs8 | CPA | cpa | 0xB8
+cmp | r | 8080 | CMP A | cmp a | 0xB8
+cpb | ALU r | mcs8 | CPB | cpb | 0xB9
+cmp | r | 8080 | CMP B | cmp b | 0xB9
+cpc | ALU r | mcs8 | CPC | cpc | 0xBA
+cmp | r | 8080 | CMP C | cmp c | 0xBA
+cpd | ALU r | mcs8 | CPD | cpd | 0xBB
+cmp | r | 8080 | CMP D | cmp d | 0xBB
+cpe | ALU r | mcs8 | CPE | cpe | 0xBC
+cmp | r | 8080 | CMP E | cmp e | 0xBC
+cph | ALU r | mcs8 | CPH | cph | 0xBD
+cmp | r | 8080 | CMP H | cmp h | 0xBD
+cpl | ALU r | mcs8 | CPL | cpl | 0xBE
+cmp | r | 8080 | CMP L | cmp l | 0xBE
+cpm | ALU M | mcs8 | CPM | cpm | 0xBF
+cmp | r | 8080 | CMP M | cmp m | 0xBF
+and | r (rcc spelling of ana) | rcc | ANA A | and a | 0xA0
+and | r (rcc spelling of ana) | rcc | ANA D | and d | 0xA3
+and | r (rcc spelling of ana) | rcc | ANA M | and m | 0xA7
+xor | r (rcc spelling of xra) | rcc | XRA A | xor a | 0xA8
+xor | r (rcc spelling of xra) | rcc | XRA D | xor d | 0xAB
+xor | r (rcc spelling of xra) | rcc | XRA M | xor m | 0xAF
+or | r (rcc spelling of ora) | rcc | ORA A | or a | 0xB0
+or | r (rcc spelling of ora) | rcc | ORA D | or d | 0xB3
+or | r (rcc spelling of ora) | rcc | ORA M | or m | 0xB7
+
+# --- Accumulator group: immediate forms (00 PPP 100, data)
+adi | data | mcs8 | ADI 0 | adi 0 | 0x04 0x00
+adi | data | mcs8 | ADI 127 | adi 127 | 0x04 0x7F
+adi | data | mcs8 | ADI 255 | adi 255 | 0x04 0xFF
+aci | data | mcs8 | ACI 0 | aci 0 | 0x0C 0x00
+aci | data | mcs8 | ACI 127 | aci 127 | 0x0C 0x7F
+aci | data | mcs8 | ACI 255 | aci 255 | 0x0C 0xFF
+sui | data | mcs8 | SUI 0 | sui 0 | 0x14 0x00
+sui | data | mcs8 | SUI 127 | sui 127 | 0x14 0x7F
+sui | data | mcs8 | SUI 255 | sui 255 | 0x14 0xFF
+sbi | data | mcs8 | SBI 0 | sbi 0 | 0x1C 0x00
+sbi | data | mcs8 | SBI 127 | sbi 127 | 0x1C 0x7F
+sbi | data | mcs8 | SBI 255 | sbi 255 | 0x1C 0xFF
+ndi | data | mcs8 | NDI 0 | ndi 0 | 0x24 0x00
+ndi | data | mcs8 | NDI 127 | ndi 127 | 0x24 0x7F
+ndi | data | mcs8 | NDI 255 | ndi 255 | 0x24 0xFF
+xri | data | mcs8 | XRI 0 | xri 0 | 0x2C 0x00
+xri | data | mcs8 | XRI 127 | xri 127 | 0x2C 0x7F
+xri | data | mcs8 | XRI 255 | xri 255 | 0x2C 0xFF
+ori | data | mcs8 | ORI 0 | ori 0 | 0x34 0x00
+ori | data | mcs8 | ORI 127 | ori 127 | 0x34 0x7F
+ori | data | mcs8 | ORI 255 | ori 255 | 0x34 0xFF
+cpi | data | mcs8 | CPI 0 | cpi 0 | 0x3C 0x00
+cpi | data | mcs8 | CPI 127 | cpi 127 | 0x3C 0x7F
+cpi | data | mcs8 | CPI 255 | cpi 255 | 0x3C 0xFF
+ani | data | 8080 | ANI 0FH | ani 0x0f | 0x24 0x0F
+adi | negative data | mcs8 | ADI -2 | adi -2 | 0x04 0xFE
+
+# --- Accumulator group: rotates (00 0RR 010); 00 1xx 010 is undefined
+rlc | - | mcs8 | RLC | rlc | 0x02
+rrc | - | mcs8 | RRC | rrc | 0x0A
+ral | - | mcs8 | RAL | ral | 0x12
+rar | - | mcs8 | RAR | rar | 0x1A
+
+# --- Jump: JMP (01 XXX 100, addr lo, addr hi - canonical XXX = 000), JFc/JTc (01 0CC 000 / 01 1CC 000)
+jmp | addr | mcs8 | JMP 0000H | jmp 0x0 | 0x44 0x00 0x00
+jmp | addr | mcs8 | JMP 1234H | jmp 0x1234 | 0x44 0x34 0x12
+jmp | addr | mcs8 | JMP 3FFFH | jmp 0x3fff | 0x44 0xFF 0x3F
+jmp | backward label | mcs8 | JMP L | org 0x200 | L: jmp L | 0x44 0x00 0x02
+jmp | forward label | mcs8 | JMP L | jmp L | L: hlt | 0x44 0x03 0x00 0x00
+jfc | addr (jump if carry false) | mcs8 | JFC 2345H | jfc 0x2345 | 0x40 0x45 0x23
+jtc | addr (jump if carry true) | mcs8 | JTC 2345H | jtc 0x2345 | 0x60 0x45 0x23
+jnc | addr (jump if carry false) | 8080 | JNC 3FFFH | jnc 0x3fff | 0x40 0xFF 0x3F
+jc | addr (jump if carry true) | 8080 | JC 0 | jc 0 | 0x60 0x00 0x00
+jfz | addr (jump if zero false) | mcs8 | JFZ 2345H | jfz 0x2345 | 0x48 0x45 0x23
+jtz | addr (jump if zero true) | mcs8 | JTZ 2345H | jtz 0x2345 | 0x68 0x45 0x23
+jnz | addr (jump if zero false) | 8080 | JNZ 3FFFH | jnz 0x3fff | 0x48 0xFF 0x3F
+jz | addr (jump if zero true) | 8080 | JZ 0 | jz 0 | 0x68 0x00 0x00
+jfs | addr (jump if sign false) | mcs8 | JFS 2345H | jfs 0x2345 | 0x50 0x45 0x23
+jts | addr (jump if sign true) | mcs8 | JTS 2345H | jts 0x2345 | 0x70 0x45 0x23
+jp | addr (jump if sign false) | 8080 | JP 3FFFH | jp 0x3fff | 0x50 0xFF 0x3F
+jm | addr (jump if sign true) | 8080 | JM 0 | jm 0 | 0x70 0x00 0x00
+jfp | addr (jump if parity false) | mcs8 | JFP 2345H | jfp 0x2345 | 0x58 0x45 0x23
+jtp | addr (jump if parity true) | mcs8 | JTP 2345H | jtp 0x2345 | 0x78 0x45 0x23
+jpo | addr (jump if parity false) | 8080 | JPO 3FFFH | jpo 0x3fff | 0x58 0xFF 0x3F
+jpe | addr (jump if parity true) | 8080 | JPE 0 | jpe 0 | 0x78 0x00 0x00
+
+# --- Call: CAL (01 XXX 110 - canonical XXX = 000), CFc/CTc (01 0CC 010 / 01 1CC 010)
+cal | addr | mcs8 | CAL 1234H | cal 0x1234 | 0x46 0x34 0x12
+call | addr | 8080 | CALL 3FFFH | call 0x3fff | 0x46 0xFF 0x3F
+cfc | addr (call if carry false) | mcs8 | CFC 0ABCH | cfc 0xabc | 0x42 0xBC 0x0A
+ctc | addr (call if carry true) | mcs8 | CTC 0ABCH | ctc 0xabc | 0x62 0xBC 0x0A
+cnc | addr (call if carry false) | 8080 | CNC 100H | cnc 0x100 | 0x42 0x00 0x01
+cc | addr (call if carry true) | 8080 | CC 100H | cc 0x100 | 0x62 0x00 0x01
+cfz | addr (call if zero false) | mcs8 | CFZ 0ABCH | cfz 0xabc | 0x4A 0xBC 0x0A
+ctz | addr (call if zero true) | mcs8 | CTZ 0ABCH | ctz 0xabc | 0x6A 0xBC 0x0A
+cnz | addr (call if zero false) | 8080 | CNZ 100H | cnz 0x100 | 0x4A 0x00 0x01
+cz | addr (call if zero true) | 8080 | CZ 100H | cz 0x100 | 0x6A 0x00 0x01
+cfs | addr (call if sign false) | mcs8 | CFS 0ABCH | cfs 0xabc | 0x52 0xBC 0x0A
+cts | addr (call if sign true) | mcs8 | CTS 0ABCH | cts 0xabc | 0x72 0xBC 0x0A
+cp | addr (call if sign false) | 8080 | CP 100H | cp 0x100 | 0x52 0x00 0x01
+cm | addr (call if sign true) | 8080 | CM 100H | cm 0x100 | 0x72 0x00 0x01
+cfp | addr (call if parity false) | mcs8 | CFP 0ABCH | cfp 0xabc | 0x5A 0xBC 0x0A
+ctp | addr (call if parity true) | mcs8 | CTP 0ABCH | ctp 0xabc | 0x7A 0xBC 0x0A
+cpo | addr (call if parity false) | 8080 | CPO 100H | cpo 0x100 | 0x5A 0x00 0x01
+cpe | addr (call if parity true) | 8080 | CPE 100H | cpe 0x100 | 0x7A 0x00 0x01
+
+# --- Return: RET (00 XXX 111 - canonical XXX = 000), RFc/RTc (00 0CC 011 / 00 1CC 011)
+ret | - | mcs8 | RET | ret | 0x07
+rfc | return if carry false | mcs8 | RFC | rfc | 0x03
+rtc | return if carry true | mcs8 | RTC | rtc | 0x23
+rnc | return if carry false | 8080 | RNC | rnc | 0x03
+rc | return if carry true | 8080 | RC | rc | 0x23
+rfz | return if zero false | mcs8 | RFZ | rfz | 0x0B
+rtz | return if zero true | mcs8 | RTZ | rtz | 0x2B
+rnz | return if zero false | 8080 | RNZ | rnz | 0x0B
+rz | return if zero true | 8080 | RZ | rz | 0x2B
+rfs | return if sign false | mcs8 | RFS | rfs | 0x13
+rts | return if sign true | mcs8 | RTS | rts | 0x33
+rp | return if sign false | 8080 | RP | rp | 0x13
+rm | return if sign true | 8080 | RM | rm | 0x33
+rfp | return if parity false | mcs8 | RFP | rfp | 0x1B
+rtp | return if parity true | mcs8 | RTP | rtp | 0x3B
+rpo | return if parity false | 8080 | RPO | rpo | 0x1B
+rpe | return if parity true | 8080 | RPE | rpe | 0x3B
+
+# --- Restart: RST (00 AAA 101), call to address 8*AAA; operand is the vector 0-7 or its address
+rst | vector | mcs8 | RST 0 | rst 0 | 0x05
+rst | vector | mcs8 | RST 1 | rst 1 | 0x0D
+rst | vector | mcs8 | RST 2 | rst 2 | 0x15
+rst | vector | mcs8 | RST 3 | rst 3 | 0x1D
+rst | vector | mcs8 | RST 4 | rst 4 | 0x25
+rst | vector | mcs8 | RST 5 | rst 5 | 0x2D
+rst | vector | mcs8 | RST 6 | rst 6 | 0x35
+rst | vector | mcs8 | RST 7 | rst 7 | 0x3D
+rst | vector address | mcs8 | RST 8 | rst 8 | 0x0D
+rst | vector address | mcs8 | RST 16 | rst 16 | 0x15
+rst | vector address | mcs8 | RST 24 | rst 24 | 0x1D
+rst | vector address | mcs8 | RST 32 | rst 32 | 0x25
+rst | vector address | mcs8 | RST 40 | rst 40 | 0x2D
+rst | vector address | mcs8 | RST 48 | rst 48 | 0x35
+rst | vector address | mcs8 | RST 56 | rst 56 | 0x3D
+
+# --- Input: INP (01 00M MM1), ports 0-7
+inp | port | mcs8 | INP 0 | inp 0 | 0x41
+in | port | 8080 | IN 0 | in 0 | 0x41
+inp | port | mcs8 | INP 1 | inp 1 | 0x43
+in | port | 8080 | IN 1 | in 1 | 0x43
+inp | port | mcs8 | INP 2 | inp 2 | 0x45
+in | port | 8080 | IN 2 | in 2 | 0x45
+inp | port | mcs8 | INP 3 | inp 3 | 0x47
+in | port | 8080 | IN 3 | in 3 | 0x47
+inp | port | mcs8 | INP 4 | inp 4 | 0x49
+in | port | 8080 | IN 4 | in 4 | 0x49
+inp | port | mcs8 | INP 5 | inp 5 | 0x4B
+in | port | 8080 | IN 5 | in 5 | 0x4B
+inp | port | mcs8 | INP 6 | inp 6 | 0x4D
+in | port | 8080 | IN 6 | in 6 | 0x4D
+inp | port | mcs8 | INP 7 | inp 7 | 0x4F
+in | port | 8080 | IN 7 | in 7 | 0x4F
+
+# --- Output: OUT (01 RRM MM1, RR != 00), ports 8-31
+out | port | mcs8 | OUT 8 | out 8 | 0x51
+out | port | mcs8 | OUT 9 | out 9 | 0x53
+out | port | mcs8 | OUT 10 | out 10 | 0x55
+out | port | mcs8 | OUT 11 | out 11 | 0x57
+out | port | mcs8 | OUT 12 | out 12 | 0x59
+out | port | mcs8 | OUT 13 | out 13 | 0x5B
+out | port | mcs8 | OUT 14 | out 14 | 0x5D
+out | port | mcs8 | OUT 15 | out 15 | 0x5F
+out | port | mcs8 | OUT 16 | out 16 | 0x61
+out | port | mcs8 | OUT 17 | out 17 | 0x63
+out | port | mcs8 | OUT 18 | out 18 | 0x65
+out | port | mcs8 | OUT 19 | out 19 | 0x67
+out | port | mcs8 | OUT 20 | out 20 | 0x69
+out | port | mcs8 | OUT 21 | out 21 | 0x6B
+out | port | mcs8 | OUT 22 | out 22 | 0x6D
+out | port | mcs8 | OUT 23 | out 23 | 0x6F
+out | port | mcs8 | OUT 24 | out 24 | 0x71
+out | port | mcs8 | OUT 25 | out 25 | 0x73
+out | port | mcs8 | OUT 26 | out 26 | 0x75
+out | port | mcs8 | OUT 27 | out 27 | 0x77
+out | port | mcs8 | OUT 28 | out 28 | 0x79
+out | port | mcs8 | OUT 29 | out 29 | 0x7B
+out | port | mcs8 | OUT 30 | out 30 | 0x7D
+out | port | mcs8 | OUT 31 | out 31 | 0x7F
+
+# --- Machine: HLT (00 000 00X or 11 111 111; emitted as 0x00); NOP is LAA
+hlt | - | mcs8 | HLT | hlt | 0x00
+nop | - (alias of LAA) | rcc | LAA | nop | 0xC0
+hlt | case-insensitive mnemonic | mcs8 | HLT | HLT | 0x00
+lab | case-insensitive mnemonic | mcs8 | LAB | LAB | 0xC1
+mov | case-insensitive registers | 8080 | MOV A,M | MOV A, M | 0xC7
+
+# --- Data and directives
+db | bytes | rcc | DB 1,255,-1 | db 1, 255, -1 | 0x01 0xFF 0xFF
+dw | words | rcc | DW 1234H,-1 | dw 0x1234, -1 | 0x34 0x12 0xFF 0xFF
+org | address | rcc | ORG 100H | org 0x100 | L: dw L | 0x00 0x01
+
+# --- Rejected: encodings the 8008 doesn't have
+inr | A (00 000 000 is HLT) | illegal | - | inr a | REJECT 'inr' can't target 'a' - the 8008 can only increment/decrement b/c/d/e/h/l
+dcr | A (00 000 001 is HLT) | illegal | - | dcr a | REJECT 'dcr' can't target 'a' - the 8008 can only increment/decrement b/c/d/e/h/l
+inr | M (00 111 000 is undefined) | illegal | - | inr m | REJECT 'inr' can't target 'm' - the 8008 can only increment/decrement b/c/d/e/h/l
+dcr | M (00 111 001 is undefined) | illegal | - | dcr m | REJECT 'dcr' can't target 'm' - the 8008 can only increment/decrement b/c/d/e/h/l
+ina | A (00 000 000 is HLT) | illegal | - | ina | REJECT 'ina' isn't an 8008 instruction - the 8008 can't increment A
+dca | A (00 000 001 is HLT) | illegal | - | dca | REJECT 'dca' isn't an 8008 instruction - the 8008 can't decrement A
+inm | M (undefined) | illegal | - | inm | REJECT 'inm' isn't an 8008 instruction - the 8008 can't increment memory
+dcm | M (undefined) | illegal | - | dcm | REJECT 'dcm' isn't an 8008 instruction - the 8008 can't decrement memory
+lmm | M,M (0xFF is HLT) | illegal | - | lmm | REJECT 'lmm' isn't an 8008 instruction - 11 111 111 is HLT
+mov | M,M (0xFF is HLT) | illegal | - | mov m, m | REJECT 'mov m, m' isn't valid
+push | no stack pointer | illegal | - | push b | REJECT 'push' isn't an 8008 instruction - the 8008 has no stack pointer
+pop | no stack pointer | illegal | - | pop b | REJECT 'pop' isn't an 8008 instruction - the 8008 has no stack pointer
+lxi | 8080/Z80-only | out-of-scope | - | lxi h, 5 | REJECT unknown instruction 'lxi'
+sta | 8080/Z80-only | out-of-scope | - | sta 5 | REJECT unknown instruction 'sta'
+lhld | 8080/Z80-only | out-of-scope | - | lhld 5 | REJECT unknown instruction 'lhld'
+shld | 8080/Z80-only | out-of-scope | - | shld 5 | REJECT unknown instruction 'shld'
+dad | 8080/Z80-only | out-of-scope | - | dad b | REJECT unknown instruction 'dad'
+xchg | 8080/Z80-only | out-of-scope | - | xchg | REJECT unknown instruction 'xchg'
+xthl | 8080/Z80-only | out-of-scope | - | xthl | REJECT unknown instruction 'xthl'
+sphl | 8080/Z80-only | out-of-scope | - | sphl | REJECT unknown instruction 'sphl'
+pchl | 8080/Z80-only | out-of-scope | - | pchl | REJECT unknown instruction 'pchl'
+ldax | 8080/Z80-only | out-of-scope | - | ldax b | REJECT unknown instruction 'ldax'
+stax | 8080/Z80-only | out-of-scope | - | stax b | REJECT unknown instruction 'stax'
+inx | 8080/Z80-only | out-of-scope | - | inx h | REJECT unknown instruction 'inx'
+dcx | 8080/Z80-only | out-of-scope | - | dcx h | REJECT unknown instruction 'dcx'
+daa | 8080/Z80-only | out-of-scope | - | daa | REJECT unknown instruction 'daa'
+cma | 8080/Z80-only | out-of-scope | - | cma | REJECT unknown instruction 'cma'
+stc | 8080/Z80-only | out-of-scope | - | stc | REJECT unknown instruction 'stc'
+cmc | 8080/Z80-only | out-of-scope | - | cmc | REJECT unknown instruction 'cmc'
+ei | 8080/Z80-only | out-of-scope | - | ei | REJECT unknown instruction 'ei'
+di | 8080/Z80-only | out-of-scope | - | di | REJECT unknown instruction 'di'
+lda | 8080 LDA addr: classic LDA is load D from A | illegal | - | lda 5 | REJECT 'lda' takes 0 operand(s), not 1
+frob | unknown | illegal | - | frob | REJECT unknown instruction 'frob'
+jfx | bad condition | illegal | - | jfx 0 | REJECT unknown instruction 'jfx'
+jtn | bad condition | illegal | - | jtn 0 | REJECT unknown instruction 'jtn'
+rfn | bad condition | illegal | - | rfn | REJECT unknown instruction 'rfn'
+cpo | bad condition spelling | illegal | - | cfo 0 | REJECT unknown instruction 'cfo'
+lax | bad register | illegal | - | lax | REJECT unknown instruction 'lax'
+adx | bad register | illegal | - | adx | REJECT unknown instruction 'adx'
+
+# --- Rejected: operand errors
+mov | bad register | illegal | - | mov a, x | REJECT 'mov': 'x' isn't a register
+mov | immediate source | illegal | - | mov a, 5 | REJECT 'mov' needs a register name
+mov | one operand | illegal | - | mov a | REJECT 'mov' takes 2 operand(s), not 1
+mov | three operands | illegal | - | mov a, b, c | REJECT 'mov' takes 2 operand(s), not 3
+add | two operands | illegal | - | add a, b | REJECT 'add' takes 0 or 1 operand(s), not 2
+add | immediate | illegal | - | add 5 | REJECT 'add' needs a register name
+jmp | no target | illegal | - | jmp | REJECT 'jmp' takes 1 operand(s), not 0
+jmp | register target | illegal | - | jmp h | REJECT 'jmp': 'h' is a register
+rlc | operand | illegal | - | rlc a | REJECT 'rlc' takes 0 operand(s), not 1
+hlt | operand | illegal | - | hlt 1 | REJECT 'hlt' takes 0 operand(s), not 1
+lab | operand | illegal | - | lab 1 | REJECT 'lab' takes 0 operand(s), not 1
+lai | no data | illegal | - | lai | REJECT 'lai' takes 1 operand(s), not 0
+mvi | register as data | illegal | - | mvi a, b | REJECT 'mvi': 'b' is a register
+mov | bracketed operand | illegal | - | mov a, [5] | REJECT bracketed memory operands
+jmp | undefined label | illegal | - | jmp nowhere | REJECT undefined symbol 'nowhere'
+mvi | data 256 | illegal | - | mvi a, 256 | REJECT 'mvi': immediate 256 doesn't fit in a byte
+mvi | data -129 | illegal | - | mvi a, -129 | REJECT 'mvi': immediate -129 doesn't fit in a byte
+lai | data 0x100 | illegal | - | lai 0x100 | REJECT 'lai': immediate 256 doesn't fit in a byte
+adi | data 300 | illegal | - | adi 300 | REJECT 'adi': immediate 300 doesn't fit in a byte
+cpi | data label > 255 | illegal | - | org 0x300 | L: cpi L | REJECT 'cpi': immediate 768 doesn't fit in a byte
+db | value 256 | illegal | - | db 256 | REJECT 'db' value doesn't fit in a byte
+dw | value 0x10000 | illegal | - | dw 0x10000 | REJECT 'dw' value doesn't fit in 16 bits
+mvi | huge number | illegal | - | mvi a, 99999999999999999999999 | REJECT is too large
+jmp | target 0x4000 | illegal | - | jmp 0x4000 | REJECT 'jmp': target 0x4000 is outside the 8008's 14-bit address space
+cal | target 0xffff | illegal | - | cal 0xffff | REJECT 'cal': target 0xffff is outside the 8008's 14-bit address space
+jtz | negative target | illegal | - | jtz -1 | REJECT 'jtz': target 0xffffffff is outside
+org | code past 0x3fff | illegal | - | org 0x3fff | hlt | hlt | REJECT address 0x4000 is past the end of the 8008's 14-bit address space
+inp | port 8 | illegal | - | inp 8 | REJECT 'inp': port 8 is out of range (0-7)
+in | port -1 | illegal | - | in -1 | REJECT 'in': port -1 is out of range (0-7)
+out | port 7 | illegal | - | out 7 | REJECT 'out': port 7 is out of range (8-31)
+out | port 32 | illegal | - | out 32 | REJECT 'out': port 32 is out of range (8-31)
+out | register port | illegal | - | out a | REJECT 'out': 'a' is a register
+rst | vector 9 | illegal | - | rst 9 | REJECT 'rst': 9 isn't a restart vector
+rst | address 64 | illegal | - | rst 64 | REJECT 'rst': 64 isn't a restart vector
+rst | no operand | illegal | - | rst | REJECT 'rst' takes 1 operand(s), not 0
+times | directive | illegal | - | times (2) hlt | REJECT 'times' isn't part of this target's dialect

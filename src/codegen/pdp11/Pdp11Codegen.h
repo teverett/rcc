@@ -11,7 +11,7 @@
 
 namespace rcc {
 
-// Generates PDP-11 assembly (this project's own dialect - see Pdp11Assembler.h) for the IR
+// Generates PDP-11 assembly (MACRO-11 operand syntax - see Pdp11Assembler.h) for the IR
 // built by IRBuilder. `generate()` returns a complete flat binary loaded at a fixed address
 // (`kBaseAddress`) with no OS/boot loader; it halts via `HALT` with a `br` safety net after
 // it in case a simulator just resumes instead of stopping.
@@ -45,6 +45,7 @@ class Pdp11Codegen : public Backend, protected TextCodegenBase {
    public:
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
     std::string name() const override { return "pdp11"; }
+    bool parsesOwnAsmSyntax() const override { return true; }
     std::string description() const override { return "DEC PDP-11"; }
     TypeWidths typeWidths() const override { return {1, 2, 2, 4, 8}; }
     std::string sourceExtension() const override { return ".s11"; }
@@ -110,8 +111,7 @@ class Pdp11Codegen : public Backend, protected TextCodegenBase {
     // log2 of the element width, for the common power-of-two widths (1/2/4/8 bytes) -
     // genIndexAddr() scales an index by this many `asl`s when it applies. Returns -1 for
     // any other width (e.g. a packed struct's), telling genIndexAddr() to fall back to a
-    // real multiply instead. Note: a `long`/`long long` array element still only moves one
-    // native word (see genIndex()).
+    // real multiply instead.
     int elemShift(Type t) const {
         switch (widthOfType(t)) {
             case 1: return 0;
@@ -131,14 +131,14 @@ class Pdp11Codegen : public Backend, protected TextCodegenBase {
     void storeOperand(const std::string &mem, Type type);
 
     // Register-indirect counterpart of loadOperand(), for a dereferenced pointer whose
-    // effective address is already a runtime value in `addrReg`. `ldind` only addresses a
-    // bare `(Rn)`, so a wide pointee instead uses the general `[Rn+N]` indexed form to reach
-    // words 1, 2, .... Leaves r0 (narrow) or pushes `wordCountOf(type)` words (wide, least
+    // effective address is already a runtime value in `addrReg`: `(Rn)` for a narrow
+    // pointee, `N(Rn)` for each word of a wide one. Leaves r0 (narrow) or pushes `wordCountOf(type)` words (wide, least
     // significant on top).
     void loadIndirect(const std::string &addrReg, Type type);
     // `*lhs = rhs`'s store: `r2` already holds `lhs`'s pointer value pushed on the stack, and
     // `rhs`'s value is evaluated on top of it. Pops everything, recovering the address last
-    // (underneath a wide rhs's pushed words) and writing through it at `type`'s width.
+    // (underneath a wide rhs's pushed words) and writing through it at `type`'s width. The
+    // stored value is the result: r0 when narrow, pushed back onto the stack when wide.
     void storeIndirect(Type type);
 
     // `long`/`long long` arithmetic: a value of word count N lives on the stack as N
@@ -177,7 +177,7 @@ class Pdp11Codegen : public Backend, protected TextCodegenBase {
     static std::string label(const ir::Slot *slot) { return "g_" + slot->sourceName; }
     static std::string label(const ir::Function *fn) { return "fn_" + fn->sourceName; }
 
-    // A Local/Param's frame-pointer-relative address text, e.g. "[r5-4]"/"[r5+6]". After
+    // A Local/Param's frame-pointer-relative address text, e.g. "-4(r5)"/"6(r5)". After
     // genFunction()'s prologue, `r5` points at this call's saved old `r5`, with the return
     // address one word above it and the caller's pushed arguments above that (param 0
     // closest to the return address), so a Param's address is `r5+frameOffset`. Locals live
@@ -185,16 +185,19 @@ class Pdp11Codegen : public Backend, protected TextCodegenBase {
     // below, see wideWordOperand()).
     std::string addr(const ir::Slot *slot) const {
         if (slot->kind == ir::SlotKind::Param) {
-            return "[r5+" + std::to_string(slot->frameOffset) + "]";
+            return std::to_string(slot->frameOffset) + "(r5)";
         }
-        return "[r5-" + std::to_string(ir::localOffsetDescendingWide(*slot, typeWidths())) + "]";
+        return "-" + std::to_string(ir::localOffsetDescendingWide(*slot, typeWidths())) + "(r5)";
     }
 
     // The operand text for a plain read/write of `slot`'s value - the bare label for a
-    // Global, or addr(slot) ("[r5±N]") for a Local/Param.
+    // Global, or addr(slot) ("±N(r5)") for a Local/Param.
     std::string operandOf(const ir::Slot *slot) const {
         return slot->kind == ir::SlotKind::Global ? label(slot) : addr(slot);
     }
+
+    void push(const std::string &src) { emit("mov", src + ",-(sp)"); }
+    void pop(const std::string &dst) { emit("mov", "(sp)+," + dst); }
 
     std::string allocTemp() { return "t" + std::to_string(tempCounter_++); }
     void declareArray(const std::string &lbl, const std::vector<ir::ArrayInitElem> &values, Type elemType);

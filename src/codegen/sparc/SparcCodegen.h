@@ -50,8 +50,8 @@ namespace rcc {
 //
 // SPARC has no absolute-addressing memory operand: every load/store goes through a base
 // register plus a displacement (zero for plain `ldind`/`stind`, or a compile-time
-// constant third operand - see SparcAssembler.cpp's `dispOf()`). A Global's address is a
-// fixed label loaded via `sethi`+`or`; a Local/Param's address instead varies per call,
+// constant third operand). A Global's address is a fixed label loaded via
+// `sethi %hi(label)` + `or %lo(label)`; a Local/Param's address instead varies per call,
 // computed from `fp` with `add`/`sub` (see loadSlotAddr()).
 //
 // A narrower-than-int scalar loads/stores through the sign-/zero-extending byte/halfword
@@ -59,12 +59,14 @@ namespace rcc {
 // loads/stores as two word accesses (low word at the base, high word at `base+4`).
 //
 // `*` uses hardware `smul` for a plain `int`-width multiply; a `long long` multiply uses
-// the standard 32-on-32 cross-multiply decomposition (see genWideMul()), with the high
-// half of each 32x32->64 product read back via `rdy`.
+// the standard 32-on-32 cross-multiply decomposition (see genWideMul()), with the high half
+// of the low words' unsigned product read back from Y via `rd %y`. A `long long` add/sub is
+// `addcc`/`addx` or `subcc`/`subx`.
 //
 // `/` uses hardware `sdiv`/`udiv`, which computes a 64-bit `Y:rs1` dividend: the signed
 // form needs Y seeded with the dividend's sign bits first (`sra rs1,31,t2` then
-// `wry t2,g0`), the unsigned form needs Y seeded with 0. There is no remainder
+// `wr t2,g0,%y`), the unsigned form needs Y seeded with 0; three `nop`s follow the write
+// (see emitWriteY()). There is no remainder
 // instruction, so `%` is synthesized as divide, multiply back out, subtract. A `long
 // long` divide/modulo falls back to bit-serial shift/compare/subtract long division (see
 // genWideDivMod()).
@@ -79,8 +81,12 @@ namespace rcc {
 // first, falling back to an unsigned low-word compare only when they're equal (see
 // genWideCompare()).
 //
-// Every SPARC branch and `call` has a one-instruction delay slot, always filled with a
-// `nop` synthesized by SparcAssembler.cpp rather than emitted explicitly here.
+// Every SPARC branch, `call`, `jmpl` and `retl` has a one-instruction delay slot, always
+// filled with an explicit `nop` (see emitTransfer()).
+//
+// A `long long` keeps its low word at the lower address, in memory and in a pushed argument.
+// Each global starts on its natural alignment (`align` lines in the data trailer), since
+// SPARC traps a misaligned halfword or word access.
 class SparcCodegen : public Backend, protected TextCodegenBase {
    public:
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
@@ -127,8 +133,14 @@ class SparcCodegen : public Backend, protected TextCodegenBase {
     // CompoundAssign/CompoundDerefAssign's "new = old <op> rhs" step - `old` in t0, `rhs`
     // in t1 (both at `type`'s width/signedness), leaves the raw new value in t0. `type`
     // is never wide here. The "/"/"%" case uses t2/t5 as scratch; callers that still need
-    // t2 afterward must preserve it across this call.
-    void genCompoundOp(const std::string &op, Type type);
+    // t2 afterward must preserve it across this call. `rhsUnsigned`: `y` in `x op= y` is an
+    // unsigned int, so `/` and `%` divide unsigned even though the IR has already converted `y`
+    // to `x`'s type (see compoundRhsUnsigned()).
+    void genCompoundOp(const std::string &op, Type type, bool rhsUnsigned);
+    bool compoundRhsUnsigned(const ir::Expr &e) const {
+        return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && e.rhs->lhs->type.isUnsigned &&
+               widthOfType(e.rhs->lhs->type) >= 4;
+    }
     // Shared tail for CompoundAssign's indexed form and CompoundDerefAssign - t2 must
     // already hold the resolved address on entry, and is stashed on the stack across
     // `e.rhs`'s evaluation and genCompoundOp()'s own call, since either can clobber it.
@@ -137,13 +149,15 @@ class SparcCodegen : public Backend, protected TextCodegenBase {
     int widthOfType(Type t) const { return rcc::widthOf(t, typeWidths()); }
     bool isWide(Type t) const { return widthOfType(t) > widthOfType(Type{BaseType::Int, false}); }
     // log2 of an element type's width (1/2/4/8 bytes -> 0/1/2/3), the shift amount
-    // genIndexAddr() scales an index by.
+    // genIndexAddr() scales an index by; -1 for any other width (a struct's), which
+    // genIndexAddr() scales with a multiply instead.
     int elemShift(Type t) const {
         switch (widthOfType(t)) {
             case 1: return 0;
             case 2: return 1;
             case 4: return 2;
-            default: return 3;
+            case 8: return 3;
+            default: return -1;
         }
     }
     // Loads a value of `type` from the address in `addrReg` into `t0` (or `t1:t0` for a
@@ -177,6 +191,11 @@ class SparcCodegen : public Backend, protected TextCodegenBase {
     void loadAddress(const std::string &reg, const std::string &lbl);
     // `or g0,src,dst` - SPARC's synthetic "move register" idiom.
     void movReg(const std::string &dst, const std::string &src);
+    // A delayed control transfer (branch, `call`, `jmpl`, `retl`) followed by a `nop` in its
+    // delay slot.
+    void emitTransfer(const std::string &mnemonic, const std::string &operands = "");
+    // `wr src,g0,%y` plus the three instructions WRY's delayed write needs before Y is read.
+    void emitWriteY(const std::string &src);
 
     // Leaves `slot`'s effective address in register `reg` - a Global goes through
     // loadAddress()/label(); a Local or Param goes through `fp`: `fp+frameOffset` for a
@@ -185,10 +204,14 @@ class SparcCodegen : public Backend, protected TextCodegenBase {
     void loadSlotAddr(const std::string &reg, const ir::Slot *slot);
     // The byte offset from `fp` loadSlotAddr() computes for a Local or Param (never
     // called for a Global). A Local array's is its element 0, its lowest address (see
-    // ir::localLowOffset()).
+    // ir::localLowOffset()). A char/short Param arrives as a whole pushed word, and on this
+    // big-endian target its value sits in that word's last bytes.
     int slotFrameByteOffset(const ir::Slot *slot) const {
-        if (slot->kind == ir::SlotKind::Param) return slot->frameOffset;
-        return -ir::localOffsetDescendingWide(*slot, typeWidths());
+        if (slot->kind == ir::SlotKind::Param) {
+            int w = widthOfType(slot->type);
+            return slot->frameOffset + (slot->arraySize == 0 && w < 4 ? 4 - w : 0);
+        }
+        return -ir::localLowOffset(*slot, typeWidths());
     }
 
     // Loads/stores `slot`'s scalar value from/into `t0` (or `t1:t0`) - a Global goes

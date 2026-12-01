@@ -12,47 +12,29 @@
 
 namespace rcc {
 
-// Generates PowerPC assembly (this project's own dialect - see
-// PowerPCAssembler.h) for 32-bit classic PowerPC. `generate()` returns a
-// self-contained program loaded at a fixed address (`kBaseAddress`), no
+// Generates PowerPC assembly (see PowerPCAssembler.h) for 32-bit classic PowerPC. `generate()`
+// returns a self-contained program loaded at a fixed address (`kBaseAddress`), no
 // OS/bootloader, halting in a self-branch infinite loop.
 //
-// Register assignment (this backend's own convention; there is no
-// cross-function argument-passing convention - every parameter is a
-// statically allocated slot - see genFunction()):
-//   r3 ("t0") - "ac", genExpr()'s own result; also the real PowerPC ABI's
-//               own return-value register, though otherwise unused here.
-//   r4 ("t1") - the other operand in a binary op
+// Every argument is pushed on the stack as a whole word (a `long long` as two, low word first),
+// right to left, and the caller pops them; see genFunction() for the frame layout.
+//
+// Register assignment:
+//   r3 ("t0") - "ac", genExpr()'s own result; main's result when the halt loop is reached
+//   r4 ("t1") - the other operand in a binary op; the high word of a `long long` in t1:t0
 //   r5 ("t2") - holds a computed address when dereferencing one
-//   r1 ("sp") - the real hardware stack pointer, used both to save one
-//               operand across evaluating the other and for every call
-//   r0        - scratch, used only to shuttle the link register through
-//               `mflr`/`mtlr` around a call (PowerPC's link register, unlike
-//               MIPS's `$ra`, isn't directly memory-addressable)
-//   r31 ("fp") - this backend's own frame pointer: set once per call in
-//               genFunction()'s prologue and held fixed for that
-//               activation even while `sp` moves transiently; every
-//               Local/Param addresses relative to `fp` (see slotDisp()),
-//               which is what makes recursion safe.
+//   r6-r9 ("t3"-"t6") - scratch for wide operations
+//   r1 ("sp") - the hardware stack pointer, used both to save one operand across evaluating the
+//               other and for every call
+//   r0        - scratch, used only to shuttle the link register through `mflr`/`mtlr`
+//   r31 ("fp") - the frame pointer: set once per call in genFunction()'s prologue and held fixed
+//               for that activation; every Local/Param addresses relative to it (slotDisp()).
 //
-// PowerPC has no absolute-addressing memory operand (like MIPS): every
-// load/store goes through a base register plus displacement, so accessing
-// any global/local/array slot first loads its address into `t2` via
-// `lis`+`ori`, then `ldind`/`stind`.
+// Every global load/store first loads the address into `t2` via `lis`+`ori`.
 //
-// `*`/`/` use the real hardware `mullw`/`divw`. `%` has no direct hardware
-// remainder instruction, so it's synthesized: `divw` for the quotient,
-// `mullw` to multiply back out, `subf` to recover the remainder (see
-// genDivMod()).
-//
-// `<<`/`>>` use the real hardware variable-count shift (`slw`/`srw`); `>>`
-// is always logical (`srw`), never arithmetic (`sraw`).
-//
-// Comparisons use `cmpw` plus a conditional branch to materialize the 0/1
-// boolean, since PowerPC (unlike MIPS's `slt`) has no compare-and-set
-// instruction (see genCompare()).
-//
-// PowerPC branches/calls have no branch-delay slot.
+// `%` is synthesized from `divw`/`divwu`, `mullw` and `subf` (genDivMod()). `>>` is `sraw` for a
+// signed operand and `srw` for an unsigned one. Comparisons use `cmpw`/`cmplw` plus a
+// conditional branch to materialize the 0/1 boolean (genCompare()).
 class PowerPCCodegen : public Backend, protected TextCodegenBase {
    public:
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
@@ -104,7 +86,13 @@ class PowerPCCodegen : public Backend, protected TextCodegenBase {
     // CompoundAssign/CompoundDerefAssign's "new = old <op> rhs" step: `old`
     // already in t0, `rhs` already in t1, leaves the raw new value in t0.
     // `type` is never wide here (IRBuilder.cpp guarantees it).
-    void genCompoundOp(const std::string &op, Type type);
+    // `rhsUnsigned`: `y` in `x op= y` is an unsigned int, so `/` and `%` divide unsigned even
+    // though the IR has already converted `y` to `x`'s type (see compoundRhsUnsigned()).
+    void genCompoundOp(const std::string &op, Type type, bool rhsUnsigned);
+    bool compoundRhsUnsigned(const ir::Expr &e) const {
+        return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && e.rhs->lhs->type.isUnsigned &&
+               widthOfType(e.rhs->lhs->type) >= 4;
+    }
     // Shared tail for indexed CompoundAssign/CompoundDerefAssign; t2 must
     // already hold the resolved address on entry and is preserved across
     // evaluating `e.rhs` via the real hardware stack (PowerPC has no
@@ -175,7 +163,12 @@ class PowerPCCodegen : public Backend, protected TextCodegenBase {
     // a Local's is its lowest address (see ir::localLowOffset()), with an
     // array's element i or a wide value's later words above it.
     int slotDisp(const ir::Slot *slot) const {
-        if (slot->kind == ir::SlotKind::Param) return slot->frameOffset;
+        if (slot->kind == ir::SlotKind::Param) {
+            // A char/short argument is pushed as a whole word; big-endian puts its value in the
+            // word's last bytes.
+            int w = widthOfType(slot->type);
+            return slot->frameOffset + (slot->arraySize == 0 && w < 4 ? 4 - w : 0);
+        }
         return -ir::localLowOffset(*slot, typeWidths());
     }
 

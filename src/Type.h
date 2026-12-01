@@ -72,6 +72,10 @@ int rank(BaseType base);
 // the pointee type.
 int widthOf(Type t, const TypeWidths &widths);
 
+// A struct object itself, as opposed to a pointer to one (whose base/structTag describe the
+// pointee but which is laid out like any other pointer).
+inline bool isStructValue(const Type &t) { return t.base == BaseType::Struct && t.ptrDepth == 0; }
+
 // Usual arithmetic conversions for a binary operator's two operands:
 // greater rank wins, equal rank unsigned wins. Does not promote either
 // operand first (callers promote sub-Int operands themselves) and is not

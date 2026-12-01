@@ -26,9 +26,8 @@ class PIC16FunctionPointerCallTest(unittest.TestCase):
         cls.source_path.write_text(SOURCE)
 
     def test_pic16_rejects_call_through_function_pointer(self):
-        # No indirect CALL/GOTO exists on the PIC16 core; before this fix,
-        # genExpr's switch had no ir::ExprKind::CallPtr case, so this call
-        # was silently dropped instead of being rejected.
+        # PIC16 rcc doesn't call through a function pointer; the call must be
+        # rejected, not silently dropped.
         result = subprocess.run(
             [str(RCC), "--target=pic16", "--format=asm", str(self.source_path)],
             capture_output=True, text=True,
@@ -37,9 +36,8 @@ class PIC16FunctionPointerCallTest(unittest.TestCase):
         self.assertIn("function pointer", result.stderr)
 
     def test_pic18_still_supports_call_through_function_pointer(self):
-        # PIC18 has a real indirect-call implementation (PCLATU/PCLATH/PCL
-        # loaded from the callee address) - confirms the PIC16 fix didn't
-        # regress the sibling backend that already supports this.
+        # PIC18 calls through a function pointer by loading PCLATU/PCLATH/PCL
+        # from the callee address.
         output_path = BUILD / "fp_call_pic18.s"
         result = subprocess.run(
             [str(RCC), "--target=pic18", "--format=asm", f"--out={output_path}", str(self.source_path)],

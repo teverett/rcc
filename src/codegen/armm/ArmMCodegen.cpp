@@ -144,7 +144,7 @@ std::string ArmMCodegen::generate(const ir::Program &prog, bool objectMode) {
         codeRanges.push_back({fb.func->sourceFile, fCodeStart, static_cast<size_t>(code_.tellp())});
     }
 
-    // Pads ahead of a global wider than 1 byte, so an unaligned ldind/stind
+    // Pads ahead of a global wider than 1 byte, so an unaligned ldr/str
     // doesn't round down and clobber a neighboring global.
     size_t dataOffset = 0;
     for (const auto &slot : prog.slots) {
@@ -166,7 +166,7 @@ std::string ArmMCodegen::generate(const ir::Program &prog, bool objectMode) {
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
             dataOffset += static_cast<size_t>(widthOfType(slot->type)) * static_cast<size_t>(slot->arraySize);
-        } else if (slot->type.base == BaseType::Struct) {
+        } else if (isStructValue(slot->type)) {
             // No struct initializer exists in this subset, so this is
             // always zero-filled; reuses declareArray's own element-list
             // emission (one zero "db" per byte) rather than a new
@@ -211,7 +211,7 @@ void ArmMCodegen::genFunction(const ir::FunctionBody &fn) {
     lastDebugLine_ = 0;
     if (debugMapEnabled_) debugSymbols_.push_back({label(fn.func), /*isFunc=*/true});
     emitLabel(label(fn.func));
-    emit("pushlr");
+    emit("push", "lr");
     emit("push", "r7");
     emit("mov", "r7,sp");
     // frameSize is a byte count; round up to whole words since each push below
@@ -226,7 +226,7 @@ void ArmMCodegen::genFunction(const ir::FunctionBody &fn) {
 void ArmMCodegen::emitEpilogue() {
     for (int i = 0; i < frameSize_; i++) emit("pop", "r1");
     emit("pop", "r7");
-    emit("poppc");
+    emit("pop", "pc");
 }
 
 void ArmMCodegen::genStmt(const ir::Stmt &s) {
@@ -238,7 +238,7 @@ void ArmMCodegen::genStmt(const ir::Stmt &s) {
         }
         case ir::StmtKind::If: {
             genExpr(*s.cond);
-            if (isWide(s.cond->type)) emit("orr", "r0,r1");
+            if (isWide(s.cond->type)) emit("orrs", "r0,r1");
             emit("cmp", "r0,0");
             std::string Lelse = newLabel();
             std::string Ldone = newLabel();
@@ -258,7 +258,7 @@ void ArmMCodegen::genStmt(const ir::Stmt &s) {
             std::string Lcont = s.postStmt ? newLabel() : Lstart;
             emitLabel(Lstart);
             genExpr(*s.cond);
-            if (isWide(s.cond->type)) emit("orr", "r0,r1");
+            if (isWide(s.cond->type)) emit("orrs", "r0,r1");
             emit("cmp", "r0,0");
             emit("beq", Lend);
             loopLabels_.push_back({Lcont, Lend});
@@ -305,8 +305,12 @@ void ArmMCodegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            // `__asmline` lets ArmMAssembler.cpp report an error inside the block against its
+            // C source line (the block's first text line is on s.line).
+            emit("__asmline", s.line);
             emitVerbatim(s.asmText);
             if (!s.asmText.empty() && s.asmText.back() != '\n') emitRaw("");
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {
@@ -380,7 +384,7 @@ void ArmMCodegen::genExpr(const ir::Expr &e) {
             // The condition's type can still be wide even though the result
             // type is capped to native width, so this reuses the If/While
             // wide-OR-then-compare idiom.
-            if (isWide(e.lhs->type)) emit("orr", "r0,r1");
+            if (isWide(e.lhs->type)) emit("orrs", "r0,r1");
             emit("cmp", "r0,0");
             std::string Lelse = newLabel();
             std::string Ldone = newLabel();
@@ -408,7 +412,7 @@ void ArmMCodegen::genExpr(const ir::Expr &e) {
                 if (isWide(e.rhs->type)) {
                     genNegate64();
                 } else {
-                    emit("neg", "r0,r0");
+                    emit("negs", "r0,r0");
                 }
             } else if (e.op == "!") {
                 genLogicalNot(*e.rhs);
@@ -419,8 +423,8 @@ void ArmMCodegen::genExpr(const ir::Expr &e) {
                 loadOperand("r2", e.type);
             } else if (e.op == "~") {
                 genExpr(*e.rhs);
-                emit("mvn", "r0,r0");
-                if (isWide(e.rhs->type)) emit("mvn", "r1,r1");
+                emit("mvns", "r0,r0");
+                if (isWide(e.rhs->type)) emit("mvns", "r1,r1");
             } else {  // "&"
                 genAddrOf(*e.rhs);
             }
@@ -484,7 +488,7 @@ void ArmMCodegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr) {
     genExpr(idxExpr);  // r0 = index
     int shift = elemShift(slot->type);
     if (shift > 0) {
-        emit("lsli", cat("r0,r0,", shift));  // r0 *= element width
+        emit("lsls", cat("r0,r0,", shift));  // r0 *= element width
     } else if (shift < 0) {
         // Non-power-of-two element width (a struct's): `muls` is two-operand (r0 *= r1), so
         // the width has to go through a register first.
@@ -502,7 +506,7 @@ void ArmMCodegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr) {
         return;
     }
     loadSlotAddr("r1", slot);
-    emit("ldind", "r1,r1");  // r1 = the pointer variable's stored value
+    emit("ldr", "r1,[r1]");  // r1 = the pointer variable's stored value
     emit("adds", "r2,r1,r0");
 }
 
@@ -533,49 +537,43 @@ void ArmMCodegen::narrowR0To(Type to) {
     // Shifts the unwanted high bits out and back in: lsr (zero-fill) for
     // unsigned, asr (sign-fill) for signed - no dedicated extend instruction here.
     if (w == 1) {
-        emit("lsli", "r0,r0,24");
+        emit("lsls", "r0,r0,24");
         emit("movs", "r1,24");
-        emit((to.isUnsigned ? "lsr" : "asr"), "r0,r1");
+        emit((to.isUnsigned ? "lsrs" : "asrs"), "r0,r1");
     } else if (w == 2) {
-        emit("lsli", "r0,r0,16");
+        emit("lsls", "r0,r0,16");
         emit("movs", "r1,16");
-        emit((to.isUnsigned ? "lsr" : "asr"), "r0,r1");
+        emit((to.isUnsigned ? "lsrs" : "asrs"), "r0,r1");
     }
 }
 
-// ldindb/ldindh always zero-extend; a signed source needs re-sign-extending
-// via narrowR0To() afterward.
 void ArmMCodegen::loadOperand(const std::string &addrReg, Type type) {
     int w = widthOfType(type);
+    std::string addr = cat("[", addrReg, "]");
     if (w == 1) {
-        emit("ldindb", cat(addrReg, ",r0"));
-        if (!type.isUnsigned) narrowR0To(type);
+        emit(type.isUnsigned ? "ldrb" : "ldrsb", cat("r0,", addr));
     } else if (w == 2) {
-        emit("ldindh", cat(addrReg, ",r0"));
-        if (!type.isUnsigned) narrowR0To(type);
+        emit(type.isUnsigned ? "ldrh" : "ldrsh", cat("r0,", addr));
     } else if (w == 4) {
-        emit("ldind", cat(addrReg, ",r0"));
+        emit("ldr", cat("r0,", addr));
     } else {
-        // subs has no immediate form here, so the high word's address is
-        // computed into scratch r6 instead of mutating addrReg itself.
-        emit("ldind", cat(addrReg, ",r0"));
-        emit("adds", cat("r6,", addrReg, ",4"));
-        emit("ldind", "r6,r1");
+        emit("ldr", cat("r0,", addr));
+        emit("ldr", cat("r1,[", addrReg, "+4]"));
     }
 }
 
 void ArmMCodegen::storeOperand(const std::string &addrReg, Type type) {
     int w = widthOfType(type);
+    std::string addr = cat("[", addrReg, "]");
     if (w == 1) {
-        emit("stindb", cat(addrReg, ",r0"));
+        emit("strb", cat("r0,", addr));
     } else if (w == 2) {
-        emit("stindh", cat(addrReg, ",r0"));
+        emit("strh", cat("r0,", addr));
     } else if (w == 4) {
-        emit("stind", cat(addrReg, ",r0"));
+        emit("str", cat("r0,", addr));
     } else {
-        emit("stind", cat(addrReg, ",r0"));
-        emit("adds", cat("r6,", addrReg, ",4"));
-        emit("stind", "r6,r1");
+        emit("str", cat("r0,", addr));
+        emit("str", cat("r1,[", addrReg, "+4]"));
     }
 }
 
@@ -593,7 +591,7 @@ void ArmMCodegen::genConvert(const ir::Expr &e) {
         } else {
             emit("mov", "r1,r0");
             emit("movs", "r4,31");
-            emit("asr", "r1,r4");
+            emit("asrs", "r1,r4");
         }
     } else if (!fromWide && !toWide) {
         narrowR0To(to);
@@ -604,12 +602,12 @@ void ArmMCodegen::genConvert(const ir::Expr &e) {
 
 // Two's complement negate of r0:r1 in place.
 void ArmMCodegen::genNegate64() {
-    emit("mvn", "r0,r0");
-    emit("mvn", "r1,r1");
+    emit("mvns", "r0,r0");
+    emit("mvns", "r1,r1");
     emit("movs", "r4,1");
     emit("adds", "r0,r0,r4");
     emit("movs", "r4,0");
-    emit("adc", "r1,r4");
+    emit("adcs", "r1,r4");
 }
 
 void ArmMCodegen::genWideAdd(const ir::Expr &lhs, const ir::Expr &rhs, bool isAdd) {
@@ -623,10 +621,10 @@ void ArmMCodegen::genWideAdd(const ir::Expr &lhs, const ir::Expr &rhs, bool isAd
     emit("pop", "r1");  // r0:r1 = lhs restored
     if (isAdd) {
         emit("adds", "r0,r0,r4");
-        emit("adc", "r1,r5");
+        emit("adcs", "r1,r5");
     } else {
         emit("subs", "r0,r0,r4");
-        emit("sbc", "r1,r5");
+        emit("sbcs", "r1,r5");
     }
 }
 
@@ -647,15 +645,15 @@ void ArmMCodegen::genMul64() {
     emit("cmp", "r2,32");
     emit("beq", Ldone);
     emit("adds", "r2,r2,r3");
-    emit("lsr", "r6,r3");
+    emit("lsrs", "r6,r3");
     emit("bhs", LdoAdd);
     emit("b", LskipAdd);
     emitLabel(LdoAdd);
     emit("adds", "r0,r0,r4");
-    emit("adc", "r1,r5");
+    emit("adcs", "r1,r5");
     emitLabel(LskipAdd);
     emit("adds", "r4,r4,r4");
-    emit("adc", "r5,r5");
+    emit("adcs", "r5,r5");
     emit("b", Lloop);
     emitLabel(Ldone);
 }
@@ -747,7 +745,7 @@ void ArmMCodegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool is
     std::string Lloop = newLabel(), Ldone = newLabel();
     if (!isLeft) {
         emit("movs", "r3,1");
-        emit("lsli", "r3,r3,31");  // r3 = 0x80000000, for the >> path
+        emit("lsls", "r3,r3,31");  // r3 = 0x80000000, for the >> path
     }
     emitLabel(Lloop);
     emit("cmp", "r6,0");
@@ -755,16 +753,16 @@ void ArmMCodegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool is
     emit("subs", "r6,r6,r5");
     if (isLeft) {
         emit("adds", "r0,r0,r0");
-        emit("adc", "r1,r1");
+        emit("adcs", "r1,r1");
     } else {
         std::string LskipOr = newLabel();
         emit("mov", "r4,r1");
-        emit("and", "r4,r5");  // r4 = r1's old bit 0, crossing into r0
-        emit((isUnsigned ? "lsr" : "asr"), "r1,r5");
-        emit("lsr", "r0,r5");
+        emit("ands", "r4,r5");  // r4 = r1's old bit 0, crossing into r0
+        emit((isUnsigned ? "lsrs" : "asrs"), "r1,r5");
+        emit("lsrs", "r0,r5");
         emit("cmp", "r4,0");
         emit("beq", LskipOr);
-        emit("orr", "r0,r3");
+        emit("orrs", "r0,r3");
         emitLabel(LskipOr);
     }
     emit("b", Lloop);
@@ -789,27 +787,27 @@ void ArmMCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool w
     if (!isUnsigned) {
         emit("movs", "r4,31");
         emit("mov", "r5,r1");
-        emit("lsr", "r5,r4");  // r5 = dividend's sign (0/1)
+        emit("lsrs", "r5,r4");  // r5 = dividend's sign (0/1)
         emit("mov", "r6,r3");
-        emit("lsr", "r6,r4");  // r6 = divisor's sign (0/1)
+        emit("lsrs", "r6,r4");  // r6 = divisor's sign (0/1)
         emit("push", "r5");
         emit("push", "r6");       // stack (top->bottom): divisorSign, dividendSign
         std::string LskipNegN = newLabel(), LskipNegD = newLabel();
         emit("cmp", "r5,0");
         emit("beq", LskipNegN);
-        emit("mvn", "r0,r0");
-        emit("mvn", "r1,r1");
+        emit("mvns", "r0,r0");
+        emit("mvns", "r1,r1");
         emit("adds", "r0,r0,1");
         emit("movs", "r4,0");
-        emit("adc", "r1,r4");
+        emit("adcs", "r1,r4");
         emitLabel(LskipNegN);
         emit("cmp", "r6,0");
         emit("beq", LskipNegD);
-        emit("mvn", "r2,r2");
-        emit("mvn", "r3,r3");
+        emit("mvns", "r2,r2");
+        emit("mvns", "r3,r3");
         emit("adds", "r2,r2,1");
         emit("movs", "r4,0");
-        emit("adc", "r3,r4");
+        emit("adcs", "r3,r4");
         emitLabel(LskipNegD);
     }
 
@@ -827,9 +825,9 @@ void ArmMCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool w
     // Shift {remainder:dividend} left by 1 as one 128-bit value via the
     // carry-chain; the dividend's old top bit lands in the remainder's bit 0.
     emit("adds", "r0,r0,r0");
-    emit("adc", "r1,r1");
-    emit("adc", "r4,r4");
-    emit("adc", "r5,r5");
+    emit("adcs", "r1,r1");
+    emit("adcs", "r4,r4");
+    emit("adcs", "r5,r5");
 
     // if (remainder >= divisor) { remainder -= divisor; quotient bit = 1 }
     // (always an unsigned magnitude compare, since signed operands were
@@ -844,7 +842,7 @@ void ArmMCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool w
     emit("b", LsubNo);
     emitLabel(LsubYes);
     emit("subs", "r4,r4,r2");
-    emit("sbc", "r5,r3");
+    emit("sbcs", "r5,r3");
     emit("adds", "r0,r0,1");  // set the quotient bit the shift above vacated at bit 0
     emitLabel(LsubNo);
     emit("b", Lloop);
@@ -855,22 +853,22 @@ void ArmMCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool w
         emit("pop", "r2");  // r2 = dividendSign
         std::string LskipNegQ = newLabel(), LskipNegR = newLabel();
         emit("mov", "r3,r6");
-        emit("eor", "r3,r2");
+        emit("eors", "r3,r2");
         emit("cmp", "r3,0");
         emit("beq", LskipNegQ);
-        emit("mvn", "r0,r0");
-        emit("mvn", "r1,r1");
+        emit("mvns", "r0,r0");
+        emit("mvns", "r1,r1");
         emit("adds", "r0,r0,1");
         emit("movs", "r3,0");
-        emit("adc", "r1,r3");
+        emit("adcs", "r1,r3");
         emitLabel(LskipNegQ);
         emit("cmp", "r2,0");
         emit("beq", LskipNegR);
-        emit("mvn", "r4,r4");
-        emit("mvn", "r5,r5");
+        emit("mvns", "r4,r4");
+        emit("mvns", "r5,r5");
         emit("adds", "r4,r4,1");
         emit("movs", "r3,0");
-        emit("adc", "r5,r3");
+        emit("adcs", "r5,r3");
         emitLabel(LskipNegR);
     }
     if (wantRemainder) {
@@ -908,11 +906,11 @@ void ArmMCodegen::genCompoundOp(const std::string &op, Type type) {
     if (op == "+") { emit("adds", "r0,r0,r1"); return; }
     if (op == "-") { emit("subs", "r0,r0,r1"); return; }
     if (op == "*") { emit("muls", "r0,r1"); return; }
-    if (op == "&") { emit("and", "r0,r1"); return; }
-    if (op == "|") { emit("orr", "r0,r1"); return; }
-    if (op == "^") { emit("eor", "r0,r1"); return; }
+    if (op == "&") { emit("ands", "r0,r1"); return; }
+    if (op == "|") { emit("orrs", "r0,r1"); return; }
+    if (op == "^") { emit("eors", "r0,r1"); return; }
     if (op == "<<" || op == ">>") {
-        const char *insn = op == "<<" ? "lsl" : (isUnsigned ? "lsr" : "asr");
+        const char *insn = op == "<<" ? "lsls" : (isUnsigned ? "lsrs" : "asrs");
         emit(insn, "r0,r1");
         return;
     }
@@ -994,7 +992,7 @@ void ArmMCodegen::genBinary(const ir::Expr &e) {
         return;
     }
     if (op == "&" || op == "|" || op == "^") {
-        const char *insn = (op == "&") ? "and" : (op == "|") ? "orr" : "eor";
+        const char *insn = (op == "&") ? "ands" : (op == "|") ? "orrs" : "eors";
         if (wide) {
             genExpr(*e.lhs);
             emit("push", "r1");
@@ -1025,7 +1023,7 @@ void ArmMCodegen::genBinary(const ir::Expr &e) {
         genExpr(*e.rhs);               // r0 = shift count
         emit("mov", "r1,r0");    // r1 = shift count
         emit("pop", "r0");       // r0 = value to shift
-        const char *insn = op == "<<" ? "lsl" : (isUnsigned ? "lsr" : "asr");
+        const char *insn = op == "<<" ? "lsls" : (isUnsigned ? "lsrs" : "asrs");
         emit(insn, "r0,r1");
         return;
     }
@@ -1071,14 +1069,14 @@ void ArmMCodegen::genDivModCore(bool wantRemainder, bool isUnsigned) {
         emit("cmp", "r1,0");
         emit("bge", LnPos);
         emit("movs", "r5,1");
-        emit("neg", "r1,r1");
+        emit("negs", "r1,r1");
         emitLabel(LnPos);
         emit("cmp", "r0,0");
         emit("bge", LdPos);
-        emit("neg", "r0,r0");
+        emit("negs", "r0,r0");
         if (!wantRemainder) {
             emit("movs", "r4,1");
-            emit("eor", "r5,r4");
+            emit("eors", "r5,r4");
         }
         emitLabel(LdPos);
     }
@@ -1090,7 +1088,7 @@ void ArmMCodegen::genDivModCore(bool wantRemainder, bool isUnsigned) {
     emitLabel(Lloop);
     emit("adds", "r2,r2,r2");
     emit("adds", "r1,r1,r1");  // carry = dividend's outgoing bit
-    emit("adc", "r3,r3");       // carry = remainder's outgoing bit
+    emit("adcs", "r3,r3");       // carry = remainder's outgoing bit
     emit("bhs", Lsub);
     emit("cmp", "r3,r0");
     emit("blo", Lnext);
@@ -1107,7 +1105,7 @@ void ArmMCodegen::genDivModCore(bool wantRemainder, bool isUnsigned) {
         std::string Ldone = newLabel();
         emit("cmp", "r5,0");
         emit("beq", Ldone);
-        emit("neg", "r0,r0");
+        emit("negs", "r0,r0");
         emitLabel(Ldone);
     }
 }
@@ -1146,12 +1144,12 @@ void ArmMCodegen::genCompare(const std::string &op, const ir::Expr &lhs, const i
 // together before the usual cmp r0,0.
 void ArmMCodegen::genLogicalAnd(const ir::Expr &lhs, const ir::Expr &rhs) {
     genExpr(lhs);
-    if (isWide(lhs.type)) emit("orr", "r0,r1");
+    if (isWide(lhs.type)) emit("orrs", "r0,r1");
     std::string Lfalse = newLabel(), Ltrue = newLabel(), Ldone = newLabel();
     emit("cmp", "r0,0");
     emit("beq", Lfalse);
     genExpr(rhs);
-    if (isWide(rhs.type)) emit("orr", "r0,r1");
+    if (isWide(rhs.type)) emit("orrs", "r0,r1");
     emit("cmp", "r0,0");
     emit("beq", Lfalse);
     emit("b", Ltrue);
@@ -1165,12 +1163,12 @@ void ArmMCodegen::genLogicalAnd(const ir::Expr &lhs, const ir::Expr &rhs) {
 
 void ArmMCodegen::genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs) {
     genExpr(lhs);
-    if (isWide(lhs.type)) emit("orr", "r0,r1");
+    if (isWide(lhs.type)) emit("orrs", "r0,r1");
     std::string Ltrue = newLabel(), Lfalse = newLabel(), Ldone = newLabel();
     emit("cmp", "r0,0");
     emit("bne", Ltrue);
     genExpr(rhs);
-    if (isWide(rhs.type)) emit("orr", "r0,r1");
+    if (isWide(rhs.type)) emit("orrs", "r0,r1");
     emit("cmp", "r0,0");
     emit("bne", Ltrue);
     emit("b", Lfalse);
@@ -1184,7 +1182,7 @@ void ArmMCodegen::genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs) {
 
 void ArmMCodegen::genLogicalNot(const ir::Expr &rhs) {
     genExpr(rhs);
-    if (isWide(rhs.type)) emit("orr", "r0,r1");
+    if (isWide(rhs.type)) emit("orrs", "r0,r1");
     std::string Ltrue = newLabel(), Ldone = newLabel();
     emit("cmp", "r0,0");
     emit("beq", Ltrue);

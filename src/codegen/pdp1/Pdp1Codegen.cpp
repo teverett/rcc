@@ -52,7 +52,7 @@ bool stmtRulesOutLeaf(const ir::Stmt *s) {
     // one word anyway).
     if (s->kind == ir::StmtKind::LocalDecl && s->declSlot &&
         (s->declSlot->arraySize > 0 || slotIsWide(s->declSlot) ||
-         s->declSlot->type.base == BaseType::Struct)) {
+         isStructValue(s->declSlot->type))) {
         return true;
     }
     if (exprMakesCall(s->cond.get())) return true;
@@ -70,7 +70,7 @@ bool stmtRulesOutLeaf(const ir::Stmt *s) {
 
 bool Pdp1Codegen::computeIsLeaf(const ir::Function *fn, const ir::Stmt *body) {
     for (const ir::Slot *p : fn->params) {
-        if (p->arraySize > 0 || slotIsWide(p) || p->type.base == BaseType::Struct) return false;
+        if (p->arraySize > 0 || slotIsWide(p) || isStructValue(p->type)) return false;
     }
     return !stmtRulesOutLeaf(body);
 }
@@ -506,7 +506,11 @@ void Pdp1Codegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            // `__asmline` lets Pdp1Assembler.cpp report an error inside the block against its C
+            // source line (the block's first text line is on s.line).
+            emitRaw(cat("__asmline ", s.line));
             emitVerbatim(s.asmText);
+            emitRaw("__asmline 0");
             return;
         }
         case ir::StmtKind::Label: {
@@ -882,12 +886,8 @@ void Pdp1Codegen::finishCompoundOp(const ir::Expr &e, const std::string &rhsCell
         normalizeNegZero();
         return;
     }
-    if (op == "&" || op == "^") {
-        emitRaw(cat("   ", (op == "&" ? "and" : "xor"), " ", rhsCell));
-        return;
-    }
-    if (op == "|") {
-        emitRaw(cat("   ior ", rhsCell));
+    if (op == "&" || op == "^" || op == "|") {
+        emitBitwiseOp(op, rhsCell, e.type.isUnsigned);
         return;
     }
     if (op == "*") {
@@ -982,7 +982,7 @@ void Pdp1Codegen::genBinary(const ir::Expr &e) {
         return;
     }
     if (op == "&" || op == "^" || op == "|") {
-        genBitwise(op, *e.lhs, *e.rhs);
+        genBitwise(op, *e.lhs, *e.rhs, e.type.isUnsigned);
         return;
     }
     if (op == "<<" || op == ">>") {
@@ -1273,24 +1273,59 @@ void Pdp1Codegen::callDivMod(bool isUnsigned) {
 // bit is clear - unlike unary `~` (see genExpr()'s Unary case), there's
 // no equivalent pure-arithmetic identity for a BINARY bitwise op that
 // sidesteps this, so a negative operand here can give a value C wouldn't.
-void Pdp1Codegen::genBitwise(const std::string &op, const ir::Expr &lhs, const ir::Expr &rhs) {
-    std::string rhsCell = genOperandPair(lhs, rhs, RhsXform::None);
-    const char *instr = op == "&" ? "and" : (op == "^" ? "xor" : "ior");
-    emitRaw(cat("   ", instr, " ", rhsCell));
+// C's bitwise operators are defined on two's-complement bit patterns. A signed operand is
+// converted from this machine's one's-complement form first (a negative w holding -v becomes
+// ~(v-1)), and a negative result is converted back (~(~r+1)); an unsigned operand's bits are used
+// as they are.
+void Pdp1Codegen::genBitwise(const std::string &op, const ir::Expr &lhs, const ir::Expr &rhs, bool isUnsigned) {
+    emitBitwiseOp(op, genOperandPair(lhs, rhs, RhsXform::None), isUnsigned);
 }
 
-// A single bit of shift/rotate, purely as bit manipulation (see
-// Pdp1Codegen.h's method comment) - no dependence on this target's
-// arithmetic (`add`/`sub`) semantics at all, so none of the one's-
-// complement -0 concerns that apply elsewhere in this file apply here.
+void Pdp1Codegen::emitBitwiseOp(const std::string &op, const std::string &rhsCell, bool isUnsigned) {
+    const char *instr = op == "&" ? "and" : (op == "^" ? "xor" : "ior");
+    if (isUnsigned) {
+        emitRaw(cat("   ", instr, " ", rhsCell));
+        return;
+    }
+    emitRaw("   dac __btmp");
+    emitRaw(cat("   lac ", rhsCell));
+    emitToTwosComplement();
+    emitRaw("   dac __btmp2");
+    emitRaw("   lac __btmp");
+    emitToTwosComplement();
+    emitRaw(cat("   ", instr, " __btmp2"));
+    std::string Ldone = newLabel();
+    emitRaw("   sma");
+    emitRaw(cat("   jmp ", Ldone));
+    emitRaw("   cma");
+    emitRaw("   add __one");
+    emitRaw("   cma");
+    emitLabel(Ldone);
+}
+
+void Pdp1Codegen::emitToTwosComplement() {
+    std::string Ldone = newLabel();
+    emitRaw("   sma");
+    emitRaw(cat("   jmp ", Ldone));
+    emitRaw("   cma");
+    emitRaw("   sub __one");
+    emitRaw("   cma");
+    emitLabel(Ldone);
+}
+
 void Pdp1Codegen::emitShiftOne(const std::string &op, bool isUnsigned) {
-    if (op == "<<") {
-        emitRaw("   ral");
+    if (op == "<<" && isUnsigned) {
+        emitRaw("   ral 1");
         emitRaw("   and __notbit0");
         return;
     }
+    if (op == "<<") {
+        emitRaw("   dac __btmp");
+        emitRaw("   add __btmp");
+        return;
+    }
     if (isUnsigned) {
-        emitRaw("   rar");
+        emitRaw("   rar 1");
         emitRaw("   and __notsignbit");
         return;
     }
@@ -1299,11 +1334,14 @@ void Pdp1Codegen::emitShiftOne(const std::string &op, bool isUnsigned) {
     emitRaw(cat("   jmp ", Lpos));
     emitRaw(cat("   jmp ", Lneg));
     emitLabel(Lneg);
-    emitRaw("   rar");
-    emitRaw("   ior __signbit");
+    emitRaw("   cma");
+    emitRaw("   add __one");
+    emitRaw("   rar 1");
+    emitRaw("   and __notsignbit");
+    emitRaw("   cma");
     emitRaw(cat("   jmp ", Ldone));
     emitLabel(Lpos);
-    emitRaw("   rar");
+    emitRaw("   rar 1");
     emitRaw("   and __notsignbit");
     emitLabel(Ldone);
 }
@@ -1384,7 +1422,7 @@ std::string pdp1RuntimeAsm(bool divMod, bool uDivMod, bool mul) {
     // emitShiftOne()/normalizeNegZero() use.
     o << "__one: 1\n__zero: 0\n__mone: 0777777\n"
          "__signbit: 0400000\n__notsignbit: 0377777\n__notbit0: 0777776\n"
-         "__sp: 4095\n__fp: 0\n__stmp: 0\n__stmp2: 0\n__addr: 0\n__retval: 0\n";
+         "__sp: 4095\n__fp: 0\n__stmp: 0\n__stmp2: 0\n__addr: 0\n__retval: 0\n__btmp: 0\n__btmp2: 0\n";
     // `__eighteen` is shared by `__mul`'s and `__udivmod`'s own 18-iteration
     // loops - declared here, once, rather than only alongside whichever of
     // the two happens to be needed, since either one alone must still see
@@ -1417,8 +1455,8 @@ std::string pdp1RuntimeAsm(bool divMod, bool uDivMod, bool mul) {
              "MADD:\n"
              "   lac __mul_p\n   add __mul_a\n   dac __mul_p\n"
              "MSHIFT:\n"
-             "   lac __mul_a\n   ral\n   and __notbit0\n   dac __mul_a\n"
-             "   lac __mul_b\n   rar\n   and __notsignbit\n   dac __mul_b\n"
+             "   lac __mul_a\n   ral 1\n   and __notbit0\n   dac __mul_a\n"
+             "   lac __mul_b\n   rar 1\n   and __notsignbit\n   dac __mul_b\n"
              "   lac __mul_n\n   sub __one\n   dac __mul_n\n"
              "   sza\n   jmp MLOOP\n   jmp MDONE\n"
              "MDONE:\n"
@@ -1449,9 +1487,9 @@ std::string pdp1RuntimeAsm(bool divMod, bool uDivMod, bool mul) {
              "   lac __zero\n   dac __dm_r\n   lac __zero\n   dac __dm_q\n"
              "   lac __eighteen\n   dac __dm_n\n"
              "UDMLOOP:\n"
-             "   lac __dm_a\n   ral\n   dac __dm_tmp\n   and __one\n   dac __dm_bit\n"
+             "   lac __dm_a\n   ral 1\n   dac __dm_tmp\n   and __one\n   dac __dm_bit\n"
              "   lac __dm_tmp\n   and __notbit0\n   dac __dm_a\n"
-             "   lac __dm_r\n   ral\n   and __notbit0\n   ior __dm_bit\n   dac __dm_r\n"
+             "   lac __dm_r\n   ral 1\n   and __notbit0\n   ior __dm_bit\n   dac __dm_r\n"
              "   lac __dm_r\n   sub __dm_b\n"
              "   sma\n   jmp UDMSUB\n   jmp UDMNOSUB\n"
              "UDMSUB:\n"
@@ -1459,7 +1497,7 @@ std::string pdp1RuntimeAsm(bool divMod, bool uDivMod, bool mul) {
              "UDMNOSUB:\n"
              "   lac __zero\n   dac __dm_qbit\n"
              "UDMMERGE:\n"
-             "   lac __dm_q\n   ral\n   and __notbit0\n   ior __dm_qbit\n   dac __dm_q\n"
+             "   lac __dm_q\n   ral 1\n   and __notbit0\n   ior __dm_qbit\n   dac __dm_q\n"
              "   lac __dm_n\n   sub __one\n   dac __dm_n\n"
              "   sza\n   jmp UDMLOOP\n   jmp UDMDONE\n"
              "UDMDONE:\n"

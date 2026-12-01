@@ -58,7 +58,7 @@ constexpr const char *kEntryAsm =
     "org 0\n"
     "_start:\n"
     "    movz x9,0\n"
-    "    movk x9,17408\n"
+    "    movk x9,17408,lsl 16\n"
     "    add sp,x9,0\n"
     "    bl fn_main\n"
     "halt:\n"

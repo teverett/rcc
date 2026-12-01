@@ -1,0 +1,32 @@
+// STM8 CPW: every addressing mode in tests/isa/stm8.txt, assembled through an asm block;
+// the linked image must contain these bytes in order (PM0044 opcode tables).
+// EXPECT_BYTES: 0xA3 0x12 0x34 0xB3 0x10 0xC3 0x12 0x34 0x90 0xF3 0x90 0xE3 0x10 0x90 0xD3 0x12
+// EXPECT_BYTES: 0x34 0x13 0x10 0x92 0xC3 0x10 0x72 0xC3 0x12 0x34 0x91 0xD3 0x10 0x90 0xA3 0x12
+// EXPECT_BYTES: 0x34 0x90 0xB3 0x10 0x90 0xC3 0x12 0x34 0xF3 0xE3 0x10 0xD3 0x12 0x34 0x91 0xC3
+// EXPECT_BYTES: 0x10 0x92 0xD3 0x10 0x72 0xD3 0x12 0x34
+int main() {
+#if defined(__STM8__)
+    asm {
+            cpw x,#$1234
+            cpw x,$10
+            cpw x,$1234
+            cpw x,(y)
+            cpw x,($10,y)
+            cpw x,($1234,y)
+            cpw x,($10,sp)
+            cpw x,[$10.w]
+            cpw x,[$1234.w]
+            cpw x,([$10.w],y)
+            cpw y,#$1234
+            cpw y,$10
+            cpw y,$1234
+            cpw y,(x)
+            cpw y,($10,x)
+            cpw y,($1234,x)
+            cpw y,[$10.w]
+            cpw y,([$10.w],x)
+            cpw y,([$1234.w],x)
+    }
+#endif
+    return 0;
+}

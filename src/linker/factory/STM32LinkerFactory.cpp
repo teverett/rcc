@@ -1,5 +1,11 @@
 #include "STM32LinkerFactory.h"
 
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
 #include "codegen/stm32/STM32Assembler.h"
 #include "linker/GenericLinker.h"
 
@@ -62,10 +68,10 @@ void patchStm32MovTHi(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t
     put16(image, siteOffset + 2, hw2);
 }
 
-// `bl`/`b` (T1 BL / T4 B) wide 25-bit PC-relative field, non-contiguous: S/imm10 in the first
+// `bl`/`b.w` (T1 BL / T4 B) 25-bit PC-relative field, non-contiguous: S/imm10 in the first
 // halfword, J1/J2/imm11 in the second, with J1/J2 each XORed against S and the matching I1/I2
-// bit. Field starts zeroed, so this only writes, never adds. +4 offset (no extra pipeline offset
-// beyond PC = this instruction's address + size).
+// bit. The field starts zeroed, so this only writes, never adds. The offset is from the
+// instruction's address + 4.
 void patchStm32Branch25(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t siteFinalAddr) {
     int32_t offset = static_cast<int32_t>(value) - static_cast<int32_t>(siteFinalAddr + 4);
     uint32_t val25 = static_cast<uint32_t>(offset) & 0x1FFFFFFu;
@@ -81,31 +87,72 @@ void patchStm32Branch25(std::vector<uint8_t> &image, uint32_t siteOffset, uint32
     put16(image, siteOffset + 2, hw2);
 }
 
-// 536879104 (0x20002000) is the initial stack pointer, top of SRAM. Unlike other targets, `sp` is
-// never explicitly loaded: a Cortex-M reset exception auto-loads it from the vector table's first
-// word, so this object only supplies the table and the reset handler it points to.
-constexpr const char *kEntryAsm =
-    "org 0\n"
-    "dl 536879104\n"
-    "dlt _start\n"
-    "_start:\n"
-    "    bl fn_main\n"
-    "halt:\n"
-    "    b halt\n";
+// Must mirror STM32Codegen.cpp's whole-program `_start`: the two-word reset vector table
+// (initial sp at the top of SRAM, reset handler with its Thumb bit set), clear SRAM, run every
+// object's global init routine, call fn_main, halt with main's result in r0.
+std::string entryAsm(const std::vector<std::string> &initRoutines) {
+    std::ostringstream out;
+    uint32_t ramEnd = kSTM32RamBaseAddress + kSTM32RamSize;
+    out << "org 0\n"
+        << "dw " << ramEnd << "\n"
+        << "dw _start+1\n"
+        << "_start:\n"
+        << "    movw r0," << (kSTM32RamBaseAddress & 0xFFFFu) << "\n"
+        << "    movt r0," << (kSTM32RamBaseAddress >> 16) << "\n"
+        << "    movw r1," << (ramEnd & 0xFFFFu) << "\n"
+        << "    movt r1," << (ramEnd >> 16) << "\n"
+        << "    movs r2,0\n"
+        << "__clear_ram:\n"
+        << "    str r2,[r0],4\n"
+        << "    cmp r0,r1\n"
+        << "    blo __clear_ram\n";
+    for (const auto &name : initRoutines) out << "    bl " << name << "\n";
+    out << "    bl fn_main\n"
+        << "halt:\n"
+        << "    b halt\n";
+    return out.str();
+}
 
-}  // namespace
-
-std::unique_ptr<TargetLinker> makeSTM32Linker() {
+GenericLinkerConfig baseConfig() {
     GenericLinkerConfig config;
     config.baseAddress = kSTM32BaseAddress;
     config.machineType = kSTM32CoffMachine;
-    config.entryObject = assembleSTM32Object(kEntryAsm);
+    config.dataBaseAddress = kSTM32RamBaseAddress;
     config.relocPatchers[kSTM32RelocAbs32] = RelocKinds::patchAbs32;
     config.relocPatchers[kSTM32RelocMovWLo] = patchStm32MovWLo;
     config.relocPatchers[kSTM32RelocMovTHi] = patchStm32MovTHi;
     config.relocPatchers[kSTM32RelocBranch25] = patchStm32Branch25;
     config.outputFormats = {"raw", "coff", "elf", "aout"};
-    return std::make_unique<GenericLinker>(std::move(config));
+    return config;
 }
+
+class STM32Linker : public TargetLinker {
+   public:
+    ObjectFile merge(const std::vector<ObjectFile> &objects, bool gcSections) const override {
+        std::set<std::string> initRoutines;
+        uint32_t ramUsed = 0;
+        for (const auto &obj : objects) {
+            ramUsed += obj.dataSize;
+            for (const auto &sym : obj.symbols) {
+                if (sym.isDefined && !sym.isData && sym.name.rfind(kSTM32InitPrefix, 0) == 0) {
+                    initRoutines.insert(sym.name);
+                }
+            }
+        }
+        if (ramUsed > kSTM32RamSize) {
+            throw std::runtime_error("STM32 linker: the objects' globals need " + std::to_string(ramUsed) +
+                                     " bytes of RAM, more than the STM32F100RB's " +
+                                     std::to_string(kSTM32RamSize) + "-byte SRAM");
+        }
+        GenericLinkerConfig config = baseConfig();
+        config.entryObject = assembleSTM32Object(entryAsm({initRoutines.begin(), initRoutines.end()}));
+        return GenericLinker(std::move(config)).merge(objects, gcSections);
+    }
+    std::vector<std::string> outputFormats() const override { return baseConfig().outputFormats; }
+};
+
+}  // namespace
+
+std::unique_ptr<TargetLinker> makeSTM32Linker() { return std::make_unique<STM32Linker>(); }
 
 }  // namespace rcc

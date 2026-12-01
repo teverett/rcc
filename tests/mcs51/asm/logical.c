@@ -1,0 +1,55 @@
+// MCS-51 ANL/ORL/XRL in every addressing mode.
+// Assembled through an asm block; the linked image must contain these bytes in order
+// (expected values from tests/isa/mcs51.txt).
+// EXPECT_BYTES: 0x42 0x45 0x43 0x45 0x5A 0x44 0x5A 0x45 0x45 0x46 0x47 0x48 0x49 0x4A 0x4B 0x4C 0x4D 0x4E 0x4F 0x52 0x45 0x53 0x45 0x5A
+// EXPECT_BYTES: 0x54 0x5A 0x55 0x45 0x56 0x57 0x58 0x59 0x5A 0x5B 0x5C 0x5D 0x5E 0x5F 0x62 0x45 0x63 0x45 0x5A 0x64 0x5A 0x65 0x45 0x66
+// EXPECT_BYTES: 0x67 0x68 0x69 0x6A 0x6B 0x6C 0x6D 0x6E 0x6F
+int main() {
+#if defined(__MCS51__)
+    asm {
+        orl 0x45, a
+        orl 0x45, #0x5a
+        orl a, #0x5a
+        orl a, 0x45
+        orl a, @r0
+        orl a, @r1
+        orl a, r0
+        orl a, r1
+        orl a, r2
+        orl a, r3
+        orl a, r4
+        orl a, r5
+        orl a, r6
+        orl a, r7
+        anl 0x45, a
+        anl 0x45, #0x5a
+        anl a, #0x5a
+        anl a, 0x45
+        anl a, @r0
+        anl a, @r1
+        anl a, r0
+        anl a, r1
+        anl a, r2
+        anl a, r3
+        anl a, r4
+        anl a, r5
+        anl a, r6
+        anl a, r7
+        xrl 0x45, a
+        xrl 0x45, #0x5a
+        xrl a, #0x5a
+        xrl a, 0x45
+        xrl a, @r0
+        xrl a, @r1
+        xrl a, r0
+        xrl a, r1
+        xrl a, r2
+        xrl a, r3
+        xrl a, r4
+        xrl a, r5
+        xrl a, r6
+        xrl a, r7
+    }
+#endif
+    return 0;
+}

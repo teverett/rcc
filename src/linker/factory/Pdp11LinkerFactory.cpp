@@ -6,11 +6,11 @@
 namespace rcc {
 
 namespace {
-// Mode-067 PC-relative extension word: the displacement is relative to
-// the extension word's own address, with no +2 adjustment (unlike the
-// shared RelocKinds::patchRel16).
-void patchRel16NoAdj(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t siteFinalAddr) {
-    int32_t rel = static_cast<int32_t>(value) - static_cast<int32_t>(siteFinalAddr);
+// Mode 67/77 PC-relative extension word: the word holds the constant addend, and becomes the
+// displacement from the PC after the word is fetched (siteFinalAddr + 2) to symbol + addend.
+void patchPcRel16(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t siteFinalAddr) {
+    int32_t addend = static_cast<int16_t>(image[siteOffset] | (image[siteOffset + 1] << 8));
+    int32_t rel = static_cast<int32_t>(value) + addend - static_cast<int32_t>(siteFinalAddr + 2);
     image[siteOffset] = static_cast<uint8_t>(rel & 0xFF);
     image[siteOffset + 1] = static_cast<uint8_t>((rel >> 8) & 0xFF);
 }
@@ -19,8 +19,8 @@ void patchRel16NoAdj(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t 
 constexpr const char *kEntryAsm =
     "org 0\n"
     "_start:\n"
-    "    mov 57344,sp\n"
-    "    jsr fn_main\n"
+    "    mov #57344,sp\n"
+    "    jsr pc,fn_main\n"
     "halt:\n"
     "    halt\n"
     "    br halt\n";
@@ -32,7 +32,7 @@ std::unique_ptr<TargetLinker> makePdp11Linker() {
     config.machineType = kPdp11CoffMachine;
     config.entryObject = assemblePdp11Object(kEntryAsm);
     config.relocPatchers[kPdp11RelocAbs16] = RelocKinds::patchAbs16;
-    config.relocPatchers[kPdp11RelocRel16] = patchRel16NoAdj;
+    config.relocPatchers[kPdp11RelocRel16] = patchPcRel16;
     config.outputFormats = {"raw", "coff", "elf", "aout"};
     return std::make_unique<GenericLinker>(std::move(config));
 }

@@ -1,0 +1,678 @@
+# DEC PDP-10 instruction manifest for rcc's pdp10 target.
+#
+# Source: Digital Equipment Corporation, "DECsystem-10/DECSYSTEM-20 Processor Reference Manual"
+# (AD-H391A-T1, June 1982): Appendix A "Instructions and Mnemonics" (numeric and alphabetic
+# listings, pp. A-7 to A-14, and their footnotes), the JRST function table on p. 2-72, and
+# Appendix B's internal in-out instruction lists for the KL10 and KS10. Expected words below
+# are built from those octal codes. Execution was checked on open-simh's `pdp10` simulator
+# (V3.12-3, a KS10), see tests/run_pdp10_asm_tests.sh.
+#
+# Word layout: bits 0-8 opcode, 9-12 AC, 13 indirect (I), 14-17 index register (X), 18-35 Y.
+# A 5-digit code such as 25420 (HALT) covers bits 0-12 plus two zero bits: the word is
+# code << 21. Pre-KS10 in-out instructions put 7 in bits 0-2, the device code / 4 in bits 3-9
+# and the function in bits 10-12.
+#
+# Processors ("models" column, from the manual's footnotes and daggers): KA = KA10, KI = KI10,
+# KL = KL10, KS = KS10. "KL(TOPS-10)" marks codes the manual lists as "used only in KA10, KI10
+# and TOPS-10 KL10"; "KL(271)" codes need KL10 microcode 271 or later. rcc's pdp10 target
+# assembles for the KL10: every entry whose models include KL is accepted, every other entry
+# is rejected (REJECT, followed by text the error message must contain).
+#
+# rcc dialect: `mnemonic ac,E` or `mnemonic E` (AC 0). E is `y`, `y(x)`, `(x)`, `i y`, `i y(x)`,
+# `[x+y]`, `[x-y]` or `i[x+y]`: a leading `i` is MACRO-10's `@`. Numbers are decimal, octal
+# with a leading 0, or hex with 0x. In-out instructions take a device (0-0774, a multiple of 4,
+# or APR/PI/PAG/CCA/TIM/MTR) in place of AC. Mnemonics with a fixed AC or device field take
+# only E (optional).
+#
+# Not mnemonics, so not in the table: opcode 000 (illegal instruction, traps as an MUUO),
+# 001-037 (LUUOs, user-defined: write them as `dw` words), 042-046 and 052-054 (reserved
+# MUUOs), 101 and 247 (unassigned; 247 is a no-op on the KA10), JRST functions 3, 11, 13, 15,
+# 16, 17 (MUUOs on the KL10), and EXTEND extended opcodes 032-777 (unassigned, executed as
+# MUUOs).
+#
+# In examples, '|' never appears inside an example; multi-word examples use ' / ' between
+# lines.
+#
+# mnemonic | form | models | example | expected word(s) (octal) or REJECT <error text>
+
+# --- Monitor calls (MUUOs MACRO names; trap to the monitor on every processor)
+call | ac,E | KA KI KL KS (MUUO) | call 1,0123 | 040040000123
+init | ac,E | KA KI KL KS (MUUO) | init 1,0123 | 041040000123
+calli | ac,E | KA KI KL KS (MUUO) | calli 1,0123 | 047040000123
+open | ac,E | KA KI KL KS (MUUO) | open 1,0123 | 050040000123
+ttcall | ac,E | KA KI KL KS (MUUO) | ttcall 1,0123 | 051040000123
+rename | ac,E | KA KI KL KS (MUUO) | rename 1,0123 | 055040000123
+in | ac,E | KA KI KL KS (MUUO) | in 1,0123 | 056040000123
+out | ac,E | KA KI KL KS (MUUO) | out 1,0123 | 057040000123
+setsts | ac,E | KA KI KL KS (MUUO) | setsts 1,0123 | 060040000123
+stato | ac,E | KA KI KL KS (MUUO) | stato 1,0123 | 061040000123
+status | ac,E | KA KI KL KS (MUUO) | status 1,0123 | 062040000123
+getsts | ac,E | KA KI KL KS (MUUO) | getsts 1,0123 | 062040000123
+statz | ac,E | KA KI KL KS (MUUO) | statz 1,0123 | 063040000123
+inbuf | ac,E | KA KI KL KS (MUUO) | inbuf 1,0123 | 064040000123
+outbuf | ac,E | KA KI KL KS (MUUO) | outbuf 1,0123 | 065040000123
+input | ac,E | KA KI KL KS (MUUO) | input 1,0123 | 066040000123
+output | ac,E | KA KI KL KS (MUUO) | output 1,0123 | 067040000123
+close | ac,E | KA KI KL KS (MUUO) | close 1,0123 | 070040000123
+releas | ac,E | KA KI KL KS (MUUO) | releas 1,0123 | 071040000123
+mtape | ac,E | KA KI KL KS (MUUO) | mtape 1,0123 | 072040000123
+ugetf | ac,E | KA KI KL KS (MUUO) | ugetf 1,0123 | 073040000123
+useti | ac,E | KA KI KL KS (MUUO) | useti 1,0123 | 074040000123
+useto | ac,E | KA KI KL KS (MUUO) | useto 1,0123 | 075040000123
+lookup | ac,E | KA KI KL KS (MUUO) | lookup 1,0123 | 076040000123
+enter | ac,E | KA KI KL KS (MUUO) | enter 1,0123 | 077040000123
+ujen | ac,E | KA KI KL KS (MUUO) | ujen 1,0123 | 100040000123
+jsys | ac,E | KL (TOPS-20 MUUO) | jsys 1,0123 | 104040000123
+
+# --- Double precision, G floating, stack adjust, conversions (100-137)
+gfad | ac,E | KL(271) | gfad 2,0200 | 102100000200
+gfsb | ac,E | KL(271) | gfsb 2,0200 | 103100000200
+adjsp | ac,E | KL KS | adjsp 2,0200 | 105100000200
+gfmp | ac,E | KL(271) | gfmp 2,0200 | 106100000200
+gfdv | ac,E | KL(271) | gfdv 2,0200 | 107100000200
+dfad | ac,E | KI KL KS | dfad 2,0200 | 110100000200
+dfsb | ac,E | KI KL KS | dfsb 2,0200 | 111100000200
+dfmp | ac,E | KI KL KS | dfmp 2,0200 | 112100000200
+dfdv | ac,E | KI KL KS | dfdv 2,0200 | 113100000200
+dadd | ac,E | KL KS | dadd 2,0200 | 114100000200
+dsub | ac,E | KL KS | dsub 2,0200 | 115100000200
+dmul | ac,E | KL KS | dmul 2,0200 | 116100000200
+ddiv | ac,E | KL KS | ddiv 2,0200 | 117100000200
+dmove | ac,E | KI KL KS | dmove 2,0200 | 120100000200
+dmovn | ac,E | KI KL KS | dmovn 2,0200 | 121100000200
+fix | ac,E | KI KL KS | fix 2,0200 | 122100000200
+extend | ac,E | KL KS | extend 2,0200 | 123100000200
+dmovem | ac,E | KI KL KS | dmovem 2,0200 | 124100000200
+dmovnm | ac,E | KI KL KS | dmovnm 2,0200 | 125100000200
+fixr | ac,E | KI KL KS | fixr 2,0200 | 126100000200
+fltr | ac,E | KI KL KS | fltr 2,0200 | 127100000200
+ufa | ac,E | KA KI KL(TOPS-10) | ufa 2,0200 | 130100000200
+dfn | ac,E | KA KI KL(TOPS-10) | dfn 2,0200 | 131100000200
+fsc | ac,E | KA KI KL KS | fsc 2,0200 | 132100000200
+ibp | E (AC 0) | KA KI KL KS | ibp 0300 | 133000000300
+ibp | 0,E | KA KI KL KS | ibp 0,0300 | 133000000300
+ibp | nonzero AC | KA KI KL KS | ibp 1,0300 | REJECT nonzero AC is 'adjbp'
+adjbp | ac,E (AC != 0) | KL KS | adjbp 3,0300 | 133140000300
+adjbp | AC 0 | KL KS | adjbp 0,0300 | REJECT needs a nonzero accumulator
+
+# --- Byte instructions
+ildb | ac,E | KA KI KL KS | ildb 4,0400 | 134200000400
+ldb | ac,E | KA KI KL KS | ldb 4,0400 | 135200000400
+idpb | ac,E | KA KI KL KS | idpb 4,0400 | 136200000400
+dpb | ac,E | KA KI KL KS | dpb 4,0400 | 137200000400
+
+# --- Single precision floating point (140-177)
+fad | ac,E | KA KI KL KS | fad 5,0500 | 140240000500
+fadl | ac,E | KA KI KL(TOPS-10) | fadl 5,0500 | 141240000500
+fadm | ac,E | KA KI KL KS | fadm 5,0500 | 142240000500
+fadb | ac,E | KA KI KL KS | fadb 5,0500 | 143240000500
+fadr | ac,E | KA KI KL KS | fadr 5,0500 | 144240000500
+fadri | ac,E (E immediate) | KA KI KL KS | fadri 5,0500 | 145240000500
+fadrm | ac,E | KA KI KL KS | fadrm 5,0500 | 146240000500
+fadrb | ac,E | KA KI KL KS | fadrb 5,0500 | 147240000500
+fsb | ac,E | KA KI KL KS | fsb 5,0500 | 150240000500
+fsbl | ac,E | KA KI KL(TOPS-10) | fsbl 5,0500 | 151240000500
+fsbm | ac,E | KA KI KL KS | fsbm 5,0500 | 152240000500
+fsbb | ac,E | KA KI KL KS | fsbb 5,0500 | 153240000500
+fsbr | ac,E | KA KI KL KS | fsbr 5,0500 | 154240000500
+fsbri | ac,E (E immediate) | KA KI KL KS | fsbri 5,0500 | 155240000500
+fsbrm | ac,E | KA KI KL KS | fsbrm 5,0500 | 156240000500
+fsbrb | ac,E | KA KI KL KS | fsbrb 5,0500 | 157240000500
+fmp | ac,E | KA KI KL KS | fmp 5,0500 | 160240000500
+fmpl | ac,E | KA KI KL(TOPS-10) | fmpl 5,0500 | 161240000500
+fmpm | ac,E | KA KI KL KS | fmpm 5,0500 | 162240000500
+fmpb | ac,E | KA KI KL KS | fmpb 5,0500 | 163240000500
+fmpr | ac,E | KA KI KL KS | fmpr 5,0500 | 164240000500
+fmpri | ac,E (E immediate) | KA KI KL KS | fmpri 5,0500 | 165240000500
+fmprm | ac,E | KA KI KL KS | fmprm 5,0500 | 166240000500
+fmprb | ac,E | KA KI KL KS | fmprb 5,0500 | 167240000500
+fdv | ac,E | KA KI KL KS | fdv 5,0500 | 170240000500
+fdvl | ac,E | KA KI KL(TOPS-10) | fdvl 5,0500 | 171240000500
+fdvm | ac,E | KA KI KL KS | fdvm 5,0500 | 172240000500
+fdvb | ac,E | KA KI KL KS | fdvb 5,0500 | 173240000500
+fdvr | ac,E | KA KI KL KS | fdvr 5,0500 | 174240000500
+fdvri | ac,E (E immediate) | KA KI KL KS | fdvri 5,0500 | 175240000500
+fdvrm | ac,E | KA KI KL KS | fdvrm 5,0500 | 176240000500
+fdvrb | ac,E | KA KI KL KS | fdvrb 5,0500 | 177240000500
+
+# --- Full word data transmission (200-217, 250)
+move | ac,E | KA KI KL KS | move 6,0600 | 200300000600
+movei | ac,E | KA KI KL KS | movei 6,0600 | 201300000600
+movem | ac,E | KA KI KL KS | movem 6,0600 | 202300000600
+moves | ac,E | KA KI KL KS | moves 6,0600 | 203300000600
+movs | ac,E | KA KI KL KS | movs 6,0600 | 204300000600
+movsi | ac,E | KA KI KL KS | movsi 6,0600 | 205300000600
+movsm | ac,E | KA KI KL KS | movsm 6,0600 | 206300000600
+movss | ac,E | KA KI KL KS | movss 6,0600 | 207300000600
+movn | ac,E | KA KI KL KS | movn 6,0600 | 210300000600
+movni | ac,E | KA KI KL KS | movni 6,0600 | 211300000600
+movnm | ac,E | KA KI KL KS | movnm 6,0600 | 212300000600
+movns | ac,E | KA KI KL KS | movns 6,0600 | 213300000600
+movm | ac,E | KA KI KL KS | movm 6,0600 | 214300000600
+movmi | ac,E | KA KI KL KS | movmi 6,0600 | 215300000600
+movmm | ac,E | KA KI KL KS | movmm 6,0600 | 216300000600
+movms | ac,E | KA KI KL KS | movms 6,0600 | 217300000600
+exch | ac,E | KA KI KL KS | exch 7,0700 | 250340000700
+blt | ac,E | KA KI KL KS | blt 10,01000 | 251500001000
+
+# --- Fixed point multiply and divide (220-237)
+imul | ac,E | KA KI KL KS | imul 11,01100 | 220540001100
+imuli | ac,E | KA KI KL KS | imuli 11,01100 | 221540001100
+imulm | ac,E | KA KI KL KS | imulm 11,01100 | 222540001100
+imulb | ac,E | KA KI KL KS | imulb 11,01100 | 223540001100
+mul | ac,E | KA KI KL KS | mul 11,01100 | 224540001100
+muli | ac,E | KA KI KL KS | muli 11,01100 | 225540001100
+mulm | ac,E | KA KI KL KS | mulm 11,01100 | 226540001100
+mulb | ac,E | KA KI KL KS | mulb 11,01100 | 227540001100
+idiv | ac,E | KA KI KL KS | idiv 11,01100 | 230540001100
+idivi | ac,E | KA KI KL KS | idivi 11,01100 | 231540001100
+idivm | ac,E | KA KI KL KS | idivm 11,01100 | 232540001100
+idivb | ac,E | KA KI KL KS | idivb 11,01100 | 233540001100
+div | ac,E | KA KI KL KS | div 11,01100 | 234540001100
+divi | ac,E | KA KI KL KS | divi 11,01100 | 235540001100
+divm | ac,E | KA KI KL KS | divm 11,01100 | 236540001100
+divb | ac,E | KA KI KL KS | divb 11,01100 | 237540001100
+
+# --- Shift and rotate (240-246); E is the signed shift count
+ash | ac,E | KA KI KL KS | ash 1,3 | 240040000003
+ash | ac,-E | KA KI KL KS | ash 1,-3 | 240040777775
+rot | ac,E | KA KI KL KS | rot 1,3 | 241040000003
+rot | ac,-E | KA KI KL KS | rot 1,-3 | 241040777775
+lsh | ac,E | KA KI KL KS | lsh 1,3 | 242040000003
+lsh | ac,-E | KA KI KL KS | lsh 1,-3 | 242040777775
+jffo | ac,E | KA KI KL KS | jffo 1,3 | 243040000003
+jffo | ac,-E | KA KI KL KS | jffo 1,-3 | 243040777775
+ashc | ac,E | KA KI KL KS | ashc 1,3 | 244040000003
+ashc | ac,-E | KA KI KL KS | ashc 1,-3 | 244040777775
+rotc | ac,E | KA KI KL KS | rotc 1,3 | 245040000003
+rotc | ac,-E | KA KI KL KS | rotc 1,-3 | 245040777775
+lshc | ac,E | KA KI KL KS | lshc 1,3 | 246040000003
+lshc | ac,-E | KA KI KL KS | lshc 1,-3 | 246040777775
+
+# --- Program control (252-267)
+aobjp | ac,E | KA KI KL KS | aobjp 017,01234 | 252740001234
+aobjn | ac,E | KA KI KL KS | aobjn 017,01234 | 253740001234
+xct | ac,E | KA KI KL KS | xct 017,01234 | 256740001234
+pushj | ac,E | KA KI KL KS | pushj 017,01234 | 260740001234
+push | ac,E | KA KI KL KS | push 017,01234 | 261740001234
+pop | ac,E | KA KI KL KS | pop 017,01234 | 262740001234
+popj | ac,E | KA KI KL KS | popj 017,01234 | 263740001234
+jsr | ac,E | KA KI KL KS | jsr 017,01234 | 264740001234
+jsp | ac,E | KA KI KL KS | jsp 017,01234 | 265740001234
+jsa | ac,E | KA KI KL KS | jsa 017,01234 | 266740001234
+jra | ac,E | KA KI KL KS | jra 017,01234 | 267740001234
+map | ac,E | KI KL KS | map 1,01234 | 257040001234
+jrst | E | KA KI KL KS | jrst 01000 | 254000001000
+jrst | 0,E (KL function) | KA KI KL KS | jrst 0,01000 | 254000001000
+jrst | 1,E (KL function) | KA KI KL KS | jrst 01,01000 | 254040001000
+jrst | 2,E (KL function) | KA KI KL KS | jrst 02,01000 | 254100001000
+jrst | 4,E (KL function) | KA KI KL KS | jrst 04,01000 | 254200001000
+jrst | 5,E (KL function) | KA KI KL KS | jrst 05,01000 | 254240001000
+jrst | 6,E (KL function) | KA KI KL KS | jrst 06,01000 | 254300001000
+jrst | 7,E (KL function) | KA KI KL KS | jrst 07,01000 | 254340001000
+jrst | 10,E (KL function) | KA KI KL KS | jrst 010,01000 | 254400001000
+jrst | 12,E (KL function) | KA KI KL KS | jrst 012,01000 | 254500001000
+jrst | 14,E (KL function) | KA KI KL KS | jrst 014,01000 | 254600001000
+jrst | 3,E (MUUO on the KL10) | KA KI | jrst 03,01000 | REJECT executes as an MUUO
+jrst | 11,E (MUUO on the KL10) | KA KI | jrst 011,01000 | REJECT executes as an MUUO
+jrst | 13,E (MUUO on the KL10) | KA KI | jrst 013,01000 | REJECT executes as an MUUO
+jrst | 15,E (MUUO on the KL10) | KA KI | jrst 015,01000 | REJECT executes as an MUUO
+jrst | 16,E (MUUO on the KL10) | KA KI | jrst 016,01000 | REJECT executes as an MUUO
+jrst | 17,E (MUUO on the KL10) | KA KI | jrst 017,01000 | REJECT executes as an MUUO
+portal | E | KA KI KL KS | portal 01000 | 254040001000
+jrstf | E | KA KI KL KS | jrstf 01000 | 254100001000
+halt | E | KA KI KL KS | halt 01000 | 254200001000
+xjrstf | E | KL KS | xjrstf 01000 | 254240001000
+xjen | E | KL KS | xjen 01000 | 254300001000
+xpcw | E | KL KS | xpcw 01000 | 254340001000
+jen | E | KA KI KL KS | jen 01000 | 254500001000
+sfm | E | KL KS | sfm 01000 | 254600001000
+halt | (no operand) | KA KI KL KS | halt | 254200000000
+jfcl | flags,E | KA KI KL KS | jfcl 017,01000 | 255740001000
+jfcl | 0,E (no-op) | KA KI KL KS | jfcl 0,0 | 255000000000
+jfov | E | KA KI KL KS | jfov 01000 | 255040001000
+jcry1 | E | KA KI KL KS | jcry1 01000 | 255100001000
+jcry0 | E | KA KI KL KS | jcry0 01000 | 255200001000
+jcry | E | KA KI KL KS | jcry 01000 | 255300001000
+jov | E | KA KI KL KS | jov 01000 | 255400001000
+
+# --- Fixed point add and subtract (270-277)
+add | ac,E | KA KI KL KS | add 12,01200 | 270600001200
+addi | ac,E | KA KI KL KS | addi 12,01200 | 271600001200
+addm | ac,E | KA KI KL KS | addm 12,01200 | 272600001200
+addb | ac,E | KA KI KL KS | addb 12,01200 | 273600001200
+sub | ac,E | KA KI KL KS | sub 12,01200 | 274600001200
+subi | ac,E | KA KI KL KS | subi 12,01200 | 275600001200
+subm | ac,E | KA KI KL KS | subm 12,01200 | 276600001200
+subb | ac,E | KA KI KL KS | subb 12,01200 | 277600001200
+
+# --- Arithmetic testing (300-377)
+cai | ac,E | KA KI KL KS | cai 13,01300 | 300640001300
+cail | ac,E | KA KI KL KS | cail 13,01300 | 301640001300
+caie | ac,E | KA KI KL KS | caie 13,01300 | 302640001300
+caile | ac,E | KA KI KL KS | caile 13,01300 | 303640001300
+caia | ac,E | KA KI KL KS | caia 13,01300 | 304640001300
+caige | ac,E | KA KI KL KS | caige 13,01300 | 305640001300
+cain | ac,E | KA KI KL KS | cain 13,01300 | 306640001300
+caig | ac,E | KA KI KL KS | caig 13,01300 | 307640001300
+cam | ac,E | KA KI KL KS | cam 13,01300 | 310640001300
+caml | ac,E | KA KI KL KS | caml 13,01300 | 311640001300
+came | ac,E | KA KI KL KS | came 13,01300 | 312640001300
+camle | ac,E | KA KI KL KS | camle 13,01300 | 313640001300
+cama | ac,E | KA KI KL KS | cama 13,01300 | 314640001300
+camge | ac,E | KA KI KL KS | camge 13,01300 | 315640001300
+camn | ac,E | KA KI KL KS | camn 13,01300 | 316640001300
+camg | ac,E | KA KI KL KS | camg 13,01300 | 317640001300
+jump | ac,E | KA KI KL KS | jump 13,01300 | 320640001300
+jumpl | ac,E | KA KI KL KS | jumpl 13,01300 | 321640001300
+jumpe | ac,E | KA KI KL KS | jumpe 13,01300 | 322640001300
+jumple | ac,E | KA KI KL KS | jumple 13,01300 | 323640001300
+jumpa | ac,E | KA KI KL KS | jumpa 13,01300 | 324640001300
+jumpge | ac,E | KA KI KL KS | jumpge 13,01300 | 325640001300
+jumpn | ac,E | KA KI KL KS | jumpn 13,01300 | 326640001300
+jumpg | ac,E | KA KI KL KS | jumpg 13,01300 | 327640001300
+skip | ac,E | KA KI KL KS | skip 13,01300 | 330640001300
+skipl | ac,E | KA KI KL KS | skipl 13,01300 | 331640001300
+skipe | ac,E | KA KI KL KS | skipe 13,01300 | 332640001300
+skiple | ac,E | KA KI KL KS | skiple 13,01300 | 333640001300
+skipa | ac,E | KA KI KL KS | skipa 13,01300 | 334640001300
+skipge | ac,E | KA KI KL KS | skipge 13,01300 | 335640001300
+skipn | ac,E | KA KI KL KS | skipn 13,01300 | 336640001300
+skipg | ac,E | KA KI KL KS | skipg 13,01300 | 337640001300
+aoj | ac,E | KA KI KL KS | aoj 13,01300 | 340640001300
+aojl | ac,E | KA KI KL KS | aojl 13,01300 | 341640001300
+aoje | ac,E | KA KI KL KS | aoje 13,01300 | 342640001300
+aojle | ac,E | KA KI KL KS | aojle 13,01300 | 343640001300
+aoja | ac,E | KA KI KL KS | aoja 13,01300 | 344640001300
+aojge | ac,E | KA KI KL KS | aojge 13,01300 | 345640001300
+aojn | ac,E | KA KI KL KS | aojn 13,01300 | 346640001300
+aojg | ac,E | KA KI KL KS | aojg 13,01300 | 347640001300
+aos | ac,E | KA KI KL KS | aos 13,01300 | 350640001300
+aosl | ac,E | KA KI KL KS | aosl 13,01300 | 351640001300
+aose | ac,E | KA KI KL KS | aose 13,01300 | 352640001300
+aosle | ac,E | KA KI KL KS | aosle 13,01300 | 353640001300
+aosa | ac,E | KA KI KL KS | aosa 13,01300 | 354640001300
+aosge | ac,E | KA KI KL KS | aosge 13,01300 | 355640001300
+aosn | ac,E | KA KI KL KS | aosn 13,01300 | 356640001300
+aosg | ac,E | KA KI KL KS | aosg 13,01300 | 357640001300
+soj | ac,E | KA KI KL KS | soj 13,01300 | 360640001300
+sojl | ac,E | KA KI KL KS | sojl 13,01300 | 361640001300
+soje | ac,E | KA KI KL KS | soje 13,01300 | 362640001300
+sojle | ac,E | KA KI KL KS | sojle 13,01300 | 363640001300
+soja | ac,E | KA KI KL KS | soja 13,01300 | 364640001300
+sojge | ac,E | KA KI KL KS | sojge 13,01300 | 365640001300
+sojn | ac,E | KA KI KL KS | sojn 13,01300 | 366640001300
+sojg | ac,E | KA KI KL KS | sojg 13,01300 | 367640001300
+sos | ac,E | KA KI KL KS | sos 13,01300 | 370640001300
+sosl | ac,E | KA KI KL KS | sosl 13,01300 | 371640001300
+sose | ac,E | KA KI KL KS | sose 13,01300 | 372640001300
+sosle | ac,E | KA KI KL KS | sosle 13,01300 | 373640001300
+sosa | ac,E | KA KI KL KS | sosa 13,01300 | 374640001300
+sosge | ac,E | KA KI KL KS | sosge 13,01300 | 375640001300
+sosn | ac,E | KA KI KL KS | sosn 13,01300 | 376640001300
+sosg | ac,E | KA KI KL KS | sosg 13,01300 | 377640001300
+
+# --- Boolean (400-477)
+setz | ac,E | KA KI KL KS | setz 14,01400 | 400700001400
+setzi | ac,E | KA KI KL KS | setzi 14,01400 | 401700001400
+setzm | ac,E | KA KI KL KS | setzm 14,01400 | 402700001400
+setzb | ac,E | KA KI KL KS | setzb 14,01400 | 403700001400
+and | ac,E | KA KI KL KS | and 14,01400 | 404700001400
+andi | ac,E | KA KI KL KS | andi 14,01400 | 405700001400
+andm | ac,E | KA KI KL KS | andm 14,01400 | 406700001400
+andb | ac,E | KA KI KL KS | andb 14,01400 | 407700001400
+andca | ac,E | KA KI KL KS | andca 14,01400 | 410700001400
+andcai | ac,E | KA KI KL KS | andcai 14,01400 | 411700001400
+andcam | ac,E | KA KI KL KS | andcam 14,01400 | 412700001400
+andcab | ac,E | KA KI KL KS | andcab 14,01400 | 413700001400
+setm | ac,E | KA KI KL KS | setm 14,01400 | 414700001400
+setmi | ac,E | KA KI KL KS | setmi 14,01400 | 415700001400
+setmm | ac,E | KA KI KL KS | setmm 14,01400 | 416700001400
+setmb | ac,E | KA KI KL KS | setmb 14,01400 | 417700001400
+andcm | ac,E | KA KI KL KS | andcm 14,01400 | 420700001400
+andcmi | ac,E | KA KI KL KS | andcmi 14,01400 | 421700001400
+andcmm | ac,E | KA KI KL KS | andcmm 14,01400 | 422700001400
+andcmb | ac,E | KA KI KL KS | andcmb 14,01400 | 423700001400
+seta | ac,E | KA KI KL KS | seta 14,01400 | 424700001400
+setai | ac,E | KA KI KL KS | setai 14,01400 | 425700001400
+setam | ac,E | KA KI KL KS | setam 14,01400 | 426700001400
+setab | ac,E | KA KI KL KS | setab 14,01400 | 427700001400
+xor | ac,E | KA KI KL KS | xor 14,01400 | 430700001400
+xori | ac,E | KA KI KL KS | xori 14,01400 | 431700001400
+xorm | ac,E | KA KI KL KS | xorm 14,01400 | 432700001400
+xorb | ac,E | KA KI KL KS | xorb 14,01400 | 433700001400
+ior | ac,E | KA KI KL KS | ior 14,01400 | 434700001400
+iori | ac,E | KA KI KL KS | iori 14,01400 | 435700001400
+iorm | ac,E | KA KI KL KS | iorm 14,01400 | 436700001400
+iorb | ac,E | KA KI KL KS | iorb 14,01400 | 437700001400
+andcb | ac,E | KA KI KL KS | andcb 14,01400 | 440700001400
+andcbi | ac,E | KA KI KL KS | andcbi 14,01400 | 441700001400
+andcbm | ac,E | KA KI KL KS | andcbm 14,01400 | 442700001400
+andcbb | ac,E | KA KI KL KS | andcbb 14,01400 | 443700001400
+eqv | ac,E | KA KI KL KS | eqv 14,01400 | 444700001400
+eqvi | ac,E | KA KI KL KS | eqvi 14,01400 | 445700001400
+eqvm | ac,E | KA KI KL KS | eqvm 14,01400 | 446700001400
+eqvb | ac,E | KA KI KL KS | eqvb 14,01400 | 447700001400
+setca | ac,E | KA KI KL KS | setca 14,01400 | 450700001400
+setcai | ac,E | KA KI KL KS | setcai 14,01400 | 451700001400
+setcam | ac,E | KA KI KL KS | setcam 14,01400 | 452700001400
+setcab | ac,E | KA KI KL KS | setcab 14,01400 | 453700001400
+orca | ac,E | KA KI KL KS | orca 14,01400 | 454700001400
+orcai | ac,E | KA KI KL KS | orcai 14,01400 | 455700001400
+orcam | ac,E | KA KI KL KS | orcam 14,01400 | 456700001400
+orcab | ac,E | KA KI KL KS | orcab 14,01400 | 457700001400
+setcm | ac,E | KA KI KL KS | setcm 14,01400 | 460700001400
+setcmi | ac,E | KA KI KL KS | setcmi 14,01400 | 461700001400
+setcmm | ac,E | KA KI KL KS | setcmm 14,01400 | 462700001400
+setcmb | ac,E | KA KI KL KS | setcmb 14,01400 | 463700001400
+orcm | ac,E | KA KI KL KS | orcm 14,01400 | 464700001400
+orcmi | ac,E | KA KI KL KS | orcmi 14,01400 | 465700001400
+orcmm | ac,E | KA KI KL KS | orcmm 14,01400 | 466700001400
+orcmb | ac,E | KA KI KL KS | orcmb 14,01400 | 467700001400
+orcb | ac,E | KA KI KL KS | orcb 14,01400 | 470700001400
+orcbi | ac,E | KA KI KL KS | orcbi 14,01400 | 471700001400
+orcbm | ac,E | KA KI KL KS | orcbm 14,01400 | 472700001400
+orcbb | ac,E | KA KI KL KS | orcbb 14,01400 | 473700001400
+seto | ac,E | KA KI KL KS | seto 14,01400 | 474700001400
+setoi | ac,E | KA KI KL KS | setoi 14,01400 | 475700001400
+setom | ac,E | KA KI KL KS | setom 14,01400 | 476700001400
+setob | ac,E | KA KI KL KS | setob 14,01400 | 477700001400
+or | ac,E (alias of ior) | KA KI KL KS | or 14,01400 | 434700001400
+ori | ac,E (alias of iori) | KA KI KL KS | ori 14,01400 | 435700001400
+orm | ac,E (alias of iorm) | KA KI KL KS | orm 14,01400 | 436700001400
+orb | ac,E (alias of iorb) | KA KI KL KS | orb 14,01400 | 437700001400
+xmovei | ac,E (same code as setmi) | KL KS | xmovei 1,01400 | 415040001400
+
+# --- Half word data transmission (500-577)
+hll | ac,E | KA KI KL KS | hll 15,01500 | 500740001500
+hlli | ac,E | KA KI KL KS | hlli 15,01500 | 501740001500
+hllm | ac,E | KA KI KL KS | hllm 15,01500 | 502740001500
+hlls | ac,E | KA KI KL KS | hlls 15,01500 | 503740001500
+hrl | ac,E | KA KI KL KS | hrl 15,01500 | 504740001500
+hrli | ac,E | KA KI KL KS | hrli 15,01500 | 505740001500
+hrlm | ac,E | KA KI KL KS | hrlm 15,01500 | 506740001500
+hrls | ac,E | KA KI KL KS | hrls 15,01500 | 507740001500
+hllz | ac,E | KA KI KL KS | hllz 15,01500 | 510740001500
+hllzi | ac,E | KA KI KL KS | hllzi 15,01500 | 511740001500
+hllzm | ac,E | KA KI KL KS | hllzm 15,01500 | 512740001500
+hllzs | ac,E | KA KI KL KS | hllzs 15,01500 | 513740001500
+hrlz | ac,E | KA KI KL KS | hrlz 15,01500 | 514740001500
+hrlzi | ac,E | KA KI KL KS | hrlzi 15,01500 | 515740001500
+hrlzm | ac,E | KA KI KL KS | hrlzm 15,01500 | 516740001500
+hrlzs | ac,E | KA KI KL KS | hrlzs 15,01500 | 517740001500
+hllo | ac,E | KA KI KL KS | hllo 15,01500 | 520740001500
+hlloi | ac,E | KA KI KL KS | hlloi 15,01500 | 521740001500
+hllom | ac,E | KA KI KL KS | hllom 15,01500 | 522740001500
+hllos | ac,E | KA KI KL KS | hllos 15,01500 | 523740001500
+hrlo | ac,E | KA KI KL KS | hrlo 15,01500 | 524740001500
+hrloi | ac,E | KA KI KL KS | hrloi 15,01500 | 525740001500
+hrlom | ac,E | KA KI KL KS | hrlom 15,01500 | 526740001500
+hrlos | ac,E | KA KI KL KS | hrlos 15,01500 | 527740001500
+hlle | ac,E | KA KI KL KS | hlle 15,01500 | 530740001500
+hllei | ac,E | KA KI KL KS | hllei 15,01500 | 531740001500
+hllem | ac,E | KA KI KL KS | hllem 15,01500 | 532740001500
+hlles | ac,E | KA KI KL KS | hlles 15,01500 | 533740001500
+hrle | ac,E | KA KI KL KS | hrle 15,01500 | 534740001500
+hrlei | ac,E | KA KI KL KS | hrlei 15,01500 | 535740001500
+hrlem | ac,E | KA KI KL KS | hrlem 15,01500 | 536740001500
+hrles | ac,E | KA KI KL KS | hrles 15,01500 | 537740001500
+hrr | ac,E | KA KI KL KS | hrr 15,01500 | 540740001500
+hrri | ac,E | KA KI KL KS | hrri 15,01500 | 541740001500
+hrrm | ac,E | KA KI KL KS | hrrm 15,01500 | 542740001500
+hrrs | ac,E | KA KI KL KS | hrrs 15,01500 | 543740001500
+hlr | ac,E | KA KI KL KS | hlr 15,01500 | 544740001500
+hlri | ac,E | KA KI KL KS | hlri 15,01500 | 545740001500
+hlrm | ac,E | KA KI KL KS | hlrm 15,01500 | 546740001500
+hlrs | ac,E | KA KI KL KS | hlrs 15,01500 | 547740001500
+hrrz | ac,E | KA KI KL KS | hrrz 15,01500 | 550740001500
+hrrzi | ac,E | KA KI KL KS | hrrzi 15,01500 | 551740001500
+hrrzm | ac,E | KA KI KL KS | hrrzm 15,01500 | 552740001500
+hrrzs | ac,E | KA KI KL KS | hrrzs 15,01500 | 553740001500
+hlrz | ac,E | KA KI KL KS | hlrz 15,01500 | 554740001500
+hlrzi | ac,E | KA KI KL KS | hlrzi 15,01500 | 555740001500
+hlrzm | ac,E | KA KI KL KS | hlrzm 15,01500 | 556740001500
+hlrzs | ac,E | KA KI KL KS | hlrzs 15,01500 | 557740001500
+hrro | ac,E | KA KI KL KS | hrro 15,01500 | 560740001500
+hrroi | ac,E | KA KI KL KS | hrroi 15,01500 | 561740001500
+hrrom | ac,E | KA KI KL KS | hrrom 15,01500 | 562740001500
+hrros | ac,E | KA KI KL KS | hrros 15,01500 | 563740001500
+hlro | ac,E | KA KI KL KS | hlro 15,01500 | 564740001500
+hlroi | ac,E | KA KI KL KS | hlroi 15,01500 | 565740001500
+hlrom | ac,E | KA KI KL KS | hlrom 15,01500 | 566740001500
+hlros | ac,E | KA KI KL KS | hlros 15,01500 | 567740001500
+hrre | ac,E | KA KI KL KS | hrre 15,01500 | 570740001500
+hrrei | ac,E | KA KI KL KS | hrrei 15,01500 | 571740001500
+hrrem | ac,E | KA KI KL KS | hrrem 15,01500 | 572740001500
+hrres | ac,E | KA KI KL KS | hrres 15,01500 | 573740001500
+hlre | ac,E | KA KI KL KS | hlre 15,01500 | 574740001500
+hlrei | ac,E | KA KI KL KS | hlrei 15,01500 | 575740001500
+hlrem | ac,E | KA KI KL KS | hlrem 15,01500 | 576740001500
+hlres | ac,E | KA KI KL KS | hlres 15,01500 | 577740001500
+xhlli | ac,E (same code as hlli) | KL KS | xhlli 1,01500 | 501040001500
+
+# --- Logical testing and modification (600-677)
+trn | ac,E | KA KI KL KS | trn 016,01600 | 600700001600
+trne | ac,E | KA KI KL KS | trne 016,01600 | 602700001600
+trna | ac,E | KA KI KL KS | trna 016,01600 | 604700001600
+trnn | ac,E | KA KI KL KS | trnn 016,01600 | 606700001600
+tln | ac,E | KA KI KL KS | tln 016,01600 | 601700001600
+tlne | ac,E | KA KI KL KS | tlne 016,01600 | 603700001600
+tlna | ac,E | KA KI KL KS | tlna 016,01600 | 605700001600
+tlnn | ac,E | KA KI KL KS | tlnn 016,01600 | 607700001600
+tdn | ac,E | KA KI KL KS | tdn 016,01600 | 610700001600
+tdne | ac,E | KA KI KL KS | tdne 016,01600 | 612700001600
+tdna | ac,E | KA KI KL KS | tdna 016,01600 | 614700001600
+tdnn | ac,E | KA KI KL KS | tdnn 016,01600 | 616700001600
+tsn | ac,E | KA KI KL KS | tsn 016,01600 | 611700001600
+tsne | ac,E | KA KI KL KS | tsne 016,01600 | 613700001600
+tsna | ac,E | KA KI KL KS | tsna 016,01600 | 615700001600
+tsnn | ac,E | KA KI KL KS | tsnn 016,01600 | 617700001600
+trz | ac,E | KA KI KL KS | trz 016,01600 | 620700001600
+trze | ac,E | KA KI KL KS | trze 016,01600 | 622700001600
+trza | ac,E | KA KI KL KS | trza 016,01600 | 624700001600
+trzn | ac,E | KA KI KL KS | trzn 016,01600 | 626700001600
+tlz | ac,E | KA KI KL KS | tlz 016,01600 | 621700001600
+tlze | ac,E | KA KI KL KS | tlze 016,01600 | 623700001600
+tlza | ac,E | KA KI KL KS | tlza 016,01600 | 625700001600
+tlzn | ac,E | KA KI KL KS | tlzn 016,01600 | 627700001600
+tdz | ac,E | KA KI KL KS | tdz 016,01600 | 630700001600
+tdze | ac,E | KA KI KL KS | tdze 016,01600 | 632700001600
+tdza | ac,E | KA KI KL KS | tdza 016,01600 | 634700001600
+tdzn | ac,E | KA KI KL KS | tdzn 016,01600 | 636700001600
+tsz | ac,E | KA KI KL KS | tsz 016,01600 | 631700001600
+tsze | ac,E | KA KI KL KS | tsze 016,01600 | 633700001600
+tsza | ac,E | KA KI KL KS | tsza 016,01600 | 635700001600
+tszn | ac,E | KA KI KL KS | tszn 016,01600 | 637700001600
+trc | ac,E | KA KI KL KS | trc 016,01600 | 640700001600
+trce | ac,E | KA KI KL KS | trce 016,01600 | 642700001600
+trca | ac,E | KA KI KL KS | trca 016,01600 | 644700001600
+trcn | ac,E | KA KI KL KS | trcn 016,01600 | 646700001600
+tlc | ac,E | KA KI KL KS | tlc 016,01600 | 641700001600
+tlce | ac,E | KA KI KL KS | tlce 016,01600 | 643700001600
+tlca | ac,E | KA KI KL KS | tlca 016,01600 | 645700001600
+tlcn | ac,E | KA KI KL KS | tlcn 016,01600 | 647700001600
+tdc | ac,E | KA KI KL KS | tdc 016,01600 | 650700001600
+tdce | ac,E | KA KI KL KS | tdce 016,01600 | 652700001600
+tdca | ac,E | KA KI KL KS | tdca 016,01600 | 654700001600
+tdcn | ac,E | KA KI KL KS | tdcn 016,01600 | 656700001600
+tsc | ac,E | KA KI KL KS | tsc 016,01600 | 651700001600
+tsce | ac,E | KA KI KL KS | tsce 016,01600 | 653700001600
+tsca | ac,E | KA KI KL KS | tsca 016,01600 | 655700001600
+tscn | ac,E | KA KI KL KS | tscn 016,01600 | 657700001600
+tro | ac,E | KA KI KL KS | tro 016,01600 | 660700001600
+troe | ac,E | KA KI KL KS | troe 016,01600 | 662700001600
+troa | ac,E | KA KI KL KS | troa 016,01600 | 664700001600
+tron | ac,E | KA KI KL KS | tron 016,01600 | 666700001600
+tlo | ac,E | KA KI KL KS | tlo 016,01600 | 661700001600
+tloe | ac,E | KA KI KL KS | tloe 016,01600 | 663700001600
+tloa | ac,E | KA KI KL KS | tloa 016,01600 | 665700001600
+tlon | ac,E | KA KI KL KS | tlon 016,01600 | 667700001600
+tdo | ac,E | KA KI KL KS | tdo 016,01600 | 670700001600
+tdoe | ac,E | KA KI KL KS | tdoe 016,01600 | 672700001600
+tdoa | ac,E | KA KI KL KS | tdoa 016,01600 | 674700001600
+tdon | ac,E | KA KI KL KS | tdon 016,01600 | 676700001600
+tso | ac,E | KA KI KL KS | tso 016,01600 | 671700001600
+tsoe | ac,E | KA KI KL KS | tsoe 016,01600 | 673700001600
+tsoa | ac,E | KA KI KL KS | tsoa 016,01600 | 675700001600
+tson | ac,E | KA KI KL KS | tson 016,01600 | 677700001600
+
+# --- In-out, pre-KS10 form: 7 | device/4 | function | I X Y
+blki | device,E | KA KI KL | blki 0120,01000 | 712000001000
+datai | device,E | KA KI KL | datai 0120,01000 | 712040001000
+blko | device,E | KA KI KL | blko 0120,01000 | 712100001000
+datao | device,E | KA KI KL | datao 0120,01000 | 712140001000
+cono | device,E | KA KI KL | cono 0120,01000 | 712200001000
+coni | device,E | KA KI KL | coni 0120,01000 | 712240001000
+consz | device,E | KA KI KL | consz 0120,01000 | 712300001000
+conso | device,E | KA KI KL | conso 0120,01000 | 712340001000
+cono | APR,E (internal device 000) | KA KI KL | cono apr,0123 | 700200000123
+cono | PI,E (internal device 004) | KA KI KL | cono pi,0123 | 700600000123
+cono | PAG,E (internal device 010) | KI KL | cono pag,0123 | 701200000123
+cono | CCA,E (internal device 014) | KL | cono cca,0123 | 701600000123
+cono | TIM,E (internal device 020) | KL | cono tim,0123 | 702200000123
+cono | MTR,E (internal device 024) | KL | cono mtr,0123 | 702600000123
+datao | device 0774,E | KA KI KL | datao 0774,0 | 777540000000
+cono | device not a multiple of 4 | KA KI KL | cono 0121,0 | REJECT isn't a multiple of 4
+cono | device above 0774 | KA KI KL | cono 01000,0 | REJECT isn't a multiple of 4
+
+# --- KL10 internal in-out mnemonics (Appendix B)
+aprid | E | KL KS | aprid 01000 | 700000001000
+wrfil | E | KL | wrfil 01000 | 700100001000
+rdera | E | KL | rdera 01000 | 700400001000
+sbdiag | E | KL | sbdiag 01000 | 700500001000
+clrpt | E | KL | clrpt 01000 | 701100001000
+swpia | E | KL | swpia 01000 | 701440001000
+swpva | E | KL | swpva 01000 | 701500001000
+swpua | E | KL | swpua 01000 | 701540001000
+swpio | E | KL | swpio 01000 | 701640001000
+swpvo | E | KL | swpvo 01000 | 701700001000
+swpuo | E | KL | swpuo 01000 | 701740001000
+rdperf | E | KL | rdperf 01000 | 702000001000
+rdtime | E | KL | rdtime 01000 | 702040001000
+wrpae | E | KL | wrpae 01000 | 702100001000
+rdmact | E | KL | rdmact 01000 | 702400001000
+rdeact | E | KL | rdeact 01000 | 702440001000
+
+# --- KS10 in-out mnemonics (Appendix B) - rejected: the pdp10 target is a KL10
+umove | ac,E (KS10 code 704) | KS | umove 1,0100 | REJECT instruction of the KS10
+umovem | ac,E (KS10 code 705) | KS | umovem 1,0100 | REJECT instruction of the KS10
+tioe | ac,E (KS10 code 710) | KS | tioe 1,0100 | REJECT instruction of the KS10
+tion | ac,E (KS10 code 711) | KS | tion 1,0100 | REJECT instruction of the KS10
+rdio | ac,E (KS10 code 712) | KS | rdio 1,0100 | REJECT instruction of the KS10
+wrio | ac,E (KS10 code 713) | KS | wrio 1,0100 | REJECT instruction of the KS10
+bsio | ac,E (KS10 code 714) | KS | bsio 1,0100 | REJECT instruction of the KS10
+bcio | ac,E (KS10 code 715) | KS | bcio 1,0100 | REJECT instruction of the KS10
+tioeb | ac,E (KS10 code 720) | KS | tioeb 1,0100 | REJECT instruction of the KS10
+tionb | ac,E (KS10 code 721) | KS | tionb 1,0100 | REJECT instruction of the KS10
+rdiob | ac,E (KS10 code 722) | KS | rdiob 1,0100 | REJECT instruction of the KS10
+wriob | ac,E (KS10 code 723) | KS | wriob 1,0100 | REJECT instruction of the KS10
+bsiob | ac,E (KS10 code 724) | KS | bsiob 1,0100 | REJECT instruction of the KS10
+bciob | ac,E (KS10 code 725) | KS | bciob 1,0100 | REJECT instruction of the KS10
+wrapr | E (KS10 code 70020) | KS | wrapr 0100 | REJECT instruction of the KS10
+rdapr | E (KS10 code 70024) | KS | rdapr 0100 | REJECT instruction of the KS10
+wrpi | E (KS10 code 70060) | KS | wrpi 0100 | REJECT instruction of the KS10
+rdpi | E (KS10 code 70064) | KS | rdpi 0100 | REJECT instruction of the KS10
+rdubr | E (KS10 code 70104) | KS | rdubr 0100 | REJECT instruction of the KS10
+wrubr | E (KS10 code 70114) | KS | wrubr 0100 | REJECT instruction of the KS10
+wrebr | E (KS10 code 70120) | KS | wrebr 0100 | REJECT instruction of the KS10
+rdebr | E (KS10 code 70124) | KS | rdebr 0100 | REJECT instruction of the KS10
+rdspb | E (KS10 code 70200) | KS | rdspb 0100 | REJECT instruction of the KS10
+rdcsb | E (KS10 code 70204) | KS | rdcsb 0100 | REJECT instruction of the KS10
+rdpur | E (KS10 code 70210) | KS | rdpur 0100 | REJECT instruction of the KS10
+rdcstm | E (KS10 code 70214) | KS | rdcstm 0100 | REJECT instruction of the KS10
+rdtim | E (KS10 code 70220) | KS | rdtim 0100 | REJECT instruction of the KS10
+rdint | E (KS10 code 70224) | KS | rdint 0100 | REJECT instruction of the KS10
+rdhsb | E (KS10 code 70230) | KS | rdhsb 0100 | REJECT instruction of the KS10
+wrspb | E (KS10 code 70240) | KS | wrspb 0100 | REJECT instruction of the KS10
+wrcsb | E (KS10 code 70244) | KS | wrcsb 0100 | REJECT instruction of the KS10
+wrpur | E (KS10 code 70250) | KS | wrpur 0100 | REJECT instruction of the KS10
+wrcstm | E (KS10 code 70254) | KS | wrcstm 0100 | REJECT instruction of the KS10
+wrtim | E (KS10 code 70260) | KS | wrtim 0100 | REJECT instruction of the KS10
+wrint | E (KS10 code 70264) | KS | wrint 0100 | REJECT instruction of the KS10
+wrhsb | E (KS10 code 70270) | KS | wrhsb 0100 | REJECT instruction of the KS10
+rsw | E (KA10/KI10 DATAI APR, code 70004) | KA KI | rsw 0100 | REJECT instruction of the KA10 and KI10
+
+# --- EXTEND extended-instruction words (the word at EXTEND's E; opcode in bits 0-8, AC 0)
+cmpsl | E | KL KS | cmpsl 0100 | 001000000100
+cmpse | E | KL KS | cmpse 0100 | 002000000100
+cmpsle | E | KL KS | cmpsle 0100 | 003000000100
+edit | E | KL KS | edit 0100 | 004000000100
+cmpsge | E | KL KS | cmpsge 0100 | 005000000100
+cmpsn | E | KL KS | cmpsn 0100 | 006000000100
+cmpsg | E | KL KS | cmpsg 0100 | 007000000100
+cvtdbo | E | KL KS | cvtdbo 0100 | 010000000100
+cvtdbt | E | KL KS | cvtdbt 0100 | 011000000100
+cvtbdo | E | KL KS | cvtbdo 0100 | 012000000100
+cvtbdt | E | KL KS | cvtbdt 0100 | 013000000100
+movso | E | KL KS | movso 0100 | 014000000100
+movst | E | KL KS | movst 0100 | 015000000100
+movslj | E | KL KS | movslj 0100 | 016000000100
+movsrj | E | KL KS | movsrj 0100 | 017000000100
+xblt | E | KL KS | xblt 0100 | 020000000100
+gsngl | E | KL(271) | gsngl 0100 | 021000000100
+gdble | E | KL(271) | gdble 0100 | 022000000100
+gdfix | E | KL(271) | gdfix 0100 | 023000000100
+gfix | E | KL(271) | gfix 0100 | 024000000100
+gdfixr | E | KL(271) | gdfixr 0100 | 025000000100
+gfixr | E | KL(271) | gfixr 0100 | 026000000100
+dgfltr | E | KL(271) | dgfltr 0100 | 027000000100
+gfltr | E | KL(271) | gfltr 0100 | 030000000100
+gfsc | E | KL(271) | gfsc 0100 | 031000000100
+movslj | no operand | KL KS | movslj | 016000000000
+movslj | ac,E | KL KS | movslj 1,0100 | REJECT takes at most one operand
+
+# --- Effective address forms (shared by every instruction above)
+move | E only (AC 0) | KA KI KL KS | move 0100 | 200000000100
+move | ac,y(x) | KA KI KL KS | move 1,0100(3) | 200043000100
+move | ac,(x) | KA KI KL KS | move 1,(3) | 200043000000
+move | ac,i y | KA KI KL KS | move 1,i 0100 | 200060000100
+move | ac,i y(x) | KA KI KL KS | move 1,i 0100(017) | 200077000100
+move | ac,i (x) | KA KI KL KS | move 1,i (2) | 200062000000
+move | ac,[x+y] | KA KI KL KS | move 1,[14+5] | 200056000005
+move | ac,[x-y] | KA KI KL KS | move 1,[14-5] | 200056777773
+move | ac,[x] | KA KI KL KS | move 1,[3] | 200043000000
+move | ac,i[x+y] | KA KI KL KS | move 1,i[3+4] | 200063000004
+move | negative y | KA KI KL KS | move 1,-1 | 200040777777
+move | most negative y | KA KI KL KS | move 1,-0400000 | 200040400000
+move | largest y | KA KI KL KS | move 1,0777777 | 200040777777
+move | y + / - terms | KA KI KL KS | move 1,0100+3-1 | 200040000102
+move | decimal and hex numbers | KA KI KL KS | move 15,0x10(10) | 200752000020
+jrst | label | KA KI KL KS | org 01000 / lbl: jrst lbl | 254000001000
+move | label(x) | KA KI KL KS | org 02000 / tab: move 2,tab+1(4) | 200104002001
+move | symbolic ac | KA KI KL KS | p = 017 / pop p,1 | 262740000001
+
+# --- Directives
+dw | 36-bit words | KA KI KL KS | dw 0777777777777, -1, 0400000000000, 5 | 777777777777 777777777777 400000000000 000000000005
+dw | label | KA KI KL KS | org 03000 / here: dw here | 000000003000
+xwd | left,right | KA KI KL KS | xwd 1,2 | 000001000002
+xwd | negative halves | KA KI KL KS | xwd -3,-1 | 777775777777
+org | base | KA KI KL KS | org 04000 / a: jrst a | 254000004000
+
+# --- Rejected forms
+frob | unknown mnemonic | - | frob 1,2 | REJECT unknown instruction 'frob'
+move | AC 16 | KA KI KL KS | move 16,0 | REJECT accumulator 16 out of range
+move | negative AC | KA KI KL KS | move -1,0 | REJECT accumulator -1 out of range
+move | index register 16 | KA KI KL KS | move 1,0(16) | REJECT index register 16 out of range
+move | y above 18 bits | KA KI KL KS | move 1,01000000 | REJECT address 01000000 out of range
+move | y below -0400000 | KA KI KL KS | move 1,-0400001 | REJECT out of range
+move | no operand | KA KI KL KS | move | REJECT needs an operand
+move | three operands | KA KI KL KS | move 1,2,3 | REJECT at most two operands
+move | bracketed AC | KA KI KL KS | move [1],2 | REJECT can't be bracketed
+move | two terms without +/- | KA KI KL KS | move 1,2 3 | REJECT join terms with + or -
+move | undefined symbol | KA KI KL KS | move 1,nowhere | REJECT undefined symbol 'nowhere'
+move | bad octal digit | KA KI KL KS | move 1,089 | REJECT isn't a valid octal number
+move | unknown prefix before [ | KA KI KL KS | move 1,q[3+4] | REJECT unknown operand prefix 'q'
+halt | two operands | KA KI KL KS | halt 1,0 | REJECT takes at most one operand
+cono | missing device | KA KI KL | cono 0100 | REJECT needs a device and an address
+dw | value above 36 bits | KA KI KL KS | dw 01000000000000 | REJECT doesn't fit in 36 bits
+xwd | half above 18 bits | KA KI KL KS | xwd 01000000,0 | REJECT left half
+xwd | one half | KA KI KL KS | xwd 1 | REJECT takes two halves
+lac | PDP-1/PDP-7 instruction | - | lac 0100 | REJECT unknown instruction 'lac'
+dac | PDP-1/PDP-7 instruction | - | dac 0100 | REJECT unknown instruction 'dac'
+isz | PDP-7/PDP-8 instruction | - | isz 0100 | REJECT unknown instruction 'isz'
+tad | PDP-8 instruction | - | tad 0100 | REJECT unknown instruction 'tad'
+mov | PDP-11 instruction | - | mov 1,2 | REJECT unknown instruction 'mov'
+clr | PDP-11 instruction | - | clr 1 | REJECT unknown instruction 'clr'
+movl | VAX instruction | - | movl 1,2 | REJECT unknown instruction 'movl'
+move | mnemonic as operand | KA KI KL KS | move 1,add | REJECT instruction name 'add' used as an operand
+label | defined twice | KA KI KL KS | x: dw 0 / x: dw 1 | REJECT label 'x' is defined twice

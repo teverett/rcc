@@ -1,0 +1,22 @@
+// 8080 ADI/ACI/SUI/SBI/ANI/XRI/ORI/CPI (11 PPP 110, data8).
+// Assembled through an asm block; the linked image must contain these bytes in order
+// (expected values from tests/isa/i8080.txt).
+// EXPECT_BYTES: 0xC6 0x5A 0xCE 0x5A 0xD6 0x5A 0xDE 0x5A 0xE6 0x5A 0xEE 0x5A 0xF6 0x5A 0xFE 0x5A 0xC6 0xFF 0xD6 0xFF 0xFE 0x80
+int main() {
+#if defined(__8080__)
+    asm {
+        adi 0x5a
+        aci 0x5a
+        sui 0x5a
+        sbi 0x5a
+        ani 0x5a
+        xri 0x5a
+        ori 0x5a
+        cpi 0x5a
+        adi 255
+        sui -1
+        cpi -128
+    }
+#endif
+    return 0;
+}

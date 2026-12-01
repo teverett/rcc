@@ -80,8 +80,8 @@ std::string Pdp11Codegen::generate(const ir::Program &prog, bool objectMode) {
     emitRaw("");
     if (!objectMode) {
         emitLabel("_start");
-        emit("mov", cat(kInitialSp, ",sp"));
-        emit("jsr", label(mainFn));
+        emit("mov", cat("#", kInitialSp, ",sp"));
+        emit("jsr", "pc," + label(mainFn));
         // The result sits in R0 once execution reaches `halt`. `halt` should stop the
         // simulated CPU; the `br halt` after it is a safety net in case a simulator's HALT
         // just traps to a console prompt and execution resumes at the next word.
@@ -126,7 +126,7 @@ std::string Pdp11Codegen::generate(const ir::Program &prog, bool objectMode) {
         globalByteOffset += totalBytes;
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (slot->type.base == BaseType::Struct) {
+        } else if (isStructValue(slot->type)) {
             // No struct initializer exists in this subset, so this is
             // always zero-filled; reuses declareArray's own element-list
             // emission (one zero "db" per byte - byte-exact even when
@@ -180,13 +180,13 @@ void Pdp11Codegen::genFunction(const ir::FunctionBody &fn) {
     lastDebugLine_ = 0;
     if (debugMapEnabled_) debugSymbols_.push_back({label(fn.func), /*isFunc=*/true});
     emitLabel(label(fn.func));
-    emit("push", "r5");
+    push("r5");
     emit("mov", "sp,r5");
-    if (fn.func->frameSize > 0) emit("sub", cat(fn.func->frameSize, ",sp"));
+    if (fn.func->frameSize > 0) emit("sub", cat("#", fn.func->frameSize, ",sp"));
     genStmt(*fn.body);
     emit("mov", "r5,sp");
-    emit("pop", "r5");
-    emit("rts");
+    pop("r5");
+    emit("rts", "pc");
     emitRaw("");
 }
 
@@ -249,12 +249,12 @@ void Pdp11Codegen::genStmt(const ir::Stmt &s) {
                 // to discard this call's whole frame before `rts` runs.
                 if (isWide(s.initOrReturnOrExpr->type)) {
                     int words = wordCountOf(s.initOrReturnOrExpr->type);
-                    for (int i = 0; i < words; i++) emit("pop", cat("r", i));
+                    for (int i = 0; i < words; i++) pop(cat("r", i));
                 }
             }
             emit("mov", "r5,sp");
-            emit("pop", "r5");
-            emit("rts");
+            pop("r5");
+            emit("rts", "pc");
             return;
         }
         case ir::StmtKind::LocalDecl: {
@@ -272,12 +272,20 @@ void Pdp11Codegen::genStmt(const ir::Stmt &s) {
         }
         case ir::StmtKind::ExprStmt: {
             genExpr(*s.initOrReturnOrExpr);
+            // A wide expression leaves its value on the stack; a statement discards it.
+            if (isWide(s.initOrReturnOrExpr->type)) {
+                emit("add", cat("#", 2 * wordCountOf(s.initOrReturnOrExpr->type), ",sp"));
+            }
             return;
         }
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            // `__asmline` lets Pdp11Assembler.cpp report an error inside the block against its
+            // C source line (the block's first text line is on s.line).
+            emitRaw(cat("__asmline ", s.line));
             emitVerbatim(s.asmText);
+            emitRaw("__asmline 0");
             return;
         }
         case ir::StmtKind::Label: {
@@ -300,7 +308,7 @@ void Pdp11Codegen::genExpr(const ir::Expr &e) {
                 genWideLoadLiteral(e.intValue, wordCountOf(e.type));
                 return;
             }
-            emit("mov", cat(static_cast<int>(static_cast<uint16_t>(e.intValue)), ",r0"));
+            emit("mov", cat("#", static_cast<int>(static_cast<uint16_t>(e.intValue)), ",r0"));
             return;
         }
         case ir::ExprKind::Var: {
@@ -316,26 +324,30 @@ void Pdp11Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::Assign: {
-            if (e.lhs) {  // slot[idx] = rhs (never wide).
+            if (e.lhs) {  // slot[idx] = rhs
                 genIndexAddr(e.slot, *e.lhs);  // r2 = target address
-                emit("push", "r2");
+                push("r2");
                 genExpr(*e.rhs);
-                emit("pop", "r2");
+                if (isWide(e.slot->type)) {
+                    storeIndirect(e.slot->type);  // pops rhs's words, then the address under them
+                    return;
+                }
+                pop("r2");
                 if (widthOfType(e.slot->type) == 1) {
-                    emit("stindb", "r0,r2");
+                    emit("movb", "r0,(r2)");
                 } else {
-                    emit("stind", "r0,r2");
+                    emit("mov", "r0,(r2)");
                 }
                 return;
             }
             if (isWide(e.slot->type)) {
+                // The pushed rhs words stay on the stack as the assignment's own value.
                 genExpr(*e.rhs);  // pushes `words` words
                 int words = wordCountOf(e.slot->type);
                 for (int i = 0; i < words; i++) {
-                    emit("mov", cat("[sp+", 2 * i, "],r0"));
+                    emit("mov", cat(2 * i, "(sp),r0"));
                     emit("mov", cat("r0,", wideWordOperand(e.slot, i)));
                 }
-                emit("add", cat(2 * words, ",sp"));
                 return;
             }
             genExpr(*e.rhs);
@@ -349,7 +361,7 @@ void Pdp11Codegen::genExpr(const ir::Expr &e) {
             // recovers it, underneath rhs's own pushed value if that's wide.
             genExpr(*e.lhs);  // r0 = pointer value
             emit("mov", "r0,r2");
-            emit("push", "r2");
+            push("r2");
             genExpr(*e.rhs);  // r0, or pushes `words` words (LSW on top) if wide
             storeIndirect(e.type);
             return;
@@ -366,11 +378,11 @@ void Pdp11Codegen::genExpr(const ir::Expr &e) {
             genExpr(*e.rhs);  // r0 = rhs
             emit("mov", "r0,r1");
             loadOperand(mem, e.type);  // r0 = old
-            if (e.yieldOld) emit("push", "r0");
+            if (e.yieldOld) push("r0");
             genCompoundOp(e.op, e.type);
             narrowR0To(e.type);
             storeOperand(mem, e.type);
-            if (e.yieldOld) emit("pop", "r0");
+            if (e.yieldOld) pop("r0");
             return;
         }
         case ir::ExprKind::CompoundDerefAssign: {
@@ -415,7 +427,7 @@ void Pdp11Codegen::genExpr(const ir::Expr &e) {
                 genExpr(*e.rhs);
                 emit("com", "r0");
                 if (isWide(e.rhs->type)) {
-                    for (int i = 1; i < wordCountOf(e.rhs->type); i++) emit("com", cat("[sp+", 2 * i, "]"));
+                    for (int i = 1; i < wordCountOf(e.rhs->type); i++) emit("com", cat(2 * i, "(sp)"));
                 }
             } else {  // "&"
                 genAddrOf(*e.rhs);
@@ -433,12 +445,12 @@ void Pdp11Codegen::genExpr(const ir::Expr &e) {
                 if (isWide(e.args[i]->type)) {
                     totalWords += wordCountOf(e.args[i]->type);
                 } else {
-                    emit("push", "r0");
+                    push("r0");
                     totalWords += 1;
                 }
             }
-            emit("jsr", label(e.func));
-            if (totalWords > 0) emit("add", cat(2 * totalWords, ",sp"));
+            emit("jsr", "pc," + label(e.func));
+            if (totalWords > 0) emit("add", cat("#", 2 * totalWords, ",sp"));
             if (isWide(e.type)) {
                 // The callee left its wide return value in r0(LSW)..r(words-1)(MSW); push it
                 // back as this expression's result in LSW-on-top order. Pushes each register
@@ -446,19 +458,19 @@ void Pdp11Codegen::genExpr(const ir::Expr &e) {
                 // values being pushed.
                 int words = wordCountOf(e.type);
                 for (int i = words - 1; i >= 0; i--) {
-                    emit("push", cat("r", i));
+                    push(cat("r", i));
                 }
             }
             return;
         }
         case ir::ExprKind::CallPtr: {
             // e.args is always empty here - IRBuilder.cpp rejects any argument on this kind,
-            // since the callee is unknown at compile time. "jsrind r2" is the real `JSR
-            // PC,@Rn` register-deferred call through whatever address r2 holds. No callee
+            // since the callee is unknown at compile time. `jsr pc,(r2)` calls through
+            // whatever address r2 holds. No callee
             // signature is known, so the result stays plain int.
             genExpr(*e.lhs);  // r0 = the callee's own entry address
             emit("mov", "r0,r2");
-            emit("jsrind", "r2");
+            emit("jsr", "pc,(r2)");
             return;
         }
         case ir::ExprKind::Binary: {
@@ -486,9 +498,9 @@ std::string Pdp11Codegen::wideWordOperand(const ir::Slot *slot, int wordIndex) c
         return off == 0 ? label(slot) : (label(slot) + "+" + std::to_string(off));
     }
     if (slot->kind == ir::SlotKind::Param) {
-        return "[r5+" + std::to_string(slot->frameOffset + off) + "]";
+        return std::to_string(slot->frameOffset + off) + "(r5)";
     }
-    return "[r5-" + std::to_string(slot->frameOffset + off) + "]";
+    return "-" + std::to_string(slot->frameOffset + off) + "(r5)";
 }
 
 // `movb` into a register destination always sign-extends to 16 bits, so an unsigned `char`
@@ -496,7 +508,7 @@ std::string Pdp11Codegen::wideWordOperand(const ir::Slot *slot, int wordIndex) c
 void Pdp11Codegen::loadOperand(const std::string &mem, Type type) {
     if (widthOfType(type) == 1) {
         emit("movb", cat(mem, ",r0"));
-        if (type.isUnsigned) emit("bic", "0xFF00,r0");
+        if (type.isUnsigned) emit("bic", "#0xFF00,r0");
     } else {
         emit("mov", cat(mem, ",r0"));
     }
@@ -512,20 +524,20 @@ void Pdp11Codegen::storeOperand(const std::string &mem, Type type) {
 
 void Pdp11Codegen::loadIndirect(const std::string &addrReg, Type type) {
     if (!isWide(type)) {
-        loadOperand("[" + addrReg + "+0]", type);
+        loadOperand("(" + addrReg + ")", type);
         return;
     }
     int words = wordCountOf(type);
     for (int i = words - 1; i >= 0; i--) {
-        emit("mov", cat("[", addrReg, "+", 2 * i, "],r0"));
-        emit("push", "r0");
+        emit("mov", cat(2 * i, "(", addrReg, "),r0"));
+        push("r0");
     }
 }
 
 void Pdp11Codegen::storeIndirect(Type type) {
     if (!isWide(type)) {
-        emit("pop", "r2");
-        storeOperand("[r2+0]", type);
+        pop("r2");
+        storeOperand("(r2)", type);
         return;
     }
     int words = wordCountOf(type);
@@ -533,16 +545,18 @@ void Pdp11Codegen::storeIndirect(Type type) {
     // address) - exactly enough to stash a `long long`'s 4 words while the address stays
     // buried underneath them on the stack.
     static const char *const tempRegs[] = {"r0", "r1", "r3", "r4"};
-    for (int i = 0; i < words; i++) emit("pop", tempRegs[i]);
-    emit("pop", "r2");
-    for (int i = 0; i < words; i++) emit("mov", cat(tempRegs[i], ",[r2+", 2 * i, "]"));
+    for (int i = 0; i < words; i++) pop(tempRegs[i]);
+    pop("r2");
+    for (int i = 0; i < words; i++) emit("mov", cat(tempRegs[i], ",", 2 * i, "(r2)"));
+    // The stored value is the assignment's own result, pushed back least significant on top.
+    for (int i = words - 1; i >= 0; i--) push(tempRegs[i]);
 }
 
 // Pushes `slot`'s `words`-word value, least-significant word on top (pushed last).
 void Pdp11Codegen::genWideLoad(const ir::Slot *slot, int words) {
     for (int i = words - 1; i >= 0; i--) {
         emit("mov", cat(wideWordOperand(slot, i), ",r0"));
-        emit("push", "r0");
+        push("r0");
     }
 }
 
@@ -550,15 +564,15 @@ void Pdp11Codegen::genWideLoadLiteral(long value, int words) {
     auto uv = static_cast<unsigned long>(value);
     for (int i = words - 1; i >= 0; i--) {
         int shiftedWord = static_cast<int>((uv >> (16 * i)) & 0xFFFF);
-        emit("mov", cat(shiftedWord, ",r0"));
-        emit("push", "r0");
+        emit("mov", cat("#", shiftedWord, ",r0"));
+        push("r0");
     }
 }
 
 // Pops `words` words off the stack (least-significant on top) into `slot`'s storage.
 void Pdp11Codegen::genWideStore(const ir::Slot *slot, int words) {
     for (int i = 0; i < words; i++) {
-        emit("pop", "r0");
+        pop("r0");
         emit("mov", cat("r0,", wideWordOperand(slot, i)));
     }
 }
@@ -577,8 +591,8 @@ void Pdp11Codegen::genWideAdd(const ir::Expr &lhs, const ir::Expr &rhs, bool isA
     genExpr(rhs);
     const char *op = isAdd ? "add" : "sub";
     for (int i = 0; i < words; i++) {
-        std::string rhsOperand = "[sp+" + std::to_string(2 * i) + "]";
-        std::string lhsOperand = "[sp+" + std::to_string(2 * words + 2 * i) + "]";
+        std::string rhsOperand = std::to_string(2 * i) + "(sp)";
+        std::string lhsOperand = std::to_string(2 * words + 2 * i) + "(sp)";
         if (i == 0) {
             emit(op, cat(rhsOperand, ",", lhsOperand));
             continue;
@@ -590,28 +604,28 @@ void Pdp11Codegen::genWideAdd(const ir::Expr &lhs, const ir::Expr &rhs, bool isA
         emit("br", Ldone);
         emitLabel(Lcarried);
         emit(op, cat(rhsOperand, ",", lhsOperand));
-        emit("mov", "1,r0");
-        emit("mov", "0,r1");
+        emit("mov", "#1,r0");
+        emit("mov", "#0,r1");
         emit("cmp", "r1,r0");
         emitLabel(Ldone);
     }
-    emit("add", cat(2 * words, ",sp"));
+    emit("add", cat("#", 2 * words, ",sp"));
 }
 
 // Two's-complement negation in place: COM every word first, then ADD 1 into the least
 // significant word and ADC the carry up through the rest.
 void Pdp11Codegen::genWideNegate(int words) {
-    for (int i = 0; i < words; i++) emit("com", cat("[sp+", 2 * i, "]"));
-    emit("add", "1,[sp+0]");
-    for (int i = 1; i < words; i++) emit("adc", cat("[sp+", 2 * i, "]"));
+    for (int i = 0; i < words; i++) emit("com", cat(2 * i, "(sp)"));
+    emit("add", "#1,(sp)");
+    for (int i = 1; i < words; i++) emit("adc", cat(2 * i, "(sp)"));
 }
 
 void Pdp11Codegen::genWideBitwise(const ir::Expr &lhs, const ir::Expr &rhs, const std::string &op, int words) {
     genExpr(lhs);
     genExpr(rhs);
     for (int i = 0; i < words; i++) {
-        std::string rhsOperand = "[sp+" + std::to_string(2 * i) + "]";
-        std::string lhsOperand = "[sp+" + std::to_string(2 * words + 2 * i) + "]";
+        std::string rhsOperand = std::to_string(2 * i) + "(sp)";
+        std::string lhsOperand = std::to_string(2 * words + 2 * i) + "(sp)";
         if (op == "&") {
             // No real AND - BIC is "dst &= ~src", so COM the rhs word first (its stack slot
             // is dead afterward anyway).
@@ -624,7 +638,7 @@ void Pdp11Codegen::genWideBitwise(const ir::Expr &lhs, const ir::Expr &rhs, cons
             emit("xor", cat("r0,", lhsOperand));
         }
     }
-    emit("add", cat(2 * words, ",sp"));
+    emit("add", cat("#", 2 * words, ",sp"));
 }
 
 // Compares two `words`-word values most-significant word first (only that compare needs the
@@ -638,8 +652,8 @@ void Pdp11Codegen::genWideCompare(const std::string &op, const ir::Expr &lhs, co
     std::string Ltrue = newLabel(), Lfalse = newLabel(), Ldone = newLabel();
     if (op == "==" || op == "!=") {
         for (int i = words - 1; i >= 0; i--) {
-            std::string lhsOperand = "[sp+" + std::to_string(2 * words + 2 * i) + "]";
-            std::string rhsOperand = "[sp+" + std::to_string(2 * i) + "]";
+            std::string lhsOperand = std::to_string(2 * words + 2 * i) + "(sp)";
+            std::string rhsOperand = std::to_string(2 * i) + "(sp)";
             emit("cmp", cat(lhsOperand, ",", rhsOperand));
             std::string Lcontinue = newLabel();
             safeBranch("beq", Lcontinue, (op == "==" ? Lfalse : Ltrue));
@@ -650,8 +664,8 @@ void Pdp11Codegen::genWideCompare(const std::string &op, const ir::Expr &lhs, co
         std::string signedBranch = op == "<" ? "blt" : op == "<=" ? "ble" : op == ">" ? "bgt" : "bge";
         std::string unsignedBranch = op == "<" ? "blo" : op == "<=" ? "blos" : op == ">" ? "bhi" : "bhis";
         for (int i = words - 1; i >= 0; i--) {
-            std::string lhsOperand = "[sp+" + std::to_string(2 * words + 2 * i) + "]";
-            std::string rhsOperand = "[sp+" + std::to_string(2 * i) + "]";
+            std::string lhsOperand = std::to_string(2 * words + 2 * i) + "(sp)";
+            std::string rhsOperand = std::to_string(2 * i) + "(sp)";
             emit("cmp", cat(lhsOperand, ",", rhsOperand));
             std::string Lcontinue = newLabel(), Ldiffer = newLabel();
             safeBranch("beq", Lcontinue, Ldiffer);
@@ -665,12 +679,12 @@ void Pdp11Codegen::genWideCompare(const std::string &op, const ir::Expr &lhs, co
         emit("jmp", Lfalse);  // every word equal
     }
     emitLabel(Lfalse);
-    emit("mov", "0,r0");
+    emit("mov", "#0,r0");
     emit("jmp", Ldone);
     emitLabel(Ltrue);
-    emit("mov", "1,r0");
+    emit("mov", "#1,r0");
     emitLabel(Ldone);
-    emit("add", cat(4 * words, ",sp"));  // release both operand blocks - the result is a plain int in r0
+    emit("add", cat("#", 4 * words, ",sp"));  // release both operand blocks - the result is a plain int in r0
 }
 
 // A `long`/`long long` shifted by a runtime count: no hardware shift is wider than one word,
@@ -678,24 +692,24 @@ void Pdp11Codegen::genWideCompare(const std::string &op, const ir::Expr &lhs, co
 // across `words` words.
 void Pdp11Codegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned, int words) {
     genExpr(lhs);     // pushes `words` words
-    emit("push", "r1");  // reserve a slot to stash the shift count
+    push("r1");  // reserve a slot to stash the shift count
     genExpr(rhs);              // r0 = shift count (already promoted to a plain int)
-    emit("mov", "r0,[sp]");
+    emit("mov", "r0,(sp)");
     std::string Lloop = newLabel(), Lbody = newLabel(), Ldone = newLabel();
     emitLabel(Lloop);
-    emit("tst", "[sp]");
+    emit("tst", "(sp)");
     safeBranch("beq", Ldone, Lbody);
     emitLabel(Lbody);
     if (isLeft) {
         emit("clc");
         for (int i = 0; i < words; i++) {
-            std::string w = "[sp+" + std::to_string(2 + 2 * i) + "]";
+            std::string w = std::to_string(2 + 2 * i) + "(sp)";
             emit("rol", w);
         }
     } else {
         emit("clc");
         for (int i = words - 1; i >= 0; i--) {
-            std::string w = "[sp+" + std::to_string(2 + 2 * i) + "]";
+            std::string w = std::to_string(2 + 2 * i) + "(sp)";
             // A signed shift's top word sign-extends instead of filling with a cleared
             // carry; CLC/no-CLC before that word's `ror` is the only difference.
             if (i == words - 1 && !isUnsigned) {
@@ -705,10 +719,10 @@ void Pdp11Codegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool i
             }
         }
     }
-    emit("sub", "1,[sp]");
+    emit("sub", "#1,(sp)");
     emit("jmp", Lloop);
     emitLabel(Ldone);
-    emit("pop", "r1");  // discard the shift-count slot; the `words`-word result stays on top
+    pop("r1");  // discard the shift-count slot; the `words`-word result stays on top
 }
 
 // `long`/`long long` multiply/divide need a bit-serial software routine (EIS MUL/DIV only
@@ -738,7 +752,7 @@ void Pdp11Codegen::genConvert(const ir::Expr &e) {
         genExpr(*e.lhs);  // r0
         if (widthOfType(to) == 1) {
             if (to.isUnsigned) {
-                emit("bic", "0xFF00,r0");
+                emit("bic", "#0xFF00,r0");
             } else {
                 emit("movb", "r0,r0");  // narrow to the low byte, then (register dest) sign-extend back up
             }
@@ -748,11 +762,11 @@ void Pdp11Codegen::genConvert(const ir::Expr &e) {
     if (fromWide && !toWide) {
         int words = wordCountOf(from);
         genExpr(*e.lhs);               // pushes `words` words
-        emit("mov", "[sp],r0");  // the low word is this type's own truncated value
-        emit("add", cat(2 * words, ",sp"));
+        emit("mov", "(sp),r0");  // the low word is this type's own truncated value
+        emit("add", cat("#", 2 * words, ",sp"));
         if (widthOfType(to) == 1) {
             if (to.isUnsigned) {
-                emit("bic", "0xFF00,r0");
+                emit("bic", "#0xFF00,r0");
             } else {
                 emit("movb", "r0,r0");
             }
@@ -766,12 +780,12 @@ void Pdp11Codegen::genConvert(const ir::Expr &e) {
         genExpr(*e.lhs);  // r0 = the native-width value, already correctly sign/zero-extended to 16 bits
         emit("mov", "r0,r1");
         if (from.isUnsigned) {
-            emit("mov", "0,r0");
+            emit("mov", "#0,r0");
         } else {
             emit("sxt", "r0");
         }
-        for (int i = 1; i < toWords; i++) emit("push", "r0");
-        emit("push", "r1");
+        for (int i = 1; i < toWords; i++) push("r0");
+        push("r1");
         return;
     }
     // fromWide && toWide: pad/truncate word count, preserving sign.
@@ -782,14 +796,14 @@ void Pdp11Codegen::genConvert(const ir::Expr &e) {
         // Extension words must land underneath the existing fromWords words, so those are
         // popped into registers first and pushed back on top of the new extension words,
         // restoring word 0 to the top.
-        emit("mov", cat("[sp+", 2 * (fromWords - 1), "],r0"));
+        emit("mov", cat(2 * (fromWords - 1), "(sp),r0"));
         emit("sxt", "r0");
         static const char *const tempRegs[] = {"r1", "r3", "r4"};
-        for (int i = 0; i < fromWords; i++) emit("pop", tempRegs[i]);
-        for (int i = 0; i < toWords - fromWords; i++) emit("push", "r0");
-        for (int i = fromWords - 1; i >= 0; i--) emit("push", tempRegs[i]);
+        for (int i = 0; i < fromWords; i++) pop(tempRegs[i]);
+        for (int i = 0; i < toWords - fromWords; i++) push("r0");
+        for (int i = fromWords - 1; i >= 0; i--) push(tempRegs[i]);
     } else if (toWords < fromWords) {
-        emit("add", cat(2 * (fromWords - toWords), ",sp"));
+        emit("add", cat("#", 2 * (fromWords - toWords), ",sp"));
     }
 }
 
@@ -797,7 +811,7 @@ void Pdp11Codegen::genConvert(const ir::Expr &e) {
 void Pdp11Codegen::narrowR0To(Type to) {
     if (widthOfType(to) != 1) return;
     if (to.isUnsigned) {
-        emit("bic", "0xFF00,r0");
+        emit("bic", "#0xFF00,r0");
     } else {
         emit("movb", "r0,r0");  // narrow to the low byte, then (register dest) sign-extend back up
     }
@@ -823,17 +837,17 @@ void Pdp11Codegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr) {
         // no shift-based scaling, so multiply by the real width via EIS
         // MUL instead; only the low word of the 32-bit product is kept,
         // same convention as genMul().
-        emit("mov", cat(widthOfType(slot->type), ",r1"));
+        emit("mov", cat("#", widthOfType(slot->type), ",r1"));
         emit("mul", "r1,r0");
         emit("mov", "r1,r0");
     }
     if (slot->arraySize > 0) {
         if (slot->kind == ir::SlotKind::Global) {
-            emit("lea", cat(label(slot), ",r2"));
+            emit("mov", cat("#", label(slot), ",r2"));
             emit("add", "r0,r2");
         } else {
             emit("mov", "r5,r2");
-            emit("sub", cat(localArrayBase(slot), ",r2"));
+            emit("sub", cat("#", localArrayBase(slot), ",r2"));
             emit("add", "r0,r2");
         }
         return;
@@ -844,49 +858,52 @@ void Pdp11Codegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr) {
 
 void Pdp11Codegen::genIndex(const ir::Expr &e) {
     genIndexAddr(e.slot, *e.lhs);
+    if (isWide(e.slot->type)) {
+        loadIndirect("r2", e.slot->type);  // pushes every word, least significant on top
+        return;
+    }
     if (widthOfType(e.slot->type) == 1) {
         // MOVB into a register destination always sign-extends to 16 bits; an unsigned char
         // needs its high byte masked back off afterward.
-        emit("ldindb", "r2,r0");
-        if (e.slot->type.isUnsigned) emit("bic", "0xFF00,r0");
+        emit("movb", "(r2),r0");
+        if (e.slot->type.isUnsigned) emit("bic", "#0xFF00,r0");
     } else {
-        emit("ldind", "r2,r0");
+        emit("mov", "(r2),r0");
     }
 }
 
 // A Local array is reserved frame storage, freshly allocated on every call, so its
 // initializer must be stored with real instructions each time this runs. A symbol element
-// (a Slot's or Function's address) needs `lea`, since a bare-label operand otherwise means
-// "read the value stored there", not "take its address".
+// (a Slot's or Function's address) is loaded as an immediate (`mov #label,r0`), since a
+// bare-label operand means "read the value stored there", not "take its address".
 void Pdp11Codegen::genLocalArrayInit(const ir::Slot *slot) {
     for (size_t i = 0; i < slot->arrayInit.size(); i++) {
         const ir::ArrayInitElem &elem = slot->arrayInit[i];
         if (elem.isSymbol) {
-            emit("lea", cat((elem.slot ? label(elem.slot) : label(elem.func)), ",r0"));
+            emit("mov", cat("#", (elem.slot ? label(elem.slot) : label(elem.func)), ",r0"));
         } else {
-            emit("mov", cat(static_cast<int>(static_cast<uint16_t>(elem.value)), ",r0"));
+            emit("mov", cat("#", static_cast<int>(static_cast<uint16_t>(elem.value)), ",r0"));
         }
         int elemW = widthOfType(slot->type);
         emit(elemW == 1 ? "movb" : "mov",
-             cat("r0,[r5-", localArrayBase(slot) - elemW * static_cast<int>(i), "]"));
+             cat("r0,", -(localArrayBase(slot) - elemW * static_cast<int>(i)), "(r5)"));
     }
 }
 
-// A Local/Param's address is a runtime value (`r5` plus/minus a displacement); `lea` only
-// works from a compile-time-absolute label (PC-immediate addressing), so this computes the
-// address with real arithmetic instead.
+// A Global's or Function's address is an immediate (`mov #label,r0`); a Local/Param's is a
+// runtime value (`r5` plus/minus a displacement), computed with real arithmetic.
 void Pdp11Codegen::genAddrOf(const ir::Expr &operand) {
     if (operand.kind == ir::ExprKind::Var) {
         if (operand.slot->kind == ir::SlotKind::Global) {
-            emit("lea", cat(label(operand.slot), ",r0"));
+            emit("mov", cat("#", label(operand.slot), ",r0"));
             return;
         }
         emit("mov", "r5,r0");
         if (operand.slot->kind == ir::SlotKind::Param) {
-            emit("add", cat(operand.slot->frameOffset, ",r0"));
+            emit("add", cat("#", operand.slot->frameOffset, ",r0"));
         } else {
             int below = ir::localOffsetDescendingWide(*operand.slot, typeWidths());
-            emit("sub", cat(below, ",r0"));
+            emit("sub", cat("#", below, ",r0"));
         }
         return;
     }
@@ -896,7 +913,7 @@ void Pdp11Codegen::genAddrOf(const ir::Expr &operand) {
         return;
     }
     if (operand.kind == ir::ExprKind::Func) {
-        emit("lea", cat(label(operand.func), ",r0"));
+        emit("mov", cat("#", label(operand.func), ",r0"));
         return;
     }
     err(operand.line, "internal: unhandled addressable-operand kind");
@@ -928,7 +945,7 @@ void Pdp11Codegen::genCompoundOp(const std::string &op, Type type) {
         } else {
             emit("asr", "r0");
         }
-        emit("sub", "1,r1");
+        emit("sub", "#1,r1");
         emit("jmp", Lloop);
         emitLabel(Ldone);
         return;
@@ -949,24 +966,24 @@ void Pdp11Codegen::genCompoundOp(const std::string &op, Type type) {
 // r2 must already hold the resolved address on entry. The address rides the stack (not a
 // register) across evaluating rhs, since that evaluation may use any register.
 void Pdp11Codegen::genCompoundThroughR2(const ir::Expr &e) {
-    emit("push", "r2");  // stash address
+    push("r2");  // stash address
     genExpr(*e.rhs);            // r0 = rhs
-    emit("push", "r0");    // stash rhs
-    emit("pop", "r1");      // r1 = rhs
-    emit("pop", "r2");       // r2 = address
-    loadOperand("[r2+0]", e.type);  // r0 = old
-    emit("push", "r2");        // re-stash address for the store below
-    if (e.yieldOld) emit("push", "r0");  // stash old too
+    push("r0");    // stash rhs
+    pop("r1");      // r1 = rhs
+    pop("r2");       // r2 = address
+    loadOperand("(r2)", e.type);  // r0 = old
+    push("r2");        // re-stash address for the store below
+    if (e.yieldOld) push("r0");  // stash old too
     genCompoundOp(e.op, e.type);                // r0 = new (raw)
     narrowR0To(e.type);
     if (e.yieldOld) {
-        emit("pop", "r1");  // r1 = old (pre-op), stashed above, storeOperand() never touches r1
-        emit("pop", "r2");   // r2 = address
-        storeOperand("[r2+0]", e.type);  // stores the new value (still in r0)
+        pop("r1");  // r1 = old (pre-op), stashed above, storeOperand() never touches r1
+        pop("r2");   // r2 = address
+        storeOperand("(r2)", e.type);  // stores the new value (still in r0)
         emit("mov", "r1,r0");       // r0 = old (final result)
     } else {
-        emit("pop", "r2");  // r2 = address
-        storeOperand("[r2+0]", e.type);  // r0 already = new
+        pop("r2");  // r2 = address
+        storeOperand("(r2)", e.type);  // r0 already = new
     }
 }
 
@@ -984,9 +1001,9 @@ void Pdp11Codegen::genBinary(const ir::Expr &e) {
             return;
         }
         genExpr(*e.lhs);
-        emit("push", "r0");
+        push("r0");
         genExpr(*e.rhs);
-        emit("pop", "r1");  // r1 = lhs, r0 = rhs
+        pop("r1");  // r1 = lhs, r0 = rhs
         if (op == "+") {
             emit("add", "r1,r0");  // r0 = r0 + r1 = rhs + lhs
         } else {
@@ -1017,9 +1034,9 @@ void Pdp11Codegen::genBinary(const ir::Expr &e) {
             return;
         }
         genExpr(*e.lhs);
-        emit("push", "r0");
+        push("r0");
         genExpr(*e.rhs);
-        emit("pop", "r1");  // r1 = lhs, r0 = rhs
+        pop("r1");  // r1 = lhs, r0 = rhs
         if (op == "&") {
             // No real AND on the PDP-11 - only BIC (dst &= ~src). De Morgan: COM rhs first
             // (giving ~rhs), then BIC ~rhs,lhs leaves lhs & rhs.
@@ -1061,10 +1078,10 @@ void Pdp11Codegen::genBinary(const ir::Expr &e) {
 // (sign-preserving) for `>>`; `<<` never cares about signedness.
 void Pdp11Codegen::genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned) {
     genExpr(lhs);
-    emit("push", "r0");
+    push("r0");
     genExpr(rhs);
     emit("mov", "r0,r1");  // r1 = shift count
-    emit("pop", "r0");     // r0 = value to shift
+    pop("r0");     // r0 = value to shift
     std::string Lloop = newLabel(), Lbody = newLabel(), Ldone = newLabel();
     emitLabel(Lloop);
     emit("tst", "r1");
@@ -1078,7 +1095,7 @@ void Pdp11Codegen::genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLef
     } else {
         emit("asr", "r0");  // arithmetic: sign bit stays, same value rotated back into bit 15
     }
-    emit("sub", "1,r1");
+    emit("sub", "#1,r1");
     emit("jmp", Lloop);
     emitLabel(Ldone);
 }
@@ -1086,9 +1103,9 @@ void Pdp11Codegen::genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLef
 // EIS `MUL`: the low word of its 32-bit product (`R1`) is the 16-bit truncated answer.
 void Pdp11Codegen::genMul(const ir::Expr &lhs, const ir::Expr &rhs) {
     genExpr(lhs);
-    emit("push", "r0");
+    push("r0");
     genExpr(rhs);
-    emit("pop", "r1");    // r1 = lhs, r0 = rhs
+    pop("r1");    // r1 = lhs, r0 = rhs
     emit("mul", "r1,r0");  // r0:r1 = r0 * r1 = rhs * lhs (high word:low word)
     emit("mov", "r1,r0");
 }
@@ -1097,10 +1114,10 @@ void Pdp11Codegen::genMul(const ir::Expr &lhs, const ir::Expr &rhs) {
 // sign-extended into that pair with `SXT` (`TST` first, to set the N flag `SXT` reads).
 void Pdp11Codegen::genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder, bool isUnsigned) {
     genExpr(lhs);
-    emit("push", "r0");
+    push("r0");
     genExpr(rhs);
     emit("mov", "r0,r2");  // r2 = divisor
-    emit("pop", "r1");     // r1 = dividend (low word)
+    pop("r1");     // r1 = dividend (low word)
     if (isUnsigned) {
         emitUnsignedDiv();
     } else {
@@ -1123,25 +1140,25 @@ void Pdp11Codegen::emitUnsignedDiv() {
     safeBranch("blt", Lbig, Lsmall);
     emitLabel(Lsmall);
     emit("mov", "r2,r0");
-    emit("sub", "1,r0");
+    emit("sub", "#1,r0");
     safeBranch("beq", Lone, Lnorm);
     emitLabel(Lnorm);
-    emit("mov", "0,r0");
+    emit("mov", "#0,r0");
     emit("div", "r2,r0");
     emit("jmp", Ldone);
     emitLabel(Lone);
     emit("mov", "r1,r0");
-    emit("mov", "0,r1");
+    emit("mov", "#0,r1");
     emit("jmp", Ldone);
     emitLabel(Lbig);
     emit("cmp", "r1,r2");  // flags = dividend - divisor
     safeBranch("bhis", Lge, Llt);
     emitLabel(Llt);
-    emit("mov", "0,r0");
+    emit("mov", "#0,r0");
     emit("jmp", Ldone);
     emitLabel(Lge);
     emit("sub", "r2,r1");
-    emit("mov", "1,r0");
+    emit("mov", "#1,r0");
     emitLabel(Ldone);
 }
 
@@ -1159,17 +1176,17 @@ void Pdp11Codegen::genCompare(const std::string &op, const ir::Expr &lhs, const 
 // `lhs - rhs`, with `branchIfTrue` applying with no further sign/overflow fixup.
 void Pdp11Codegen::emitCompare(const ir::Expr &lhs, const ir::Expr &rhs, const std::string &branchIfTrue) {
     genExpr(lhs);
-    emit("push", "r0");
+    push("r0");
     genExpr(rhs);
-    emit("pop", "r1");    // r1 = lhs, r0 = rhs
+    pop("r1");    // r1 = lhs, r0 = rhs
     emit("cmp", "r1,r0");  // flags = r1 - r0 = lhs - rhs
     std::string Ltrue = newLabel(), Lfalse = newLabel(), Ldone = newLabel();
     safeBranch(branchIfTrue, Ltrue, Lfalse);
     emitLabel(Lfalse);
-    emit("mov", "0,r0");
+    emit("mov", "#0,r0");
     emit("jmp", Ldone);
     emitLabel(Ltrue);
-    emit("mov", "1,r0");
+    emit("mov", "#1,r0");
     emitLabel(Ldone);
 }
 
@@ -1180,9 +1197,9 @@ void Pdp11Codegen::testTruthy(const ir::Expr &e) {
         return;
     }
     int words = wordCountOf(e.type);
-    emit("mov", "[sp],r0");
-    for (int i = 1; i < words; i++) emit("bis", cat("[sp+", 2 * i, "],r0"));
-    emit("add", cat(2 * words, ",sp"));
+    emit("mov", "(sp),r0");
+    for (int i = 1; i < words; i++) emit("bis", cat(2 * i, "(sp),r0"));
+    emit("add", cat("#", 2 * words, ",sp"));
     emit("tst", "r0");
 }
 
@@ -1196,10 +1213,10 @@ void Pdp11Codegen::genLogicalAnd(const ir::Expr &lhs, const ir::Expr &rhs) {
     testTruthy(rhs);
     safeBranch("beq", Lfalse, Ltrue);
     emitLabel(Ltrue);
-    emit("mov", "1,r0");
+    emit("mov", "#1,r0");
     emit("jmp", Ldone);
     emitLabel(Lfalse);
-    emit("mov", "0,r0");
+    emit("mov", "#0,r0");
     emitLabel(Ldone);
 }
 
@@ -1213,10 +1230,10 @@ void Pdp11Codegen::genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs) {
     testTruthy(rhs);
     safeBranch("bne", Ltrue, Lfalse);
     emitLabel(Lfalse);
-    emit("mov", "0,r0");
+    emit("mov", "#0,r0");
     emit("jmp", Ldone);
     emitLabel(Ltrue);
-    emit("mov", "1,r0");
+    emit("mov", "#1,r0");
     emitLabel(Ldone);
 }
 
@@ -1226,10 +1243,10 @@ void Pdp11Codegen::genLogicalNot(const ir::Expr &rhs) {
     std::string Ltrue = newLabel(), Lfalse = newLabel(), Ldone = newLabel();
     safeBranch("beq", Ltrue, Lfalse);
     emitLabel(Lfalse);
-    emit("mov", "0,r0");
+    emit("mov", "#0,r0");
     emit("jmp", Ldone);
     emitLabel(Ltrue);
-    emit("mov", "1,r0");
+    emit("mov", "#1,r0");
     emitLabel(Ldone);
 }
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <sstream>
 #include <stdexcept>
 #include <tuple>
 #include <unordered_map>
@@ -45,13 +46,21 @@ class AsmSyntaxErrorListener : public antlr4::BaseErrorListener {
     void syntaxError(antlr4::Recognizer *, antlr4::Token *, size_t line, size_t col, const std::string &msg,
                       std::exception_ptr) override {
         if (firstError.empty()) {
-            firstError = std::to_string(line) + ":" + std::to_string(col) + ": " + msg;
+            firstError = msg;
+            errorLine = line;
+            errorCol = col;
         }
     }
     std::string firstError;
+    size_t errorLine = 0;
+    size_t errorCol = 0;
 };
 
-void checkAsmSyntax(const std::string &asmText, int sourceLine) {
+bool g_asmGrammarCheck = true;
+
+// `firstTextLine` is the C source line holding the block's first character of text (the one
+// right after its `{`), so the asm text's line N is source line firstTextLine + N - 1.
+void checkAsmSyntax(const std::string &asmText, int firstTextLine) {
     std::string text = asmText;
     if (!text.empty() && text.back() != '\n') text += "\n";
 
@@ -69,7 +78,16 @@ void checkAsmSyntax(const std::string &asmText, int sourceLine) {
     parser.program();
 
     if (!errors.firstError.empty()) {
-        throw std::runtime_error("line " + std::to_string(sourceLine) + ": asm { ... } at " + errors.firstError);
+        std::istringstream lines(text);
+        std::string lineText;
+        for (size_t i = 0; i < errors.errorLine && std::getline(lines, lineText); i++) {
+        }
+        size_t b = lineText.find_first_not_of(" \t");
+        size_t e = lineText.find_last_not_of(" \t\r");
+        lineText = b == std::string::npos ? "" : lineText.substr(b, e - b + 1);
+        throw std::runtime_error("line " + std::to_string(firstTextLine + static_cast<int>(errors.errorLine) - 1) +
+                                 ": asm { ... }: syntax error at column " + std::to_string(errors.errorCol + 1) + ": " +
+                                 errors.firstError + " in '" + lineText + "'");
     }
 }
 
@@ -90,12 +108,17 @@ long parseDigits(const std::string &text, antlr4::ParserRuleContext *ctx, const 
 
 // `size=`/`addr=`/array-initializer NUMBERs are untyped compiler-internal
 // integers and reject an integer suffix, unlike a general NUMBER token.
+// Hex (0x...) and octal (leading 0) spellings mean what they do in C.
 long parsePlainNumber(antlr4::Token *tok, antlr4::ParserRuleContext *ctx, const char *what) {
     std::string text = tok->getText();
-    for (char ch : text) {
-        if (ch < '0' || ch > '9') err(ctx, std::string(what) + " may not have a 'u'/'l' integer suffix");
+    bool isHex = text.size() >= 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X');
+    for (size_t i = isHex ? 2 : 0; i < text.size(); i++) {
+        unsigned char ch = static_cast<unsigned char>(text[i]);
+        if (isHex ? !std::isxdigit(ch) : !std::isdigit(ch)) {
+            err(ctx, std::string(what) + " may not have a 'u'/'l' integer suffix");
+        }
     }
-    return parseDigits(text, ctx, what);
+    return parseDigits(text, ctx, what, 0);
 }
 
 // `('[' dims+=NUMBER ']')+`: one or more dimension sizes on an array
@@ -970,7 +993,7 @@ StmtPtr buildStmt(CParser::StatementContext *ctx) {
         s->kind = StmtKind::Asm;
         s->line = c->getStart()->getLine();
         if (c->text) s->asmText = c->text->getText();
-        checkAsmSyntax(s->asmText, s->line);
+        if (g_asmGrammarCheck) checkAsmSyntax(s->asmText, c->text ? static_cast<int>(c->text->getLine()) : s->line);
         return s;
     }
 
@@ -1036,6 +1059,8 @@ void buildEnumDecl(CParser::EnumDeclContext *ctx) {
 
 }  // namespace
 
+void setAsmGrammarCheck(bool enabled) { g_asmGrammarCheck = enabled; }
+
 Program buildProgram(CParser::ProgramContext *ctx) {
     Program prog;
     g_enumConstants.clear();
@@ -1070,7 +1095,6 @@ Program buildProgram(CParser::ProgramContext *ctx) {
                 continue;
             }
             auto *local = dynamic_cast<CParser::LocalFunctionDeclContext *>(fd);
-            if (!local->block()) continue;  // same-file forward declaration only, nothing to generate
 
             FunctionDecl fn;
             fn.name = local->IDENT(0)->getText();
@@ -1090,6 +1114,15 @@ Program buildProgram(CParser::ProgramContext *ctx) {
                 }
                 fn.isNonRecursive = true;
                 if (tagText == "inline_args") fn.isInlineArgsEligible = true;
+            }
+            if (!local->block()) {
+                // A bodyless declaration: IRBuilder uses its signature when no file in this compile
+                // defines the function. A `static` one always has its definition in this file.
+                if (!fn.isStatic) {
+                    fn.isPrototype = true;
+                    prog.functions.push_back(std::move(fn));
+                }
+                continue;
             }
             if (local->addr) {
                 fn.hasAddress = true;

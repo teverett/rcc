@@ -8,9 +8,14 @@
 
 namespace rcc {
 
+// Assembly defining every memory cell Z80Codegen.cpp's generate() declares only in whole-program
+// mode: the ac/_bc/cx/dx/ptr pseudo-registers and the wide (`long`/`long long`) scratch cells
+// wa*/wb*/wr*/wret*/wacc. Every Z80 linker's entry object ends with it, since a separately
+// compiled object only references these cells via external relocation.
+extern const char *const kZ80SharedCellsAsm;
+
 // Builds a GenericLinker for Z80: Abs16 relocations, and a synthesized entry object (set up the
-// stack, `call fn_main`, halt) that is also the only place the backend's shared pseudo-registers
-// (ac/_bc/cx/dx/ptr) are defined; every user object only references them via external relocation.
+// stack, `call fn_main`, halt, then kZ80SharedCellsAsm).
 //
 // A non-default `baseAddress` links at somewhere other than the ordinary `kZ80BaseAddress`
 // ($8000) - needed for `--format=sms`/`--format=gg` (see src/fileformat/smsrom/SmsRomFormat.h),

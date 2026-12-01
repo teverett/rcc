@@ -24,16 +24,24 @@ constexpr uint32_t kI8080BaseAddress = 0x0100;
 // relocation kind needed.
 constexpr uint16_t kI8080RelocAbs16 = 1;
 
-// A from-scratch, in-process two-pass assembler for the subset of real Intel 8080 assembly
-// I8080Codegen.cpp emits (no macros, no conditional assembly). Uses real, standard 8080
-// mnemonics and produces real 8080 machine code matching Intel's published encoding, so the
-// output is valid input to any accurate 8080 (or object-code-compatible Z80) emulator or
-// disassembler.
+// A from-scratch, in-process two-pass assembler for the complete documented Intel 8080
+// instruction set (no macros, no conditional assembly), using Intel's own mnemonics and producing
+// Intel's published encodings, so the output is valid input to any accurate 8080 (or
+// object-code-compatible Z80) emulator or disassembler. Z80 and 8085 mnemonics are rejected, as
+// are the 8080's twelve undocumented opcodes, which no mnemonic reaches.
 //
 // Parses via the shared grammar ../../../grammar/rccasm/RccAsm.g4; a register name (`a`, `b`, ..., `h`,
 // `l`, `m`, `sp`, `psw`) is syntactically just a bare identifier to that grammar, so this file
 // decides, per mnemonic and operand position, whether an identifier names a register or a
-// symbol to resolve against the label table.
+// symbol to resolve against the label table. A register pair is named by its first register
+// (`b` = BC, `d` = DE, `h` = HL), plus `sp` for LXI/INX/DCX/DAD and `psw` for PUSH/POP;
+// LDAX/STAX take only `b`/`d`.
+//
+// Operand ranges: an 8-bit immediate is a constant in -128..255 (never a relocatable address);
+// an `lxi`/`dw` value fits in 16 bits (-32768..65535); a jump/call/load/store address lies in
+// 0..0xffff; IN/OUT take ports 0-255; `rst` takes a vector number 0-7 or its address 0/8/.../56.
+// Supports `org`, `db`, `dw`. `__asmline N` maps the lines after it to C source lines N, N+1, ...
+// (`__asmline 0` ends the mapping), so an error inside an asm block names its C line.
 //
 // Every instruction's size is fixed by its mnemonic alone, never by any operand's resolved
 // value.

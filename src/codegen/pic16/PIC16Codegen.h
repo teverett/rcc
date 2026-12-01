@@ -66,10 +66,13 @@ namespace rcc {
 // PIC16Assembler.h's `fileAddr()` check), so no low/high split is needed.
 // pushPtrCell()/popPtrCell() push/pop it on the same `SSTACK`.
 //
-// No hardware multiply/divide, so `*` is shift-and-add and `/`, `%` is
-// repeated subtraction, both verified only against non-negative operands.
-// No variable-count shift (RLF/RRF rotate one bit), so `<<`/`>>` loop one
-// bit at a time.
+// No hardware multiply/divide, so `*` is shift-and-add (the low 16 bits
+// of the product are the same signed or unsigned) and `/`, `%` are
+// shift-and-subtract long division on the magnitudes, truncating toward
+// zero. No variable-count shift (RLF/RRF rotate one bit), so `<<`/`>>`
+// loop one bit at a time; `>>` of a signed value is arithmetic.
+// Comparisons, division and `>>` are unsigned when an operand is
+// `unsigned int` (isUnsignedInt()).
 //
 // No ADDWFC/SUBWFB on this core (a PIC18-only enhancement), so 16-bit
 // add/subtract compute the low byte first, then fold STATUS<C> into the
@@ -85,9 +88,9 @@ namespace rcc {
 // omits the entry sequence; PIC16LinkerFactory.cpp's synthesized entry
 // object handles that once every object is merged. A global variable's
 // initial value is still written at runtime (file-register RAM has no
-// initial contents), so in object mode that write-out code runs as the
-// prologue of `fn_main` instead of `START`. Only the file defining `main`
-// gets this treatment.
+// initial contents), so in object mode each object that defines globals
+// gets its own init routine (`kPIC16InitPrefix` + its first global's
+// label), and the linked entry sequence calls every one before `main`.
 //
 // Every Global's file-register address is a relocatable assembler symbol
 // (see declareRam(), and PIC16Assembler.h's `kPIC16RelocData`/`"..d"`), so
@@ -137,16 +140,9 @@ class PIC16Codegen : public Backend, protected TextCodegenBase {
     // `&someLongVariable` still works even though reading it would not.
     int widthOfType(Type t) const { return rcc::widthOf(t, typeWidths()); }
     void requireNarrow(const ir::Expr &e) const;
-    // log2 of an element type's width (1/2/4/8 bytes -> 0/1/2/3 left
-    // shifts): genIndexAddr()'s scale factor for an index.
-    int elemShift(Type t) const {
-        switch (widthOfType(t)) {
-            case 1: return 0;
-            case 2: return 1;
-            case 4: return 2;
-            default: return 3;
-        }
-    }
+    // ac *= `width`, an element's byte width: genIndexAddr()'s scale factor
+    // for an index.
+    void scaleAc(int width);
     void genConvert(const ir::Expr &e);
 
     void genBinary(const ir::Expr &e);
@@ -158,13 +154,19 @@ class PIC16Codegen : public Backend, protected TextCodegenBase {
     void genLogicalNot(const ir::Expr &rhs);
     void genMul(const ir::Expr &lhs, const ir::Expr &rhs);
     void genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder);
-    void genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft);
+    void genDivModCore(bool wantRemainder, bool isUnsigned);
+    void neg16(const std::string &lbl);
+    void genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned);
+    // An operand that makes a C operation unsigned: `unsigned int`. An
+    // `unsigned char` promotes to (signed) `int` first, and its zero-extended
+    // value compares, divides and shifts the same either way.
+    bool isUnsignedInt(Type t) const { return t.isUnsigned && widthOfType(t) >= 2; }
     void genIndex(const ir::Expr &e);         // slot[idx] read
     void genAddrOf(const ir::Expr &operand);  // &slot or &slot[idx]
     void genLocalArrayInit(const ir::Slot *slot);  // stores arrayInit into a Local's own frame words
 
     // Leaves slot[idxExpr]'s effective (one-byte) file address in `ptr`,
-    // scaled by the element type width (elemShift()). For a Global, the
+    // scaled by the element type width (scaleAc()). For a Global, the
     // base is a compile-time address or a pointer variable's stored value;
     // for a Local/Param, the base is FP-relative (frameSlotOffset()), read
     // via FSR/INDF first.
@@ -173,7 +175,8 @@ class PIC16Codegen : public Backend, protected TextCodegenBase {
     // CompoundAssign/CompoundDerefAssign's "new = old <op> rhs" step - `bc`
     // must already hold `old` and `ac` must already hold `rhs`. Leaves the
     // raw (not yet re-narrowed) new value in `ac`.
-    void genCompoundOp(const std::string &op, Type type);
+    void genCompoundOp(const std::string &op, Type type, bool rhsUnsigned);
+    bool compoundRhsUnsigned(const ir::Expr &e) const;
     // Shared tail for CompoundAssign's indexed form and
     // CompoundDerefAssign - `ptr` must already hold the resolved address.
     void genCompoundThroughPtr(const ir::Expr &e);
@@ -200,18 +203,21 @@ class PIC16Codegen : public Backend, protected TextCodegenBase {
     void copy2(const std::string &dst, const std::string &src);
     // Zeros a 2-byte pseudo-register/slot.
     void clear2(const std::string &lbl);
-    // One in-place 1-bit rotate of the 2-byte cell `lbl` (no variable-count
-    // shift instruction exists on this core).
-    void shiftOneBit(const std::string &lbl, bool isLeft);
+    // One in-place 1-bit shift of the 2-byte cell `lbl` (no variable-count
+    // shift instruction exists on this core). An arithmetic right shift
+    // copies the sign bit in instead of a 0.
+    void shiftOneBit(const std::string &lbl, bool isLeft, bool arithmetic = false);
 
     // 16-bit `dst = a OP b` (ADDWF/SUBWF) via the standard PIC16
     // carry-fixup idiom.
     void add16(const std::string &dst, const std::string &a, const std::string &b);
-    void sub16(const std::string &dst, const std::string &a, const std::string &b);
+    void sub16(const std::string &dst, const std::string &a, const std::string &b, bool wantBorrow = false);
+    void cmp16(const std::string &a, const std::string &b);
     // 16-bit increment via INCFSZ's "skip next if the result wrapped to
     // zero" idiom, chaining a carry with no ADDWFC available.
     void inc16(const std::string &lbl);
 
+    void loadAcConst(uint16_t v);
     // Sets STATUS<Z> to reflect whether `ac` is zero, trashing W.
     void testAcZero();
     // Jumps to `target` if the most recent testAcZero() found `ac`

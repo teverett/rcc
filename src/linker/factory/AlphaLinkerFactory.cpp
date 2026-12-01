@@ -79,10 +79,10 @@ std::string buildEntryAsm() {
     std::ostringstream out;
     out << "org 0\n";
     out << "_start:\n";
-    out << "    ldah sp,zero," << spHi << "\n";
-    out << "    lda sp,sp," << spLo << "\n";
-    out << "    ldah t12,zero,fn_main\n";
-    out << "    lda t12,t12,fn_main\n";
+    out << "    ldah sp," << spHi << "(zero)\n";
+    out << "    lda sp," << spLo << "(sp)\n";
+    out << "    ldah t12,fn_main(zero)\n";
+    out << "    lda t12,fn_main(t12)\n";
     out << "    jsr ra,(t12)\n";
     out << "halt:\n";
     out << "    br halt\n";

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -23,6 +24,8 @@ constexpr uint32_t kPIC16BaseAddress = 0;
 // relocatable per-object data space (`kPIC16DataBaseAddress` starts right
 // after this block).
 constexpr uint32_t kPIC16RamBase = 0x0C;
+// One past the last GPR byte (0x4F).
+constexpr uint32_t kPIC16RamEnd = 0x50;
 
 // Fixed addresses of ac/bc/cx/dx/ptr/SP/FP/SSTACK, matching the layout
 // declareRam() uses in whole-program mode (ac/bc/cx/dx 2 bytes, ptr/SP/FP
@@ -37,6 +40,9 @@ constexpr uint32_t kPIC16RegSP = kPIC16RegPtr + 1;     // 0x15
 constexpr uint32_t kPIC16RegFP = kPIC16RegSP + 1;      // 0x16
 constexpr uint32_t kPIC16RegSStack = kPIC16RegFP + 1;  // 0x17
 constexpr uint32_t kPIC16SStackSize = 32;
+
+// Program memory of the modeled PIC16F84A: 1K 14-bit words (0x000-0x3FF).
+constexpr uint32_t kPIC16ProgramWords = 0x400;
 
 // Start of the Harvard data address space (Globals only - Locals/Params
 // live in a frame inside `SSTACK`), right after the fixed pseudo-register
@@ -65,6 +71,11 @@ constexpr uint16_t kPIC16RelocData = 2;
 constexpr uint16_t kPIC16RelocCodeLo = 3;
 constexpr uint16_t kPIC16RelocCodeHi = 4;
 
+// Prefix of an object's global-initialization routine under separate
+// compilation (see PIC16Codegen.cpp's generate()); the linker's entry
+// sequence calls every code symbol with this prefix before `main`.
+inline const std::string kPIC16InitPrefix = "fn___rcc_init_";
+
 // In-process two-pass assembler for the PIC16 mid-range (14-bit core)
 // subset PIC16Codegen.cpp emits - not general purpose (no macros, no
 // conditional assembly). Produces real PIC16 machine code (each 14-bit
@@ -81,6 +92,10 @@ constexpr uint16_t kPIC16RelocCodeHi = 4;
 //
 // Throws std::runtime_error on any assembly error.
 std::string assemblePIC16(const std::string &asmText);
+
+// Throws when a linked program of `words` instruction words doesn't fit
+// in `kPIC16ProgramWords`.
+void checkProgramSize(size_t words);
 
 // Like assemblePIC16(), but returns a plain-text FILE/SYM/LINE debug map
 // instead of the Intel HEX bytes - see docs/debug-map.md. `symbols` is the

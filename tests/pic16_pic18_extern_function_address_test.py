@@ -10,13 +10,10 @@ RCC = Path(sys.argv.pop(1) if len(sys.argv) > 1 else ROOT / "build/bin/rcc").res
 BUILD = ROOT / "build/pic16-pic18-extern-function-address-tests"
 
 # fa/fb are only ever defined in B_SOURCE, taken as array-initializer
-# elements (the dispatch-table idiom) in A_SOURCE and resolved for real at
-# --link time - the movlwcl/movlwch cross-file relocation this test covers.
-# main() never calls through the table: PIC16 can't call through any
-# function pointer at all (a separate, already-fixed restriction), and
-# PIC18's CallPtr return-address label has its own pre-existing, unrelated
-# separate-compilation gap - this test is scoped to the address-taking
-# relocation alone.
+# elements (the dispatch-table idiom) in A_SOURCE and resolved at --link
+# time - the movlwcl/movlwch cross-file relocation this test covers.
+# main() never calls through the table, since PIC16 can't call through a
+# function pointer; CALL_SOURCE does, for PIC18.
 A_SOURCE = """
 extern int fa();
 extern int fb();
@@ -31,15 +28,45 @@ int fb() { return 50; }
 """
 
 # A function's address taken from within the SAME file it's defined in,
-# under separate compilation - still unsupported (see PIC16Assembler.cpp/
-# PIC18Assembler.cpp's movlwcl/movlwch case): resolving it would need the
-# field's own non-zero pre-link byte plus this object's base to add
-# correctly across the independent lo/hi instruction words.
+# under separate compilation: rejected on PIC16 (see PIC16Assembler.cpp's
+# movlwcl/movlwch case), relocated against the label itself on PIC18.
 SAME_FILE_SOURCE = """
 int f() { return 1; }
 int table[1] = {f};
 int main() { return 0; }
 """
+
+# PIC18 only: calls through a table of extern functions and through a
+# same-file function, all under separate compilation.
+CALL_SOURCE = """
+extern int fa();
+extern int fb();
+int here() { return 3; }
+int table[3] = {fa, fb, here};
+int main() {
+    return (table[0])() + (table[1])() * 2 + (table[2])();
+}
+"""
+
+
+def rawToIntelHex(data):
+    lines = []
+    for at in range(0, len(data), 16):
+        chunk = data[at:at + 16]
+        body = [len(chunk), (at >> 8) & 0xFF, at & 0xFF, 0] + list(chunk)
+        lines.append(":" + "".join(f"{b:02X}" for b in body) + f"{-sum(body) & 0xFF:02X}")
+    lines.append(":00000001FF")
+    return "\n".join(lines) + "\n"
+
+
+def runPic18(raw_path):
+    hex_path = raw_path.with_suffix(".hex")
+    hex_path.write_text(rawToIntelHex(raw_path.read_bytes()))
+    result = subprocess.run([sys.executable, str(ROOT / "tests/pic18_sim.py"), str(hex_path)],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        raise AssertionError(result.stdout + result.stderr)
+    return int(result.stdout.split()[0])
 
 
 def readCoffText(path):
@@ -65,12 +92,14 @@ class PIC16PIC18ExternFunctionAddressTest(unittest.TestCase):
         cls.a_path.write_text(A_SOURCE)
         cls.b_path.write_text(B_SOURCE)
         cls.same_file_path.write_text(SAME_FILE_SOURCE)
+        cls.call_path = BUILD / "call.c"
+        cls.call_path.write_text(CALL_SOURCE)
 
-    def compileAndLink(self, target):
-        a_obj = BUILD / f"a_{target}.o"
-        b_obj = BUILD / f"b_{target}.o"
-        out = BUILD / f"out_{target}.bin"
-        for src, obj in ((self.a_path, a_obj), (self.b_path, b_obj)):
+    def compileAndLink(self, target, first=None, tag=""):
+        a_obj = BUILD / f"a{tag}_{target}.o"
+        b_obj = BUILD / f"b{tag}_{target}.o"
+        out = BUILD / f"out{tag}_{target}.bin"
+        for src, obj in ((first or self.a_path, a_obj), (self.b_path, b_obj)):
             result = subprocess.run(
                 [str(RCC), f"--target={target}", "--format=coff", f"--out={obj}", str(src)],
                 capture_output=True, text=True,
@@ -89,45 +118,10 @@ class PIC16PIC18ExternFunctionAddressTest(unittest.TestCase):
     def test_pic18_compiles_and_links_extern_function_address_in_dispatch_table(self):
         self.compileAndLink("pic18")
 
-    def test_pic18_dispatch_table_is_patched_to_fa_and_fb_s_real_linked_address(self):
-        # Verifies the relocation produced the exact byte-level value, not
-        # just "compiled without crashing": before linking, every
-        # movlwcl/movlwch site touching fa/fb is zero-filled (0x0E00 | 0);
-        # after linking, two of them hold fn_fa's and fn_fb's real byte
-        # addresses, computed independently from each object's own size
-        # (fn_fa is the first function in b.c, so its address is exactly
-        # a.o's size past where b.o starts; fn_fb follows fn_fa's body).
-        a_obj, out_path = self.compileAndLink("pic18")
-        a_text = readCoffText(a_obj)
-        out = out_path.read_bytes()
-        a_base = 0x12  # PIC18LinkerFactory.cpp's fixed kEntryAsm: 9 words
-
-        sites = [i for i in range(0, len(a_text) - 1, 2)
-                 if (a_text[i] | (a_text[i + 1] << 8)) & 0xFF00 == 0x0E00
-                 and (a_text[i] | (a_text[i + 1] << 8)) & 0xFF == 0]
-        patched = [a_base + i for i in sites
-                   if (out[a_base + i] | (out[a_base + i + 1] << 8)) & 0xFF != 0]
-        self.assertEqual(len(patched), 2, "expected exactly fa's and fb's low-byte sites to be patched")
-
-        fa_addr = a_base + len(a_text)  # fn_fa is the first function in b.o
-        b_size = None
-        # fn_fb immediately follows fn_fa; both functions are identically
-        # shaped ("return <const>;"), so fb's address is fa's plus half of
-        # b.o's own .text size.
-        with open(BUILD / "b_pic18.o", "rb") as f:
-            b_data = f.read()
-        _, nsec, _, _, _, _, opthdr = struct.unpack_from("<HHIIIHH", b_data, 0)
-        secOff = 20 + opthdr
-        for _ in range(nsec):
-            name = b_data[secOff:secOff + 8].rstrip(b"\x00").decode()
-            _, _, size, _ = struct.unpack_from("<IIII", b_data, secOff + 8)
-            if name == ".text":
-                b_size = size
-            secOff += 40
-        fb_addr = fa_addr + b_size // 2
-
-        patchedLowBytes = sorted(out[p] for p in patched)
-        self.assertEqual(patchedLowBytes, sorted([fa_addr & 0xFF, fb_addr & 0xFF]))
+    def test_pic18_calls_through_extern_and_same_file_function_addresses(self):
+        # 10 + 50*2 + 3, computed on gpsim's PIC18F2420 from the linked image.
+        _, out = self.compileAndLink("pic18", self.call_path, "call")
+        self.assertEqual(runPic18(out), 113)
 
     def test_pic16_still_rejects_address_of_function_defined_in_same_file(self):
         result = subprocess.run(
@@ -137,13 +131,20 @@ class PIC16PIC18ExternFunctionAddressTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("defined in this same file", result.stderr)
 
-    def test_pic18_still_rejects_address_of_function_defined_in_same_file(self):
+    def test_pic18_takes_address_of_function_defined_in_same_file(self):
+        obj = BUILD / "same18.o"
         result = subprocess.run(
-            [str(RCC), "--target=pic18", "--format=coff", f"--out={BUILD / 'same18.o'}", str(self.same_file_path)],
+            [str(RCC), "--target=pic18", "--format=coff", f"--out={obj}", str(self.same_file_path)],
             capture_output=True, text=True,
         )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("defined in this same file", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = BUILD / "same18.bin"
+        result = subprocess.run(
+            [str(RCC), "--link", "--target=pic18", "--format=raw", f"--out={out}", str(obj)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(runPic18(out), 0)
 
 
 if __name__ == "__main__":

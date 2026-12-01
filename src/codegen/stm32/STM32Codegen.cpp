@@ -19,68 +19,90 @@ namespace {
 // this board. `-kernel` loads the `--format=raw` output here.
 constexpr uint32_t kFlashBase = 0x08000000;
 
-// SRAM on this board (8KB, 0x20000000-0x20001FFF): every global/local/temp/array slot lives
-// here, reserved via `ds`, never given image bytes.
-constexpr uint32_t kRamBase = 0x20000000;
+// SRAM on this board (8KB, 0x20000000-0x20001FFF): every global lives here, reserved with
+// `ram n`, never given image bytes; the stack grows down from its top.
+constexpr uint32_t kRamBase = kSTM32RamBaseAddress;
 
 // Top of SRAM - where sp starts, loaded by the Cortex-M reset exception from vector 0.
-constexpr uint32_t kInitialSP = 0x20002000;
+constexpr uint32_t kInitialSP = kSTM32RamBaseAddress + kSTM32RamSize;
 }  // namespace
 
+void STM32Codegen::loadImm(const std::string &reg, int64_t value) {
+    auto v = static_cast<uint32_t>(value);
+    emit("movw", cat(reg, ",", v & 0xFFFFu));
+    if ((v >> 16) != 0) emit("movt", cat(reg, ",", v >> 16));
+}
+
+void STM32Codegen::loadAddr(const std::string &reg, const std::string &labelExpr) {
+    emit("movw", cat(reg, ",", labelExpr));
+    emit("movt", cat(reg, ",", labelExpr));
+}
+
+void STM32Codegen::adjustSp(int bytes) {
+    if (bytes == 0) return;
+    const char *op = bytes > 0 ? "add" : "sub";
+    int mag = bytes > 0 ? bytes : -bytes;
+    if (mag <= 4095) {
+        emit(mag <= 508 ? op : (bytes > 0 ? "addw" : "subw"), cat("sp,sp,", mag));
+        return;
+    }
+    loadImm("r3", mag);
+    emit(op, "sp,sp,r3");
+}
+
 void STM32Codegen::declareTemp(const std::string &lbl, Type type) {
-    ramTrailer_.push_back(lbl + ": dsb " + std::to_string(widthOfType(type)));
+    ramTrailer_.push_back(lbl + ": ram " + std::to_string(widthOfType(type)));
 }
 
-void STM32Codegen::declareArray(const std::string &lbl, const std::vector<ir::ArrayInitElem> &values, Type elemType) {
-    if (values.empty()) return;
-    ramTrailer_.push_back(lbl + ": dsb " + std::to_string(widthOfType(elemType) * values.size()));
+void STM32Codegen::declareArray(const std::string &lbl, size_t count, Type elemType) {
+    ramTrailer_.push_back(lbl + ": ram " + std::to_string(static_cast<size_t>(widthOfType(elemType)) * count));
 }
 
-// A literal element's value via `movl`; a symbol element's address via the same `lea`
+// A literal element's value via loadImm(); a symbol element's address via the same loadAddr()
 // genAddrOf() uses, with the thumb-bit adjustment (+1) when the element names a Function. The
 // loaded value is copied into the RAM cell `lbl+offset` resolves to, truncated to `elemType`'s
 // width; a `long long` literal also needs its high word written separately since `str` here is
 // always exactly 4 bytes.
 void STM32Codegen::genArrayElemInit(const std::string &lbl, size_t offset, Type elemType, const ir::ArrayInitElem &e) {
-    if (!e.isSymbol && e.value == 0) return;  // RAM already starts zeroed - nothing to copy
+    if (!e.isSymbol && e.value == 0) return;  // the startup sequence already cleared SRAM
     int w = widthOfType(elemType);
     if (e.isSymbol) {
-        emit("lea", cat((e.slot ? label(e.slot) : label(e.func)), ",r0"));
+        loadAddr("r0", cat((e.slot ? label(e.slot) : label(e.func))));
         if (!e.slot) {
-            emit("movl", "1,r1");
-            emit("add", "r0,r0,r1");
+            loadImm("r1", 1);
+            emit("adds", "r0,r0,r1");
         }
     } else if (w == 8) {
         auto v = static_cast<uint64_t>(e.value);
-        emit("movl", cat(static_cast<int32_t>(static_cast<uint32_t>(v)), ",r0"));
-        emit("movl", cat(static_cast<int32_t>(static_cast<uint32_t>(v >> 32)), ",r1"));
+        loadImm("r0", static_cast<int32_t>(static_cast<uint32_t>(v)));
+        loadImm("r1", static_cast<int32_t>(static_cast<uint32_t>(v >> 32)));
     } else {
-        emit("movl", cat(static_cast<int32_t>(static_cast<uint32_t>(e.value)), ",r0"));
+        loadImm("r0", static_cast<int32_t>(static_cast<uint32_t>(e.value)));
     }
-    emit("lea", cat(lbl, "+", offset, ",r2"));
+    loadAddr("r2", cat(lbl, "+", offset));
     const char *store = w == 1 ? "strb" : w == 2 ? "strh" : "str";
     emit(store, "r0,[r2]");
     if (w == 8) {
-        emit("movl", "4,r3");
-        emit("add", "r2,r2,r3");
+        loadImm("r3", 4);
+        emit("adds", "r2,r2,r3");
         emit("str", "r1,[r2]");
     }
 }
 
 // Flash-resident code that writes `value` into the RAM cell `lbl` resolves to, truncated to
-// `type`'s width. RAM starts out undefined, so a nonzero initializer needs this explicit
-// one-time copy, emitted into `_start` for a global or at the `LocalDecl` site for a local.
+// `type`'s width. The startup sequence clears all of SRAM first, so only a nonzero value needs
+// a copy.
 void STM32Codegen::genGlobalInit(const std::string &ramLabel, Type type, long value) {
-    if (value == 0) return;  // RAM already starts zeroed - nothing to copy
+    if (value == 0) return;
     int w = widthOfType(type);
-    emit("movl", cat(static_cast<int32_t>(static_cast<uint32_t>(value)), ",r0"));
-    if (w == 8) emit("movl", cat(static_cast<int32_t>(static_cast<uint32_t>(static_cast<uint64_t>(value) >> 32)), ",r1"));
-    emit("lea", cat(ramLabel, ",r2"));
+    loadImm("r0", static_cast<int32_t>(static_cast<uint32_t>(value)));
+    if (w == 8) loadImm("r1", static_cast<int32_t>(static_cast<uint32_t>(static_cast<uint64_t>(value) >> 32)));
+    loadAddr("r2", cat(ramLabel));
     const char *store = w == 1 ? "strb" : w == 2 ? "strh" : "str";
     emit(store, "r0,[r2]");
     if (w == 8) {
-        emit("movl", "4,r3");
-        emit("add", "r2,r2,r3");
+        loadImm("r3", 4);
+        emit("adds", "r2,r2,r3");
         emit("str", "r1,[r2]");
     }
 }
@@ -91,8 +113,8 @@ void STM32Codegen::genGlobalInit(const std::string &ramLabel, Type type, long va
 void STM32Codegen::loadFrameWordAddr(const std::string &reg, int byteOffsetFromFp) {
     emit("mov", cat(reg, ",r7"));
     if (byteOffsetFromFp == 0) return;
-    emit("movl", cat((byteOffsetFromFp > 0 ? byteOffsetFromFp : -byteOffsetFromFp), ",r3"));
-    emit((byteOffsetFromFp > 0 ? "add" : "sub"), cat("", reg, ",", reg, ",r3"));
+    loadImm("r3", (byteOffsetFromFp > 0 ? byteOffsetFromFp : -byteOffsetFromFp));
+    emit((byteOffsetFromFp > 0 ? "adds" : "subs"), cat("", reg, ",", reg, ",r3"));
 }
 
 void STM32Codegen::loadFrameAddr(const std::string &reg, const ir::Slot *slot) {
@@ -103,7 +125,7 @@ void STM32Codegen::loadFrameAddr(const std::string &reg, const ir::Slot *slot) {
 
 void STM32Codegen::loadSlotAddr(const std::string &reg, const ir::Slot *slot) {
     if (slot->kind == ir::SlotKind::Global) {
-        emit("lea", cat(label(slot), ",", reg));
+        loadAddr(reg, cat(label(slot)));
     } else {
         loadFrameAddr(reg, slot);
     }
@@ -111,13 +133,13 @@ void STM32Codegen::loadSlotAddr(const std::string &reg, const ir::Slot *slot) {
 
 void STM32Codegen::loadArrayInitElem(const std::string &reg, const ir::ArrayInitElem &e) {
     if (!e.isSymbol) {
-        emit("movl", cat(static_cast<int32_t>(static_cast<uint32_t>(e.value)), ",", reg));
+        loadImm(reg, static_cast<int32_t>(static_cast<uint32_t>(e.value)));
         return;
     }
-    emit("lea", cat((e.slot ? label(e.slot) : label(e.func)), ",", reg));
+    loadAddr(reg, cat((e.slot ? label(e.slot) : label(e.func))));
     if (!e.slot) {
-        emit("movl", "1,r1");
-        emit("add", cat(reg, ",", reg, ",r1"));
+        loadImm("r1", 1);
+        emit("adds", cat(reg, ",", reg, ",r1"));
     }
 }
 
@@ -128,15 +150,11 @@ std::string STM32Codegen::generate(const ir::Program &prog, bool objectMode) {
     }
     // In object mode, `prog` may not define `main`; no object file emits the vector
     // table/reset-handler/`_start` - STM32LinkerFactory.cpp synthesizes exactly one once every
-    // object is merged. An object's flash section is `org 0`; placing it is the linker's job.
+    // object is merged. An object's flash section is `org 0` and its RAM section `ramorg 0`;
+    // placing both is the linker's job, and it places each object's RAM at a word boundary.
     //
-    // RAM keeps its real fixed hardware base (kRamBase) even in object mode, since its
-    // placement is independent of where this object's flash ends up linked - so a RAM address
-    // resolves to its final value at assembly time, no base-shift relocation needed.
-    //
-    // Running byte offset within RAM, used to pad ahead of a global wider than 1 byte (an
-    // unaligned ldr/str/ldrh/strh is UNPREDICTABLE on this core). kRamBase is word-aligned, so
-    // tracking this from 0 is exact.
+    // `ramOffset` is the running byte offset within RAM, used to pad ahead of a global wider
+    // than 1 byte so every halfword and word access is naturally aligned.
     // --dump-asm wants one file per input, not one combined dump - see
     // AlphaCodegen.cpp's own generate() for the pattern this mirrors
     // (tellp()-position ranges, sliced into perFileAsm_ at the end).
@@ -148,6 +166,7 @@ std::string STM32Codegen::generate(const ir::Program &prog, bool objectMode) {
     std::vector<std::tuple<std::string, size_t, size_t>> codeRanges;
 
     size_t ramOffset = 0;
+    std::string firstGlobal;
     for (const auto &slot : prog.slots) {
         if (slot->kind != ir::SlotKind::Global) continue;
         // An external global is defined and reserves its RAM storage in another file; this
@@ -159,42 +178,51 @@ std::string STM32Codegen::generate(const ir::Program &prog, bool objectMode) {
         int align = std::min(widthOfType(slot->type), 4);
         size_t padding = (align - (ramOffset % align)) % align;
         if (padding > 0) {
-            ramTrailer_.push_back("dsb " + std::to_string(padding));
+            ramTrailer_.push_back("ram " + std::to_string(padding));
             ramOffset += padding;
         }
         const std::string lbl = label(slot.get());
+        if (firstGlobal.empty()) firstGlobal = lbl;
         if (slot->arraySize > 0) {
-            declareArray(lbl, slot->arrayInit, slot->type);
+            declareArray(lbl, static_cast<size_t>(slot->arraySize), slot->type);
             ramOffset += static_cast<size_t>(widthOfType(slot->type)) * static_cast<size_t>(slot->arraySize);
-            // The startup copy writes each nonzero element into RAM before `main` runs, spliced
-            // into `_start`; skipped in object mode since no `_start` is emitted there.
-            if (!objectMode) {
-                int w = widthOfType(slot->type);
-                for (size_t i = 0; i < slot->arrayInit.size(); i++) {
-                    genArrayElemInit(lbl, i * static_cast<size_t>(w), slot->type, slot->arrayInit[i]);
-                }
+            // Each nonzero element is copied into RAM before `main` runs.
+            int w = widthOfType(slot->type);
+            for (size_t i = 0; i < slot->arrayInit.size(); i++) {
+                genArrayElemInit(lbl, i * static_cast<size_t>(w), slot->type, slot->arrayInit[i]);
             }
         } else {
             declareTemp(lbl, slot->type);
             ramOffset += static_cast<size_t>(widthOfType(slot->type));
-            if (!objectMode) genGlobalInit(lbl, slot->type, slot->hasInit ? slot->initValue : 0);
+            genGlobalInit(lbl, slot->type, slot->hasInit ? slot->initValue : 0);
         }
         ramRanges.push_back({slot->sourceFile, ramStart, ramTrailer_.size()});
         initRanges.push_back({slot->sourceFile, initStart, static_cast<size_t>(code_.tellp())});
     }
+    // Rounds this file's RAM up to a word, so whatever the linker places after it stays aligned.
+    if (ramOffset % 4 != 0) ramTrailer_.push_back("ram " + std::to_string(4 - ramOffset % 4));
     std::string initCode = code_.str();
     code_.str("");
 
     emitRaw(cat("org ", (objectMode ? 0 : kFlashBase)));
     if (!objectMode) {
-        emitRaw(cat("dl ", kInitialSP));  // vector[0]: initial sp
-        emitRaw("dlt _start");               // vector[1]: reset handler, thumb bit forced on
+        if (!mainFn) err(0, "no 'main' function defined");
+        emitRaw(cat("dw ", kInitialSP));  // vector[0]: initial sp
+        emitRaw("dw _start+1");           // vector[1]: reset handler, with the Thumb bit set
         emitLabel("_start");
+        emitStartupClear();
         emitVerbatim(initCode);
         emit("bl", label(mainFn));
         // main's result sits in r0 when execution reaches `halt`.
         emitLabel("halt");
         emit("b", "halt");
+        emitRaw("");
+    } else if (!initCode.empty()) {
+        // Under separate compilation this object's global initializers run from its own
+        // routine, which STM32LinkerFactory.cpp's entry sequence calls before `main`.
+        emitLabel(kSTM32InitPrefix + firstGlobal);
+        emitVerbatim(initCode);
+        emit("bx", "lr");
         emitRaw("");
     }
 
@@ -205,7 +233,7 @@ std::string STM32Codegen::generate(const ir::Program &prog, bool objectMode) {
     }
 
     emitRaw("");
-    emitRaw(cat("ramorg ", kRamBase));
+    emitRaw(cat("ramorg ", (objectMode ? 0 : kRamBase)));
     for (const auto &line : ramTrailer_) emitVerbatim(line);
 
     std::string codeStr = code_.str();
@@ -220,6 +248,18 @@ std::string STM32Codegen::generate(const ir::Program &prog, bool objectMode) {
 }
 
 std::map<std::string, std::string> STM32Codegen::perFileAsm() const { return perFileAsm_; }
+
+// SRAM is undefined at power-on, so the reset handler zeroes all of it (globals included) before
+// any initializer runs. Nothing is on the stack yet, so clearing the stack area is harmless.
+void STM32Codegen::emitStartupClear() {
+    loadImm("r0", kRamBase);
+    loadImm("r1", kInitialSP);
+    emit("movs", "r2,0");
+    emitLabel("__clear_ram");
+    emit("str", "r2,[r0],4");
+    emit("cmp", "r0,r1");
+    emit("blo", "__clear_ram");
+}
 
 std::optional<std::string> STM32Codegen::debugMap(const std::string &asmText, const std::string &format,
                                                     const std::string &sourcePath) const {
@@ -246,24 +286,21 @@ void STM32Codegen::genFunction(const ir::FunctionBody &fn) {
     lastDebugLine_ = 0;
     if (debugMapEnabled_) debugSymbols_.push_back({label(fn.func), /*isFunc=*/true});
     emitLabel(label(fn.func));
-    emit("pushlr");
+    emit("push", "lr");
     emit("push", "r7");
     emit("mov", "r7,sp");
-    // frameSize is a byte count; each push/pop reserves/releases a whole 4-byte word (there's
-    // no `sub sp,#imm` here), so this rounds up to whole words.
+    // frameSize is a byte count, rounded up to whole words so sp stays word-aligned.
     frameSize_ = fn.func->frameSize;
-    int frameWords = (frameSize_ + 3) / 4;
-    for (int i = 0; i < frameWords; i++) emit("push", "r0");
+    adjustSp(-((frameSize_ + 3) / 4) * 4);
     genStmt(*fn.body);
     emitEpilogue();  // only reached if control falls off the end with no `return`
     emitRaw("");
 }
 
 void STM32Codegen::emitEpilogue() {
-    int frameWords = (frameSize_ + 3) / 4;
-    for (int i = 0; i < frameWords; i++) emit("pop", "r1");
+    emit("mov", "sp,r7");
     emit("pop", "r7");
-    emit("poplr");
+    emit("pop", "pc");
 }
 
 void STM32Codegen::genStmt(const ir::Stmt &s) {
@@ -275,8 +312,8 @@ void STM32Codegen::genStmt(const ir::Stmt &s) {
         }
         case ir::StmtKind::If: {
             genExpr(*s.cond);
-            if (isWide(s.cond->type)) emit("orr", "r0,r1");
-            emit("cmpz", "r0");
+            if (isWide(s.cond->type)) emit("orrs", "r0,r1");
+            emit("cmp", "r0,0");
             std::string Lelse = newLabel();
             std::string Ldone = newLabel();
             emit("beq", (s.elseStmt ? Lelse : Ldone));
@@ -295,8 +332,8 @@ void STM32Codegen::genStmt(const ir::Stmt &s) {
             std::string Lcont = s.postStmt ? newLabel() : Lstart;
             emitLabel(Lstart);
             genExpr(*s.cond);
-            if (isWide(s.cond->type)) emit("orr", "r0,r1");
-            emit("cmpz", "r0");
+            if (isWide(s.cond->type)) emit("orrs", "r0,r1");
+            emit("cmp", "r0,0");
             emit("beq", Lend);
             loopLabels_.push_back({Lcont, Lend});
             genStmt(*s.loopBody);
@@ -342,7 +379,12 @@ void STM32Codegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            // `__asmline` lets the assembler report an error inside the block against its C
+            // source line (the block's first text line is on s.line).
+            emit("__asmline", s.line);
             emitVerbatim(s.asmText);
+            if (!s.asmText.empty() && s.asmText.back() != '\n') emitRaw("");
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {
@@ -363,11 +405,11 @@ void STM32Codegen::genExpr(const ir::Expr &e) {
         case ir::ExprKind::IntLit: {
             if (isWide(e.type)) {
                 auto v = static_cast<uint64_t>(e.intValue);
-                emit("movl", cat(static_cast<int32_t>(static_cast<uint32_t>(v)), ",r0"));
-                emit("movl", cat(static_cast<int32_t>(static_cast<uint32_t>(v >> 32)), ",r1"));
+                loadImm("r0", static_cast<int32_t>(static_cast<uint32_t>(v)));
+                loadImm("r1", static_cast<int32_t>(static_cast<uint32_t>(v >> 32)));
                 return;
             }
-            emit("movl", cat(static_cast<int32_t>(static_cast<uint32_t>(e.intValue)), ",r0"));
+            loadImm("r0", static_cast<int32_t>(static_cast<uint32_t>(e.intValue)));
             return;
         }
         case ir::ExprKind::Var: {
@@ -417,7 +459,7 @@ void STM32Codegen::genExpr(const ir::Expr &e) {
             loadSlotAddr("r2", e.slot);
             loadOperand("r2", e.type);  // r0 = old
             if (e.yieldOld) emit("push", "r0");
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowR0To(e.type);
             storeOperand("r2", e.type);
             if (e.yieldOld) emit("pop", "r0");
@@ -431,8 +473,8 @@ void STM32Codegen::genExpr(const ir::Expr &e) {
         }
         case ir::ExprKind::Ternary: {
             genExpr(*e.lhs);
-            if (isWide(e.lhs->type)) emit("orr", "r0,r1");
-            emit("cmpz", "r0");
+            if (isWide(e.lhs->type)) emit("orrs", "r0,r1");
+            emit("cmp", "r0,0");
             std::string Lelse = newLabel();
             std::string Ldone = newLabel();
             emit("beq", Lelse);
@@ -449,7 +491,7 @@ void STM32Codegen::genExpr(const ir::Expr &e) {
                 if (isWide(e.rhs->type)) {
                     genNegate64();
                 } else {
-                    emit("neg", "r0,r0");
+                    emit("negs", "r0,r0");
                 }
             } else if (e.op == "!") {
                 genLogicalNot(*e.rhs);
@@ -460,18 +502,18 @@ void STM32Codegen::genExpr(const ir::Expr &e) {
                 loadOperand("r2", e.type);
             } else if (e.op == "~") {
                 genExpr(*e.rhs);
-                emit("mvn", "r0,r0");
-                if (isWide(e.rhs->type)) emit("mvn", "r1,r1");
+                emit("mvns", "r0,r0");
+                if (isWide(e.rhs->type)) emit("mvns", "r1,r1");
             } else {  // "&"
                 genAddrOf(*e.rhs);
             }
             return;
         }
         case ir::ExprKind::Call: {
-            // Arguments are pushed last-declared one first, matching Param addressing. The
-            // caller cleans them back off with one dummy `pop r1` per argument (no
-            // `add sp,#imm` here). A wide argument pushes its high word first so its low word
-            // ends up closer to r7, matching a wide Param's frameOffset/frameOffset+4 layout.
+            // Arguments are pushed last-declared one first, matching Param addressing, and
+            // released with `add sp` so a `long long` result in r0:r1 survives. A wide argument
+            // pushes its high word first so its low word ends up closer to r7, matching a wide
+            // Param's frameOffset/frameOffset+4 layout.
             int pushedWords = 0;
             for (size_t i = e.args.size(); i-- > 0;) {
                 genExpr(*e.args[i]);
@@ -485,7 +527,7 @@ void STM32Codegen::genExpr(const ir::Expr &e) {
                 }
             }
             emit("bl", label(e.func));
-            for (int i = 0; i < pushedWords; i++) emit("pop", "r1");
+            adjustSp(4 * pushedWords);
             return;
         }
         case ir::ExprKind::CallPtr: {
@@ -524,24 +566,24 @@ void STM32Codegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr) {
     // non-power-of-two width (a struct's).
     int shift = elemShift(slot->type);
     if (shift > 0) {
-        emit("movl", cat(shift, ",r3"));
-        emit("lsl", "r0,r0,r3");
+        loadImm("r3", shift);
+        emit("lsls", "r0,r0,r3");
     } else if (shift < 0) {
         scaleIndexByWidth(slot->type);
     }
     if (slot->arraySize > 0) {
         if (slot->kind == ir::SlotKind::Global) {
-            emit("lea", cat(label(slot), ",r2"));
-            emit("add", "r2,r2,r0");
+            loadAddr("r2", cat(label(slot)));
+            emit("adds", "r2,r2,r0");
         } else {
             loadFrameAddr("r2", slot);
-            emit("add", "r2,r2,r0");
+            emit("adds", "r2,r2,r0");
         }
         return;
     }
     loadSlotAddr("r2", slot);
     emit("ldr", "r2,[r2]");  // r2 = the pointer variable's own stored value
-    emit("add", "r2,r2,r0");
+    emit("adds", "r2,r2,r0");
 }
 
 void STM32Codegen::genIndex(const ir::Expr &e) {
@@ -549,25 +591,25 @@ void STM32Codegen::genIndex(const ir::Expr &e) {
     loadOperand("r2", e.slot->type);
 }
 
-void STM32Codegen::genCompoundOp(const std::string &op, Type type) {
+void STM32Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
-    if (op == "+") { emit("add", "r0,r0,r1"); return; }
-    if (op == "-") { emit("sub", "r0,r0,r1"); return; }
-    if (op == "*") { emit("mul", "r1,r0"); return; }
-    if (op == "&") { emit("and", "r0,r1"); return; }
-    if (op == "|") { emit("orr", "r0,r1"); return; }
-    if (op == "^") { emit("eor", "r0,r1"); return; }
+    if (op == "+") { emit("adds", "r0,r0,r1"); return; }
+    if (op == "-") { emit("subs", "r0,r0,r1"); return; }
+    if (op == "*") { emit("muls", "r0,r1,r0"); return; }
+    if (op == "&") { emit("ands", "r0,r1"); return; }
+    if (op == "|") { emit("orrs", "r0,r1"); return; }
+    if (op == "^") { emit("eors", "r0,r1"); return; }
     if (op == "<<" || op == ">>") {
-        const char *insn = op == "<<" ? "lsl" : (isUnsigned ? "lsr" : "asr");
+        const char *insn = op == "<<" ? "lsls" : (isUnsigned ? "lsrs" : "asrs");
         emit(insn, "r0,r0,r1");
         return;
     }
     // "/" or "%": r4 = old / rhs (never r2, which must stay intact as the address register for
     // the store right after this call returns); "%" recovers the remainder via multiply-subtract.
-    emit((isUnsigned ? "udiv" : "sdiv"), "r4,r0,r1");
+    emit((isUnsigned || rhsUnsigned ? "udiv" : "sdiv"), "r4,r0,r1");
     if (op == "%") {
-        emit("mul", "r1,r4");     // r4 = r4 * r1 = quotient * rhs
-        emit("sub", "r0,r0,r4");  // r0 = old - quotient*rhs = remainder
+        emit("muls", "r4,r1,r4");     // r4 = r4 * r1 = quotient * rhs
+        emit("subs", "r0,r0,r4");  // r0 = old - quotient*rhs = remainder
     } else {
         emit("mov", "r0,r4");
     }
@@ -583,7 +625,7 @@ void STM32Codegen::genCompoundThroughR2(const ir::Expr &e) {
     emit("pop", "r2");        // r2 = address
     loadOperand("r2", e.type);         // r0 = old
     if (e.yieldOld) emit("push", "r0");
-    genCompoundOp(e.op, e.type);          // r0 = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));          // r0 = new (raw)
     narrowR0To(e.type);
     if (e.yieldOld) {
         emit("mov", "r4,r0");   // r4 = new
@@ -607,7 +649,7 @@ void STM32Codegen::genLocalArrayInit(const ir::Slot *slot) {
         loadArrayInitElem("r0", elem);
         if (w == 8 && !elem.isSymbol) {
             auto v = static_cast<uint64_t>(elem.value);
-            emit("movl", cat(static_cast<int32_t>(static_cast<uint32_t>(v >> 32)), ",r1"));
+            loadImm("r1", static_cast<int32_t>(static_cast<uint32_t>(v >> 32)));
         }
         loadFrameWordAddr("r2", -ir::localLowOffset(*slot, typeWidths()) + w * static_cast<int>(i));
         storeOperand("r2", slot->type);
@@ -616,36 +658,25 @@ void STM32Codegen::genLocalArrayInit(const ir::Slot *slot) {
 
 void STM32Codegen::narrowR0To(Type to) {
     int w = widthOfType(to);
-    // Re-truncate+re-extend via `lsl` then `asr`/`lsr` (zero-fill for unsigned, sign-fill for
-    // signed).
-    if (w == 1) {
-        emit("movl", "24,r3");
-        emit("lsl", "r0,r0,r3");
-        emit((to.isUnsigned ? "lsr" : "asr"), "r0,r0,r3");
-    } else if (w == 2) {
-        emit("movl", "16,r3");
-        emit("lsl", "r0,r0,r3");
-        emit((to.isUnsigned ? "lsr" : "asr"), "r0,r0,r3");
-    }
+    if (w == 1) emit(to.isUnsigned ? "uxtb" : "sxtb", "r0,r0");
+    if (w == 2) emit(to.isUnsigned ? "uxth" : "sxth", "r0,r0");
 }
 
 // `addrReg` holds the already-computed effective address (r2 by convention); loads into r0
-// (or r0:r1 for `long long`). `ldrb`/`ldrh` always zero-extend, so a signed source needs an
-// additional re-sign-extend via narrowR0To().
+// (or r0:r1 for `long long`), sign-extending (`ldrsb`/`ldrsh`) or zero-extending (`ldrb`/`ldrh`)
+// a narrow value by its signedness.
 void STM32Codegen::loadOperand(const std::string &addrReg, Type type) {
     int w = widthOfType(type);
     if (w == 1) {
-        emit("ldrb", cat("r0,[", addrReg, "]"));
-        if (!type.isUnsigned) narrowR0To(type);
+        emit(type.isUnsigned ? "ldrb" : "ldrsb", cat("r0,[", addrReg, "]"));
     } else if (w == 2) {
-        emit("ldrh", cat("r0,[", addrReg, "]"));
-        if (!type.isUnsigned) narrowR0To(type);
+        emit(type.isUnsigned ? "ldrh" : "ldrsh", cat("r0,[", addrReg, "]"));
     } else if (w == 4) {
         emit("ldr", cat("r0,[", addrReg, "]"));
     } else {
         emit("ldr", cat("r0,[", addrReg, "]"));
-        emit("movl", "4,r3");
-        emit("add", cat("r6,", addrReg, ",r3"));
+        loadImm("r3", 4);
+        emit("adds", cat("r6,", addrReg, ",r3"));
         emit("ldr", "r1,[r6]");
     }
 }
@@ -660,8 +691,8 @@ void STM32Codegen::storeOperand(const std::string &addrReg, Type type) {
         emit("str", cat("r0,[", addrReg, "]"));
     } else {
         emit("str", cat("r0,[", addrReg, "]"));
-        emit("movl", "4,r3");
-        emit("add", cat("r6,", addrReg, ",r3"));
+        loadImm("r3", 4);
+        emit("adds", cat("r6,", addrReg, ",r3"));
         emit("str", "r1,[r6]");
     }
 }
@@ -679,11 +710,11 @@ void STM32Codegen::genConvert(const ir::Expr &e) {
         narrowR0To(to);  // r1 is simply discarded
     } else if (!fromWide && toWide) {
         if (from.isUnsigned) {
-            emit("movl", "0,r1");
+            loadImm("r1", 0);
         } else {
             emit("mov", "r1,r0");
-            emit("movl", "31,r3");
-            emit("asr", "r1,r1,r3");
+            loadImm("r3", 31);
+            emit("asrs", "r1,r1,r3");
         }
     } else if (!fromWide && !toWide) {
         narrowR0To(to);
@@ -694,12 +725,12 @@ void STM32Codegen::genConvert(const ir::Expr &e) {
 
 void STM32Codegen::genNegate64() {
     // Two's complement negate of r0:r1 in place.
-    emit("mvn", "r0,r0");
-    emit("mvn", "r1,r1");
-    emit("movl", "1,r3");
-    emit("add", "r0,r0,r3");
-    emit("movl", "0,r3");
-    emit("adc", "r1,r3");
+    emit("mvns", "r0,r0");
+    emit("mvns", "r1,r1");
+    loadImm("r3", 1);
+    emit("adds", "r0,r0,r3");
+    loadImm("r3", 0);
+    emit("adcs", "r1,r3");
 }
 
 void STM32Codegen::genAddrOf(const ir::Expr &operand) {
@@ -717,9 +748,9 @@ void STM32Codegen::genAddrOf(const ir::Expr &operand) {
         // Cortex-M Thumb interworking: a function address must carry the Thumb-select bit
         // (LSB=1) for `blx` to branch into it correctly. Every function label is always even
         // (2-byte aligned), so this is exactly "address + 1".
-        emit("lea", cat(label(operand.func), ",r0"));
-        emit("movl", "1,r1");
-        emit("add", "r0,r0,r1");
+        loadAddr("r0", cat(label(operand.func)));
+        loadImm("r1", 1);
+        emit("adds", "r0,r0,r1");
         return;
     }
     err(operand.line, "internal: unhandled addressable-operand kind");
@@ -737,11 +768,11 @@ void STM32Codegen::genWideAdd(const ir::Expr &lhs, const ir::Expr &rhs, bool isA
     emit("pop", "r0");
     emit("pop", "r1");        // r0:r1 = lhs restored
     if (isAdd) {
-        emit("add", "r0,r0,r4");
-        emit("adc", "r1,r5");
+        emit("adds", "r0,r0,r4");
+        emit("adcs", "r1,r5");
     } else {
-        emit("sub", "r0,r0,r4");
-        emit("sbc", "r1,r5");
+        emit("subs", "r0,r0,r4");
+        emit("sbcs", "r1,r5");
     }
 }
 
@@ -750,28 +781,28 @@ void STM32Codegen::genWideAdd(const ir::Expr &lhs, const ir::Expr &rhs, bool isA
 // bit at a time (shifted right, carry tested via `bhs`/`blo`); `b`'s doubled value (r4:r5,
 // growing to 64 bits) added into the accumulator (r0:r1) whenever that bit is 1. Clobbers r0-r6.
 void STM32Codegen::genMul64() {
-    emit("movl", "0,r5");  // r5 = b's high word (b, r4, is only ever 32 bits wide)
-    emit("movl", "0,r0");
-    emit("movl", "0,r1");
-    emit("movl", "0,r2");  // r2 = iteration count-up (0..32)
+    loadImm("r5", 0);  // r5 = b's high word (b, r4, is only ever 32 bits wide)
+    loadImm("r0", 0);
+    loadImm("r1", 0);
+    loadImm("r2", 0);  // r2 = iteration count-up (0..32)
     std::string Lloop = newLabel(), LdoAdd = newLabel(), LskipAdd = newLabel(), Ldone = newLabel();
     emitLabel(Lloop);
-    emit("movl", "32,r3");
+    loadImm("r3", 32);
     emit("cmp", "r2,r3");
     emit("beq", Ldone);
-    emit("movl", "1,r3");
-    emit("add", "r2,r2,r3");
+    loadImm("r3", 1);
+    emit("adds", "r2,r2,r3");
     // The carry flag left by shifting out a's low bit IS that bit, tested via `bhs`/`blo`.
-    emit("lsr", "r6,r6,r3");
+    emit("lsrs", "r6,r6,r3");
     emit("bhs", LdoAdd);
     emit("b", LskipAdd);
     emitLabel(LdoAdd);
-    emit("add", "r0,r0,r4");
-    emit("adc", "r1,r5");
+    emit("adds", "r0,r0,r4");
+    emit("adcs", "r1,r5");
     emitLabel(LskipAdd);
     // Double b (r4:r5) via self-add, carrying its old top bit into r5 through `adc`.
-    emit("add", "r4,r4,r4");
-    emit("adc", "r5,r5");
+    emit("adds", "r4,r4,r4");
+    emit("adcs", "r5,r5");
     emit("b", Lloop);
     emitLabel(Ldone);
 }
@@ -790,14 +821,14 @@ void STM32Codegen::genWideMul(const ir::Expr &lhs, const ir::Expr &rhs) {
     emit("pop", "r2");        // r4=lhs_lo, r2=lhs_hi
     // Cross terms computed now, before genMul64() clobbers r4/r6.
     emit("mov", "r3,r2");
-    emit("mul", "r6,r3");  // r3 = lhs_hi*rhs_lo
+    emit("muls", "r3,r6,r3");  // r3 = lhs_hi*rhs_lo
     emit("mov", "r2,r5");
-    emit("mul", "r4,r2");  // r2 = rhs_hi*lhs_lo
-    emit("add", "r2,r2,r3");
+    emit("muls", "r2,r4,r2");  // r2 = rhs_hi*lhs_lo
+    emit("adds", "r2,r2,r3");
     emit("push", "r2");  // stash the cross-term sum across genMul64()'s own full clobber
     genMul64();                 // {r1:r0} = r6(rhs_lo) * r4(lhs_lo), the full 64-bit low*low product
     emit("pop", "r2");
-    emit("add", "r1,r1,r2");
+    emit("adds", "r1,r1,r2");
 }
 
 // A `long long` shifted by a runtime count: no instruction here shifts more than 32 bits at
@@ -814,29 +845,29 @@ void STM32Codegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool i
     emit("mov", "r6,r0");
     emit("pop", "r0");
     emit("pop", "r1");  // r0:r1 restored = the value being shifted
-    emit("movl", "1,r5");            // r5 = the fixed amount (1) every shift/decrement below uses
+    loadImm("r5", 1);            // r5 = the fixed amount (1) every shift/decrement below uses
     std::string Lloop = newLabel(), Ldone = newLabel();
     if (!isLeft) {
-        emit("movl", "1,r3");
-        emit("movl", "31,r2");
-        emit("lsl", "r3,r3,r2");  // r3 = 0x80000000
+        loadImm("r3", 1);
+        loadImm("r2", 31);
+        emit("lsls", "r3,r3,r2");  // r3 = 0x80000000
     }
     emitLabel(Lloop);
-    emit("cmpz", "r6");
+    emit("cmp", "r6,0");
     emit("beq", Ldone);
-    emit("sub", "r6,r6,r5");
+    emit("subs", "r6,r6,r5");
     if (isLeft) {
-        emit("add", "r0,r0,r0");
-        emit("adc", "r1,r1");
+        emit("adds", "r0,r0,r0");
+        emit("adcs", "r1,r1");
     } else {
         std::string LskipOr = newLabel();
         emit("mov", "r4,r1");
-        emit("and", "r4,r5");  // r4 = r1's own old bit 0 (the bit crossing into r0)
-        emit((isUnsigned ? "lsr" : "asr"), "r1,r1,r5");
-        emit("lsr", "r0,r0,r5");
-        emit("cmpz", "r4");
+        emit("ands", "r4,r5");  // r4 = r1's own old bit 0 (the bit crossing into r0)
+        emit((isUnsigned ? "lsrs" : "asrs"), "r1,r1,r5");
+        emit("lsrs", "r0,r0,r5");
+        emit("cmp", "r4,0");
         emit("beq", LskipOr);
-        emit("orr", "r0,r3");
+        emit("orrs", "r0,r3");
         emitLabel(LskipOr);
     }
     emit("b", Lloop);
@@ -860,58 +891,58 @@ void STM32Codegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool 
     emit("pop", "r1");        // r0:r1 = dividend
 
     if (!isUnsigned) {
-        emit("movl", "31,r4");
+        loadImm("r4", 31);
         emit("mov", "r5,r1");
-        emit("lsr", "r5,r5,r4");  // r5 = dividend's own sign (0/1)
+        emit("lsrs", "r5,r5,r4");  // r5 = dividend's own sign (0/1)
         emit("mov", "r6,r3");
-        emit("lsr", "r6,r6,r4");  // r6 = divisor's own sign (0/1)
+        emit("lsrs", "r6,r6,r4");  // r6 = divisor's own sign (0/1)
         emit("push", "r5");
         emit("push", "r6");          // stack (top->bottom): dividendSign, divisorSign
         std::string LskipNegN = newLabel(), LskipNegD = newLabel();
-        emit("cmpz", "r5");
+        emit("cmp", "r5,0");
         emit("beq", LskipNegN);
-        emit("mvn", "r0,r0");
-        emit("mvn", "r1,r1");
-        emit("movl", "1,r4");
-        emit("add", "r0,r0,r4");
-        emit("movl", "0,r4");
-        emit("adc", "r1,r4");
+        emit("mvns", "r0,r0");
+        emit("mvns", "r1,r1");
+        loadImm("r4", 1);
+        emit("adds", "r0,r0,r4");
+        loadImm("r4", 0);
+        emit("adcs", "r1,r4");
         emitLabel(LskipNegN);
-        emit("cmpz", "r6");
+        emit("cmp", "r6,0");
         emit("beq", LskipNegD);
-        emit("mvn", "r2,r2");
-        emit("mvn", "r3,r3");
-        emit("movl", "1,r4");
-        emit("add", "r2,r2,r4");
-        emit("movl", "0,r4");
-        emit("adc", "r3,r4");
+        emit("mvns", "r2,r2");
+        emit("mvns", "r3,r3");
+        loadImm("r4", 1);
+        emit("adds", "r2,r2,r4");
+        loadImm("r4", 0);
+        emit("adcs", "r3,r4");
         emitLabel(LskipNegD);
     }
 
-    emit("movl", "0,r4");
-    emit("movl", "0,r5");  // remainder = 0
-    emit("movl", "64,r6");                 // iteration count-down (64..0), using `cmpz`
+    loadImm("r4", 0);
+    loadImm("r5", 0);  // remainder = 0
+    loadImm("r6", 64);                 // iteration count-down (64..0), using `cmp rN,0`
                                                    // instead of a second compare register
 
     std::string Lloop = newLabel(), Ldone = newLabel();
     std::string LhiDiff = newLabel(), LsubYes = newLabel(), LsubNo = newLabel();
     emitLabel(Lloop);
-    emit("cmpz", "r6");
+    emit("cmp", "r6,0");
     emit("beq", Ldone);
     // No register is spare for a "1" constant - `push r3`/`pop r3` borrows the divisor's high
     // word as a scratch slot, safe since nothing reads it again until this restores it.
     emit("push", "r3");
-    emit("movl", "1,r3");
-    emit("sub", "r6,r6,r3");
+    loadImm("r3", 1);
+    emit("subs", "r6,r6,r3");
     emit("pop", "r3");
 
     // Shift {remainder:dividend} left by 1 as one combined value via carry-chained doubling;
     // the bit overflowing out of the dividend (r1's old top bit) lands in the remainder's new
     // bit 0 through the carry chain.
-    emit("add", "r0,r0,r0");
-    emit("adc", "r1,r1");
-    emit("adc", "r4,r4");
-    emit("adc", "r5,r5");
+    emit("adds", "r0,r0,r0");
+    emit("adcs", "r1,r1");
+    emit("adcs", "r4,r4");
+    emit("adcs", "r5,r5");
 
     // if (remainder >= divisor) { remainder -= divisor; quotient bit = 1 } - an unsigned
     // magnitude compare, since both operands were already negated non-negative for the signed case.
@@ -924,11 +955,11 @@ void STM32Codegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool 
     emit("bhi", LsubYes);
     emit("b", LsubNo);
     emitLabel(LsubYes);
-    emit("sub", "r4,r4,r2");
-    emit("sbc", "r5,r3");
+    emit("subs", "r4,r4,r2");
+    emit("sbcs", "r5,r3");
     emit("push", "r3");
-    emit("movl", "1,r3");
-    emit("add", "r0,r0,r3");
+    loadImm("r3", 1);
+    emit("adds", "r0,r0,r3");
     emit("pop", "r3");  // set the vacated quotient bit
     emitLabel(LsubNo);
     emit("b", Lloop);
@@ -939,24 +970,24 @@ void STM32Codegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool 
         emit("pop", "r2");  // r2 = dividendSign
         std::string LskipNegQ = newLabel(), LskipNegR = newLabel();
         emit("mov", "r3,r6");
-        emit("eor", "r3,r2");  // r3 = divisorSign ^ dividendSign (quotient-negate flag)
-        emit("cmpz", "r3");
+        emit("eors", "r3,r2");  // r3 = divisorSign ^ dividendSign (quotient-negate flag)
+        emit("cmp", "r3,0");
         emit("beq", LskipNegQ);
-        emit("mvn", "r0,r0");
-        emit("mvn", "r1,r1");
-        emit("movl", "1,r6");
-        emit("add", "r0,r0,r6");
-        emit("movl", "0,r6");
-        emit("adc", "r1,r6");
+        emit("mvns", "r0,r0");
+        emit("mvns", "r1,r1");
+        loadImm("r6", 1);
+        emit("adds", "r0,r0,r6");
+        loadImm("r6", 0);
+        emit("adcs", "r1,r6");
         emitLabel(LskipNegQ);
-        emit("cmpz", "r2");
+        emit("cmp", "r2,0");
         emit("beq", LskipNegR);
-        emit("mvn", "r4,r4");
-        emit("mvn", "r5,r5");
-        emit("movl", "1,r6");
-        emit("add", "r4,r4,r6");
-        emit("movl", "0,r6");
-        emit("adc", "r5,r6");
+        emit("mvns", "r4,r4");
+        emit("mvns", "r5,r5");
+        loadImm("r6", 1);
+        emit("adds", "r4,r4,r6");
+        loadImm("r6", 0);
+        emit("adcs", "r5,r6");
         emitLabel(LskipNegR);
     }
     if (wantRemainder) {
@@ -978,16 +1009,16 @@ void STM32Codegen::genWideCompare(const std::string &op, const ir::Expr &lhs, co
     emit("pop", "r1");        // r0:r1 = lhs
     std::string Ltrue = newLabel(), Lfalse = newLabel(), Ldone = newLabel();
     if (op == "==" || op == "!=") {
-        const char *onEqual = op == "==" ? "1" : "0";
-        const char *onDiffer = op == "==" ? "0" : "1";
+        int onEqual = op == "==" ? 1 : 0;
+        int onDiffer = op == "==" ? 0 : 1;
         emit("cmp", "r0,r4");
         emit("bne", Lfalse);
         emit("cmp", "r1,r5");
         emit("bne", Lfalse);
-        emit("movl", cat(onEqual, ",r0"));
+        loadImm("r0", onEqual);
         emit("b", Ldone);
         emitLabel(Lfalse);
-        emit("movl", cat(onDiffer, ",r0"));
+        loadImm("r0", onDiffer);
         emitLabel(Ldone);
         return;
     }
@@ -1004,10 +1035,10 @@ void STM32Codegen::genWideCompare(const std::string &op, const ir::Expr &lhs, co
     emit(hiCC, cat("", Ltrue));
     emit("b", Lfalse);
     emitLabel(Lfalse);
-    emit("movl", "0,r0");
+    loadImm("r0", 0);
     emit("b", Ldone);
     emitLabel(Ltrue);
-    emit("movl", "1,r0");
+    loadImm("r0", 1);
     emitLabel(Ldone);
 }
 
@@ -1029,9 +1060,9 @@ void STM32Codegen::genBinary(const ir::Expr &e) {
         genExpr(*e.rhs);
         emit("pop", "r1");  // r1 = lhs, r0 = rhs
         if (op == "+") {
-            emit("add", "r0,r0,r1");  // r0 = rhs + lhs
+            emit("adds", "r0,r0,r1");  // r0 = rhs + lhs
         } else {
-            emit("sub", "r0,r1,r0");  // r0 = lhs - rhs
+            emit("subs", "r0,r1,r0");  // r0 = lhs - rhs
         }
         return;
     }
@@ -1052,7 +1083,7 @@ void STM32Codegen::genBinary(const ir::Expr &e) {
         return;
     }
     if (op == "&" || op == "|" || op == "^") {
-        const char *insn = (op == "&") ? "and" : (op == "|") ? "orr" : "eor";
+        const char *insn = (op == "&") ? "ands" : (op == "|") ? "orrs" : "eors";
         if (wide) {
             genExpr(*e.lhs);
             emit("push", "r1");
@@ -1083,7 +1114,7 @@ void STM32Codegen::genBinary(const ir::Expr &e) {
         genExpr(*e.rhs);
         emit("mov", "r1,r0");  // r1 = shift count
         emit("pop", "r0");     // r0 = value to shift
-        const char *insn = op == "<<" ? "lsl" : (isUnsigned ? "lsr" : "asr");
+        const char *insn = op == "<<" ? "lsls" : (isUnsigned ? "lsrs" : "asrs");
         emit(insn, "r0,r0,r1");
         return;
     }
@@ -1104,7 +1135,7 @@ void STM32Codegen::genMul(const ir::Expr &lhs, const ir::Expr &rhs) {
     emit("push", "r0");
     genExpr(rhs);
     emit("pop", "r1");    // r1 = lhs, r0 = rhs
-    emit("mul", "r1,r0");  // r0 = r0 * r1 = rhs * lhs
+    emit("muls", "r0,r1,r0");  // r0 = r0 * r1 = rhs * lhs
 }
 
 // Hardware divide (`sdiv`/`udiv`): a genuine signed/unsigned integer divide, so no software
@@ -1116,8 +1147,8 @@ void STM32Codegen::genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool want
     emit("pop", "r1");          // r1 = lhs (dividend), r0 = rhs (divisor)
     emit((isUnsigned ? "udiv" : "sdiv"), "r2,r1,r0");  // r2 = lhs / rhs
     if (wantRemainder) {
-        emit("mul", "r0,r2");       // r2 = r2 * r0 = quotient * rhs
-        emit("sub", "r0,r1,r2");    // r0 = lhs - quotient*rhs = remainder
+        emit("muls", "r2,r0,r2");       // r2 = r2 * r0 = quotient * rhs
+        emit("subs", "r0,r1,r2");    // r0 = lhs - quotient*rhs = remainder
     } else {
         emit("mov", "r0,r2");
     }
@@ -1151,62 +1182,62 @@ void STM32Codegen::emitCompare(const ir::Expr &lhs, const ir::Expr &rhs, const s
     emit("cmp", "r1,r0");  // flags = r1 - r0 = lhs - rhs
     std::string Ltrue = newLabel(), Ldone = newLabel();
     emit(branchIfTrue, cat("", Ltrue));
-    emit("movl", "0,r0");
+    loadImm("r0", 0);
     emit("b", Ldone);
     emitLabel(Ltrue);
-    emit("movl", "1,r0");
+    loadImm("r0", 1);
     emitLabel(Ldone);
 }
 
-// A wide operand's truthiness needs both words: `orr r0,r1` folds them before `cmpz r0`.
+// A wide operand's truthiness needs both words: `orrs r0,r1` folds them before `cmp r0,0`.
 void STM32Codegen::genLogicalAnd(const ir::Expr &lhs, const ir::Expr &rhs) {
     genExpr(lhs);
-    if (isWide(lhs.type)) emit("orr", "r0,r1");
+    if (isWide(lhs.type)) emit("orrs", "r0,r1");
     std::string Lfalse = newLabel(), Ltrue = newLabel(), Ldone = newLabel();
-    emit("cmpz", "r0");
+    emit("cmp", "r0,0");
     emit("beq", Lfalse);
     genExpr(rhs);
-    if (isWide(rhs.type)) emit("orr", "r0,r1");
-    emit("cmpz", "r0");
+    if (isWide(rhs.type)) emit("orrs", "r0,r1");
+    emit("cmp", "r0,0");
     emit("beq", Lfalse);
     emit("b", Ltrue);
     emitLabel(Lfalse);
-    emit("movl", "0,r0");
+    loadImm("r0", 0);
     emit("b", Ldone);
     emitLabel(Ltrue);
-    emit("movl", "1,r0");
+    loadImm("r0", 1);
     emitLabel(Ldone);
 }
 
 void STM32Codegen::genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs) {
     genExpr(lhs);
-    if (isWide(lhs.type)) emit("orr", "r0,r1");
+    if (isWide(lhs.type)) emit("orrs", "r0,r1");
     std::string Ltrue = newLabel(), Lfalse = newLabel(), Ldone = newLabel();
-    emit("cmpz", "r0");
+    emit("cmp", "r0,0");
     emit("bne", Ltrue);
     genExpr(rhs);
-    if (isWide(rhs.type)) emit("orr", "r0,r1");
-    emit("cmpz", "r0");
+    if (isWide(rhs.type)) emit("orrs", "r0,r1");
+    emit("cmp", "r0,0");
     emit("bne", Ltrue);
     emit("b", Lfalse);
     emitLabel(Ltrue);
-    emit("movl", "1,r0");
+    loadImm("r0", 1);
     emit("b", Ldone);
     emitLabel(Lfalse);
-    emit("movl", "0,r0");
+    loadImm("r0", 0);
     emitLabel(Ldone);
 }
 
 void STM32Codegen::genLogicalNot(const ir::Expr &rhs) {
     genExpr(rhs);
-    if (isWide(rhs.type)) emit("orr", "r0,r1");
-    emit("cmpz", "r0");
+    if (isWide(rhs.type)) emit("orrs", "r0,r1");
+    emit("cmp", "r0,0");
     std::string Ltrue = newLabel(), Ldone = newLabel();
     emit("beq", Ltrue);
-    emit("movl", "0,r0");
+    loadImm("r0", 0);
     emit("b", Ldone);
     emitLabel(Ltrue);
-    emit("movl", "1,r0");
+    loadImm("r0", 1);
     emitLabel(Ldone);
 }
 

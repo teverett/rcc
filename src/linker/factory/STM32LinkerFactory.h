@@ -6,13 +6,11 @@
 
 namespace rcc {
 
-// Builds a GenericLinker for the stm32 (Cortex-M3/Thumb-2) backend: relocation kinds for `lea`'s
-// split 32-bit address load (MovWLo/MovTHi) and `bl`/`b`'s wide Thumb-2 branch field (Branch25),
-// and a synthesized entry object replicating the Cortex-M reset vector table (initial-SP word,
-// reset-handler word with Thumb bit forced on, `_start: bl fn_main` + self-branch halt).
-//
-// RAM is left out of the entry object: RAM-resident globals are placed at the fixed hardware base
-// `kRamBase` by STM32Assembler.cpp itself, independently of flash placement.
+// Builds the linker for the stm32 (Cortex-M3/Thumb-2) backend: each object's flash code is laid
+// out from kSTM32BaseAddress after a synthesized entry object (the Cortex-M reset vector table,
+// then a reset handler that clears SRAM, calls every object's kSTM32InitPrefix routine and then
+// fn_main, and halts), and each object's RAM reservation is laid out from kSTM32RamBaseAddress.
+// A link whose RAM would run past the end of SRAM is rejected.
 std::unique_ptr<TargetLinker> makeSTM32Linker();
 
 }  // namespace rcc

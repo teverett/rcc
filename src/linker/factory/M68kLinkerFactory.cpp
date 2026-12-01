@@ -10,7 +10,7 @@ namespace {
 constexpr const char *kEntryAsm =
     "org 0\n"
     "_start:\n"
-    "    movel 1048576, a7\n"
+    "    move.l #1048576,sp\n"
     "    jsr fn_main\n"
     "halt:\n"
     "    bra halt\n";

@@ -1,5 +1,4 @@
 from pathlib import Path
-import re
 import subprocess
 import sys
 import unittest
@@ -19,7 +18,7 @@ int main() {
     a = %d;
     b = %d;
     r = a * b;
-    return 0;
+    return r;
 }
 """ % (a, b)
 
@@ -56,144 +55,15 @@ def compileToHex(source, path, out_path):
     return result
 
 
-# A minimal interpreter for exactly the straight-line PIC18 instruction subset
-# PIC18Codegen.cpp's genMul()/genFunction() prologue/epilogue emit: enough to
-# execute this test's whole-program output for real and read back the global
-# result, rather than only inspecting the assembly text.
-class TinyPIC18Interpreter:
-    def __init__(self, asmText):
-        self.equates = {}
-        self.mem = bytearray(256)
-        self.w = 0
-        lines = [ln.split(";", 1)[0].strip() for ln in asmText.splitlines()]
-        lines = [ln for ln in lines if ln]
-
-        ramStart = lines.index("orgram 0x00")
-        codeLines = lines[:ramStart]
-        ramLines = lines[ramStart + 1:]
-
-        for ln in codeLines:
-            m = re.match(r"^(\w+)\s*=\s*(.+)$", ln)
-            if m:
-                self.equates[m.group(1)] = int(m.group(2), 0)
-
-        addr = 0
-        for ln in ramLines:
-            m = re.match(r"^(\w+):\s*res\s+(\d+)$", ln)
-            if not m:
-                continue
-            self.equates[m.group(1)] = addr
-            addr += int(m.group(2))
-
-        self.labels = {}
-        self.instrs = []
-        for ln in codeLines:
-            if ln in ("org 0",):
-                continue
-            m = re.match(r"^(\w+):$", ln)
-            if m:
-                self.labels[m.group(1)] = len(self.instrs)
-                continue
-            if re.match(r"^\w+\s*=\s*.+$", ln):
-                continue
-            self.instrs.append(ln)
-
-    def resolveOperand(self, tok):
-        tok = tok.strip()
-        m = re.match(r"^(\w+)\+(\d+)$", tok)
-        if m:
-            return self.equates[m.group(1)] + int(m.group(2))
-        if tok in self.equates:
-            return self.equates[tok]
-        if tok in ("w", "f"):
-            return tok
-        return int(tok, 0)
-
-    # FSR0L/INDF0/POSTINC0 are hardware indirect-addressing registers, not plain memory cells:
-    # a read/write of INDF0 or POSTINC0 actually targets whatever byte FSR0L currently holds the
-    # address of (POSTINC0 then bumps FSR0L), exactly as PIC18Codegen.cpp's pushCell2()/
-    # popCell2()/loadAcIndirect() rely on in hardware.
-    def readMem(self, addr):
-        if addr == self.equates["INDF0"]:
-            return self.mem[self.mem[self.equates["FSR0L"]]]
-        if addr == self.equates["POSTINC0"]:
-            real = self.mem[self.equates["FSR0L"]]
-            self.mem[self.equates["FSR0L"]] = (real + 1) & 0xFF
-            return self.mem[real]
-        return self.mem[addr]
-
-    def writeMem(self, addr, val):
-        if addr == self.equates["INDF0"]:
-            self.mem[self.mem[self.equates["FSR0L"]]] = val
-            return
-        if addr == self.equates["POSTINC0"]:
-            real = self.mem[self.equates["FSR0L"]]
-            self.mem[self.equates["FSR0L"]] = (real + 1) & 0xFF
-            self.mem[real] = val
-            return
-        self.mem[addr] = val
-
-    def run(self, maxSteps=20000):
-        haltPc = self.labels["HALT"]
-        pc = 0
-        callStack = []
-        steps = 0
-        while True:
-            steps += 1
-            if steps > maxSteps:
-                raise AssertionError("simulated program did not halt")
-            if pc == haltPc:
-                return
-            line = self.instrs[pc]
-            parts = line.split(None, 1)
-            mnemonic = parts[0]
-            rawOps = [o.strip() for o in parts[1].split(",")] if len(parts) > 1 else []
-            nextPc = pc + 1
-
-            if mnemonic == "goto":
-                nextPc = self.labels[rawOps[0]]
-            elif mnemonic == "call":
-                callStack.append(pc + 1)
-                nextPc = self.labels[rawOps[0]]
-            elif mnemonic == "return":
-                nextPc = callStack.pop()
-            elif mnemonic == "movlw":
-                self.w = self.resolveOperand(rawOps[0]) & 0xFF
-            elif mnemonic == "addlw":
-                self.w = (self.w + self.resolveOperand(rawOps[0])) & 0xFF
-            elif mnemonic == "movwf":
-                self.writeMem(self.resolveOperand(rawOps[0]), self.w)
-            elif mnemonic == "clrf":
-                self.writeMem(self.resolveOperand(rawOps[0]), 0)
-            elif mnemonic == "decf":
-                addr = self.resolveOperand(rawOps[0])
-                val = (self.readMem(addr) - 1) & 0xFF
-                if rawOps[1] == "f":
-                    self.writeMem(addr, val)
-                else:
-                    self.w = val
-            elif mnemonic == "movf":
-                addr = self.resolveOperand(rawOps[0])
-                val = self.readMem(addr)
-                if rawOps[1] == "f":
-                    self.writeMem(addr, val)
-                else:
-                    self.w = val
-            elif mnemonic == "movff":
-                self.writeMem(self.resolveOperand(rawOps[1]), self.readMem(self.resolveOperand(rawOps[0])))
-            elif mnemonic == "mulwf":
-                f = self.readMem(self.resolveOperand(rawOps[0]))
-                product = (self.w * f) & 0xFFFF
-                self.mem[self.equates["PRODL"]] = product & 0xFF
-                self.mem[self.equates["PRODH"]] = (product >> 8) & 0xFF
-            else:
-                raise AssertionError("unsupported instruction in this minimal interpreter: " + line)
-            pc = nextPc
-
-    def globalWord(self, label):
-        lo = self.mem[self.equates[label]]
-        hi = self.mem[self.equates[label] + 1]
-        return lo | (hi << 8)
+# Runs a hex image on gpsim's PIC18F2420 (tests/pic18_sim.py) and returns main's result, unsigned.
+def runOnGpsim(hex_path):
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "tests/pic18_sim.py"), "--unsigned", str(hex_path)],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        raise AssertionError(result.stdout + result.stderr)
+    return int(result.stdout.split()[0])
 
 
 class PIC18NarrowMultiplyTest(unittest.TestCase):
@@ -202,12 +72,10 @@ class PIC18NarrowMultiplyTest(unittest.TestCase):
         BUILD.mkdir(parents=True, exist_ok=True)
 
     def runAndGetResult(self, a, b, name):
-        src_path = BUILD / f"{name}.c"
-        result, asm_path = compileToAsm(narrowMulSource(a, b), src_path)
+        hex_path = BUILD / f"{name}.hex"
+        result = compileToHex(narrowMulSource(a, b), BUILD / f"{name}.c", hex_path)
         self.assertEqual(result.returncode, 0, result.stderr)
-        interp = TinyPIC18Interpreter(asm_path.read_text())
-        interp.run()
-        return interp.globalWord("g_r")
+        return runOnGpsim(hex_path)
 
     def test_unsigned_char_multiply_runs_and_produces_correct_result(self):
         for a, b in [(12, 13), (0, 200), (200, 0), (1, 1), (16, 16)]:

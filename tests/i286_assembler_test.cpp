@@ -3,7 +3,7 @@
 // plain 8086: pusha/popa, push/pushb of an immediate, 2-/3-operand imul with an immediate, a
 // shift/rotate by an immediate count other than 1, bound, enter/leave, insb/insw/outsb/outsw,
 // and the protected-mode/descriptor-table group (lgdt/sgdt/lidt/sidt/lldt/sldt/ltr/str/lmsw/
-// smsw/clts/arpl/verr/verw). Every encoding here is cross-checked against the Intel 80286
+// smsw/clts/arpl/lar/lsl/verr/verw). Every encoding here is cross-checked against the Intel 80286
 // Programmer's Reference Manual's own opcode tables. Each mnemonic also gets a companion
 // "rejected on plain 8086" check via assembleI8086(), confirming the variant gate actually
 // gates - a plain 8086/8088/8086-dos compile can never silently depend on one of these.
@@ -63,8 +63,12 @@ void testPushaPopa() {
 }
 
 void testPushImmediate() {
-    // "push 0x1234" - full 16-bit form (opcode 0x68), always, regardless of value.
+    // "push 0x1234" - full 16-bit form (opcode 0x68); a number that fits a signed byte uses
+    // the sign-extended form (0x6A) unless written `strict word`.
     expectBytes("push 0x1234\n", {0x68, 0x34, 0x12}, "push_imm16");
+    expectBytes("push 5\n", {0x6A, 0x05}, "push_imm8_sign_extended");
+    expectBytes("push strict word 5\n", {0x68, 0x05, 0x00}, "push_strict_word");
+    expectBytes("push -2\n", {0x6A, 0xFE}, "push_negative_imm8");
     // "pushb 0x7F" - the explicit byte-sized spelling (opcode 0x6A).
     expectBytes("pushb 0x7F\n", {0x6A, 0x7F}, "pushb_imm8");
     expectRejectedOn8086("push 0x1234\n", "push_imm16_rejected_on_8086");
@@ -72,10 +76,13 @@ void testPushImmediate() {
 }
 
 void testImul() {
-    // "imul cx, 5" - 2-operand form (dst used as both reg and rm fields): 0x69 /r iw.
-    expectBytes("imul cx, 5\n", {0x69, 0xC9, 0x05, 0x00}, "imul_2operand");
+    // "imul cx, 5" - 2-operand form (dst used as both reg and rm fields): 0x6B /r ib for a
+    // number that fits a signed byte, 0x69 /r iw otherwise.
+    expectBytes("imul cx, 5\n", {0x6B, 0xC9, 0x05}, "imul_2operand");
+    expectBytes("imul cx, 300\n", {0x69, 0xC9, 0x2C, 0x01}, "imul_2operand_imm16");
     // "imul ax, dx, 7" - 3-operand form (reg=dst=ax, rm=src=dx).
-    expectBytes("imul ax, dx, 7\n", {0x69, 0xC2, 0x07, 0x00}, "imul_3operand");
+    expectBytes("imul ax, dx, 7\n", {0x6B, 0xC2, 0x07}, "imul_3operand");
+    expectBytes("imul ax, [bx], 1000\n", {0x69, 0x07, 0xE8, 0x03}, "imul_3operand_memory");
     // The plain 1-operand AX-implied form is unchanged - still legal on plain 8086.
     expectBytes("imul cx\n", {0xF7, 0xE9}, "imul_1operand_unchanged");
     rcc::assembleI8086("imul cx\n", rcc::I8086OutputFormat::Bin);  // doesn't throw
@@ -147,6 +154,13 @@ void testMachineStatusWord() {
     expectRejectedOn8086("lmsw dx\n", "lmsw_rejected_on_8086");
 }
 
+void testLarLsl() {
+    expectBytes("lar ax, cx\n", {0x0F, 0x02, 0xC1}, "lar_reg");
+    expectBytes("lsl dx, [bx]\n", {0x0F, 0x03, 0x17}, "lsl_mem");
+    expectRejectedOn8086("lar ax, cx\n", "lar_rejected_on_8086");
+    expectRejectedOn8086("lsl dx, [bx]\n", "lsl_rejected_on_8086");
+}
+
 void testArpl() {
     expectBytes("arpl cx, dx\n", {0x63, 0xD1}, "arpl_reg_reg");
     expectBytes("org 0x1000\nlbl: dw 0\narpl [lbl], bx\n", {0x00, 0x00, 0x63, 0x1E, 0x00, 0x10}, "arpl_mem_reg");
@@ -182,6 +196,7 @@ int main() {
     testSegmentSelectorGroup();
     testMachineStatusWord();
     testArpl();
+    testLarLsl();
     testLoadallNotImplemented();
 
     std::cout << "---counts---\n";

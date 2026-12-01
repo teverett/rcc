@@ -1,11 +1,12 @@
-// Structural coverage of ParrotVmCodegen::generate() against small, hand-built ir::Program
-// values - no front end, no real `parrot` interpreter (Parrot's own Homebrew formula is
-// disabled/unmaintained upstream, so nothing here executes generated PIR, only inspects its
-// shape - see ParrotVmCodegen.h's class comment for the synthetic-memory design these tests
-// are checking).
+// Structural checks of ParrotVmCodegen::generate() against small, hand-built ir::Program values
+// (no front end). The generated PIR is executed by tests/run_tests.sh --target=parrotvm on
+// tests/parrot_pir_sim.py; these check its shape - see ParrotVmCodegen.h's class comment for the
+// synthetic-memory design.
 #include "codegen/parrotvm/ParrotVmCodegen.h"
 
 #include <iostream>
+#include <regex>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -258,7 +259,7 @@ void testArithmeticControlFlow() {
     expectCount(out, ".sub '_start' :main\n", 1, "arith_one_entry_sub");
     expectCount(out, ".end\n", 2, "arith_balanced_sub_end_pairs");
     expectContains(out, "unless", "arith_has_conditional_branch");
-    expectContains(out, "   goto L", "arith_has_loop_goto");
+    expectContains(out, "   goto rcc_L", "arith_has_loop_goto");
 }
 
 // void bump(int *p) { *p = *p + 1; }
@@ -326,9 +327,130 @@ void testGlobalsAndCalls() {
     ParrotVmCodegen cg;
     std::string out = cg.generate(prog);
 
-    expectContains(out, "mem[0] = 41", "globals_fixed_base_offset_and_literal_init");
+    expectContains(out, "= 41\n   mem[1] = $I", "globals_start_at_address_1_with_literal_init");
+    expectFalse(out.find("mem[0] =") != std::string::npos, "globals_never_at_null_address");
     expectContains(out, "'fn_inc'()", "globals_call_uses_real_pir_sub_call");
     expectCount(out, "mem = new", 1, "globals_mem_pmc_created_only_once_in_entry_sub");
+}
+
+
+// Every `$`-prefixed name in the output must be one IMCC's lexer accepts as a register
+// ($I/$N/$S/$P followed by digits); anything else, such as `$I_fp`, is a PIR syntax error.
+void expectOnlyValidRegisterNames(const std::string &out, const char *why) {
+    std::regex dollar(R"(\$[A-Za-z0-9_]+)");
+    std::regex valid(R"(\$[INSP][0-9]+)");
+    for (auto it = std::sregex_iterator(out.begin(), out.end(), dollar); it != std::sregex_iterator(); ++it) {
+        std::string name = it->str();
+        size_t pos = static_cast<size_t>(it->position());
+        bool quoted = pos > 0 && out[pos - 1] == '\'';
+        if (!quoted && !std::regex_match(name, valid)) {
+            std::cerr << "FAIL " << why << ": '" << name << "' is not a valid PIR register name\n";
+            failures++;
+            return;
+        }
+    }
+    std::cout << "PASS " << why << '\n';
+}
+
+// int main() { return 300; }
+void testMainExitStatus() {
+    ir::Program prog;
+    ir::Function *mainFn = makeFunction(prog, "main", {}, false);
+    mainFn->returnType = Type(BaseType::Int);
+    std::vector<ir::StmtPtr> mainStmts;
+    mainStmts.push_back(returnStmt(intLit(300)));
+    addBody(prog, mainFn, block(std::move(mainStmts)));
+
+    ParrotVmCodegen cg;
+    std::string out = cg.generate(prog);
+    std::string start = out.substr(0, out.find(".end"));
+    std::smatch m;
+    std::regex callThenExit(R"((\$I[0-9]+) = 'fn_main'\(\)\n   exit (\$I[0-9]+)\n)");
+    bool found = std::regex_search(start, m, callThenExit);
+    expectFalse(!found || m[1] != m[2], "main_result_passed_to_exit");
+    expectFalse(start.find(".return") != std::string::npos, "entry_sub_exits_instead_of_returning");
+    expectOnlyValidRegisterNames(out, "main_only_valid_register_names");
+}
+
+// void bump(int *p) uses params, locals and a pointer: the frame base and parameters must be
+// ordinary PIR identifiers, and subs are looked up with get_global (Parrot 8 has no find_sub op).
+void testValidPirNames() {
+    ir::Program prog;
+    Type intType(BaseType::Int);
+    ir::Slot *p = makeSlot(prog, ir::SlotKind::Param, "p", intType);
+    p->paramIndex = 0;
+    ir::Function *idFn = makeFunction(prog, "id", {p}, false);
+    idFn->returnType = intType;
+    std::vector<ir::StmtPtr> idStmts;
+    idStmts.push_back(returnStmt(varExpr(p)));
+    addBody(prog, idFn, block(std::move(idStmts)));
+    ir::Function *mainFn = makeFunction(prog, "main", {}, false);
+    mainFn->returnType = intType;
+    std::vector<ir::ExprPtr> args;
+    args.push_back(intLit(5));
+    std::vector<ir::StmtPtr> mainStmts;
+    mainStmts.push_back(returnStmt(callExpr(idFn, std::move(args), intType)));
+    addBody(prog, mainFn, block(std::move(mainStmts)));
+
+    ParrotVmCodegen cg;
+    std::string out = cg.generate(prog);
+    expectOnlyValidRegisterNames(out, "names_only_valid_register_names");
+    expectContains(out, ".local int rcc_fp", "names_frame_base_is_a_named_local");
+    expectContains(out, ".param int rcc_p0", "names_param_is_a_named_local");
+    expectFalse(out.find("find_sub") != std::string::npos, "names_no_find_sub_op");
+    expectContains(out, "= get_global 'fn_id'", "names_sub_looked_up_with_get_global");
+}
+
+// unsigned long long a, b; return a < b; and a % b: unsigned compare flips the sign bits, and
+// % never uses Parrot's floored mod op.
+void testUnsignedLongLongAndMod() {
+    ir::Program prog;
+    Type ull(BaseType::LongLong, /*isUnsigned=*/true);
+    Type intType(BaseType::Int);
+    ir::Slot *a = makeSlot(prog, ir::SlotKind::Local, "a", ull);
+    ir::Slot *b = makeSlot(prog, ir::SlotKind::Local, "b", ull);
+    ir::Function *mainFn = makeFunction(prog, "main", {}, false);
+    mainFn->returnType = intType;
+    std::vector<ir::StmtPtr> stmts;
+    stmts.push_back(localDecl(a, intLit(1, ull)));
+    stmts.push_back(localDecl(b, intLit(2, ull)));
+    stmts.push_back(exprStmt(binExpr("%", varExpr(a), varExpr(b), ull)));
+    stmts.push_back(exprStmt(binExpr("%", varExpr(a), varExpr(b), intType)));
+    stmts.push_back(returnStmt(binExpr("<", varExpr(a), varExpr(b), intType)));
+    addBody(prog, mainFn, block(std::move(stmts)));
+
+    ParrotVmCodegen cg;
+    std::string out = cg.generate(prog);
+    expectContains(out, "= -9223372036854775807\n   sub $I", "ull_sign_bit_constant_built_from_min_plus_one");
+    expectContains(out, "lsr $I", "ull_divmod_uses_logical_shift");
+    expectFalse(out.find("   mod ") != std::string::npos, "remainder_never_uses_floored_mod_op");
+}
+
+// An asm { } block with an op Parrot does not have is rejected with its source line.
+void testAsmBlockChecked() {
+    auto build = [](const std::string &text) {
+        ir::Program prog;
+        ir::Function *mainFn = makeFunction(prog, "main", {}, false);
+        mainFn->returnType = Type(BaseType::Int);
+        auto asmStmt = std::make_unique<ir::Stmt>();
+        asmStmt->kind = ir::StmtKind::Asm;
+        asmStmt->line = 12;
+        asmStmt->asmText = text;
+        std::vector<ir::StmtPtr> stmts;
+        stmts.push_back(std::move(asmStmt));
+        addBody(prog, mainFn, block(std::move(stmts)));
+        ParrotVmCodegen cg;
+        return cg.generate(prog);
+    };
+    std::string ok = build(" add $I0, $I0, 1 ");
+    expectContains(ok, " add $I0, $I0, 1 ", "asm_valid_block_copied_verbatim");
+    std::string message;
+    try {
+        build(" fly $I0 ");
+    } catch (const std::runtime_error &e) {
+        message = e.what();
+    }
+    expectContains(message, "line 12: asm { ... }: unknown Parrot op 'fly'", "asm_unknown_op_rejected_with_line");
 }
 
 }  // namespace
@@ -337,6 +459,10 @@ int main() {
     testArithmeticControlFlow();
     testPointersAndArrays();
     testGlobalsAndCalls();
+    testMainExitStatus();
+    testValidPirNames();
+    testUnsignedLongLongAndMod();
+    testAsmBlockChecked();
     if (failures > 0) {
         std::cerr << failures << " failure(s)\n";
         return 1;

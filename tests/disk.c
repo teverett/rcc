@@ -133,83 +133,16 @@ int main() {
 #endif
 
 #ifdef __8086__
-// 8086 side: real BIOS disk I/O (`int 0x13`), the actual way a real
-// boot-sector program reads/writes sectors on real hardware (and
-// under qemu-system-i386's own BIOS) - no equivalent of pdp7's "AC
-// stays put after a store" trick exists here (`int 0x13` needs
-// AH/AL/CH/CL/DH/DL/ES:BX all set *simultaneously*, not one register
-// fed by consecutive C expression-statements), so this whole round
-// trip is one `asm { ... }` block with literal operands rather than
-// pdp7's small-asm-blocks-plus-C-parameters style - the natural shape
-// for this side regardless of language, since real NASM code calling
-// `int 0x13` is normally written exactly this way too.
-//
-// CHS addressing: cylinder 0, head 0, sector 2 (BIOS sector numbers
-// are 1-based - sector 1 is this program's own boot sector, so
-// sector 2 is the next one on the disk), drive 0 (the floppy this
-// image itself boots from - `qemu-system-i386 -fda <this binary>`).
-// Scratch buffer at 0x1000: comfortably below this backend's own
-// `ORG 0x7C00` (where code/data starts and grows upward) and below
-// where the stack (also based at 0x7C00, growing downward) could
-// reach for a program this small - see
-// ../docs/language.md's "The 8086 backend".
-//
-// `return;` with no expression, same trick as pdp7's AC-retention
-// but for `ax`: I8086Backend's own `Return` codegen only emits `mov
-// ax, <expr>` when a `return` actually has one - a bare `return;`
-// just emits `ret`, leaving whatever this asm block already put in
-// `ax` (1 success / 0 failure) as the real result the caller reads.
-//
-// Verified under the real `qemu-system-i386` (`info registers` over
-// the monitor, same as `tests/run_tests.sh`'s own `check_8086`) and
-// by inspecting the booted floppy image's own bytes afterward - the
-// pattern landed at byte offset 512 (sector 2, 1-based, 512
-// bytes/sector), confirming a real write to the right physical
-// sector, not just a lucky-looking success flag. **The backing
-// `.bin` file has to be padded to a real floppy's full size (1.44MB,
-// 1474560 bytes) before attaching it to qemu** - BIOS's own `int
-// 0x13` rejects a too-small image outright (`AH=0x20`, "controller
-// failure", confirmed directly by checking `AH` after a failing call)
-// since it can't recognize a bare 512-byte file as any known floppy
-// geometry; this project's own `--format=bin` output is deliberately
-// still just the bare, unpadded boot sector (see
-// ../docs/language.md's "The 8086 backend") - padding for a
-// real multi-sector disk test is this test's own verification-step
-// concern, not something `rcc` itself needs to do.
-//
-// `I8086Assembler` is "not a general x86 encoder: exactly the
-// mnemonic/operand shapes `I8086Backend.cpp` ever emits, nothing
-// else" (see I8086Assembler.cpp's own header comment) - three real
-// gaps had to be closed/worked around to write this:
-// - It has no `loop` - each loop below is spelled out as `add cx,
-//   -1` / `cmp cx, 0` / `jne`, shapes it already supported.
-// - `cmp` only ever takes two register operands or a register and an
-//   immediate, never a memory operand - VERIFYLOOP loads through
-//   memory into `dx` first (`mov dx, [bx]`) rather than comparing a
-//   memory operand directly.
-// - Its only register-indirect addressing form is `[bx]` specifically
-//   (see I8086Assembler.cpp's own `Operand`/`buildOperand` comments -
-//   `[label]`, `[bx]`, `[label+bx]` are the only three shapes this
-//   backend's codegen ever needs) - `bx` is reused as the one pointer
-//   register for every loop below *and* as `int 0x13`'s own buffer-
-//   offset register, since they're genuinely the same address each
-//   time, not a workaround.
-// `int imm8` (the real BIOS/DOS software-interrupt instruction - see
-// `encodeInstr`'s own comment there) is new too: nothing else this
-// backend ever generates needed it before this file. One more real
-// gap: no 8-bit sub-registers (`ah`/`al`/`ch`/`cl`/`dh`/`dl`) either
-// - this language is 16-bit-int-only, so the backend never had a
-// reason to support them. `int 0x13` needs each pair set
-// independently (AH=function, AL=count; CH=cylinder, CL=sector;
-// DH=head, DL=drive), so each pair is loaded as one combined 16-bit
-// value instead (`ax = (ah<<8)|al`, etc.) - e.g. `769` below is
-// `(3<<8)|1` (AH=3 "write", AL=1 "one sector"), `513` is `(2<<8)|1`
-// ("read", one sector), `2` is `(0<<8)|2` (cylinder 0, sector 2), and
-// plain `0` covers DH=DL=0 (head 0, drive 0 - this program's own
-// floppy).
+// 8086 side: BIOS disk I/O (`int 0x13`), so it needs a PC BIOS and a disk - run it under DOS
+// or a BIOS-booting loader, not tests/qemu_8086_run.py (which runs no BIOS). It writes a
+// pattern to cylinder 0, head 0, sector 2 of drive 0 from a scratch buffer at 0x8000 (above
+// the program, which loads at 0x1000, and below the stack at the top of the segment), clears
+// the buffer, reads the sector back and verifies it. Each register pair `int 0x13` needs is
+// loaded as one 16-bit value: `769` is (3<<8)|1 (AH=3 write, AL=1 sector), `513` is (2<<8)|1
+// (read, one sector), `2` is cylinder 0 / sector 2, and `0` is head 0 / drive 0.
 int main() {
     asm {
-        mov bx, 0x1000
+        mov bx, 0x8000
         mov cx, 64
         mov ax, 100
 FILLLOOP:
@@ -222,13 +155,13 @@ FILLLOOP:
 
         xor ax, ax
         mov es, ax
-        mov bx, 0x1000
+        mov bx, 0x8000
         mov ax, 769
         mov cx, 2
         mov dx, 0
         int 0x13
 
-        mov bx, 0x1000
+        mov bx, 0x8000
         mov cx, 64
         mov ax, 0
 CLEARLOOP:
@@ -238,13 +171,13 @@ CLEARLOOP:
         cmp cx, 0
         jne CLEARLOOP
 
-        mov bx, 0x1000
+        mov bx, 0x8000
         mov ax, 513
         mov cx, 2
         mov dx, 0
         int 0x13
 
-        mov bx, 0x1000
+        mov bx, 0x8000
         mov cx, 64
         mov ax, 100
 VERIFYLOOP:

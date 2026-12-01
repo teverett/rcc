@@ -6,17 +6,14 @@
 # below: it has no object/`--link` format at all (every format is whole-
 # program-final, so there's no format to exclude the way pdp7 excludes
 # "coff"), and its address bookkeeping has no RELATIVE-flag/base-shift to
-# worry about (see Pdp1Assembler.cpp's own Segment::DebugLine comment).
+# worry about.
 #
 # Five tests (pdp7's own sixth test, --format=coff exclusion, doesn't
 # apply here - see above):
 #   test_debug_map_written_with_correct_records - a plain two-function,
 #       one-global program - expects a build/<name>.dbgmap with the right
-#       FILE/SYM/LINE records; "main"'s own SYM address is cross-checked
-#       against --format=list's own label dump (only "main" is safe to
-#       compare this way - see the FILE/SYM/LINE comment on
-#       test_internal_cells_not_listed_as_symbols below for why "helper"'s
-#       own longer label can't be, on this target either).
+#       FILE/SYM/LINE records; "main"'s and "helper"'s SYM addresses are
+#       cross-checked against --format=list's label dump.
 #   test_no_debug_map_without_flag - the same program compiled without
 #       --debug-map - expects no .dbgmap file, and no stray "__line"
 #       pseudo-ops in the plain --dump-asm output.
@@ -119,22 +116,24 @@ test_debug_map_written_with_correct_records() {
             return 1
         fi
     done
-    # Cross-check "main"'s own SYM address against --format=list's own
-    # independent label dump (octal). Only "main" is safe this way:
-    # writeList() (Pdp1Assembler.cpp) truncates every label to 8
-    # characters, same as pdp7's, so "FN_helper"'s own longer label
-    # collides there with "FN_helper_ra" (both truncate to "FN_helpe") -
-    # "FN_main" is short enough not to collide with "FN_main_ra".
+    # Cross-check every function's SYM address against --format=list's
+    # independent label dump (octal, full label names).
     (cd "$dir" && "$RCC" --target=pdp1 --format=list --out="$dir/t.lst" "$dir/t.c") >/dev/null 2>&1
-    local symAddrDec listAddrOctal listAddrDec
-    symAddrDec="$(grep -E '^SYM [0-9]+ main FUNC$' "$dir/build/t.dbgmap" | awk '{print $2}')"
-    listAddrOctal="$(grep '^FN_main ' "$dir/t.lst" | awk '{print $2}' | tr -d '#')"
-    listAddrDec=$((8#$listAddrOctal))
-    if [ "$symAddrDec" -ne "$listAddrDec" ]; then
-        echo "FAIL test_debug_map_written_with_correct_records: main's SYM address $symAddrDec" \
-             "doesn't match --format=list's own $listAddrDec (octal $listAddrOctal)"
-        return 1
-    fi
+    local fn symAddrDec listAddrOctal listAddrDec
+    for fn in main helper; do
+        symAddrDec="$(grep -E "^SYM [0-9]+ $fn FUNC\$" "$dir/build/t.dbgmap" | awk '{print $2}')"
+        listAddrOctal="$(grep "^FN_$fn " "$dir/t.lst" | awk '{print $2}' | tr -d '#')"
+        if [ -z "$listAddrOctal" ]; then
+            echo "FAIL test_debug_map_written_with_correct_records: FN_$fn missing from --format=list's labels"
+            return 1
+        fi
+        listAddrDec=$((8#$listAddrOctal))
+        if [ "$symAddrDec" -ne "$listAddrDec" ]; then
+            echo "FAIL test_debug_map_written_with_correct_records: $fn's SYM address $symAddrDec" \
+                 "doesn't match --format=list's own $listAddrDec (octal $listAddrOctal)"
+            return 1
+        fi
+    done
     if ! grep -qE "^LINE [0-9]+ 1 [0-9]+\$" "$dir/build/t.dbgmap"; then
         echo "FAIL test_debug_map_written_with_correct_records: expected at least one LINE record, got:"
         cat "$dir/build/t.dbgmap"

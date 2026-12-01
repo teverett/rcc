@@ -1,20 +1,13 @@
 #!/usr/bin/env bash
-# Unit tests for the sparc wide-truthiness bug fix (SparcCodegen.cpp), sparc only.
+# sparc tests for the truthiness of a wide (`long long`) condition, sparc only.
 #
-# Background: `if`/`while`/`?:`/`&&`/`||`/`!` combine a wide (`long long`) condition's two
-# 32-bit halves (t0 = low word, t1 = high word) into one truthiness test. The combining
-# instruction was emitted as `or t0,t0,t1` - but SPARC's own `or rs1,rs2,rd` puts the
-# destination *last*, so that line actually computed `t1 = t0|t0` (discarding the real high
-# word) and left t0, the register every following `cmp t0,0` tests, completely unmodified.
-# A wide value whose low word is zero but whose high word isn't (e.g. `1LL << 32`) tests
-# false. The fix: `or t0,t1,t0` - the real OR, written into t0.
+# `if`/`while`/`?:`/`&&`/`||`/`!` combine a wide condition's two 32-bit halves (t0 = low word,
+# t1 = high word) with `or t0,t1,t0` (SPARC's `or rs1,rs2,rd` puts the destination last) before
+# testing t0, so a value whose low word is zero but whose high word isn't (`1LL << 32`) is true.
 #
-# Two tests, both compiled --format=raw and run directly under qemu-system-sparc (this
-# target has no automated `run_tests.sh` entry yet - see docs/platforms.md's own sparc
-# entry - so this script drives qemu itself, the same way run_tests.sh's own check_powerpc()
-# does):
+# Two tests, both compiled --format=raw and run directly under qemu-system-sparc:
 #   test_if_wide_truthiness   - `if (x)` with x = 1LL<<32 (low word 0, high word 1) must take
-#       the true branch (the exact shape docs/known-bugs.md's own retired entry named).
+#       the true branch.
 #   test_logical_not_wide_truthiness - `!x`, same x, exercises a second combining site
 #       (genLogicalNot) and the opposite expected truthiness (x is truthy, so !x is 0).
 #

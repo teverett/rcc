@@ -1,8 +1,6 @@
 // EXPECT: 1
-// Compile-only coverage for --target=i286/i286-dos: control flow (loops, switch,
-// break/continue), calls with varying argument counts/widths/return widths,
-// recursion, and function pointers. See arith_width_overflow.c's own header
-// comment in this directory for why this is compile-only, not execution-checked.
+// --target=i286/i286-dos: control flow (loops, switch, break/continue), calls with varying
+// argument counts/widths/return widths, recursion, and function pointers.
 // rcc's own C subset has no typedef/function-pointer declarator syntax (see
 // docs/language.md) - a function pointer is just a plain int holding its
 // address, called through `(table[i])(...)`, same as tests/test_func_ptr_array_loop.c.

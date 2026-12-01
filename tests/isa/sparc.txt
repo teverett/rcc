@@ -1,0 +1,871 @@
+# SPARC instruction manifest for rcc's sparc target (SPARC V8, 32-bit).
+#
+# Source: The SPARC Architecture Manual, Version 8 (SPARC International, revision SAV080SI9308,
+# 1992): Appendix B "Instruction Definitions" (every instruction, its formats and suggested
+# assembly syntax), Appendix F "Opcodes and Condition Codes" (Tables F-1..F-7: op, op2, op3, opf
+# and cond maps), Appendix A "Suggested Assembly Language Syntax" (Table A-1, synthetic
+# instructions) and Appendix G (which instructions are new in Version 8). Every expected word
+# not tagged "hand-derived", "rcc" or for `set` was produced by assembling the example (or, where
+# rcc's spelling differs, the LLVM spelling of the same instruction) with LLVM's SPARC assembler
+# (llvm-mc -triple=sparc -filetype=obj) and extracting the .text bytes; branch and call
+# displacements are resolved by llvm-mc itself against the local labels shown.
+#
+# Instruction words are big-endian 32-bit. Formats: 1 = op(2)=01 disp30; 2 = op(2)=00 rd/a+cond
+# op2(3) imm22/disp22; 3 = op(2) rd(5) op3(6) rs1(5) i(1) [asi(8) rs2(5) | simm13(13)], with FPop
+# as op3=0x34/0x35, opf(9) in bits 13..5. Branch and call displacements are in words from the
+# branch's own address.
+#
+# ISA column: V8 = in the Version 8 manual; V8 new = an instruction Appendix G names as new in
+# Version 8 (SMUL/UMUL/SDIV/UDIV and their cc forms, FsMULd, and quad-precision floating point);
+# synthetic = Table A-1; rcc = this assembler's own spelling or pseudo-op (expected word hand-
+# derived or taken from LLVM's assembly of the equivalent real instruction); "rcc ASI operand" =
+# an alternate-space access whose ASI rcc writes as a separate comma operand (`lda [%o1],asi,rd`
+# for the manual's `lda [%o1] asi,rd`); hand-derived = no LLVM support (STDFQ), word built from
+# Table F-4. `set` follows Table A-1's rule: SETHI alone when the value's low 13 bits are zero,
+# OR alone when it fits a signed 13-bit immediate, SETHI+OR otherwise or for an address.
+#
+# Scope: the whole V8 integer unit (including privileged, alternate-space, tagged and
+# multiply-step instructions, RDASR/WRASR for %asr16..%asr31) and the V8 floating-point unit
+# (FPop1/FPop2, LDF/LDDF/LDFSR, STF/STDF/STFSR/STDFQ, FBfcc). Not part of this target, and
+# rejected with the reason (see the reject lines at the end): the coprocessor instructions
+# (LDC/LDDC/LDCSR, STC/STDC/STCSR/STDCQ, CBccc, CPop1/CPop2: their operation is
+# implementation-defined and the target has no coprocessor), SPARC V9 instructions and syntax,
+# reserved ancillary state registers (%asr1..%asr15; RDASR with rs1=15, rd=0 is STBAR), and DCTI
+# couples (a delayed transfer in another's delay slot).
+#
+# In examples, '|' separates assembly lines and 'L:' defines a label at that point.
+#
+# mnemonic | form | isa | example | expected word(s)
+
+add | rs1,rs2,rd | V8 | add %o1,%o2,%o0 | 0x9002400a
+add | rs1,rs2,rd | V8 | add %r31,%g0,%r1 | 0x8207c000
+add | rs1,simm13,rd | V8 | add %g1,-1,%l7 | 0xae007fff
+add | rs1,simm13,rd | V8 | add %i0,4095,%i7 | 0xbe062fff
+add | rs1,simm13,rd | V8 | add %l3,-4096,%o5 | 0x9a04f000
+addcc | rs1,rs2,rd | V8 | addcc %o1,%o2,%o0 | 0x9082400a
+addcc | rs1,rs2,rd | V8 | addcc %r31,%g0,%r1 | 0x8287c000
+addcc | rs1,simm13,rd | V8 | addcc %g1,-1,%l7 | 0xae807fff
+addcc | rs1,simm13,rd | V8 | addcc %i0,4095,%i7 | 0xbe862fff
+addcc | rs1,simm13,rd | V8 | addcc %l3,-4096,%o5 | 0x9a84f000
+addx | rs1,rs2,rd | V8 | addx %o1,%o2,%o0 | 0x9042400a
+addx | rs1,rs2,rd | V8 | addx %r31,%g0,%r1 | 0x8247c000
+addx | rs1,simm13,rd | V8 | addx %g1,-1,%l7 | 0xae407fff
+addx | rs1,simm13,rd | V8 | addx %i0,4095,%i7 | 0xbe462fff
+addx | rs1,simm13,rd | V8 | addx %l3,-4096,%o5 | 0x9a44f000
+addxcc | rs1,rs2,rd | V8 | addxcc %o1,%o2,%o0 | 0x90c2400a
+addxcc | rs1,rs2,rd | V8 | addxcc %r31,%g0,%r1 | 0x82c7c000
+addxcc | rs1,simm13,rd | V8 | addxcc %g1,-1,%l7 | 0xaec07fff
+addxcc | rs1,simm13,rd | V8 | addxcc %i0,4095,%i7 | 0xbec62fff
+addxcc | rs1,simm13,rd | V8 | addxcc %l3,-4096,%o5 | 0x9ac4f000
+sub | rs1,rs2,rd | V8 | sub %o1,%o2,%o0 | 0x9022400a
+sub | rs1,rs2,rd | V8 | sub %r31,%g0,%r1 | 0x8227c000
+sub | rs1,simm13,rd | V8 | sub %g1,-1,%l7 | 0xae207fff
+sub | rs1,simm13,rd | V8 | sub %i0,4095,%i7 | 0xbe262fff
+sub | rs1,simm13,rd | V8 | sub %l3,-4096,%o5 | 0x9a24f000
+subcc | rs1,rs2,rd | V8 | subcc %o1,%o2,%o0 | 0x90a2400a
+subcc | rs1,rs2,rd | V8 | subcc %r31,%g0,%r1 | 0x82a7c000
+subcc | rs1,simm13,rd | V8 | subcc %g1,-1,%l7 | 0xaea07fff
+subcc | rs1,simm13,rd | V8 | subcc %i0,4095,%i7 | 0xbea62fff
+subcc | rs1,simm13,rd | V8 | subcc %l3,-4096,%o5 | 0x9aa4f000
+subx | rs1,rs2,rd | V8 | subx %o1,%o2,%o0 | 0x9062400a
+subx | rs1,rs2,rd | V8 | subx %r31,%g0,%r1 | 0x8267c000
+subx | rs1,simm13,rd | V8 | subx %g1,-1,%l7 | 0xae607fff
+subx | rs1,simm13,rd | V8 | subx %i0,4095,%i7 | 0xbe662fff
+subx | rs1,simm13,rd | V8 | subx %l3,-4096,%o5 | 0x9a64f000
+subxcc | rs1,rs2,rd | V8 | subxcc %o1,%o2,%o0 | 0x90e2400a
+subxcc | rs1,rs2,rd | V8 | subxcc %r31,%g0,%r1 | 0x82e7c000
+subxcc | rs1,simm13,rd | V8 | subxcc %g1,-1,%l7 | 0xaee07fff
+subxcc | rs1,simm13,rd | V8 | subxcc %i0,4095,%i7 | 0xbee62fff
+subxcc | rs1,simm13,rd | V8 | subxcc %l3,-4096,%o5 | 0x9ae4f000
+and | rs1,rs2,rd | V8 | and %o1,%o2,%o0 | 0x900a400a
+and | rs1,rs2,rd | V8 | and %r31,%g0,%r1 | 0x820fc000
+and | rs1,simm13,rd | V8 | and %g1,-1,%l7 | 0xae087fff
+and | rs1,simm13,rd | V8 | and %i0,4095,%i7 | 0xbe0e2fff
+and | rs1,simm13,rd | V8 | and %l3,-4096,%o5 | 0x9a0cf000
+andcc | rs1,rs2,rd | V8 | andcc %o1,%o2,%o0 | 0x908a400a
+andcc | rs1,rs2,rd | V8 | andcc %r31,%g0,%r1 | 0x828fc000
+andcc | rs1,simm13,rd | V8 | andcc %g1,-1,%l7 | 0xae887fff
+andcc | rs1,simm13,rd | V8 | andcc %i0,4095,%i7 | 0xbe8e2fff
+andcc | rs1,simm13,rd | V8 | andcc %l3,-4096,%o5 | 0x9a8cf000
+andn | rs1,rs2,rd | V8 | andn %o1,%o2,%o0 | 0x902a400a
+andn | rs1,rs2,rd | V8 | andn %r31,%g0,%r1 | 0x822fc000
+andn | rs1,simm13,rd | V8 | andn %g1,-1,%l7 | 0xae287fff
+andn | rs1,simm13,rd | V8 | andn %i0,4095,%i7 | 0xbe2e2fff
+andn | rs1,simm13,rd | V8 | andn %l3,-4096,%o5 | 0x9a2cf000
+andncc | rs1,rs2,rd | V8 | andncc %o1,%o2,%o0 | 0x90aa400a
+andncc | rs1,rs2,rd | V8 | andncc %r31,%g0,%r1 | 0x82afc000
+andncc | rs1,simm13,rd | V8 | andncc %g1,-1,%l7 | 0xaea87fff
+andncc | rs1,simm13,rd | V8 | andncc %i0,4095,%i7 | 0xbeae2fff
+andncc | rs1,simm13,rd | V8 | andncc %l3,-4096,%o5 | 0x9aacf000
+or | rs1,rs2,rd | V8 | or %o1,%o2,%o0 | 0x9012400a
+or | rs1,rs2,rd | V8 | or %r31,%g0,%r1 | 0x8217c000
+or | rs1,simm13,rd | V8 | or %g1,-1,%l7 | 0xae107fff
+or | rs1,simm13,rd | V8 | or %i0,4095,%i7 | 0xbe162fff
+or | rs1,simm13,rd | V8 | or %l3,-4096,%o5 | 0x9a14f000
+orcc | rs1,rs2,rd | V8 | orcc %o1,%o2,%o0 | 0x9092400a
+orcc | rs1,rs2,rd | V8 | orcc %r31,%g0,%r1 | 0x8297c000
+orcc | rs1,simm13,rd | V8 | orcc %g1,-1,%l7 | 0xae907fff
+orcc | rs1,simm13,rd | V8 | orcc %i0,4095,%i7 | 0xbe962fff
+orcc | rs1,simm13,rd | V8 | orcc %l3,-4096,%o5 | 0x9a94f000
+orn | rs1,rs2,rd | V8 | orn %o1,%o2,%o0 | 0x9032400a
+orn | rs1,rs2,rd | V8 | orn %r31,%g0,%r1 | 0x8237c000
+orn | rs1,simm13,rd | V8 | orn %g1,-1,%l7 | 0xae307fff
+orn | rs1,simm13,rd | V8 | orn %i0,4095,%i7 | 0xbe362fff
+orn | rs1,simm13,rd | V8 | orn %l3,-4096,%o5 | 0x9a34f000
+orncc | rs1,rs2,rd | V8 | orncc %o1,%o2,%o0 | 0x90b2400a
+orncc | rs1,rs2,rd | V8 | orncc %r31,%g0,%r1 | 0x82b7c000
+orncc | rs1,simm13,rd | V8 | orncc %g1,-1,%l7 | 0xaeb07fff
+orncc | rs1,simm13,rd | V8 | orncc %i0,4095,%i7 | 0xbeb62fff
+orncc | rs1,simm13,rd | V8 | orncc %l3,-4096,%o5 | 0x9ab4f000
+xor | rs1,rs2,rd | V8 | xor %o1,%o2,%o0 | 0x901a400a
+xor | rs1,rs2,rd | V8 | xor %r31,%g0,%r1 | 0x821fc000
+xor | rs1,simm13,rd | V8 | xor %g1,-1,%l7 | 0xae187fff
+xor | rs1,simm13,rd | V8 | xor %i0,4095,%i7 | 0xbe1e2fff
+xor | rs1,simm13,rd | V8 | xor %l3,-4096,%o5 | 0x9a1cf000
+xorcc | rs1,rs2,rd | V8 | xorcc %o1,%o2,%o0 | 0x909a400a
+xorcc | rs1,rs2,rd | V8 | xorcc %r31,%g0,%r1 | 0x829fc000
+xorcc | rs1,simm13,rd | V8 | xorcc %g1,-1,%l7 | 0xae987fff
+xorcc | rs1,simm13,rd | V8 | xorcc %i0,4095,%i7 | 0xbe9e2fff
+xorcc | rs1,simm13,rd | V8 | xorcc %l3,-4096,%o5 | 0x9a9cf000
+xnor | rs1,rs2,rd | V8 | xnor %o1,%o2,%o0 | 0x903a400a
+xnor | rs1,rs2,rd | V8 | xnor %r31,%g0,%r1 | 0x823fc000
+xnor | rs1,simm13,rd | V8 | xnor %g1,-1,%l7 | 0xae387fff
+xnor | rs1,simm13,rd | V8 | xnor %i0,4095,%i7 | 0xbe3e2fff
+xnor | rs1,simm13,rd | V8 | xnor %l3,-4096,%o5 | 0x9a3cf000
+xnorcc | rs1,rs2,rd | V8 | xnorcc %o1,%o2,%o0 | 0x90ba400a
+xnorcc | rs1,rs2,rd | V8 | xnorcc %r31,%g0,%r1 | 0x82bfc000
+xnorcc | rs1,simm13,rd | V8 | xnorcc %g1,-1,%l7 | 0xaeb87fff
+xnorcc | rs1,simm13,rd | V8 | xnorcc %i0,4095,%i7 | 0xbebe2fff
+xnorcc | rs1,simm13,rd | V8 | xnorcc %l3,-4096,%o5 | 0x9abcf000
+umul | rs1,rs2,rd | V8 new | umul %o1,%o2,%o0 | 0x9052400a
+umul | rs1,rs2,rd | V8 new | umul %r31,%g0,%r1 | 0x8257c000
+umul | rs1,simm13,rd | V8 new | umul %g1,-1,%l7 | 0xae507fff
+umul | rs1,simm13,rd | V8 new | umul %i0,4095,%i7 | 0xbe562fff
+umul | rs1,simm13,rd | V8 new | umul %l3,-4096,%o5 | 0x9a54f000
+umulcc | rs1,rs2,rd | V8 new | umulcc %o1,%o2,%o0 | 0x90d2400a
+umulcc | rs1,rs2,rd | V8 new | umulcc %r31,%g0,%r1 | 0x82d7c000
+umulcc | rs1,simm13,rd | V8 new | umulcc %g1,-1,%l7 | 0xaed07fff
+umulcc | rs1,simm13,rd | V8 new | umulcc %i0,4095,%i7 | 0xbed62fff
+umulcc | rs1,simm13,rd | V8 new | umulcc %l3,-4096,%o5 | 0x9ad4f000
+smul | rs1,rs2,rd | V8 new | smul %o1,%o2,%o0 | 0x905a400a
+smul | rs1,rs2,rd | V8 new | smul %r31,%g0,%r1 | 0x825fc000
+smul | rs1,simm13,rd | V8 new | smul %g1,-1,%l7 | 0xae587fff
+smul | rs1,simm13,rd | V8 new | smul %i0,4095,%i7 | 0xbe5e2fff
+smul | rs1,simm13,rd | V8 new | smul %l3,-4096,%o5 | 0x9a5cf000
+smulcc | rs1,rs2,rd | V8 new | smulcc %o1,%o2,%o0 | 0x90da400a
+smulcc | rs1,rs2,rd | V8 new | smulcc %r31,%g0,%r1 | 0x82dfc000
+smulcc | rs1,simm13,rd | V8 new | smulcc %g1,-1,%l7 | 0xaed87fff
+smulcc | rs1,simm13,rd | V8 new | smulcc %i0,4095,%i7 | 0xbede2fff
+smulcc | rs1,simm13,rd | V8 new | smulcc %l3,-4096,%o5 | 0x9adcf000
+udiv | rs1,rs2,rd | V8 new | udiv %o1,%o2,%o0 | 0x9072400a
+udiv | rs1,rs2,rd | V8 new | udiv %r31,%g0,%r1 | 0x8277c000
+udiv | rs1,simm13,rd | V8 new | udiv %g1,-1,%l7 | 0xae707fff
+udiv | rs1,simm13,rd | V8 new | udiv %i0,4095,%i7 | 0xbe762fff
+udiv | rs1,simm13,rd | V8 new | udiv %l3,-4096,%o5 | 0x9a74f000
+udivcc | rs1,rs2,rd | V8 new | udivcc %o1,%o2,%o0 | 0x90f2400a
+udivcc | rs1,rs2,rd | V8 new | udivcc %r31,%g0,%r1 | 0x82f7c000
+udivcc | rs1,simm13,rd | V8 new | udivcc %g1,-1,%l7 | 0xaef07fff
+udivcc | rs1,simm13,rd | V8 new | udivcc %i0,4095,%i7 | 0xbef62fff
+udivcc | rs1,simm13,rd | V8 new | udivcc %l3,-4096,%o5 | 0x9af4f000
+sdiv | rs1,rs2,rd | V8 new | sdiv %o1,%o2,%o0 | 0x907a400a
+sdiv | rs1,rs2,rd | V8 new | sdiv %r31,%g0,%r1 | 0x827fc000
+sdiv | rs1,simm13,rd | V8 new | sdiv %g1,-1,%l7 | 0xae787fff
+sdiv | rs1,simm13,rd | V8 new | sdiv %i0,4095,%i7 | 0xbe7e2fff
+sdiv | rs1,simm13,rd | V8 new | sdiv %l3,-4096,%o5 | 0x9a7cf000
+sdivcc | rs1,rs2,rd | V8 new | sdivcc %o1,%o2,%o0 | 0x90fa400a
+sdivcc | rs1,rs2,rd | V8 new | sdivcc %r31,%g0,%r1 | 0x82ffc000
+sdivcc | rs1,simm13,rd | V8 new | sdivcc %g1,-1,%l7 | 0xaef87fff
+sdivcc | rs1,simm13,rd | V8 new | sdivcc %i0,4095,%i7 | 0xbefe2fff
+sdivcc | rs1,simm13,rd | V8 new | sdivcc %l3,-4096,%o5 | 0x9afcf000
+taddcc | rs1,rs2,rd | V8 | taddcc %o1,%o2,%o0 | 0x9102400a
+taddcc | rs1,rs2,rd | V8 | taddcc %r31,%g0,%r1 | 0x8307c000
+taddcc | rs1,simm13,rd | V8 | taddcc %g1,-1,%l7 | 0xaf007fff
+taddcc | rs1,simm13,rd | V8 | taddcc %i0,4095,%i7 | 0xbf062fff
+taddcc | rs1,simm13,rd | V8 | taddcc %l3,-4096,%o5 | 0x9b04f000
+taddcctv | rs1,rs2,rd | V8 | taddcctv %o1,%o2,%o0 | 0x9112400a
+taddcctv | rs1,rs2,rd | V8 | taddcctv %r31,%g0,%r1 | 0x8317c000
+taddcctv | rs1,simm13,rd | V8 | taddcctv %g1,-1,%l7 | 0xaf107fff
+taddcctv | rs1,simm13,rd | V8 | taddcctv %i0,4095,%i7 | 0xbf162fff
+taddcctv | rs1,simm13,rd | V8 | taddcctv %l3,-4096,%o5 | 0x9b14f000
+tsubcc | rs1,rs2,rd | V8 | tsubcc %o1,%o2,%o0 | 0x910a400a
+tsubcc | rs1,rs2,rd | V8 | tsubcc %r31,%g0,%r1 | 0x830fc000
+tsubcc | rs1,simm13,rd | V8 | tsubcc %g1,-1,%l7 | 0xaf087fff
+tsubcc | rs1,simm13,rd | V8 | tsubcc %i0,4095,%i7 | 0xbf0e2fff
+tsubcc | rs1,simm13,rd | V8 | tsubcc %l3,-4096,%o5 | 0x9b0cf000
+tsubcctv | rs1,rs2,rd | V8 | tsubcctv %o1,%o2,%o0 | 0x911a400a
+tsubcctv | rs1,rs2,rd | V8 | tsubcctv %r31,%g0,%r1 | 0x831fc000
+tsubcctv | rs1,simm13,rd | V8 | tsubcctv %g1,-1,%l7 | 0xaf187fff
+tsubcctv | rs1,simm13,rd | V8 | tsubcctv %i0,4095,%i7 | 0xbf1e2fff
+tsubcctv | rs1,simm13,rd | V8 | tsubcctv %l3,-4096,%o5 | 0x9b1cf000
+mulscc | rs1,rs2,rd | V8 | mulscc %o1,%o2,%o0 | 0x9122400a
+mulscc | rs1,rs2,rd | V8 | mulscc %r31,%g0,%r1 | 0x8327c000
+mulscc | rs1,simm13,rd | V8 | mulscc %g1,-1,%l7 | 0xaf207fff
+mulscc | rs1,simm13,rd | V8 | mulscc %i0,4095,%i7 | 0xbf262fff
+mulscc | rs1,simm13,rd | V8 | mulscc %l3,-4096,%o5 | 0x9b24f000
+sll | rs1,rs2,rd | V8 | sll %o1,%o2,%o0 | 0x912a400a
+sll | rs1,shcnt,rd | V8 | sll %o1,0,%o0 | 0x912a6000
+sll | rs1,shcnt,rd | V8 | sll %i7,31,%g7 | 0x8f2fe01f
+srl | rs1,rs2,rd | V8 | srl %o1,%o2,%o0 | 0x9132400a
+srl | rs1,shcnt,rd | V8 | srl %o1,0,%o0 | 0x91326000
+srl | rs1,shcnt,rd | V8 | srl %i7,31,%g7 | 0x8f37e01f
+sra | rs1,rs2,rd | V8 | sra %o1,%o2,%o0 | 0x913a400a
+sra | rs1,shcnt,rd | V8 | sra %o1,0,%o0 | 0x913a6000
+sra | rs1,shcnt,rd | V8 | sra %i7,31,%g7 | 0x8f3fe01f
+save | rs1,rs2,rd | V8 | save %o1,%o2,%o0 | 0x91e2400a
+save | rs1,simm13,rd | V8 | save %sp,-96,%sp | 0x9de3bfa0
+save | (trivial) | synthetic | save | 0x81e00000
+restore | rs1,rs2,rd | V8 | restore %o1,%o2,%o0 | 0x91ea400a
+restore | rs1,simm13,rd | V8 | restore %sp,-96,%sp | 0x9debbfa0
+restore | (trivial) | synthetic | restore | 0x81e80000
+sethi | const22,rd | V8 | sethi 0,%o0 | 0x11000000
+sethi | const22,rd | V8 | sethi 0x3FFFFF,%l1 | 0x233fffff
+sethi | %hi(const),rd | V8 | sethi %hi(0x12345678),%g1 | 0x03048d15
+sethi | %hi(label),rd | rcc | org 0x12345000 | sethi %hi(L),%o0 | or %o0,%lo(L),%o0 | L: | 0x11048d14 0x90122008
+nop |  | V8 | nop | 0x01000000
+unimp | const22 | V8 | unimp 0 | 0x00000000
+unimp | const22 | V8 | unimp 0x3FFFFF | 0x003fffff
+ld | [rs1+rs2],rd | V8 | ld [%o1+%o2],%o0 | 0xd002400a
+ld | [rs1+simm13],rd | V8 | ld [%o1+4],%o0 | 0xd0026004
+ld | [rs1-simm13],rd | V8 | ld [%i6-4096],%o0 | 0xd007b000
+ld | [rs1],rd | V8 | ld [%o1],%o0 | 0xd0024000
+ld | [simm13],rd | V8 | ld [4095],%o0 | 0xd0002fff
+ld | [simm13+rs1],rd | V8 | ld [8+%l0],%o0 | 0xd0042008
+ld | [rs1+%lo(const)],rd | V8 | ld [%g1+%lo(0x12345678)],%o0 | 0xd0006278
+ldub | [rs1+rs2],rd | V8 | ldub [%o1+%o2],%o0 | 0xd00a400a
+ldub | [rs1+simm13],rd | V8 | ldub [%o1+4],%o0 | 0xd00a6004
+ldub | [rs1-simm13],rd | V8 | ldub [%i6-4096],%o0 | 0xd00fb000
+ldub | [rs1],rd | V8 | ldub [%o1],%o0 | 0xd00a4000
+ldub | [simm13],rd | V8 | ldub [4095],%o0 | 0xd0082fff
+ldub | [simm13+rs1],rd | V8 | ldub [8+%l0],%o0 | 0xd00c2008
+ldub | [rs1+%lo(const)],rd | V8 | ldub [%g1+%lo(0x12345678)],%o0 | 0xd0086278
+lduh | [rs1+rs2],rd | V8 | lduh [%o1+%o2],%o0 | 0xd012400a
+lduh | [rs1+simm13],rd | V8 | lduh [%o1+4],%o0 | 0xd0126004
+lduh | [rs1-simm13],rd | V8 | lduh [%i6-4096],%o0 | 0xd017b000
+lduh | [rs1],rd | V8 | lduh [%o1],%o0 | 0xd0124000
+lduh | [simm13],rd | V8 | lduh [4095],%o0 | 0xd0102fff
+lduh | [simm13+rs1],rd | V8 | lduh [8+%l0],%o0 | 0xd0142008
+lduh | [rs1+%lo(const)],rd | V8 | lduh [%g1+%lo(0x12345678)],%o0 | 0xd0106278
+ldsb | [rs1+rs2],rd | V8 | ldsb [%o1+%o2],%o0 | 0xd04a400a
+ldsb | [rs1+simm13],rd | V8 | ldsb [%o1+4],%o0 | 0xd04a6004
+ldsb | [rs1-simm13],rd | V8 | ldsb [%i6-4096],%o0 | 0xd04fb000
+ldsb | [rs1],rd | V8 | ldsb [%o1],%o0 | 0xd04a4000
+ldsb | [simm13],rd | V8 | ldsb [4095],%o0 | 0xd0482fff
+ldsb | [simm13+rs1],rd | V8 | ldsb [8+%l0],%o0 | 0xd04c2008
+ldsb | [rs1+%lo(const)],rd | V8 | ldsb [%g1+%lo(0x12345678)],%o0 | 0xd0486278
+ldsh | [rs1+rs2],rd | V8 | ldsh [%o1+%o2],%o0 | 0xd052400a
+ldsh | [rs1+simm13],rd | V8 | ldsh [%o1+4],%o0 | 0xd0526004
+ldsh | [rs1-simm13],rd | V8 | ldsh [%i6-4096],%o0 | 0xd057b000
+ldsh | [rs1],rd | V8 | ldsh [%o1],%o0 | 0xd0524000
+ldsh | [simm13],rd | V8 | ldsh [4095],%o0 | 0xd0502fff
+ldsh | [simm13+rs1],rd | V8 | ldsh [8+%l0],%o0 | 0xd0542008
+ldsh | [rs1+%lo(const)],rd | V8 | ldsh [%g1+%lo(0x12345678)],%o0 | 0xd0506278
+ldstub | [rs1+rs2],rd | V8 | ldstub [%o1+%o2],%o0 | 0xd06a400a
+ldstub | [rs1+simm13],rd | V8 | ldstub [%o1+4],%o0 | 0xd06a6004
+ldstub | [rs1-simm13],rd | V8 | ldstub [%i6-4096],%o0 | 0xd06fb000
+ldstub | [rs1],rd | V8 | ldstub [%o1],%o0 | 0xd06a4000
+ldstub | [simm13],rd | V8 | ldstub [4095],%o0 | 0xd0682fff
+ldstub | [simm13+rs1],rd | V8 | ldstub [8+%l0],%o0 | 0xd06c2008
+ldstub | [rs1+%lo(const)],rd | V8 | ldstub [%g1+%lo(0x12345678)],%o0 | 0xd0686278
+swap | [rs1+rs2],rd | V8 | swap [%o1+%o2],%o0 | 0xd07a400a
+swap | [rs1+simm13],rd | V8 | swap [%o1+4],%o0 | 0xd07a6004
+swap | [rs1-simm13],rd | V8 | swap [%i6-4096],%o0 | 0xd07fb000
+swap | [rs1],rd | V8 | swap [%o1],%o0 | 0xd07a4000
+swap | [simm13],rd | V8 | swap [4095],%o0 | 0xd0782fff
+swap | [simm13+rs1],rd | V8 | swap [8+%l0],%o0 | 0xd07c2008
+swap | [rs1+%lo(const)],rd | V8 | swap [%g1+%lo(0x12345678)],%o0 | 0xd0786278
+ldd | [rs1+rs2],rd | V8 | ldd [%o1+%o2],%o2 | 0xd41a400a
+ldd | [rs1+simm13],rd | V8 | ldd [%o1+4],%o2 | 0xd41a6004
+ldd | [rs1-simm13],rd | V8 | ldd [%i6-4096],%o2 | 0xd41fb000
+ldd | [rs1],rd | V8 | ldd [%o1],%o2 | 0xd41a4000
+ldd | [simm13],rd | V8 | ldd [4095],%o2 | 0xd4182fff
+ldd | [simm13+rs1],rd | V8 | ldd [8+%l0],%o2 | 0xd41c2008
+ldd | [rs1+%lo(const)],rd | V8 | ldd [%g1+%lo(0x12345678)],%o2 | 0xd4186278
+st | rd,[rs1+rs2] | V8 | st %o0,[%o1+%o2] | 0xd022400a
+st | rd,[rs1+simm13] | V8 | st %o0,[%o1+4] | 0xd0226004
+st | rd,[rs1-simm13] | V8 | st %o0,[%i6-4096] | 0xd027b000
+st | rd,[rs1] | V8 | st %o0,[%o1] | 0xd0224000
+st | rd,[simm13] | V8 | st %o0,[4095] | 0xd0202fff
+st | rd,[simm13+rs1] | V8 | st %o0,[8+%l0] | 0xd0242008
+st | rd,[rs1+%lo(const)] | V8 | st %o0,[%g1+%lo(0x12345678)] | 0xd0206278
+stb | rd,[rs1+rs2] | V8 | stb %o0,[%o1+%o2] | 0xd02a400a
+stb | rd,[rs1+simm13] | V8 | stb %o0,[%o1+4] | 0xd02a6004
+stb | rd,[rs1-simm13] | V8 | stb %o0,[%i6-4096] | 0xd02fb000
+stb | rd,[rs1] | V8 | stb %o0,[%o1] | 0xd02a4000
+stb | rd,[simm13] | V8 | stb %o0,[4095] | 0xd0282fff
+stb | rd,[simm13+rs1] | V8 | stb %o0,[8+%l0] | 0xd02c2008
+stb | rd,[rs1+%lo(const)] | V8 | stb %o0,[%g1+%lo(0x12345678)] | 0xd0286278
+sth | rd,[rs1+rs2] | V8 | sth %o0,[%o1+%o2] | 0xd032400a
+sth | rd,[rs1+simm13] | V8 | sth %o0,[%o1+4] | 0xd0326004
+sth | rd,[rs1-simm13] | V8 | sth %o0,[%i6-4096] | 0xd037b000
+sth | rd,[rs1] | V8 | sth %o0,[%o1] | 0xd0324000
+sth | rd,[simm13] | V8 | sth %o0,[4095] | 0xd0302fff
+sth | rd,[simm13+rs1] | V8 | sth %o0,[8+%l0] | 0xd0342008
+sth | rd,[rs1+%lo(const)] | V8 | sth %o0,[%g1+%lo(0x12345678)] | 0xd0306278
+std | rd,[rs1+rs2] | V8 | std %l4,[%o1+%o2] | 0xe83a400a
+std | rd,[rs1+simm13] | V8 | std %l4,[%o1+4] | 0xe83a6004
+std | rd,[rs1-simm13] | V8 | std %l4,[%i6-4096] | 0xe83fb000
+std | rd,[rs1] | V8 | std %l4,[%o1] | 0xe83a4000
+std | rd,[simm13] | V8 | std %l4,[4095] | 0xe8382fff
+std | rd,[simm13+rs1] | V8 | std %l4,[8+%l0] | 0xe83c2008
+std | rd,[rs1+%lo(const)] | V8 | std %l4,[%g1+%lo(0x12345678)] | 0xe8386278
+stub | rd,[address] (synonym of stb) | V8 | stub %o0,[%o1+4] | 0xd02a6004
+stsb | rd,[address] (synonym of stb) | V8 | stsb %o0,[%o1+4] | 0xd02a6004
+stuh | rd,[address] (synonym of sth) | V8 | stuh %o0,[%o1+4] | 0xd0326004
+stsh | rd,[address] (synonym of sth) | V8 | stsh %o0,[%o1+4] | 0xd0326004
+lda | [rs1+rs2],asi,rd | V8 (rcc ASI operand) | lda [%o1+%o2],0x20,%o0 | 0xd082440a
+lda | [rs1],asi,rd | V8 (rcc ASI operand) | lda [%i1],255,%g1 | 0xc2865fe0
+lduba | [rs1+rs2],asi,rd | V8 (rcc ASI operand) | lduba [%o1+%o2],0x20,%o0 | 0xd08a440a
+lduba | [rs1],asi,rd | V8 (rcc ASI operand) | lduba [%i1],255,%g1 | 0xc28e5fe0
+lduha | [rs1+rs2],asi,rd | V8 (rcc ASI operand) | lduha [%o1+%o2],0x20,%o0 | 0xd092440a
+lduha | [rs1],asi,rd | V8 (rcc ASI operand) | lduha [%i1],255,%g1 | 0xc2965fe0
+ldsba | [rs1+rs2],asi,rd | V8 (rcc ASI operand) | ldsba [%o1+%o2],0x20,%o0 | 0xd0ca440a
+ldsba | [rs1],asi,rd | V8 (rcc ASI operand) | ldsba [%i1],255,%g1 | 0xc2ce5fe0
+ldsha | [rs1+rs2],asi,rd | V8 (rcc ASI operand) | ldsha [%o1+%o2],0x20,%o0 | 0xd0d2440a
+ldsha | [rs1],asi,rd | V8 (rcc ASI operand) | ldsha [%i1],255,%g1 | 0xc2d65fe0
+ldstuba | [rs1+rs2],asi,rd | V8 (rcc ASI operand) | ldstuba [%o1+%o2],0x20,%o0 | 0xd0ea440a
+ldstuba | [rs1],asi,rd | V8 (rcc ASI operand) | ldstuba [%i1],255,%g1 | 0xc2ee5fe0
+swapa | [rs1+rs2],asi,rd | V8 (rcc ASI operand) | swapa [%o1+%o2],0x20,%o0 | 0xd0fa440a
+swapa | [rs1],asi,rd | V8 (rcc ASI operand) | swapa [%i1],255,%g1 | 0xc2fe5fe0
+ldda | [rs1+rs2],asi,rd | V8 (rcc ASI operand) | ldda [%o1+%o2],4,%o4 | 0xd89a408a
+sta | rd,[rs1+rs2],asi | V8 (rcc ASI operand) | sta %o0,[%o1+%o2],0x20 | 0xd0a2440a
+sta | rd,[rs1],asi | V8 (rcc ASI operand) | sta %g1,[%i1],255 | 0xc2a65fe0
+stba | rd,[rs1+rs2],asi | V8 (rcc ASI operand) | stba %o0,[%o1+%o2],0x20 | 0xd0aa440a
+stba | rd,[rs1],asi | V8 (rcc ASI operand) | stba %g1,[%i1],255 | 0xc2ae5fe0
+stha | rd,[rs1+rs2],asi | V8 (rcc ASI operand) | stha %o0,[%o1+%o2],0x20 | 0xd0b2440a
+stha | rd,[rs1],asi | V8 (rcc ASI operand) | stha %g1,[%i1],255 | 0xc2b65fe0
+stuba | rd,[regaddr],asi (synonym of stba) | V8 (rcc ASI operand) | stuba %o0,[%o1],9 | 0xd0aa4120
+stsba | rd,[regaddr],asi (synonym of stba) | V8 (rcc ASI operand) | stsba %o0,[%o1],9 | 0xd0aa4120
+stuha | rd,[regaddr],asi (synonym of stha) | V8 (rcc ASI operand) | stuha %o0,[%o1],9 | 0xd0b24120
+stsha | rd,[regaddr],asi (synonym of stha) | V8 (rcc ASI operand) | stsha %o0,[%o1],9 | 0xd0b24120
+stda | rd,[rs1+rs2],asi | V8 (rcc ASI operand) | stda %o2,[%o1+%o2],4 | 0xd4ba408a
+ld | [address],fregrd (LDF) | V8 | ld [%o1+4],%f3 | 0xc7026004
+ld | [address],fregrd (LDF) | V8 | ld [%o1+%o2],%f31 | 0xff02400a
+ldd | [address],fregrd (LDDF) | V8 | ldd [%o1+8],%f2 | 0xc51a6008
+ldd | [address],fregrd (LDDF) | V8 | ldd [%o1+%o2],%f30 | 0xfd1a400a
+ld | [address],%fsr (LDFSR) | V8 | ld [%o1],%fsr | 0xc10a4000
+ld | [address],%fsr (LDFSR) | V8 | ld [%o1+%o2],%fsr | 0xc10a400a
+st | fregrd,[address] (STF) | V8 | st %f3,[%o1+4] | 0xc7226004
+st | fregrd,[address] (STF) | V8 | st %f31,[%o1+%o2] | 0xff22400a
+std | fregrd,[address] (STDF) | V8 | std %f2,[%o1+8] | 0xc53a6008
+std | fregrd,[address] (STDF) | V8 | std %f30,[%o1+%o2] | 0xfd3a400a
+st | %fsr,[address] (STFSR) | V8 | st %fsr,[%o1] | 0xc12a4000
+st | %fsr,[address] (STFSR) | V8 | st %fsr,[%o1+8] | 0xc12a6008
+std | %fq,[address] (STDFQ) | V8 (hand-derived) | std %fq,[%o1] | 0xc1324000
+std | %fq,[address] (STDFQ) | V8 (hand-derived) | std %fq,[%o1+8] | 0xc1326008
+ba | label (forward) | V8 | ba L | nop | L: | 0x10800002 0x01000000
+ba | label (backward) | V8 | L: | nop | ba L | nop | 0x01000000 0x10bfffff 0x01000000
+ba | ,a label (annulled) | V8 | ba,a L | nop | L: | 0x30800002 0x01000000
+bn | label (forward) | V8 | bn L | nop | L: | 0x00800002 0x01000000
+bn | label (backward) | V8 | L: | nop | bn L | nop | 0x01000000 0x00bfffff 0x01000000
+bn | ,a label (annulled) | V8 | bn,a L | nop | L: | 0x20800002 0x01000000
+bne | label (forward) | V8 | bne L | nop | L: | 0x12800002 0x01000000
+bne | label (backward) | V8 | L: | nop | bne L | nop | 0x01000000 0x12bfffff 0x01000000
+bne | ,a label (annulled) | V8 | bne,a L | nop | L: | 0x32800002 0x01000000
+bnz | label (forward) | V8 | bnz L | nop | L: | 0x12800002 0x01000000
+bnz | label (backward) | V8 | L: | nop | bnz L | nop | 0x01000000 0x12bfffff 0x01000000
+bnz | ,a label (annulled) | V8 | bnz,a L | nop | L: | 0x32800002 0x01000000
+be | label (forward) | V8 | be L | nop | L: | 0x02800002 0x01000000
+be | label (backward) | V8 | L: | nop | be L | nop | 0x01000000 0x02bfffff 0x01000000
+be | ,a label (annulled) | V8 | be,a L | nop | L: | 0x22800002 0x01000000
+bz | label (forward) | V8 | bz L | nop | L: | 0x02800002 0x01000000
+bz | label (backward) | V8 | L: | nop | bz L | nop | 0x01000000 0x02bfffff 0x01000000
+bz | ,a label (annulled) | V8 | bz,a L | nop | L: | 0x22800002 0x01000000
+bg | label (forward) | V8 | bg L | nop | L: | 0x14800002 0x01000000
+bg | label (backward) | V8 | L: | nop | bg L | nop | 0x01000000 0x14bfffff 0x01000000
+bg | ,a label (annulled) | V8 | bg,a L | nop | L: | 0x34800002 0x01000000
+ble | label (forward) | V8 | ble L | nop | L: | 0x04800002 0x01000000
+ble | label (backward) | V8 | L: | nop | ble L | nop | 0x01000000 0x04bfffff 0x01000000
+ble | ,a label (annulled) | V8 | ble,a L | nop | L: | 0x24800002 0x01000000
+bge | label (forward) | V8 | bge L | nop | L: | 0x16800002 0x01000000
+bge | label (backward) | V8 | L: | nop | bge L | nop | 0x01000000 0x16bfffff 0x01000000
+bge | ,a label (annulled) | V8 | bge,a L | nop | L: | 0x36800002 0x01000000
+bl | label (forward) | V8 | bl L | nop | L: | 0x06800002 0x01000000
+bl | label (backward) | V8 | L: | nop | bl L | nop | 0x01000000 0x06bfffff 0x01000000
+bl | ,a label (annulled) | V8 | bl,a L | nop | L: | 0x26800002 0x01000000
+bgu | label (forward) | V8 | bgu L | nop | L: | 0x18800002 0x01000000
+bgu | label (backward) | V8 | L: | nop | bgu L | nop | 0x01000000 0x18bfffff 0x01000000
+bgu | ,a label (annulled) | V8 | bgu,a L | nop | L: | 0x38800002 0x01000000
+bleu | label (forward) | V8 | bleu L | nop | L: | 0x08800002 0x01000000
+bleu | label (backward) | V8 | L: | nop | bleu L | nop | 0x01000000 0x08bfffff 0x01000000
+bleu | ,a label (annulled) | V8 | bleu,a L | nop | L: | 0x28800002 0x01000000
+bcc | label (forward) | V8 | bcc L | nop | L: | 0x1a800002 0x01000000
+bcc | label (backward) | V8 | L: | nop | bcc L | nop | 0x01000000 0x1abfffff 0x01000000
+bcc | ,a label (annulled) | V8 | bcc,a L | nop | L: | 0x3a800002 0x01000000
+bgeu | label (forward) | V8 | bgeu L | nop | L: | 0x1a800002 0x01000000
+bgeu | label (backward) | V8 | L: | nop | bgeu L | nop | 0x01000000 0x1abfffff 0x01000000
+bgeu | ,a label (annulled) | V8 | bgeu,a L | nop | L: | 0x3a800002 0x01000000
+bcs | label (forward) | V8 | bcs L | nop | L: | 0x0a800002 0x01000000
+bcs | label (backward) | V8 | L: | nop | bcs L | nop | 0x01000000 0x0abfffff 0x01000000
+bcs | ,a label (annulled) | V8 | bcs,a L | nop | L: | 0x2a800002 0x01000000
+blu | label (forward) | V8 | blu L | nop | L: | 0x0a800002 0x01000000
+blu | label (backward) | V8 | L: | nop | blu L | nop | 0x01000000 0x0abfffff 0x01000000
+blu | ,a label (annulled) | V8 | blu,a L | nop | L: | 0x2a800002 0x01000000
+bpos | label (forward) | V8 | bpos L | nop | L: | 0x1c800002 0x01000000
+bpos | label (backward) | V8 | L: | nop | bpos L | nop | 0x01000000 0x1cbfffff 0x01000000
+bpos | ,a label (annulled) | V8 | bpos,a L | nop | L: | 0x3c800002 0x01000000
+bneg | label (forward) | V8 | bneg L | nop | L: | 0x0c800002 0x01000000
+bneg | label (backward) | V8 | L: | nop | bneg L | nop | 0x01000000 0x0cbfffff 0x01000000
+bneg | ,a label (annulled) | V8 | bneg,a L | nop | L: | 0x2c800002 0x01000000
+bvc | label (forward) | V8 | bvc L | nop | L: | 0x1e800002 0x01000000
+bvc | label (backward) | V8 | L: | nop | bvc L | nop | 0x01000000 0x1ebfffff 0x01000000
+bvc | ,a label (annulled) | V8 | bvc,a L | nop | L: | 0x3e800002 0x01000000
+bvs | label (forward) | V8 | bvs L | nop | L: | 0x0e800002 0x01000000
+bvs | label (backward) | V8 | L: | nop | bvs L | nop | 0x01000000 0x0ebfffff 0x01000000
+bvs | ,a label (annulled) | V8 | bvs,a L | nop | L: | 0x2e800002 0x01000000
+b | label (forward) | V8 | b L | nop | L: | 0x10800002 0x01000000
+b | label (backward) | V8 | L: | nop | b L | nop | 0x01000000 0x10bfffff 0x01000000
+b | ,a label (annulled) | V8 | b,a L | nop | L: | 0x30800002 0x01000000
+beq | label (forward) | rcc | beq L | nop | L: | 0x02800002 0x01000000
+beq | label (backward) | rcc | L: | nop | beq L | nop | 0x01000000 0x02bfffff 0x01000000
+beq | ,a label (annulled) | rcc | beq,a L | nop | L: | 0x22800002 0x01000000
+blt | label (forward) | rcc | blt L | nop | L: | 0x06800002 0x01000000
+blt | label (backward) | rcc | L: | nop | blt L | nop | 0x01000000 0x06bfffff 0x01000000
+blt | ,a label (annulled) | rcc | blt,a L | nop | L: | 0x26800002 0x01000000
+bgt | label (forward) | rcc | bgt L | nop | L: | 0x14800002 0x01000000
+bgt | label (backward) | rcc | L: | nop | bgt L | nop | 0x01000000 0x14bfffff 0x01000000
+bgt | ,a label (annulled) | rcc | bgt,a L | nop | L: | 0x34800002 0x01000000
+bltu | label (forward) | rcc | bltu L | nop | L: | 0x0a800002 0x01000000
+bltu | label (backward) | rcc | L: | nop | bltu L | nop | 0x01000000 0x0abfffff 0x01000000
+bltu | ,a label (annulled) | rcc | bltu,a L | nop | L: | 0x2a800002 0x01000000
+bgtu | label (forward) | rcc | bgtu L | nop | L: | 0x18800002 0x01000000
+bgtu | label (backward) | rcc | L: | nop | bgtu L | nop | 0x01000000 0x18bfffff 0x01000000
+bgtu | ,a label (annulled) | rcc | bgtu,a L | nop | L: | 0x38800002 0x01000000
+fba | label (forward) | V8 | fba L | nop | L: | 0x11800002 0x01000000
+fba | label (backward) | V8 | L: | nop | fba L | nop | 0x01000000 0x11bfffff 0x01000000
+fba | ,a label (annulled) | V8 | fba,a L | nop | L: | 0x31800002 0x01000000
+fbn | label (forward) | V8 | fbn L | nop | L: | 0x01800002 0x01000000
+fbn | label (backward) | V8 | L: | nop | fbn L | nop | 0x01000000 0x01bfffff 0x01000000
+fbn | ,a label (annulled) | V8 | fbn,a L | nop | L: | 0x21800002 0x01000000
+fbu | label (forward) | V8 | fbu L | nop | L: | 0x0f800002 0x01000000
+fbu | label (backward) | V8 | L: | nop | fbu L | nop | 0x01000000 0x0fbfffff 0x01000000
+fbu | ,a label (annulled) | V8 | fbu,a L | nop | L: | 0x2f800002 0x01000000
+fbg | label (forward) | V8 | fbg L | nop | L: | 0x0d800002 0x01000000
+fbg | label (backward) | V8 | L: | nop | fbg L | nop | 0x01000000 0x0dbfffff 0x01000000
+fbg | ,a label (annulled) | V8 | fbg,a L | nop | L: | 0x2d800002 0x01000000
+fbug | label (forward) | V8 | fbug L | nop | L: | 0x0b800002 0x01000000
+fbug | label (backward) | V8 | L: | nop | fbug L | nop | 0x01000000 0x0bbfffff 0x01000000
+fbug | ,a label (annulled) | V8 | fbug,a L | nop | L: | 0x2b800002 0x01000000
+fbl | label (forward) | V8 | fbl L | nop | L: | 0x09800002 0x01000000
+fbl | label (backward) | V8 | L: | nop | fbl L | nop | 0x01000000 0x09bfffff 0x01000000
+fbl | ,a label (annulled) | V8 | fbl,a L | nop | L: | 0x29800002 0x01000000
+fbul | label (forward) | V8 | fbul L | nop | L: | 0x07800002 0x01000000
+fbul | label (backward) | V8 | L: | nop | fbul L | nop | 0x01000000 0x07bfffff 0x01000000
+fbul | ,a label (annulled) | V8 | fbul,a L | nop | L: | 0x27800002 0x01000000
+fblg | label (forward) | V8 | fblg L | nop | L: | 0x05800002 0x01000000
+fblg | label (backward) | V8 | L: | nop | fblg L | nop | 0x01000000 0x05bfffff 0x01000000
+fblg | ,a label (annulled) | V8 | fblg,a L | nop | L: | 0x25800002 0x01000000
+fbne | label (forward) | V8 | fbne L | nop | L: | 0x03800002 0x01000000
+fbne | label (backward) | V8 | L: | nop | fbne L | nop | 0x01000000 0x03bfffff 0x01000000
+fbne | ,a label (annulled) | V8 | fbne,a L | nop | L: | 0x23800002 0x01000000
+fbnz | label (forward) | V8 | fbnz L | nop | L: | 0x03800002 0x01000000
+fbnz | label (backward) | V8 | L: | nop | fbnz L | nop | 0x01000000 0x03bfffff 0x01000000
+fbnz | ,a label (annulled) | V8 | fbnz,a L | nop | L: | 0x23800002 0x01000000
+fbe | label (forward) | V8 | fbe L | nop | L: | 0x13800002 0x01000000
+fbe | label (backward) | V8 | L: | nop | fbe L | nop | 0x01000000 0x13bfffff 0x01000000
+fbe | ,a label (annulled) | V8 | fbe,a L | nop | L: | 0x33800002 0x01000000
+fbz | label (forward) | V8 | fbz L | nop | L: | 0x13800002 0x01000000
+fbz | label (backward) | V8 | L: | nop | fbz L | nop | 0x01000000 0x13bfffff 0x01000000
+fbz | ,a label (annulled) | V8 | fbz,a L | nop | L: | 0x33800002 0x01000000
+fbue | label (forward) | V8 | fbue L | nop | L: | 0x15800002 0x01000000
+fbue | label (backward) | V8 | L: | nop | fbue L | nop | 0x01000000 0x15bfffff 0x01000000
+fbue | ,a label (annulled) | V8 | fbue,a L | nop | L: | 0x35800002 0x01000000
+fbge | label (forward) | V8 | fbge L | nop | L: | 0x17800002 0x01000000
+fbge | label (backward) | V8 | L: | nop | fbge L | nop | 0x01000000 0x17bfffff 0x01000000
+fbge | ,a label (annulled) | V8 | fbge,a L | nop | L: | 0x37800002 0x01000000
+fbuge | label (forward) | V8 | fbuge L | nop | L: | 0x19800002 0x01000000
+fbuge | label (backward) | V8 | L: | nop | fbuge L | nop | 0x01000000 0x19bfffff 0x01000000
+fbuge | ,a label (annulled) | V8 | fbuge,a L | nop | L: | 0x39800002 0x01000000
+fble | label (forward) | V8 | fble L | nop | L: | 0x1b800002 0x01000000
+fble | label (backward) | V8 | L: | nop | fble L | nop | 0x01000000 0x1bbfffff 0x01000000
+fble | ,a label (annulled) | V8 | fble,a L | nop | L: | 0x3b800002 0x01000000
+fbule | label (forward) | V8 | fbule L | nop | L: | 0x1d800002 0x01000000
+fbule | label (backward) | V8 | L: | nop | fbule L | nop | 0x01000000 0x1dbfffff 0x01000000
+fbule | ,a label (annulled) | V8 | fbule,a L | nop | L: | 0x3d800002 0x01000000
+fbo | label (forward) | V8 | fbo L | nop | L: | 0x1f800002 0x01000000
+fbo | label (backward) | V8 | L: | nop | fbo L | nop | 0x01000000 0x1fbfffff 0x01000000
+fbo | ,a label (annulled) | V8 | fbo,a L | nop | L: | 0x3f800002 0x01000000
+ta | imm7 | V8 | ta 5 | 0x91d02005
+ta | imm7 | V8 | ta 127 | 0x91d0207f
+ta | rs1 (the manual's regrs1 + %g0) | V8 | ta %o1 | 0x91d24000
+ta | rs1+rs2 | V8 | ta %o1+%o2 | 0x91d2400a
+ta | rs1+imm7 | V8 | ta %g1+5 | 0x91d06005
+tn | imm7 | V8 | tn 5 | 0x81d02005
+tn | imm7 | V8 | tn 127 | 0x81d0207f
+tn | rs1 (the manual's regrs1 + %g0) | V8 | tn %o1 | 0x81d24000
+tn | rs1+rs2 | V8 | tn %o1+%o2 | 0x81d2400a
+tn | rs1+imm7 | V8 | tn %g1+5 | 0x81d06005
+tne | imm7 | V8 | tne 5 | 0x93d02005
+tne | imm7 | V8 | tne 127 | 0x93d0207f
+tne | rs1 (the manual's regrs1 + %g0) | V8 | tne %o1 | 0x93d24000
+tne | rs1+rs2 | V8 | tne %o1+%o2 | 0x93d2400a
+tne | rs1+imm7 | V8 | tne %g1+5 | 0x93d06005
+tnz | imm7 | V8 | tnz 5 | 0x93d02005
+tnz | imm7 | V8 | tnz 127 | 0x93d0207f
+tnz | rs1 (the manual's regrs1 + %g0) | V8 | tnz %o1 | 0x93d24000
+tnz | rs1+rs2 | V8 | tnz %o1+%o2 | 0x93d2400a
+tnz | rs1+imm7 | V8 | tnz %g1+5 | 0x93d06005
+te | imm7 | V8 | te 5 | 0x83d02005
+te | imm7 | V8 | te 127 | 0x83d0207f
+te | rs1 (the manual's regrs1 + %g0) | V8 | te %o1 | 0x83d24000
+te | rs1+rs2 | V8 | te %o1+%o2 | 0x83d2400a
+te | rs1+imm7 | V8 | te %g1+5 | 0x83d06005
+tz | imm7 | V8 | tz 5 | 0x83d02005
+tz | imm7 | V8 | tz 127 | 0x83d0207f
+tz | rs1 (the manual's regrs1 + %g0) | V8 | tz %o1 | 0x83d24000
+tz | rs1+rs2 | V8 | tz %o1+%o2 | 0x83d2400a
+tz | rs1+imm7 | V8 | tz %g1+5 | 0x83d06005
+tg | imm7 | V8 | tg 5 | 0x95d02005
+tg | imm7 | V8 | tg 127 | 0x95d0207f
+tg | rs1 (the manual's regrs1 + %g0) | V8 | tg %o1 | 0x95d24000
+tg | rs1+rs2 | V8 | tg %o1+%o2 | 0x95d2400a
+tg | rs1+imm7 | V8 | tg %g1+5 | 0x95d06005
+tle | imm7 | V8 | tle 5 | 0x85d02005
+tle | imm7 | V8 | tle 127 | 0x85d0207f
+tle | rs1 (the manual's regrs1 + %g0) | V8 | tle %o1 | 0x85d24000
+tle | rs1+rs2 | V8 | tle %o1+%o2 | 0x85d2400a
+tle | rs1+imm7 | V8 | tle %g1+5 | 0x85d06005
+tge | imm7 | V8 | tge 5 | 0x97d02005
+tge | imm7 | V8 | tge 127 | 0x97d0207f
+tge | rs1 (the manual's regrs1 + %g0) | V8 | tge %o1 | 0x97d24000
+tge | rs1+rs2 | V8 | tge %o1+%o2 | 0x97d2400a
+tge | rs1+imm7 | V8 | tge %g1+5 | 0x97d06005
+tl | imm7 | V8 | tl 5 | 0x87d02005
+tl | imm7 | V8 | tl 127 | 0x87d0207f
+tl | rs1 (the manual's regrs1 + %g0) | V8 | tl %o1 | 0x87d24000
+tl | rs1+rs2 | V8 | tl %o1+%o2 | 0x87d2400a
+tl | rs1+imm7 | V8 | tl %g1+5 | 0x87d06005
+tgu | imm7 | V8 | tgu 5 | 0x99d02005
+tgu | imm7 | V8 | tgu 127 | 0x99d0207f
+tgu | rs1 (the manual's regrs1 + %g0) | V8 | tgu %o1 | 0x99d24000
+tgu | rs1+rs2 | V8 | tgu %o1+%o2 | 0x99d2400a
+tgu | rs1+imm7 | V8 | tgu %g1+5 | 0x99d06005
+tleu | imm7 | V8 | tleu 5 | 0x89d02005
+tleu | imm7 | V8 | tleu 127 | 0x89d0207f
+tleu | rs1 (the manual's regrs1 + %g0) | V8 | tleu %o1 | 0x89d24000
+tleu | rs1+rs2 | V8 | tleu %o1+%o2 | 0x89d2400a
+tleu | rs1+imm7 | V8 | tleu %g1+5 | 0x89d06005
+tcc | imm7 | V8 | tcc 5 | 0x9bd02005
+tcc | imm7 | V8 | tcc 127 | 0x9bd0207f
+tcc | rs1 (the manual's regrs1 + %g0) | V8 | tcc %o1 | 0x9bd24000
+tcc | rs1+rs2 | V8 | tcc %o1+%o2 | 0x9bd2400a
+tcc | rs1+imm7 | V8 | tcc %g1+5 | 0x9bd06005
+tgeu | imm7 | V8 | tgeu 5 | 0x9bd02005
+tgeu | imm7 | V8 | tgeu 127 | 0x9bd0207f
+tgeu | rs1 (the manual's regrs1 + %g0) | V8 | tgeu %o1 | 0x9bd24000
+tgeu | rs1+rs2 | V8 | tgeu %o1+%o2 | 0x9bd2400a
+tgeu | rs1+imm7 | V8 | tgeu %g1+5 | 0x9bd06005
+tcs | imm7 | V8 | tcs 5 | 0x8bd02005
+tcs | imm7 | V8 | tcs 127 | 0x8bd0207f
+tcs | rs1 (the manual's regrs1 + %g0) | V8 | tcs %o1 | 0x8bd24000
+tcs | rs1+rs2 | V8 | tcs %o1+%o2 | 0x8bd2400a
+tcs | rs1+imm7 | V8 | tcs %g1+5 | 0x8bd06005
+tlu | imm7 | V8 | tlu 5 | 0x8bd02005
+tlu | imm7 | V8 | tlu 127 | 0x8bd0207f
+tlu | rs1 (the manual's regrs1 + %g0) | V8 | tlu %o1 | 0x8bd24000
+tlu | rs1+rs2 | V8 | tlu %o1+%o2 | 0x8bd2400a
+tlu | rs1+imm7 | V8 | tlu %g1+5 | 0x8bd06005
+tpos | imm7 | V8 | tpos 5 | 0x9dd02005
+tpos | imm7 | V8 | tpos 127 | 0x9dd0207f
+tpos | rs1 (the manual's regrs1 + %g0) | V8 | tpos %o1 | 0x9dd24000
+tpos | rs1+rs2 | V8 | tpos %o1+%o2 | 0x9dd2400a
+tpos | rs1+imm7 | V8 | tpos %g1+5 | 0x9dd06005
+tneg | imm7 | V8 | tneg 5 | 0x8dd02005
+tneg | imm7 | V8 | tneg 127 | 0x8dd0207f
+tneg | rs1 (the manual's regrs1 + %g0) | V8 | tneg %o1 | 0x8dd24000
+tneg | rs1+rs2 | V8 | tneg %o1+%o2 | 0x8dd2400a
+tneg | rs1+imm7 | V8 | tneg %g1+5 | 0x8dd06005
+tvc | imm7 | V8 | tvc 5 | 0x9fd02005
+tvc | imm7 | V8 | tvc 127 | 0x9fd0207f
+tvc | rs1 (the manual's regrs1 + %g0) | V8 | tvc %o1 | 0x9fd24000
+tvc | rs1+rs2 | V8 | tvc %o1+%o2 | 0x9fd2400a
+tvc | rs1+imm7 | V8 | tvc %g1+5 | 0x9fd06005
+tvs | imm7 | V8 | tvs 5 | 0x8fd02005
+tvs | imm7 | V8 | tvs 127 | 0x8fd0207f
+tvs | rs1 (the manual's regrs1 + %g0) | V8 | tvs %o1 | 0x8fd24000
+tvs | rs1+rs2 | V8 | tvs %o1+%o2 | 0x8fd2400a
+tvs | rs1+imm7 | V8 | tvs %g1+5 | 0x8fd06005
+call | label (forward) | V8 | call L | nop | L: | 0x40000002 0x01000000
+call | label (backward) | V8 | L: | nop | call L | nop | 0x01000000 0x7fffffff 0x01000000
+call | address (jmpl address,%o7) | synthetic | call %o0 | 0x9fc20000
+call | address (jmpl address,%o7) | synthetic | call %o0+4 | 0x9fc22004
+jmpl | rs1+simm13,rd | V8 | jmpl %o0+8,%g0 | 0x81c22008
+jmpl | rs1+rs2,rd | V8 | jmpl %o0+%o1,%o7 | 0x9fc20009
+jmpl | rs1,rd | V8 | jmpl %i5,%l2 | 0xa5c74000
+jmpl | simm13,rd | V8 | jmpl 4,%g0 | 0x81c02004
+jmp | address | synthetic | jmp %o1 | 0x81c24000
+jmp | address | synthetic | jmp %o1+12 | 0x81c2600c
+ret |  | synthetic | ret | 0x81c7e008
+retl |  | synthetic | retl | 0x81c3e008
+rett | rs1+simm13 | V8 | rett %i7+8 | 0x81cfe008
+rett | rs1+rs2 | V8 | rett %l1+%l2 | 0x81cc4012
+flush | rs1+simm13 | V8 | flush %o1+4 | 0x81da6004
+flush | rs1+rs2 | V8 | flush %o1+%o2 | 0x81da400a
+flush | rs1 | V8 | flush %o1 | 0x81da4000
+stbar |  | V8 | stbar | 0x8143c000
+rd | %y,rd | V8 | rd %y,%o0 | 0x91400000
+rd | %psr,rd | V8 | rd %psr,%l0 | 0xa1480000
+rd | %wim,rd | V8 | rd %wim,%l1 | 0xa3500000
+rd | %tbr,rd | V8 | rd %tbr,%l2 | 0xa5580000
+rd | %asrN,rd | V8 | rd %asr17,%o1 | 0x93444000
+rd | %asrN,rd | V8 | rd %asr31,%g7 | 0x8f47c000
+wr | rs1,rs2,%y | V8 | wr %o1,%o2,%y | 0x8182400a
+wr | rs1,simm13,%y | V8 | wr %g0,-1,%y | 0x81803fff
+wr | rs1,rs2,%psr | V8 | wr %o1,%o2,%psr | 0x818a400a
+wr | rs1,simm13,%psr | V8 | wr %l0,0x20,%psr | 0x818c2020
+wr | rs1,rs2,%wim | V8 | wr %o1,%g0,%wim | 0x81924000
+wr | rs1,simm13,%wim | V8 | wr %g0,2,%wim | 0x81902002
+wr | rs1,rs2,%tbr | V8 | wr %o1,%g0,%tbr | 0x819a4000
+wr | rs1,simm13,%tbr | V8 | wr %g1,4095,%tbr | 0x81986fff
+wr | rs1,rs2,%asrN | V8 | wr %o1,%o2,%asr17 | 0xa382400a
+wr | rs1,simm13,%asrN | V8 | wr %o1,5,%asr31 | 0xbf826005
+fitos | fregrs2,fregrd | V8 | fitos %f1,%f2 | 0x85a01881
+fitos | fregrs2,fregrd | V8 | fitos %f31,%f0 | 0x81a0189f
+fitod | fregrs2,fregrd | V8 | fitod %f1,%f2 | 0x85a01901
+fitod | fregrs2,fregrd | V8 | fitod %f31,%f30 | 0xbda0191f
+fitoq | fregrs2,fregrd | V8 new | fitoq %f1,%f4 | 0x89a01981
+fitoq | fregrs2,fregrd | V8 new | fitoq %f31,%f28 | 0xb9a0199f
+fstoi | fregrs2,fregrd | V8 | fstoi %f1,%f2 | 0x85a01a21
+fstoi | fregrs2,fregrd | V8 | fstoi %f31,%f0 | 0x81a01a3f
+fdtoi | fregrs2,fregrd | V8 | fdtoi %f2,%f1 | 0x83a01a42
+fdtoi | fregrs2,fregrd | V8 | fdtoi %f30,%f31 | 0xbfa01a5e
+fqtoi | fregrs2,fregrd | V8 new | fqtoi %f4,%f1 | 0x83a01a64
+fqtoi | fregrs2,fregrd | V8 new | fqtoi %f28,%f31 | 0xbfa01a7c
+fstod | fregrs2,fregrd | V8 | fstod %f1,%f2 | 0x85a01921
+fstod | fregrs2,fregrd | V8 | fstod %f31,%f30 | 0xbda0193f
+fstoq | fregrs2,fregrd | V8 new | fstoq %f1,%f4 | 0x89a019a1
+fstoq | fregrs2,fregrd | V8 new | fstoq %f31,%f28 | 0xb9a019bf
+fdtos | fregrs2,fregrd | V8 | fdtos %f2,%f1 | 0x83a018c2
+fdtos | fregrs2,fregrd | V8 | fdtos %f30,%f31 | 0xbfa018de
+fdtoq | fregrs2,fregrd | V8 new | fdtoq %f2,%f4 | 0x89a019c2
+fdtoq | fregrs2,fregrd | V8 new | fdtoq %f30,%f28 | 0xb9a019de
+fqtos | fregrs2,fregrd | V8 new | fqtos %f4,%f1 | 0x83a018e4
+fqtos | fregrs2,fregrd | V8 new | fqtos %f28,%f31 | 0xbfa018fc
+fqtod | fregrs2,fregrd | V8 new | fqtod %f4,%f2 | 0x85a01964
+fqtod | fregrs2,fregrd | V8 new | fqtod %f28,%f30 | 0xbda0197c
+fmovs | fregrs2,fregrd | V8 | fmovs %f1,%f2 | 0x85a00021
+fmovs | fregrs2,fregrd | V8 | fmovs %f31,%f0 | 0x81a0003f
+fnegs | fregrs2,fregrd | V8 | fnegs %f1,%f2 | 0x85a000a1
+fnegs | fregrs2,fregrd | V8 | fnegs %f31,%f0 | 0x81a000bf
+fabss | fregrs2,fregrd | V8 | fabss %f1,%f2 | 0x85a00121
+fabss | fregrs2,fregrd | V8 | fabss %f31,%f0 | 0x81a0013f
+fsqrts | fregrs2,fregrd | V8 | fsqrts %f1,%f2 | 0x85a00521
+fsqrts | fregrs2,fregrd | V8 | fsqrts %f31,%f0 | 0x81a0053f
+fsqrtd | fregrs2,fregrd | V8 | fsqrtd %f2,%f4 | 0x89a00542
+fsqrtd | fregrs2,fregrd | V8 | fsqrtd %f30,%f0 | 0x81a0055e
+fsqrtq | fregrs2,fregrd | V8 new | fsqrtq %f4,%f8 | 0x91a00564
+fsqrtq | fregrs2,fregrd | V8 new | fsqrtq %f28,%f0 | 0x81a0057c
+fadds | fregrs1,fregrs2,fregrd | V8 | fadds %f1,%f2,%f3 | 0x87a04822
+fadds | fregrs1,fregrs2,fregrd | V8 | fadds %f31,%f0,%f17 | 0xa3a7c820
+faddd | fregrs1,fregrs2,fregrd | V8 | faddd %f0,%f2,%f4 | 0x89a00842
+faddd | fregrs1,fregrs2,fregrd | V8 | faddd %f30,%f28,%f26 | 0xb5a7885c
+faddq | fregrs1,fregrs2,fregrd | V8 new | faddq %f0,%f4,%f8 | 0x91a00864
+faddq | fregrs1,fregrs2,fregrd | V8 new | faddq %f28,%f24,%f20 | 0xa9a70878
+fsubs | fregrs1,fregrs2,fregrd | V8 | fsubs %f1,%f2,%f3 | 0x87a048a2
+fsubs | fregrs1,fregrs2,fregrd | V8 | fsubs %f31,%f0,%f17 | 0xa3a7c8a0
+fsubd | fregrs1,fregrs2,fregrd | V8 | fsubd %f0,%f2,%f4 | 0x89a008c2
+fsubd | fregrs1,fregrs2,fregrd | V8 | fsubd %f30,%f28,%f26 | 0xb5a788dc
+fsubq | fregrs1,fregrs2,fregrd | V8 new | fsubq %f0,%f4,%f8 | 0x91a008e4
+fsubq | fregrs1,fregrs2,fregrd | V8 new | fsubq %f28,%f24,%f20 | 0xa9a708f8
+fmuls | fregrs1,fregrs2,fregrd | V8 | fmuls %f1,%f2,%f3 | 0x87a04922
+fmuls | fregrs1,fregrs2,fregrd | V8 | fmuls %f31,%f0,%f17 | 0xa3a7c920
+fmuld | fregrs1,fregrs2,fregrd | V8 | fmuld %f0,%f2,%f4 | 0x89a00942
+fmuld | fregrs1,fregrs2,fregrd | V8 | fmuld %f30,%f28,%f26 | 0xb5a7895c
+fmulq | fregrs1,fregrs2,fregrd | V8 new | fmulq %f0,%f4,%f8 | 0x91a00964
+fmulq | fregrs1,fregrs2,fregrd | V8 new | fmulq %f28,%f24,%f20 | 0xa9a70978
+fdivs | fregrs1,fregrs2,fregrd | V8 | fdivs %f1,%f2,%f3 | 0x87a049a2
+fdivs | fregrs1,fregrs2,fregrd | V8 | fdivs %f31,%f0,%f17 | 0xa3a7c9a0
+fdivd | fregrs1,fregrs2,fregrd | V8 | fdivd %f0,%f2,%f4 | 0x89a009c2
+fdivd | fregrs1,fregrs2,fregrd | V8 | fdivd %f30,%f28,%f26 | 0xb5a789dc
+fdivq | fregrs1,fregrs2,fregrd | V8 new | fdivq %f0,%f4,%f8 | 0x91a009e4
+fdivq | fregrs1,fregrs2,fregrd | V8 new | fdivq %f28,%f24,%f20 | 0xa9a709f8
+fsmuld | fregrs1,fregrs2,fregrd | V8 new | fsmuld %f1,%f2,%f4 | 0x89a04d22
+fsmuld | fregrs1,fregrs2,fregrd | V8 new | fsmuld %f31,%f30,%f28 | 0xb9a7cd3e
+fdmulq | fregrs1,fregrs2,fregrd | V8 new | fdmulq %f2,%f4,%f8 | 0x91a08dc4
+fdmulq | fregrs1,fregrs2,fregrd | V8 new | fdmulq %f30,%f28,%f24 | 0xb1a78ddc
+fcmps | fregrs1,fregrs2 | V8 | fcmps %f1,%f2 | 0x81a84a22
+fcmps | fregrs1,fregrs2 | V8 | fcmps %f31,%f0 | 0x81afca20
+fcmpd | fregrs1,fregrs2 | V8 | fcmpd %f2,%f4 | 0x81a88a44
+fcmpd | fregrs1,fregrs2 | V8 | fcmpd %f30,%f0 | 0x81af8a40
+fcmpq | fregrs1,fregrs2 | V8 new | fcmpq %f4,%f8 | 0x81a90a68
+fcmpq | fregrs1,fregrs2 | V8 new | fcmpq %f28,%f0 | 0x81af0a60
+fcmpes | fregrs1,fregrs2 | V8 | fcmpes %f1,%f2 | 0x81a84aa2
+fcmpes | fregrs1,fregrs2 | V8 | fcmpes %f31,%f0 | 0x81afcaa0
+fcmped | fregrs1,fregrs2 | V8 | fcmped %f2,%f4 | 0x81a88ac4
+fcmped | fregrs1,fregrs2 | V8 | fcmped %f30,%f0 | 0x81af8ac0
+fcmpeq | fregrs1,fregrs2 | V8 new | fcmpeq %f4,%f8 | 0x81a90ae8
+fcmpeq | fregrs1,fregrs2 | V8 new | fcmpeq %f28,%f0 | 0x81af0ae0
+cmp | rs1,rs2 | synthetic | cmp %o1,%o2 | 0x80a2400a
+cmp | rs1,simm13 | synthetic | cmp %o1,-5 | 0x80a27ffb
+tst | rs2 (orcc %g0,rs2,%g0) | synthetic | tst %o1 | 0x80900009
+not | rs1,rd | synthetic | not %o1,%o2 | 0x943a4000
+not | rd | synthetic | not %o1 | 0x923a4000
+neg | rs2,rd | synthetic | neg %o2,%o3 | 0x9620000a
+neg | rd | synthetic | neg %o3 | 0x9620000b
+inc | rd | synthetic | inc %o1 | 0x92026001
+inc | const13,rd | synthetic | inc 4,%o1 | 0x92026004
+inccc | rd | synthetic | inccc %o1 | 0x92826001
+inccc | const13,rd | synthetic | inccc 4,%o1 | 0x92826004
+dec | rd | synthetic | dec %o1 | 0x92226001
+dec | const13,rd | synthetic | dec 4,%o1 | 0x92226004
+deccc | rd | synthetic | deccc %o1 | 0x92a26001
+deccc | const13,rd | synthetic | deccc 4,%o1 | 0x92a26004
+btst | reg_or_imm,rs1 | synthetic | btst 8,%o1 | 0x808a6008
+btst | reg_or_imm,rs1 | synthetic | btst %o2,%o1 | 0x808a400a
+bset | reg_or_imm,rd | synthetic | bset 8,%o1 | 0x92126008
+bset | reg_or_imm,rd | synthetic | bset %o2,%o1 | 0x9212400a
+bclr | reg_or_imm,rd | synthetic | bclr 8,%o1 | 0x922a6008
+bclr | reg_or_imm,rd | synthetic | bclr %o2,%o1 | 0x922a400a
+btog | reg_or_imm,rd | synthetic | btog 8,%o1 | 0x921a6008
+btog | reg_or_imm,rd | synthetic | btog %o2,%o1 | 0x921a400a
+clr | rd | synthetic | clr %o1 | 0x92100000
+clr | [address] | synthetic | clr [%o1+4] | 0xc0226004
+clrb | [address] | synthetic | clrb [%o1] | 0xc02a4000
+clrh | [address] | synthetic | clrh [%o1+%o2] | 0xc032400a
+mov | rs2,rd | synthetic | mov %o1,%o2 | 0x94100009
+mov | simm13,rd | synthetic | mov -1,%o2 | 0x94103fff
+mov | %y,rd | synthetic | mov %y,%o0 | 0x91400000
+mov | %psr,rd | synthetic | mov %psr,%o0 | 0x91480000
+mov | %wim,rd | synthetic | mov %wim,%o0 | 0x91500000
+mov | %tbr,rd | synthetic | mov %tbr,%o0 | 0x91580000
+mov | %asrN,rd | synthetic | mov %asr20,%o0 | 0x91450000
+mov | reg_or_imm,%y | synthetic | mov %o1,%y | 0x81800009
+mov | reg_or_imm,%psr | synthetic | mov 5,%psr | 0x81882005
+mov | reg_or_imm,%wim | synthetic | mov %o1,%wim | 0x81900009
+mov | reg_or_imm,%tbr | synthetic | mov %o1,%tbr | 0x81980009
+mov | reg_or_imm,%asrN | synthetic | mov %o1,%asr18 | 0xa5800009
+set | value,rd (low 13 bits zero: sethi) | synthetic | set 0x12346000,%o0 | 0x11048d18
+set | value,rd (simm13: or) | synthetic | set -5,%o0 | 0x90103ffb
+set | value,rd (simm13: or) | synthetic | set 1024,%o0 | 0x90102400
+set | value,rd (otherwise: sethi+or) | synthetic | set 0x12345678,%o0 | 0x11048d15 0x90122278
+set | label,rd (always sethi+or) | synthetic | set L,%g1 | L: | 0x03000000 0x82106008
+or | g0,src,dst (dialect registers) | rcc | or g0,t1,t0 | 0x90100009
+add | fp,disp,reg (dialect registers) | rcc | add fp,-8,t2 | 0x9402fff8
+sub | sp,4,sp (dialect registers) | rcc | sub sp,4,sp | 0x9c23a004
+or | t3..t6, lr | rcc | or t3,t6,lr | 0x9e140013
+ldind | base,rd | rcc | ldind t2,t0 | 0xd002a000
+ldind | base,rd,disp | rcc | ldind fp,t1,-12 | 0xd202fff4
+ldindb | base,rd | rcc | ldindb t2,t0 | 0xd00aa000
+ldindb | base,rd,disp | rcc | ldindb fp,t1,-12 | 0xd20afff4
+ldindsb | base,rd | rcc | ldindsb t2,t0 | 0xd04aa000
+ldindsb | base,rd,disp | rcc | ldindsb fp,t1,-12 | 0xd24afff4
+ldindh | base,rd | rcc | ldindh t2,t0 | 0xd012a000
+ldindh | base,rd,disp | rcc | ldindh fp,t1,-12 | 0xd212fff4
+ldindsh | base,rd | rcc | ldindsh t2,t0 | 0xd052a000
+ldindsh | base,rd,disp | rcc | ldindsh fp,t1,-12 | 0xd252fff4
+stind | base,rd | rcc | stind sp,t0 | 0xd023a000
+stind | base,rd,disp | rcc | stind fp,g0,4095 | 0xc022efff
+stindb | base,rd | rcc | stindb sp,t0 | 0xd02ba000
+stindb | base,rd,disp | rcc | stindb fp,g0,4095 | 0xc02aefff
+stindh | base,rd | rcc | stindh sp,t0 | 0xd033a000
+stindh | base,rd,disp | rcc | stindh fp,g0,4095 | 0xc032efff
+align | N (pseudo-op) | rcc | db 1 | align 4 | nop | 0x01000000 0x01000000
+dw | values (pseudo-op) | rcc | dw 0x12345678, -1 | 0x12345678 0xffffffff
+dh | values (pseudo-op) | rcc | dh 0x1234, 0xFFFF | 0x1234ffff
+db | values (pseudo-op) | rcc | db 1, 2, 3, -1 | 0x010203ff
+cbn | coprocessor | reject | cba L | nop | L: | REJECT a coprocessor instruction; this target has no coprocessor
+ldc | coprocessor | reject | ldc [%o1],%c3 | REJECT a coprocessor instruction
+stc | coprocessor | reject | stc %c3,[%o1] | REJECT a coprocessor instruction
+cpop1 | coprocessor | reject | cpop1 1,%c1,%c2,%c3 | REJECT a coprocessor instruction
+ld | coprocessor register | reject | ld [%o1],%c3 | REJECT coprocessor register '%c3'
+ldx | V9 | reject | ldx [%o1],%o2 | REJECT a SPARC V9 instruction; this target implements SPARC V8
+casa | V9 | reject | casa [%o1],0x80,%o2,%o3 | REJECT a SPARC V9 instruction
+sllx | V9 | reject | sllx %o1,40,%o2 | REJECT a SPARC V9 instruction
+movne | V9 | reject | movne %icc,%o1,%o2 | REJECT a SPARC V9 instruction
+brz | V9 | reject | brz %o1,L | nop | L: | REJECT a SPARC V9 instruction
+popc | V9 | reject | popc %o1,%o2 | REJECT a SPARC V9 instruction
+membar | V9 | reject | membar 15 | REJECT a SPARC V9 instruction
+return | V9 | reject | return %i7+8 | REJECT a SPARC V9 instruction
+fmovd | V9 | reject | fmovd %f0,%f2 | REJECT a SPARC V9 instruction
+bne | V9 prediction suffix | reject | bne,pt L | nop | L: | REJECT branch prediction suffix ',pt' is SPARC V9
+bne | V9 %icc operand | reject | bne %icc,L | nop | L: | REJECT '%icc' is a SPARC V9 condition-code register
+umac | LEON | reject | umac %o1,%o2,%o3 | REJECT a LEON-specific extension
+add | illegal | reject | add %o1,4096,%o0 | REJECT 'add' immediate 4096 out of -4096..4095
+add | illegal | reject | add %o1,-4097,%o0 | REJECT 'add' immediate -4097 out of -4096..4095
+add | illegal | reject | add %o1,L,%o0 | L: | REJECT 'add' immediate must be a constant; use %lo(symbol)
+add | illegal | reject | add %o1,%hi(0x1000),%o0 | REJECT %hi(...) only fits sethi's 22-bit field
+add | illegal | reject | add %o1,%o2 | REJECT 'add' takes 3 operands, not 2
+add | illegal | reject | add %o1,%o2,%o3,%o4 | REJECT 'add' takes 3 operands, not 4
+add | illegal | reject | add 5,%o2,%o3 | REJECT 'add' operand must be an integer register
+add | illegal | reject | add %o1,%o2,5 | REJECT 'add' operand must be an integer register
+add | illegal | reject | add %o1,%o2,%o8 | REJECT unknown register '%o8'
+add | illegal | reject | add %o1,%o2,%r32 | REJECT unknown register '%r32'
+add | illegal | reject | add %o1,%f2,%o3 | REJECT 'add' operand must be a register or a constant
+add | illegal | reject | add o1,o2,o3 | REJECT 'add' operand must be an integer register
+add | illegal | reject | add %o1,[%o2],%o3 | REJECT 'add' operand must be a register or a constant
+sll | illegal | reject | sll %o1,32,%o2 | REJECT shift count 32 out of 0..31
+sll | illegal | reject | sll %o1,-1,%o2 | REJECT shift count -1 out of 0..31
+sethi | illegal | reject | sethi 0x400000,%o0 | REJECT 'sethi' constant 4194304 out of 0..4194303
+sethi | illegal | reject | sethi L,%o0 | L: | REJECT 'sethi' takes %hi(symbol) for an address
+sethi | illegal | reject | sethi %lo(5),%o0 | REJECT 'sethi' takes %hi(...) or a 22-bit constant, not %lo(...)
+or | illegal | reject | or %o0,L,%o0 | L: | REJECT 'or' immediate must be a constant; use %lo(symbol)
+or | illegal | reject | or %o0,%lo(1)+4,%o0 | REJECT an offset must go inside the %hi(...)/%lo(...) parentheses
+ld | illegal | reject | ld [%o1+4096],%o0 | REJECT 'ld' immediate 4096 out of -4096..4095
+ld | illegal | reject | ld %o1,%o0 | REJECT 'ld' needs a memory operand '[address]'
+ld | illegal | reject | ld [%o1+%o2+4],%o0 | REJECT an address is reg+reg or reg+constant, not both
+ld | illegal | reject | ld [%o1+%o2+%o3],%o0 | REJECT an address has at most two register terms
+ld | illegal | reject | ld [%o1-%o2],%o0 | REJECT a register can't be subtracted
+ld | illegal | reject | ld [%o1],5 | REJECT 'ld' operand must be an integer register
+ld | illegal | reject | ld [%o1],%fq | REJECT 'ld' operand must be an integer register
+ldd | illegal | reject | ldd [%o1],%o1 | REJECT 'ldd' needs an even-numbered register pair
+std | illegal | reject | std %o3,[%o1] | REJECT 'std' needs an even-numbered register pair
+ldd | illegal | reject | ldd [%o1],%f3 | REJECT 'ldd' needs an even (double) register, not %f3
+st | illegal | reject | st %o0,%o1 | REJECT 'st' needs a memory operand '[address]'
+lda | illegal | reject | lda [%o1+4],0x20,%o0 | REJECT alternate-space access has no immediate offset
+lda | illegal | reject | lda [%o1],256,%o0 | REJECT address space identifier 256 out of 0..255
+lda | illegal | reject | lda [%o1] 0x20,%o0 | REJECT missing
+sta | illegal | reject | sta %o0,[%o1] | REJECT 'sta' takes 3 operands, not 2
+ba | illegal | reject | ba 8 | REJECT 'ba' target must be a label
+ba | illegal | reject | ba %o1 | REJECT 'ba' target must be a label
+ba | illegal | reject | ba nowhere | nop | REJECT undefined symbol 'nowhere'
+ba | illegal | reject | ba L | nop | org 0x800000 | L: | REJECT 'ba' target out of 22-bit branch range
+ba | illegal | reject | L: | org 0x800004 | ba L | nop | REJECT 'ba' target out of 22-bit branch range
+ba | illegal | reject | ba,x L | nop | L: | REJECT the only suffix after a mnemonic is ',a'
+add | illegal | reject | add,a %o1,%o2,%o3 | REJECT ',a' (annul) only applies to a Bicc or FBfcc branch, not 'add'
+call | illegal | reject | call 0x4000 | REJECT 'call' target must be a label or a register address
+call | illegal | reject | call L | nop | db 1 | L: | REJECT 'call' target isn't word-aligned
+ta | illegal | reject | ta 128 | REJECT software trap number 128 out of 0..127
+ta | illegal | reject | ta %o1+200 | REJECT software trap number 200 out of 0..127
+ta | illegal | reject | ta [%o1] | REJECT takes a trap number without brackets
+jmpl | illegal | reject | jmpl [%o1],%o7 | REJECT 'jmpl' takes an address without brackets
+jmpl | illegal | reject | jmpl %o1+5000,%g0 | REJECT 'jmpl' immediate 5000 out of -4096..4095
+rd | illegal | reject | rd %asr5,%o0 | REJECT %asr5 is reserved
+rd | illegal | reject | rd %asr15,%o0 | REJECT %asr15 is reserved
+rd | illegal | reject | rd %o1,%o0 | REJECT 'rd' needs a state register
+rd | illegal | reject | rd %fsr,%o0 | REJECT can't access a floating-point state register
+wr | illegal | reject | wr %o1,%y | REJECT 'wr' takes 3 operands, not 2
+wr | illegal | reject | wr %o1,%o2,%o3 | REJECT 'wr' needs a state register
+faddd | illegal | reject | faddd %f1,%f2,%f4 | REJECT 'faddd' needs an even (double) register, not %f1
+faddq | illegal | reject | faddq %f2,%f4,%f8 | REJECT 'faddq' needs a quad register (a multiple of 4), not %f2
+fsmuld | illegal | reject | fsmuld %f1,%f2,%f3 | REJECT 'fsmuld' needs an even (double) register, not %f3
+fadds | illegal | reject | fadds %o1,%f2,%f3 | REJECT 'fadds' operand must be a floating-point register
+fadds | illegal | reject | fadds %f1,%f2,%f32 | REJECT unknown register '%f32'
+fitos | illegal | reject | fitos %f1,%f2,%f3 | REJECT 'fitos' takes 2 operands, not 3
+unimp | illegal | reject | unimp 0x400000 | REJECT 'unimp' constant 4194304 out of 0..4194303
+nop | illegal | reject | nop %o1 | REJECT 'nop' takes 0 operands, not 1
+retl | illegal | reject | retl %o7 | REJECT 'retl' takes 0 operands, not 1
+set | illegal | reject | set %o1,%o2 | REJECT 'set' takes a constant or an address
+set | illegal | reject | set 0x100000000,%o0 | REJECT doesn't fit in 32 bits
+ba | delay slot | reject | ba L | ba L | L: | REJECT 'ba' in the delay slot of 'ba' (a DCTI couple) isn't supported
+call | delay slot | reject | L: call L | retl | REJECT 'retl' in the delay slot of 'call'
+jmpl | delay slot | reject | jmpl %o1,%g0 | L: be L | nop | REJECT 'be' in the delay slot of 'jmpl'
+set | delay slot | reject | L: ba L | set 0x12345678,%o0 | REJECT 'set' expands to two instructions here
+ta | illegal | reject | ta,a 5 | REJECT ',a' (annul) only applies to a Bicc or FBfcc branch, not 'ta'
+nop | misaligned | reject | db 1 | nop | REJECT instruction at misaligned address 0x1
+dw | misaligned | reject | dh 1 | dw 2 | REJECT 'dw' at misaligned address 0x2
+dh | misaligned | reject | db 1 | dh 2 | REJECT 'dh' at misaligned address 0x1
+db | illegal | reject | db 256 | REJECT 'db' value 256 out of -128..255
+align | illegal | reject | align 3 | REJECT 'align' boundary 3 isn't a power of two
+label | illegal | reject | x: nop | x: nop | REJECT label 'x' is defined twice
+label | illegal | reject | t0: nop | REJECT is a register name and can't be a label
+add | undefined | reject | add %o1,1,%o2 | add %o1,undefined_thing,%o2 | REJECT undefined symbol 'undefined_thing'
+o0 | missing % | reject | mov 1,%o0 | add %o0,o1,%o0 | REJECT undefined symbol 'o1' (SPARC register names take a '%' prefix
+frob | unknown | reject | frob %o1 | REJECT unknown instruction 'frob'
+addiu | unknown (MIPS) | reject | addiu %o1,%o2,4 | REJECT unknown instruction 'addiu'
+lw | unknown (MIPS) | reject | lw %o1,4(%o2) | REJECT unknown instruction 'lw'
+lwz | unknown (PowerPC) | reject | lwz %o1,4(%o2) | REJECT unknown instruction 'lwz'
+mflr | unknown (PowerPC) | reject | mflr %o1 | REJECT unknown instruction 'mflr'
+ldr | unknown (ARM) | reject | ldr %o1,[%o2] | REJECT unknown instruction 'ldr'
+bx | unknown (ARM) | reject | bx %o7 | REJECT unknown instruction 'bx'
+pushl | unknown (x86) | reject | pushl %o1 | REJECT unknown instruction 'pushl'
+movl | V9 (also an x86 mnemonic) | reject | movl %icc,%o1,%o2 | REJECT 'movl' is a SPARC V9 instruction
+addq | unknown (Alpha) | reject | addq %o1,%o2,%o3 | REJECT unknown instruction 'addq'

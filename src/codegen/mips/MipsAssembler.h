@@ -28,14 +28,23 @@ constexpr uint16_t kMipsRelocJump = 3;
 // A plain 32-bit data word (`dw`); ordinary additive patch.
 constexpr uint16_t kMipsRelocAbs32 = 4;
 
-// Two-pass assembler for exactly the narrow MIPS dialect MipsCodegen.cpp
-// emits, not a general-purpose MIPS assembler. The grammar has no real
-// `0(reg)`/`%hi()`/`%lo()` syntax, so memory access uses dedicated
-// `ldind`/`stind` mnemonics instead, and LUI/ORI resolve a label operand
-// to its upper/lower 16 bits automatically. Emits only MIPS I
-// instructions, each a fixed 4 bytes; branch-delay-slot NOPs are
-// MipsCodegen.cpp's responsibility, not this assembler's.
-// Throws std::runtime_error on any assembly error.
+// Two-pass big-endian assembler for the MIPS II 32-bit integer
+// instruction set plus the R4000 CP0 instructions (MFC0/MTC0, TLBR/
+// TLBWI/TLBWR/TLBP, ERET, CACHE); tests/isa/mips.txt lists every form.
+// Registers are the o32 names or `$0`..`$31` (with or without `$`);
+// memory operands are `disp(base)`. LUI/ORI take a label operand as that
+// address's upper/lower 16 bits. Pseudo-instructions: nop, move, not,
+// neg, negu, li, la, b, bal, beqz, bnez. The rcc dialect adds
+// `ldind`/`ldindb`/`ldindbu`/`ldindh`/`ldindhu`/`stind`/`stindb`/
+// `stindh base,rt[,disp]` (LW/LB/LBU/LH/LHU/SW/SB/SH), which is what
+// MipsCodegen.cpp emits.
+//
+// Branch and jump delay slots are not filled or reordered: the word
+// after a transfer is always its delay slot, and a transfer placed in
+// another's delay slot is rejected. Load-use and HI/LO hazards are the
+// writer's responsibility.
+// Throws std::runtime_error on any assembly error; an error inside an
+// `asm { }` block names its C source line.
 std::string assembleMips(const std::string &asmText);
 
 // Separate-compilation entry point: assembles `asmText` (emitted with
@@ -44,7 +53,6 @@ std::string assembleMips(const std::string &asmText);
 // local address reference against the reserved pseudo-symbol ".."
 // (see GenericLinker.h) since the object has no fixed base address yet.
 ObjectFile assembleMipsObject(const std::string &asmText);
-
 
 std::string assembleMipsDebugMap(const std::string &asmText, const std::string &sourcePath,
                        const std::vector<std::pair<std::string, bool>> &symbols,

@@ -112,12 +112,31 @@ void SparcCodegen::genLocalArrayInit(const ir::Slot *slot) {
 }
 
 void SparcCodegen::loadAddress(const std::string &reg, const std::string &lbl) {
-    emit("sethi", cat(lbl, ",", reg));
-    emit("or", cat(reg, ",", lbl, ",", reg));
+    emit("sethi", cat("%hi(", lbl, "),", reg));
+    emit("or", cat(reg, ",%lo(", lbl, "),", reg));
 }
 
 void SparcCodegen::movReg(const std::string &dst, const std::string &src) {
     emit("or", cat("g0,", src, ",", dst));
+}
+
+void SparcCodegen::emitTransfer(const std::string &mnemonic, const std::string &operands) {
+    if (operands.empty()) {
+        emit(mnemonic);
+    } else {
+        emit(mnemonic, operands);
+    }
+    emit("nop");
+}
+
+// WRY is a delayed write: the manual (Appendix B, "Write State Register Instructions") leaves
+// the Y value read by any of the next three instructions undefined, so three `nop`s separate
+// it from the `sdiv`/`udiv` that reads it.
+void SparcCodegen::emitWriteY(const std::string &src) {
+    emit("wr", cat(src, ",g0,%y"));
+    emit("nop");
+    emit("nop");
+    emit("nop");
 }
 
 // Loads/stores `slot`'s scalar value - a Global goes through its fixed label address
@@ -157,9 +176,9 @@ std::string SparcCodegen::generate(const ir::Program &prog, bool objectMode) {
         uint32_t lo = kInitialSP & 0x3FFu;
         emit("sethi", cat(hi, ",sp"));
         emit("or", cat("sp,", lo, ",sp"));
-        emit("call", label(mainFn));
+        emitTransfer("call", label(mainFn));
         // The result sits in t0 the moment execution reaches `halt`.
-        { emitLabel("halt"); emit("ba", "halt"); emitRaw(""); }
+        { emitLabel("halt"); emitTransfer("ba", "halt"); emitRaw(""); }
     }
 
     // --dump-asm wants one file per input, not one combined dump - see
@@ -184,9 +203,13 @@ std::string SparcCodegen::generate(const ir::Program &prog, bool objectMode) {
         if (debugMapEnabled_) debugSymbols_.push_back({label(slot.get()), /*isFunc=*/false});
         size_t gTrailerStart = trailer_.size();
         const std::string lbl = label(slot.get());
+        // SPARC traps a misaligned halfword/word access, so every global starts on its own
+        // natural boundary (a struct's or a long long's on a word one).
+        int elemW = isStructValue(slot->type) ? 4 : widthOfType(slot->type);
+        trailer_.push_back(cat("align ", elemW >= 4 ? 4 : elemW));
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (slot->type.base == BaseType::Struct) {
+        } else if (isStructValue(slot->type)) {
             // No struct initializer exists in this subset, so this is
             // always zero-filled; reuses declareArray's own element-list
             // emission rather than a new directive, since this
@@ -209,6 +232,10 @@ std::string SparcCodegen::generate(const ir::Program &prog, bool objectMode) {
         }
         trailerRanges.push_back({slot->sourceFile, gTrailerStart, trailer_.size()});
     }
+
+    // The linker places objects back to back, so each one ends word-aligned to keep the next
+    // object's instructions on a 4-byte boundary.
+    trailer_.push_back("align 4");
 
     std::string codeStr = code_.str();
     perFileAsm_.clear();
@@ -252,7 +279,7 @@ void SparcCodegen::genFunction(const ir::FunctionBody &fn) {
     if (fn.func->frameSize > 0) emit("sub", cat("sp,", fn.func->frameSize, ",sp"));
     genStmt(*fn.body);
     emitEpilogue();
-    { emit("retl"); emitRaw(""); }
+    { emitTransfer("retl"); emitRaw(""); }
 }
 
 // Undoes genFunction()'s prologue, right before a `retl`. `fp` must still hold this
@@ -280,10 +307,10 @@ void SparcCodegen::genStmt(const ir::Stmt &s) {
             std::string Lelse = newLabel();
             std::string Ldone = newLabel();
             emit("cmp", "t0,0");
-            emit("beq", (s.elseStmt ? Lelse : Ldone));
+            emitTransfer("beq", (s.elseStmt ? Lelse : Ldone));
             genStmt(*s.thenStmt);
             if (s.elseStmt) {
-                emit("ba", Ldone);
+                emitTransfer("ba", Ldone);
                 emitLabel(Lelse);
                 genStmt(*s.elseStmt);
             }
@@ -298,7 +325,7 @@ void SparcCodegen::genStmt(const ir::Stmt &s) {
             genExpr(*s.cond);
             if (isWide(s.cond->type)) emit("or", "t0,t1,t0");
             emit("cmp", "t0,0");
-            emit("beq", Lend);
+            emitTransfer("beq", Lend);
             loopLabels_.push_back({Lcont, Lend});
             genStmt(*s.loopBody);
             loopLabels_.pop_back();
@@ -306,16 +333,16 @@ void SparcCodegen::genStmt(const ir::Stmt &s) {
                 emitLabel(Lcont);
                 genStmt(*s.postStmt);
             }
-            emit("ba", Lstart);
+            emitTransfer("ba", Lstart);
             emitLabel(Lend);
             return;
         }
         case ir::StmtKind::Break: {
-            emit("ba", loopLabels_.back().second);
+            emitTransfer("ba", loopLabels_.back().second);
             return;
         }
         case ir::StmtKind::Continue: {
-            emit("ba", loopLabels_.back().first);
+            emitTransfer("ba", loopLabels_.back().first);
             return;
         }
         case ir::StmtKind::Return: {
@@ -323,7 +350,7 @@ void SparcCodegen::genStmt(const ir::Stmt &s) {
             // An early exit bypasses genFunction()'s fall-through epilogue, so the same
             // frame teardown is inlined here too.
             emitEpilogue();
-            emit("retl");
+            emitTransfer("retl");
             return;
         }
         case ir::StmtKind::LocalDecl: {
@@ -342,8 +369,11 @@ void SparcCodegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
-            emitRaw(s.asmText);
-            if (!s.asmText.empty() && s.asmText.back() != '\n') emitRaw("");
+            // `__asmline` lets SparcAssembler.cpp report an error inside the block against its
+            // C source line (the block's first text line is on s.line).
+            emit("__asmline", s.line);
+            emitVerbatim(s.asmText);
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {
@@ -351,7 +381,7 @@ void SparcCodegen::genStmt(const ir::Stmt &s) {
             return;
         }
         case ir::StmtKind::Goto: {
-            emit("ba", irLabel(s.labelId));
+            emitTransfer("ba", irLabel(s.labelId));
             return;
         }
     }
@@ -416,7 +446,7 @@ void SparcCodegen::genExpr(const ir::Expr &e) {
             movReg("t1", "t0");  // t1 = rhs
             loadSlotValue(e.slot);  // t0 = old
             if (e.yieldOld) { emit("sub", "sp,4,sp"); emit("stind", "sp,t0"); }
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowT0To(e.type);
             storeSlotValue(e.slot);
             if (e.yieldOld) { emit("ldind", "sp,t0"); emit("add", "sp,4,sp"); }
@@ -434,9 +464,9 @@ void SparcCodegen::genExpr(const ir::Expr &e) {
             emit("cmp", "t0,0");
             std::string Lelse = newLabel();
             std::string Ldone = newLabel();
-            emit("beq", Lelse);
+            emitTransfer("beq", Lelse);
             genExpr(*e.rhs);
-            emit("ba", Ldone);
+            emitTransfer("ba", Ldone);
             emitLabel(Lelse);
             genExpr(*e.elseExpr);
             emitLabel(Ldone);
@@ -475,20 +505,20 @@ void SparcCodegen::genExpr(const ir::Expr &e) {
             // `call` runs. Once the callee's prologue has pushed `lr` and `fp`, argument
             // 0 sits at `fp+8`, argument i at `fp+8+4*i`. The caller cleans the arguments
             // off afterwards (`call` never touches `sp`). A wide (`long long`) argument
-            // pushes both words, high first, so its low word ends up at the lower
-            // address, matching a wide Param's frameOffset/frameOffset+4 layout.
+            // takes two words, its low word at the lower address, matching a wide Param's
+            // frameOffset/frameOffset+4 layout.
             int totalBytes = 0;
             for (size_t i = e.args.size(); i-- > 0;) {
                 genExpr(*e.args[i]);
                 if (isWide(e.args[i]->type)) {
-                    { emit("sub", "sp,8,sp"); emit("stind", "sp,t1"); emit("stind", "sp,t0,4"); }
+                    { emit("sub", "sp,8,sp"); emit("stind", "sp,t0"); emit("stind", "sp,t1,4"); }
                     totalBytes += 8;
                 } else {
                     { emit("sub", "sp,4,sp"); emit("stind", "sp,t0"); }
                     totalBytes += 4;
                 }
             }
-            emit("call", label(e.func));
+            emitTransfer("call", label(e.func));
             if (totalBytes > 0) emit("add", cat("sp,", totalBytes, ",sp"));
             return;
         }
@@ -500,7 +530,7 @@ void SparcCodegen::genExpr(const ir::Expr &e) {
             // direct `call` leaves, so the callee's `retl` epilogue returns correctly
             // regardless of how it was called.
             genExpr(*e.lhs);  // t0 = the callee's own entry address
-            emit("jmpl", "t0,lr");
+            emitTransfer("jmpl", "t0,lr");
             return;
         }
         case ir::ExprKind::Binary: {
@@ -523,13 +553,18 @@ void SparcCodegen::genExpr(const ir::Expr &e) {
 // byte); otherwise `slot` is a plain pointer variable, so the base comes from reading
 // that variable's own stored value first.
 //
-// `elemShift(slot->type)` scales the index by the element width (1/2/4/8 bytes). A
-// Global or Local array's elements sit at increasing addresses as the index grows
+// The index is scaled by the element width: a shift for 1/2/4/8 bytes, an `smul` for any
+// other width (a struct's). A Global or Local array's elements sit at increasing addresses as the index grows
 // (`base+i*w`), a Local array's base being its lowest address, element 0.
 void SparcCodegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr) {
     genExpr(idxExpr);  // t0 = index
     int shift = elemShift(slot->type);
-    if (shift > 0) emit("sll", cat("t0,", shift, ",t0"));
+    if (shift > 0) {
+        emit("sll", cat("t0,", shift, ",t0"));
+    } else if (shift < 0) {
+        loadImmediate("t1", widthOfType(slot->type));
+        emit("smul", "t0,t1,t0");
+    }
     bool isGlobal = slot->kind == ir::SlotKind::Global;
     if (slot->arraySize > 0) {
         if (isGlobal) {
@@ -543,8 +578,7 @@ void SparcCodegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr) {
             loadAddress("t1", label(slot));
             emit("ldind", "t1,t1");  // t1 = the pointer variable's own stored value
         } else {
-            loadOperandDisp(slotFrameByteOffset(slot), Type{BaseType::Int, false});
-            movReg("t1", "t0");
+            emit("ldind", cat("fp,t1,", slotFrameByteOffset(slot)));  // t1 = the pointer variable's value
         }
         emit("add", "t1,t0,t2");
     }
@@ -555,7 +589,7 @@ void SparcCodegen::genIndex(const ir::Expr &e) {
     loadOperand("t2", e.slot->type);
 }
 
-void SparcCodegen::genCompoundOp(const std::string &op, Type type) {
+void SparcCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("add", "t0,t1,t0"); return; }
     if (op == "-") { emit("sub", "t0,t1,t0"); return; }
@@ -574,10 +608,11 @@ void SparcCodegen::genCompoundOp(const std::string &op, Type type) {
     movReg("t5", "t0");  // t5 = old
     movReg("t0", "t1");  // t0 = rhs (divisor)
     movReg("t1", "t5");  // t1 = old (dividend)
+    isUnsigned = isUnsigned || rhsUnsigned;
     if (isUnsigned) {
-        emit("wry", "g0,g0");
+        emitWriteY("g0");
     } else {
-        { emit("sra", "t1,31,t2"); emit("wry", "t2,g0"); }
+        { emit("sra", "t1,31,t2"); emitWriteY("t2"); }
     }
     const char *divInsn = isUnsigned ? "udiv" : "sdiv";
     const char *mulInsn = isUnsigned ? "umul" : "smul";
@@ -601,7 +636,7 @@ void SparcCodegen::genCompoundThroughT2(const ir::Expr &e) {
     loadOperand("t2", e.type);            // t0 = old
     if (e.yieldOld) { emit("sub", "sp,4,sp"); emit("stind", "sp,t0"); }
     { emit("sub", "sp,4,sp"); emit("stind", "sp,t2"); }    // re-stash the address around genCompoundOp()
-    genCompoundOp(e.op, e.type);              // t0 = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));              // t0 = new (raw)
     narrowT0To(e.type);
     { emit("ldind", "sp,t2"); emit("add", "sp,4,sp"); }       // t2 = address restored
     if (e.yieldOld) {
@@ -737,65 +772,42 @@ void SparcCodegen::genConvert(const ir::Expr &e) {
     // fromWide && toWide: the bit pattern is already correct.
 }
 
-// `long long` add/sub (lhs OP rhs) - `cmp` only feeds a conditional branch, never a
-// carry-consuming add, so the carry/borrow out of the low-word operation is recovered
-// via an unsigned `cmp`+branch test deciding whether the high-word add needs +1.
+// `long long` add/sub (lhs OP rhs): `addcc`/`subcc` on the low words sets the carry/borrow
+// that `addx`/`subx` folds into the high words.
 void SparcCodegen::genWideAdd(const ir::Expr &lhs, const ir::Expr &rhs, bool isAdd) {
     genExpr(lhs);  // t1:t0 = lhs
     { emit("sub", "sp,8,sp"); emit("stind", "sp,t0"); emit("stind", "sp,t1,4"); }
     genExpr(rhs);  // t1:t0 = rhs
     { emit("or", "g0,t0,t3"); emit("or", "g0,t1,t4"); }  // t3:t4 = rhs (lo:hi)
     { emit("ldind", "sp,t0"); emit("ldind", "sp,t1,4"); emit("add", "sp,8,sp"); }  // t1:t0 = lhs
-    std::string Lcarry = newLabel(), Ldone = newLabel();
     if (isAdd) {
-        emit("add", "t0,t3,t5");              // t5 = lo sum
-        { emit("cmp", "t5,t0"); emit("bgeu", Lcarry); }  // unsigned: sum >= lhs_lo means no carry
-        { emit("or", "g0,1,t6"); emit("ba", Ldone); }
-        { emitLabel(Lcarry); emit("or", "g0,0,t6"); }
-        emitLabel(Ldone);
-        { emit("add", "t1,t4,t1"); emit("add", "t1,t6,t1"); }
-        emit("or", "g0,t5,t0");
+        emit("addcc", "t0,t3,t0");
+        emit("addx", "t1,t4,t1");
     } else {
-        { emit("cmp", "t0,t3"); emit("bgeu", Lcarry); }  // unsigned: lhs_lo >= rhs_lo means no borrow
-        { emit("or", "g0,1,t6"); emit("ba", Ldone); }
-        { emitLabel(Lcarry); emit("or", "g0,0,t6"); }
-        emitLabel(Ldone);
-        emit("sub", "t0,t3,t5");
-        emit("sub", "t1,t4,t1");
-        emit("sub", "t1,t6,t1");
-        emit("or", "g0,t5,t0");
+        emit("subcc", "t0,t3,t0");
+        emit("subx", "t1,t4,t1");
     }
 }
 
-// `long long` multiply, keeping the low 64 bits of the true 128-bit product - the
-// standard 32-on-32 cross-multiply decomposition, using `smul` three times (each a
-// 32x32->64 product, high half read back with `rdy`) and discarding each cross term's
-// high half. The low-order 32 bits of a product don't depend on signedness, so plain
-// `smul` (not `umul`) is used throughout.
+// `long long` multiply, keeping the low 64 bits of the true 128-bit product - the standard
+// 32-on-32 cross-multiply decomposition. The low words multiply with `umul`, whose Y result is
+// the unsigned high half that carries into the result's high word; each cross term only
+// contributes its low 32 bits, which don't depend on signedness.
 void SparcCodegen::genWideMul(const ir::Expr &lhs, const ir::Expr &rhs) {
     genExpr(lhs);  // t1:t0 = lhs
     { emit("sub", "sp,8,sp"); emit("stind", "sp,t0"); emit("stind", "sp,t1,4"); }
     genExpr(rhs);  // t1:t0 = rhs
     { emit("or", "g0,t0,t5"); emit("or", "g0,t1,t6"); }  // t5:t6 = rhs (lo:hi)
     { emit("ldind", "sp,t3"); emit("ldind", "sp,t4,4"); emit("add", "sp,8,sp"); }  // t3:t4 = lhs (lo:hi)
-    emit("smul", "t3,t6,t0");  // lhs_lo*rhs_hi
-    { emit("sub", "sp,4,sp"); emit("stind", "sp,t0"); }
-    emit("smul", "t4,t5,t0");  // lhs_hi*rhs_lo
-    { emit("sub", "sp,4,sp"); emit("stind", "sp,t0"); }
-    { emit("smul", "t3,t5,t0"); emit("rdy", "t1"); }  // lhs_lo*rhs_lo (final result_lo/carry)
-    { emit("ldind", "sp,t6"); emit("add", "sp,4,sp"); }   // crossB_lo (lhs_hi*rhs_lo)
-    { emit("ldind", "sp,t5"); emit("add", "sp,4,sp"); }   // crossA_lo (lhs_lo*rhs_hi)
-    { emit("add", "t1,t6,t1"); emit("add", "t1,t5,t1"); }
+    emit("smul", "t3,t6,t6");  // t6 = lhs_lo*rhs_hi (low word)
+    emit("smul", "t4,t5,t4");  // t4 = lhs_hi*rhs_lo (low word)
+    { emit("umul", "t3,t5,t0"); emit("rd", "%y,t1"); }  // t1:t0 = lhs_lo*rhs_lo, unsigned
+    { emit("add", "t1,t6,t1"); emit("add", "t1,t4,t1"); }
 }
 
 void SparcCodegen::genNegate64() {
-    { emit("xor", "t0,-1,t0"); emit("xor", "t1,-1,t1"); }
-    emit("add", "t0,1,t0");
-    std::string Lcarry = newLabel(), Ldone = newLabel();
-    { emit("cmp", "t0,0"); emit("bne", Lcarry); }
-    { emit("add", "t1,1,t1"); emit("ba", Ldone); }
-    emitLabel(Lcarry);
-    emitLabel(Ldone);
+    emit("subcc", "g0,t0,t0");
+    emit("subx", "g0,t1,t1");
 }
 
 // Classic bit-serial shift/compare/subtract long division, using the stack for scratch
@@ -809,24 +821,26 @@ void SparcCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool 
     { emit("sub", "sp,8,sp"); emit("stind", "sp,t1"); emit("stind", "sp,t0,4"); }  // [sp]=rhs_hi,[sp+4]=rhs_lo
     emit("sub", "sp,36,sp");
     // Scratch layout at sp+0: n_lo,n_hi,d_lo,d_hi,r_lo,r_hi,q_lo,q_hi,cnt (9 words, 36 bytes)
-    { emit("ldind", "sp,t0,44"); emit("stind", "sp,t0,0"); }   // n_lo = lhs_lo
-    { emit("ldind", "sp,t0,40"); emit("stind", "sp,t0,4"); }   // n_hi = lhs_hi
-    { emit("ldind", "sp,t0,36"); emit("stind", "sp,t0,8"); }   // d_lo = rhs_lo
-    { emit("ldind", "sp,t0,32"); emit("stind", "sp,t0,12"); }  // d_hi = rhs_hi
+    // The stashed operands sit above it: [sp+36]=rhs_hi, [sp+40]=rhs_lo, [sp+44]=lhs_hi,
+    // [sp+48]=lhs_lo.
+    { emit("ldind", "sp,t0,48"); emit("stind", "sp,t0,0"); }   // n_lo = lhs_lo
+    { emit("ldind", "sp,t0,44"); emit("stind", "sp,t0,4"); }   // n_hi = lhs_hi
+    { emit("ldind", "sp,t0,40"); emit("stind", "sp,t0,8"); }   // d_lo = rhs_lo
+    { emit("ldind", "sp,t0,36"); emit("stind", "sp,t0,12"); }  // d_hi = rhs_hi
     { emit("stind", "sp,g0,16"); emit("stind", "sp,g0,20"); }  // r = 0
     { emit("stind", "sp,g0,24"); emit("stind", "sp,g0,28"); }  // q = 0
-    { emit("or", "g0,32,t0"); emit("stind", "sp,t0,32"); }     // cnt = 32 (per-word, so 2*32=64 total)
+    { emit("or", "g0,64,t0"); emit("stind", "sp,t0,32"); }     // cnt = 64, one iteration per dividend bit
 
     if (!isUnsigned) {
         { emit("ldind", "sp,t0,4"); emit("srl", "t0,31,t0"); emit("stind", "sp,t0,40"); }    // [sp+40] = lhsSign
         { emit("ldind", "sp,t0,12"); emit("srl", "t0,31,t0"); emit("stind", "sp,t0,44"); }   // [sp+44] = rhsSign
         std::string LskipNegN = newLabel(), LskipNegD = newLabel();
-        { emit("ldind", "sp,t0,40"); emit("cmp", "t0,0"); emit("beq", LskipNegN); }
+        { emit("ldind", "sp,t0,40"); emit("cmp", "t0,0"); emitTransfer("beq", LskipNegN); }
         { emit("ldind", "sp,t0,0"); emit("ldind", "sp,t1,4"); }
         genNegate64();
         { emit("stind", "sp,t0,0"); emit("stind", "sp,t1,4"); }
         emitLabel(LskipNegN);
-        { emit("ldind", "sp,t0,44"); emit("cmp", "t0,0"); emit("beq", LskipNegD); }
+        { emit("ldind", "sp,t0,44"); emit("cmp", "t0,0"); emitTransfer("beq", LskipNegD); }
         { emit("ldind", "sp,t0,8"); emit("ldind", "sp,t1,12"); }
         genNegate64();
         { emit("stind", "sp,t0,8"); emit("stind", "sp,t1,12"); }
@@ -836,7 +850,7 @@ void SparcCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool 
     std::string Lloop = newLabel(), Ldone = newLabel();
     std::string LhiDiff = newLabel(), LsubYes = newLabel(), LsubNo = newLabel(), LshiftQ = newLabel();
     emitLabel(Lloop);
-    { emit("ldind", "sp,t0,32"); emit("cmp", "t0,0"); emit("beq", Ldone); }
+    { emit("ldind", "sp,t0,32"); emit("cmp", "t0,0"); emitTransfer("beq", Ldone); }
     { emit("sub", "t0,1,t0"); emit("stind", "sp,t0,32"); }
 
     // n <<= 1 (0-filled), capturing its own old top bit into t3.
@@ -851,20 +865,20 @@ void SparcCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool 
     { emit("ldind", "sp,t0,20"); emit("sll", "t0,1,t0"); emit("or", "t0,t5,t0"); emit("stind", "sp,t0,20"); }
 
     // if (r >= d) { r -= d; quotient bit = 1 } else { quotient bit = 0 }
-    { emit("ldind", "sp,t0,20"); emit("ldind", "sp,t1,12"); emit("cmp", "t0,t1"); emit("bne", LhiDiff); }
-    { emit("ldind", "sp,t0,16"); emit("ldind", "sp,t1,8"); emit("cmp", "t0,t1"); emit("bltu", LsubNo); }
-    emit("ba", LsubYes);
+    { emit("ldind", "sp,t0,20"); emit("ldind", "sp,t1,12"); emit("cmp", "t0,t1"); emitTransfer("bne", LhiDiff); }
+    { emit("ldind", "sp,t0,16"); emit("ldind", "sp,t1,8"); emit("cmp", "t0,t1"); emitTransfer("bltu", LsubNo); }
+    emitTransfer("ba", LsubYes);
     emitLabel(LhiDiff);
-    { emit("cmp", "t0,t1"); emit("bltu", LsubNo); }
-    emit("ba", LsubYes);
+    { emit("cmp", "t0,t1"); emitTransfer("bltu", LsubNo); }
+    emitTransfer("ba", LsubYes);
     emitLabel(LsubYes);
-    { emit("ldind", "sp,t0,16"); emit("ldind", "sp,t1,8"); emit("cmp", "t0,t1"); emit("bgeu", cat(LshiftQ, "_nb")); }
-    { emit("or", "g0,1,t6"); emit("ba", cat(LshiftQ, "_bdone")); }
+    { emit("ldind", "sp,t0,16"); emit("ldind", "sp,t1,8"); emit("cmp", "t0,t1"); emitTransfer("bgeu", cat(LshiftQ, "_nb")); }
+    { emit("or", "g0,1,t6"); emitTransfer("ba", cat(LshiftQ, "_bdone")); }
     { emitRaw(cat(LshiftQ, "_nb:")); emit("or", "g0,0,t6"); }
     emitRaw(cat(LshiftQ, "_bdone:"));
     { emit("sub", "t0,t1,t0"); emit("stind", "sp,t0,16"); }
     { emit("ldind", "sp,t0,20"); emit("ldind", "sp,t1,12"); emit("sub", "t0,t1,t0"); emit("sub", "t0,t6,t0"); emit("stind", "sp,t0,20"); }
-    { emit("or", "g0,1,t3"); emit("ba", LshiftQ); }
+    { emit("or", "g0,1,t3"); emitTransfer("ba", LshiftQ); }
     { emitLabel(LsubNo); emit("or", "g0,0,t3"); }
     emitLabel(LshiftQ);
 
@@ -872,18 +886,18 @@ void SparcCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool 
     { emit("ldind", "sp,t0,24"); emit("srl", "t0,31,t0"); emit("or", "g0,t0,t5"); }
     { emit("ldind", "sp,t0,24"); emit("sll", "t0,1,t0"); emit("or", "t0,t3,t0"); emit("stind", "sp,t0,24"); }
     { emit("ldind", "sp,t0,28"); emit("sll", "t0,1,t0"); emit("or", "t0,t5,t0"); emit("stind", "sp,t0,28"); }
-    emit("ba", Lloop);
+    emitTransfer("ba", Lloop);
 
     emitLabel(Ldone);
     if (!isUnsigned) {
         std::string LskipNegQ = newLabel(), LskipNegR = newLabel();
         { emit("ldind", "sp,t3,40"); emit("ldind", "sp,t0,44"); emit("xor", "t3,t0,t3"); }
-        { emit("cmp", "t3,0"); emit("beq", LskipNegQ); }
+        { emit("cmp", "t3,0"); emitTransfer("beq", LskipNegQ); }
         { emit("ldind", "sp,t0,24"); emit("ldind", "sp,t1,28"); }
         genNegate64();
         { emit("stind", "sp,t0,24"); emit("stind", "sp,t1,28"); }
         emitLabel(LskipNegQ);
-        { emit("ldind", "sp,t3,40"); emit("cmp", "t3,0"); emit("beq", LskipNegR); }
+        { emit("ldind", "sp,t3,40"); emit("cmp", "t3,0"); emitTransfer("beq", LskipNegR); }
         { emit("ldind", "sp,t0,16"); emit("ldind", "sp,t1,20"); }
         genNegate64();
         { emit("stind", "sp,t0,16"); emit("stind", "sp,t1,20"); }
@@ -906,7 +920,7 @@ void SparcCodegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool i
     emit("or", "g0,t0,t3");
     { emit("ldind", "sp,t0"); emit("ldind", "sp,t1,4"); emit("add", "sp,8,sp"); }  // t1:t0 restored = the value being shifted
     std::string Lloop = newLabel(), Ldone = newLabel();
-    { emitLabel(Lloop); emit("cmp", "t3,0"); emit("beq", Ldone); emit("sub", "t3,1,t3"); }
+    { emitLabel(Lloop); emit("cmp", "t3,0"); emitTransfer("beq", Ldone); emit("sub", "t3,1,t3"); }
     if (isLeft) {
         emit("srl", "t0,31,t4");       // t4 = t0's old top bit, carries into t1
         emit("sll", "t0,1,t0");
@@ -916,7 +930,7 @@ void SparcCodegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool i
         { emit("srl", "t0,1,t0"); emit("or", "t0,t4,t0"); }
         emit((isUnsigned ? "srl" : "sra"), "t1,1,t1");
     }
-    emit("ba", Lloop);
+    emitTransfer("ba", Lloop);
     emitLabel(Ldone);
 }
 
@@ -934,9 +948,9 @@ void SparcCodegen::genWideCompare(const std::string &op, const ir::Expr &lhs, co
         std::string Lfalse = newLabel(), Ldone = newLabel();
         const char *onEqual = op == "==" ? "1" : "0";
         const char *onDiffer = op == "==" ? "0" : "1";
-        { emit("cmp", "t3,t5"); emit("bne", Lfalse); }
-        { emit("cmp", "t4,t6"); emit("bne", Lfalse); }
-        { emit("or", cat("g0,", onEqual, ",t0")); emit("ba", Ldone); }
+        { emit("cmp", "t3,t5"); emitTransfer("bne", Lfalse); }
+        { emit("cmp", "t4,t6"); emitTransfer("bne", Lfalse); }
+        { emit("or", cat("g0,", onEqual, ",t0")); emitTransfer("ba", Ldone); }
         { emitLabel(Lfalse); emit("or", cat("g0,", onDiffer, ",t0")); }
         emitLabel(Ldone);
         return;
@@ -944,11 +958,11 @@ void SparcCodegen::genWideCompare(const std::string &op, const ir::Expr &lhs, co
     // t0 = (hi differ) ? hiCompare(t4,t6) : loCompareUnsigned(t3,t5) - once the high
     // words are equal, the remaining 32 bits are a plain unsigned magnitude.
     std::string LhiDiff = newLabel(), Ldone = newLabel(), Lt = newLabel(), Lf = newLabel();
-    { emit("cmp", "t4,t6"); emit("bne", LhiDiff); }
+    { emit("cmp", "t4,t6"); emitTransfer("bne", LhiDiff); }
     std::string loBranch = op == "<" ? "bltu" : op == ">" ? "bgtu" : op == "<=" ? "bleu" : "bgeu";
-    { emit("cmp", "t3,t5"); emit(loBranch, Lt); emit("ba", Lf); }
-    { emitLabel(Lt); emit("or", "g0,1,t0"); emit("ba", Ldone); }
-    { emitLabel(Lf); emit("or", "g0,0,t0"); emit("ba", Ldone); }
+    { emit("cmp", "t3,t5"); emitTransfer(loBranch, Lt); emitTransfer("ba", Lf); }
+    { emitLabel(Lt); emit("or", "g0,1,t0"); emitTransfer("ba", Ldone); }
+    { emitLabel(Lf); emit("or", "g0,0,t0"); emitTransfer("ba", Ldone); }
     emitLabel(LhiDiff);
     std::string hiBranch;
     if (isUnsigned) {
@@ -956,7 +970,7 @@ void SparcCodegen::genWideCompare(const std::string &op, const ir::Expr &lhs, co
     } else {
         hiBranch = op == "<" ? "blt" : op == ">" ? "bgt" : op == "<=" ? "ble" : "bge";
     }
-    { emit("cmp", "t4,t6"); emit(hiBranch, Lt); emit("ba", Lf); }
+    { emit("cmp", "t4,t6"); emitTransfer(hiBranch, Lt); emitTransfer("ba", Lf); }
     emitLabel(Ldone);
 }
 
@@ -1054,9 +1068,9 @@ void SparcCodegen::genMul(const ir::Expr &lhs, const ir::Expr &rhs) {
 }
 
 // Real hardware divide (`sdiv`/`udiv`) gives only the quotient, treating the dividend as
-// a 64-bit `Y:rs1` pair: `sra t1,31,t2` then `wry t2,g0` seeds Y with the dividend's sign
+// a 64-bit `Y:rs1` pair: `sra t1,31,t2` then `wr t2,g0,%y` seeds Y with the dividend's sign
 // bits for the signed form (skipping this gives a wrong result for a negative dividend),
-// or `wry g0,g0` seeds an all-zero high half for unsigned. There is no remainder
+// or `wr g0,g0,%y` seeds an all-zero high half for unsigned. There is no remainder
 // instruction, so `%` is synthesized as `sdiv`/`udiv` for the quotient, `smul`/`umul` to
 // multiply back out, then `sub` to recover `dividend - quotient * divisor`.
 void SparcCodegen::genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder, bool isUnsigned) {
@@ -1065,9 +1079,9 @@ void SparcCodegen::genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool want
     genExpr(rhs);
     { emit("ldind", "sp,t1"); emit("add", "sp,4,sp"); }  // t1 = lhs (dividend), t0 = rhs (divisor)
     if (isUnsigned) {
-        emit("wry", "g0,g0");
+        emitWriteY("g0");
     } else {
-        { emit("sra", "t1,31,t2"); emit("wry", "t2,g0"); }
+        { emit("sra", "t1,31,t2"); emitWriteY("t2"); }
     }
     const char *divInsn = isUnsigned ? "udiv" : "sdiv";
     const char *mulInsn = isUnsigned ? "umul" : "smul";
@@ -1104,9 +1118,9 @@ void SparcCodegen::genCompare(const std::string &op, const ir::Expr &lhs, const 
     else if (op == "!=") branch = "bne";
     else err(lhs.line, "internal: unhandled comparison operator '" + op + "'");
     std::string Ltrue = newLabel(), Ldone = newLabel();
-    emit(branch, Ltrue);
+    emitTransfer(branch, Ltrue);
     emit("or", "g0,0,t0");
-    emit("ba", Ldone);
+    emitTransfer("ba", Ldone);
     { emitLabel(Ltrue); emit("or", "g0,1,t0"); }
     emitLabel(Ldone);
 }
@@ -1115,12 +1129,12 @@ void SparcCodegen::genLogicalAnd(const ir::Expr &lhs, const ir::Expr &rhs) {
     genExpr(lhs);
     if (isWide(lhs.type)) emit("or", "t0,t1,t0");
     std::string Lfalse = newLabel(), Ltrue = newLabel(), Ldone = newLabel();
-    { emit("cmp", "t0,0"); emit("beq", Lfalse); }
+    { emit("cmp", "t0,0"); emitTransfer("beq", Lfalse); }
     genExpr(rhs);
     if (isWide(rhs.type)) emit("or", "t0,t1,t0");
-    { emit("cmp", "t0,0"); emit("beq", Lfalse); }
-    emit("ba", Ltrue);
-    { emitLabel(Lfalse); emit("or", "g0,0,t0"); emit("ba", Ldone); }
+    { emit("cmp", "t0,0"); emitTransfer("beq", Lfalse); }
+    emitTransfer("ba", Ltrue);
+    { emitLabel(Lfalse); emit("or", "g0,0,t0"); emitTransfer("ba", Ldone); }
     { emitLabel(Ltrue); emit("or", "g0,1,t0"); }
     emitLabel(Ldone);
 }
@@ -1129,12 +1143,12 @@ void SparcCodegen::genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs) {
     genExpr(lhs);
     if (isWide(lhs.type)) emit("or", "t0,t1,t0");
     std::string Ltrue = newLabel(), Lfalse = newLabel(), Ldone = newLabel();
-    { emit("cmp", "t0,0"); emit("bne", Ltrue); }
+    { emit("cmp", "t0,0"); emitTransfer("bne", Ltrue); }
     genExpr(rhs);
     if (isWide(rhs.type)) emit("or", "t0,t1,t0");
-    { emit("cmp", "t0,0"); emit("bne", Ltrue); }
-    emit("ba", Lfalse);
-    { emitLabel(Ltrue); emit("or", "g0,1,t0"); emit("ba", Ldone); }
+    { emit("cmp", "t0,0"); emitTransfer("bne", Ltrue); }
+    emitTransfer("ba", Lfalse);
+    { emitLabel(Ltrue); emit("or", "g0,1,t0"); emitTransfer("ba", Ldone); }
     { emitLabel(Lfalse); emit("or", "g0,0,t0"); }
     emitLabel(Ldone);
 }
@@ -1143,8 +1157,8 @@ void SparcCodegen::genLogicalNot(const ir::Expr &rhs) {
     genExpr(rhs);
     if (isWide(rhs.type)) emit("or", "t0,t1,t0");
     std::string Lfalse = newLabel(), Ldone = newLabel();
-    { emit("cmp", "t0,0"); emit("bne", Lfalse); }
-    { emit("or", "g0,1,t0"); emit("ba", Ldone); }
+    { emit("cmp", "t0,0"); emitTransfer("bne", Lfalse); }
+    { emit("or", "g0,1,t0"); emitTransfer("ba", Ldone); }
     { emitLabel(Lfalse); emit("or", "g0,0,t0"); }
     emitLabel(Ldone);
 }

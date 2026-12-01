@@ -1,0 +1,963 @@
+# PowerPC instruction manifest for rcc's powerpc target (32-bit classic PowerPC, big-endian).
+#
+# Source: PowerPC Microprocessor Family: The Programming Environments for 32-Bit Microprocessors
+# (Motorola/IBM, MPCFPE32B/AD), chapter 8 (instruction descriptions and encodings), appendix A
+# (complete instruction list by mnemonic and by opcode) and appendix F (simplified mnemonics).
+# Every expected word not tagged "hand" was produced by assembling the example with LLVM's PowerPC
+# assembler (llvm-mc -triple=powerpc -mcpu=750, registers written as bare numbers) and extracting
+# the .text bytes; branch offsets are resolved by llvm-mc itself against the local labels shown.
+# "hand" words are composed from the manual's appendix A fields where llvm-mc can't be used:
+# eciwx/ecowx/lswx/stswx/mcrxr and the mtfsb0./mtfsb1. record forms (llvm-mc doesn't accept them),
+# and mftb/mftbu (llvm-mc encodes mftb as mfspr, XO 339, rather than the manual's XO 371). The rcc
+# dialect lines, subic with 32768 and extlwi with n=32 are checked against the equivalent real
+# instruction, assembled by llvm-mc.
+#
+# Instruction words are big-endian 32-bit. Forms: D = opcode<0:5> rD/rS<6:10> rA<11:15> d/SIMM/
+# UIMM<16:31>; X/XO = opcode rD rA rB [OE<21>] XO<22:30> Rc<31>; M = rlw* SH/rB MB ME; I = b LI AA
+# LK; B = bc BO BI BD AA LK; XL = bclr/bcctr/CR logical; XFX = mfspr/mtspr/mtcrf; A = floating
+# point frD frA frB frC XO Rc. A '.' suffix sets Rc (record CR0/CR1), an 'o' suffix sets OE.
+#
+# ISA column: UISA = user instruction set architecture (book I); VEA = virtual environment (book
+# II: cache control, eieio/isync, time base); OEA = operating environment (book III: supervisor
+# instructions); "opt" = an optional instruction (fsqrt/fsqrts are not implemented by the 750
+# that tests/powerpc_qemu.py runs; the other optional ones are); simplified = an appendix F
+# simplified mnemonic (expansion as llvm-mc's); rcc = this backend's own codegen spelling.
+#
+# Scope: the full 32-bit PowerPC architecture, including floating point and the OEA supervisor
+# instructions, since rcc's powerpc output runs bare-metal in supervisor mode. Not part of this
+# target, and rejected with the reason (see the reject lines at the end): 64-bit-only instructions
+# (ld/std/mulld/rldicl/..., and cmp with L=1), AltiVec, and instructions from later Power ISA
+# versions or Book E (isel, popcntb, mfocrf, lwsync, ...). Branch-prediction suffixes
+# ('beq+'/'beq-') are rejected rather than silently dropped. Condition register bits in crand/bc/
+# bt/... are written as numbers 0-31 (4*crN+bit); condition register fields as cr0-cr7.
+# Numbers are decimal or 0x hex.
+#
+# In examples, '|' separates assembly lines and 'L:' defines a label at that point.
+#
+# mnemonic | form | isa | example | expected word(s)
+# --- Integer arithmetic (XO-form; o = OE, . = Rc)
+add | rD,rA,rB | UISA | add r3,r4,r5 | 0x7C642A14
+add. | rD,rA,rB | UISA | add. r3,r4,r5 | 0x7C642A15
+addo | rD,rA,rB | UISA | addo r3,r4,r5 | 0x7C642E14
+addo. | rD,rA,rB | UISA | addo. r3,r4,r5 | 0x7C642E15
+add | rD,rA,rB | UISA | add r31,r0,r17 | 0x7FE08A14
+addc | rD,rA,rB | UISA | addc r3,r4,r5 | 0x7C642814
+addc. | rD,rA,rB | UISA | addc. r3,r4,r5 | 0x7C642815
+addco | rD,rA,rB | UISA | addco r3,r4,r5 | 0x7C642C14
+addco. | rD,rA,rB | UISA | addco. r3,r4,r5 | 0x7C642C15
+addc | rD,rA,rB | UISA | addc r31,r0,r17 | 0x7FE08814
+adde | rD,rA,rB | UISA | adde r3,r4,r5 | 0x7C642914
+adde. | rD,rA,rB | UISA | adde. r3,r4,r5 | 0x7C642915
+addeo | rD,rA,rB | UISA | addeo r3,r4,r5 | 0x7C642D14
+addeo. | rD,rA,rB | UISA | addeo. r3,r4,r5 | 0x7C642D15
+adde | rD,rA,rB | UISA | adde r31,r0,r17 | 0x7FE08914
+divw | rD,rA,rB | UISA | divw r3,r4,r5 | 0x7C642BD6
+divw. | rD,rA,rB | UISA | divw. r3,r4,r5 | 0x7C642BD7
+divwo | rD,rA,rB | UISA | divwo r3,r4,r5 | 0x7C642FD6
+divwo. | rD,rA,rB | UISA | divwo. r3,r4,r5 | 0x7C642FD7
+divw | rD,rA,rB | UISA | divw r31,r0,r17 | 0x7FE08BD6
+divwu | rD,rA,rB | UISA | divwu r3,r4,r5 | 0x7C642B96
+divwu. | rD,rA,rB | UISA | divwu. r3,r4,r5 | 0x7C642B97
+divwuo | rD,rA,rB | UISA | divwuo r3,r4,r5 | 0x7C642F96
+divwuo. | rD,rA,rB | UISA | divwuo. r3,r4,r5 | 0x7C642F97
+divwu | rD,rA,rB | UISA | divwu r31,r0,r17 | 0x7FE08B96
+mullw | rD,rA,rB | UISA | mullw r3,r4,r5 | 0x7C6429D6
+mullw. | rD,rA,rB | UISA | mullw. r3,r4,r5 | 0x7C6429D7
+mullwo | rD,rA,rB | UISA | mullwo r3,r4,r5 | 0x7C642DD6
+mullwo. | rD,rA,rB | UISA | mullwo. r3,r4,r5 | 0x7C642DD7
+mullw | rD,rA,rB | UISA | mullw r31,r0,r17 | 0x7FE089D6
+subf | rD,rA,rB | UISA | subf r3,r4,r5 | 0x7C642850
+subf. | rD,rA,rB | UISA | subf. r3,r4,r5 | 0x7C642851
+subfo | rD,rA,rB | UISA | subfo r3,r4,r5 | 0x7C642C50
+subfo. | rD,rA,rB | UISA | subfo. r3,r4,r5 | 0x7C642C51
+subf | rD,rA,rB | UISA | subf r31,r0,r17 | 0x7FE08850
+subfc | rD,rA,rB | UISA | subfc r3,r4,r5 | 0x7C642810
+subfc. | rD,rA,rB | UISA | subfc. r3,r4,r5 | 0x7C642811
+subfco | rD,rA,rB | UISA | subfco r3,r4,r5 | 0x7C642C10
+subfco. | rD,rA,rB | UISA | subfco. r3,r4,r5 | 0x7C642C11
+subfc | rD,rA,rB | UISA | subfc r31,r0,r17 | 0x7FE08810
+subfe | rD,rA,rB | UISA | subfe r3,r4,r5 | 0x7C642910
+subfe. | rD,rA,rB | UISA | subfe. r3,r4,r5 | 0x7C642911
+subfeo | rD,rA,rB | UISA | subfeo r3,r4,r5 | 0x7C642D10
+subfeo. | rD,rA,rB | UISA | subfeo. r3,r4,r5 | 0x7C642D11
+subfe | rD,rA,rB | UISA | subfe r31,r0,r17 | 0x7FE08910
+mulhw | rD,rA,rB | UISA | mulhw r3,r4,r5 | 0x7C642896
+mulhw. | rD,rA,rB | UISA | mulhw. r3,r4,r5 | 0x7C642897
+mulhw | rD,rA,rB | UISA | mulhw r31,r0,r17 | 0x7FE08896
+mulhwu | rD,rA,rB | UISA | mulhwu r3,r4,r5 | 0x7C642816
+mulhwu. | rD,rA,rB | UISA | mulhwu. r3,r4,r5 | 0x7C642817
+mulhwu | rD,rA,rB | UISA | mulhwu r31,r0,r17 | 0x7FE08816
+addme | rD,rA | UISA | addme r3,r4 | 0x7C6401D4
+addme. | rD,rA | UISA | addme. r3,r4 | 0x7C6401D5
+addmeo | rD,rA | UISA | addmeo r3,r4 | 0x7C6405D4
+addmeo. | rD,rA | UISA | addmeo. r3,r4 | 0x7C6405D5
+addme | rD,rA | UISA | addme r31,r0 | 0x7FE001D4
+addze | rD,rA | UISA | addze r3,r4 | 0x7C640194
+addze. | rD,rA | UISA | addze. r3,r4 | 0x7C640195
+addzeo | rD,rA | UISA | addzeo r3,r4 | 0x7C640594
+addzeo. | rD,rA | UISA | addzeo. r3,r4 | 0x7C640595
+addze | rD,rA | UISA | addze r31,r0 | 0x7FE00194
+neg | rD,rA | UISA | neg r3,r4 | 0x7C6400D0
+neg. | rD,rA | UISA | neg. r3,r4 | 0x7C6400D1
+nego | rD,rA | UISA | nego r3,r4 | 0x7C6404D0
+nego. | rD,rA | UISA | nego. r3,r4 | 0x7C6404D1
+neg | rD,rA | UISA | neg r31,r0 | 0x7FE000D0
+subfme | rD,rA | UISA | subfme r3,r4 | 0x7C6401D0
+subfme. | rD,rA | UISA | subfme. r3,r4 | 0x7C6401D1
+subfmeo | rD,rA | UISA | subfmeo r3,r4 | 0x7C6405D0
+subfmeo. | rD,rA | UISA | subfmeo. r3,r4 | 0x7C6405D1
+subfme | rD,rA | UISA | subfme r31,r0 | 0x7FE001D0
+subfze | rD,rA | UISA | subfze r3,r4 | 0x7C640190
+subfze. | rD,rA | UISA | subfze. r3,r4 | 0x7C640191
+subfzeo | rD,rA | UISA | subfzeo r3,r4 | 0x7C640590
+subfzeo. | rD,rA | UISA | subfzeo. r3,r4 | 0x7C640591
+subfze | rD,rA | UISA | subfze r31,r0 | 0x7FE00190
+addi | rD,rA,SIMM | UISA | addi r3,r4,0 | 0x38640000
+addi | rD,rA,SIMM | UISA | addi r31,r1,1 | 0x3BE10001
+addi | rD,rA,SIMM | UISA | addi r0,r31,-1 | 0x381FFFFF
+addi | rD,rA,SIMM | UISA | addi r3,r4,32767 | 0x38647FFF
+addi | rD,rA,SIMM | UISA | addi r31,r1,-32768 | 0x3BE18000
+addis | rD,rA,SIMM | UISA | addis r3,r4,0 | 0x3C640000
+addis | rD,rA,SIMM | UISA | addis r31,r1,1 | 0x3FE10001
+addis | rD,rA,SIMM | UISA | addis r0,r31,-1 | 0x3C1FFFFF
+addis | rD,rA,SIMM | UISA | addis r3,r4,32767 | 0x3C647FFF
+addis | rD,rA,SIMM | UISA | addis r31,r1,-32768 | 0x3FE18000
+addis | rD,rA,SIMM | UISA | addis r0,r31,65535 | 0x3C1FFFFF
+addic | rD,rA,SIMM | UISA | addic r3,r4,5 | 0x30640005
+addic | rD,rA,SIMM | UISA | addic r31,r1,-5 | 0x33E1FFFB
+addic | rD,rA,SIMM | UISA | addic r0,r31,32767 | 0x301F7FFF
+addic. | rD,rA,SIMM | UISA | addic. r3,r4,5 | 0x34640005
+addic. | rD,rA,SIMM | UISA | addic. r31,r1,-5 | 0x37E1FFFB
+addic. | rD,rA,SIMM | UISA | addic. r0,r31,-32768 | 0x341F8000
+mulli | rD,rA,SIMM | UISA | mulli r3,r4,3 | 0x1C640003
+mulli | rD,rA,SIMM | UISA | mulli r31,r1,-3 | 0x1FE1FFFD
+mulli | rD,rA,SIMM | UISA | mulli r0,r31,32767 | 0x1C1F7FFF
+subfic | rD,rA,SIMM | UISA | subfic r3,r4,7 | 0x20640007
+subfic | rD,rA,SIMM | UISA | subfic r31,r1,-7 | 0x23E1FFF9
+subfic | rD,rA,SIMM | UISA | subfic r0,r31,-32768 | 0x201F8000
+
+# --- Integer logical, shift and rotate
+andi. | rA,rS,UIMM | UISA | andi. r3,r4,0 | 0x70830000
+andi. | rA,rS,UIMM | UISA | andi. r31,r0,65535 | 0x701FFFFF
+andi. | rA,rS,UIMM | UISA | andi. r5,r6,4660 | 0x70C51234
+andis. | rA,rS,UIMM | UISA | andis. r3,r4,0 | 0x74830000
+andis. | rA,rS,UIMM | UISA | andis. r31,r0,65535 | 0x741FFFFF
+andis. | rA,rS,UIMM | UISA | andis. r5,r6,4660 | 0x74C51234
+ori | rA,rS,UIMM | UISA | ori r3,r4,0 | 0x60830000
+ori | rA,rS,UIMM | UISA | ori r31,r0,65535 | 0x601FFFFF
+ori | rA,rS,UIMM | UISA | ori r5,r6,4660 | 0x60C51234
+oris | rA,rS,UIMM | UISA | oris r3,r4,0 | 0x64830000
+oris | rA,rS,UIMM | UISA | oris r31,r0,65535 | 0x641FFFFF
+oris | rA,rS,UIMM | UISA | oris r5,r6,4660 | 0x64C51234
+xori | rA,rS,UIMM | UISA | xori r3,r4,0 | 0x68830000
+xori | rA,rS,UIMM | UISA | xori r31,r0,65535 | 0x681FFFFF
+xori | rA,rS,UIMM | UISA | xori r5,r6,4660 | 0x68C51234
+xoris | rA,rS,UIMM | UISA | xoris r3,r4,0 | 0x6C830000
+xoris | rA,rS,UIMM | UISA | xoris r31,r0,65535 | 0x6C1FFFFF
+xoris | rA,rS,UIMM | UISA | xoris r5,r6,4660 | 0x6CC51234
+and | rA,rS,rB | UISA | and r3,r4,r5 | 0x7C832838
+and. | rA,rS,rB | UISA | and. r3,r4,r5 | 0x7C832839
+and | rA,rS,rB | UISA | and r31,r0,r17 | 0x7C1F8838
+andc | rA,rS,rB | UISA | andc r3,r4,r5 | 0x7C832878
+andc. | rA,rS,rB | UISA | andc. r3,r4,r5 | 0x7C832879
+andc | rA,rS,rB | UISA | andc r31,r0,r17 | 0x7C1F8878
+eqv | rA,rS,rB | UISA | eqv r3,r4,r5 | 0x7C832A38
+eqv. | rA,rS,rB | UISA | eqv. r3,r4,r5 | 0x7C832A39
+eqv | rA,rS,rB | UISA | eqv r31,r0,r17 | 0x7C1F8A38
+nand | rA,rS,rB | UISA | nand r3,r4,r5 | 0x7C832BB8
+nand. | rA,rS,rB | UISA | nand. r3,r4,r5 | 0x7C832BB9
+nand | rA,rS,rB | UISA | nand r31,r0,r17 | 0x7C1F8BB8
+nor | rA,rS,rB | UISA | nor r3,r4,r5 | 0x7C8328F8
+nor. | rA,rS,rB | UISA | nor. r3,r4,r5 | 0x7C8328F9
+nor | rA,rS,rB | UISA | nor r31,r0,r17 | 0x7C1F88F8
+or | rA,rS,rB | UISA | or r3,r4,r5 | 0x7C832B78
+or. | rA,rS,rB | UISA | or. r3,r4,r5 | 0x7C832B79
+or | rA,rS,rB | UISA | or r31,r0,r17 | 0x7C1F8B78
+orc | rA,rS,rB | UISA | orc r3,r4,r5 | 0x7C832B38
+orc. | rA,rS,rB | UISA | orc. r3,r4,r5 | 0x7C832B39
+orc | rA,rS,rB | UISA | orc r31,r0,r17 | 0x7C1F8B38
+xor | rA,rS,rB | UISA | xor r3,r4,r5 | 0x7C832A78
+xor. | rA,rS,rB | UISA | xor. r3,r4,r5 | 0x7C832A79
+xor | rA,rS,rB | UISA | xor r31,r0,r17 | 0x7C1F8A78
+slw | rA,rS,rB | UISA | slw r3,r4,r5 | 0x7C832830
+slw. | rA,rS,rB | UISA | slw. r3,r4,r5 | 0x7C832831
+slw | rA,rS,rB | UISA | slw r31,r0,r17 | 0x7C1F8830
+sraw | rA,rS,rB | UISA | sraw r3,r4,r5 | 0x7C832E30
+sraw. | rA,rS,rB | UISA | sraw. r3,r4,r5 | 0x7C832E31
+sraw | rA,rS,rB | UISA | sraw r31,r0,r17 | 0x7C1F8E30
+srw | rA,rS,rB | UISA | srw r3,r4,r5 | 0x7C832C30
+srw. | rA,rS,rB | UISA | srw. r3,r4,r5 | 0x7C832C31
+srw | rA,rS,rB | UISA | srw r31,r0,r17 | 0x7C1F8C30
+cntlzw | rA,rS | UISA | cntlzw r3,r4 | 0x7C830034
+cntlzw. | rA,rS | UISA | cntlzw. r3,r4 | 0x7C830035
+cntlzw | rA,rS | UISA | cntlzw r31,r0 | 0x7C1F0034
+extsb | rA,rS | UISA | extsb r3,r4 | 0x7C830774
+extsb. | rA,rS | UISA | extsb. r3,r4 | 0x7C830775
+extsb | rA,rS | UISA | extsb r31,r0 | 0x7C1F0774
+extsh | rA,rS | UISA | extsh r3,r4 | 0x7C830734
+extsh. | rA,rS | UISA | extsh. r3,r4 | 0x7C830735
+extsh | rA,rS | UISA | extsh r31,r0 | 0x7C1F0734
+srawi | rA,rS,SH | UISA | srawi r3,r4,0 | 0x7C830670
+srawi | rA,rS,SH | UISA | srawi r31,r0,31 | 0x7C1FFE70
+srawi. | rA,rS,SH | UISA | srawi. r3,r4,0 | 0x7C830671
+srawi. | rA,rS,SH | UISA | srawi. r31,r0,31 | 0x7C1FFE71
+rlwinm | rA,rS,SH,MB,ME | UISA | rlwinm r3,r4,5,6,7 | 0x5483298E
+rlwinm. | rA,rS,SH,MB,ME | UISA | rlwinm. r3,r4,5,6,7 | 0x5483298F
+rlwinm | rA,rS,SH,MB,ME | UISA | rlwinm r31,r0,31,0,31 | 0x541FF83E
+rlwimi | rA,rS,SH,MB,ME | UISA | rlwimi r3,r4,5,6,7 | 0x5083298E
+rlwimi. | rA,rS,SH,MB,ME | UISA | rlwimi. r3,r4,5,6,7 | 0x5083298F
+rlwimi | rA,rS,SH,MB,ME | UISA | rlwimi r31,r0,31,0,31 | 0x501FF83E
+rlwnm | rA,rS,rB,MB,ME | UISA | rlwnm r3,r4,r5,6,7 | 0x5C83298E
+rlwnm. | rA,rS,rB,MB,ME | UISA | rlwnm. r3,r4,r5,6,7 | 0x5C83298F
+rlwnm | rA,rS,rB,MB,ME | UISA | rlwnm r31,r0,r17,31,0 | 0x5C1F8FC0
+
+# --- Compare
+cmp | crfD,L,rA,rB | UISA | cmp cr0,0,r3,r4 | 0x7C032000
+cmp | crfD,L,rA,rB | UISA | cmp cr7,0,r31,r0 | 0x7F9F0000
+cmpl | crfD,L,rA,rB | UISA | cmpl cr0,0,r3,r4 | 0x7C032040
+cmpl | crfD,L,rA,rB | UISA | cmpl cr7,0,r31,r0 | 0x7F9F0040
+cmpi | crfD,L,rA,SIMM | UISA | cmpi cr0,0,r3,-1 | 0x2C03FFFF
+cmpi | crfD,L,rA,SIMM | UISA | cmpi cr7,0,r31,32767 | 0x2F9F7FFF
+cmpli | crfD,L,rA,UIMM | UISA | cmpli cr0,0,r3,65535 | 0x2803FFFF
+cmpli | crfD,L,rA,UIMM | UISA | cmpli cr5,0,r31,0 | 0x2A9F0000
+cmpw | [crfD,]rA,rB | simplified | cmpw r3,r4 | 0x7C032000
+cmpw | [crfD,]rA,rB | simplified | cmpw cr6,r31,r0 | 0x7F1F0000
+cmplw | [crfD,]rA,rB | simplified | cmplw r3,r4 | 0x7C032040
+cmplw | [crfD,]rA,rB | simplified | cmplw cr6,r31,r0 | 0x7F1F0040
+cmpwi | [crfD,]rA,SIMM | simplified | cmpwi r3,-32768 | 0x2C038000
+cmpwi | [crfD,]rA,SIMM | simplified | cmpwi cr1,r4,32767 | 0x2C847FFF
+cmplwi | [crfD,]rA,UIMM | simplified | cmplwi r3,65535 | 0x2803FFFF
+cmplwi | [crfD,]rA,UIMM | simplified | cmplwi cr2,r4,0 | 0x29040000
+
+# --- Trap
+tw | TO,rA,rB | UISA | tw 4,r3,r4 | 0x7C832008
+tw | TO,rA,rB | UISA | tw 31,r31,r0 | 0x7FFF0008
+twi | TO,rA,SIMM | UISA | twi 4,r3,-1 | 0x0C83FFFF
+twi | TO,rA,SIMM | UISA | twi 31,r31,32767 | 0x0FFF7FFF
+trap | - | simplified | trap | 0x7FE00008
+twlt | rA,rB | simplified | twlt r3,r4 | 0x7E032008
+twlti | rA,SIMM | simplified | twlti r3,-5 | 0x0E03FFFB
+twle | rA,rB | simplified | twle r3,r4 | 0x7E832008
+twlei | rA,SIMM | simplified | twlei r3,-5 | 0x0E83FFFB
+tweq | rA,rB | simplified | tweq r3,r4 | 0x7C832008
+tweqi | rA,SIMM | simplified | tweqi r3,-5 | 0x0C83FFFB
+twge | rA,rB | simplified | twge r3,r4 | 0x7D832008
+twgei | rA,SIMM | simplified | twgei r3,-5 | 0x0D83FFFB
+twgt | rA,rB | simplified | twgt r3,r4 | 0x7D032008
+twgti | rA,SIMM | simplified | twgti r3,-5 | 0x0D03FFFB
+twnl | rA,rB | simplified | twnl r3,r4 | 0x7D832008
+twnli | rA,SIMM | simplified | twnli r3,-5 | 0x0D83FFFB
+twne | rA,rB | simplified | twne r3,r4 | 0x7F032008
+twnei | rA,SIMM | simplified | twnei r3,-5 | 0x0F03FFFB
+twng | rA,rB | simplified | twng r3,r4 | 0x7E832008
+twngi | rA,SIMM | simplified | twngi r3,-5 | 0x0E83FFFB
+twllt | rA,rB | simplified | twllt r3,r4 | 0x7C432008
+twllti | rA,SIMM | simplified | twllti r3,-5 | 0x0C43FFFB
+twlle | rA,rB | simplified | twlle r3,r4 | 0x7CC32008
+twllei | rA,SIMM | simplified | twllei r3,-5 | 0x0CC3FFFB
+twlge | rA,rB | simplified | twlge r3,r4 | 0x7CA32008
+twlgei | rA,SIMM | simplified | twlgei r3,-5 | 0x0CA3FFFB
+twlgt | rA,rB | simplified | twlgt r3,r4 | 0x7C232008
+twlgti | rA,SIMM | simplified | twlgti r3,-5 | 0x0C23FFFB
+twlnl | rA,rB | simplified | twlnl r3,r4 | 0x7CA32008
+twlnli | rA,SIMM | simplified | twlnli r3,-5 | 0x0CA3FFFB
+twlng | rA,rB | simplified | twlng r3,r4 | 0x7CC32008
+twlngi | rA,SIMM | simplified | twlngi r3,-5 | 0x0CC3FFFB
+
+# --- Load and store (D-form d(rA), and X-form indexed)
+lbz | rD,d(rA) | UISA | lbz r3,0(r4) | 0x88640000
+lbz | rD,d(rA) | UISA | lbz r31,-32768(r1) | 0x8BE18000
+lbz | rD,d(rA) | UISA | lbz r0,32767(r0) | 0x88007FFF
+lbz | rD,(rA) | UISA | lbz r5,(r6) | 0x88A60000
+lhz | rD,d(rA) | UISA | lhz r3,0(r4) | 0xA0640000
+lhz | rD,d(rA) | UISA | lhz r31,-32768(r1) | 0xA3E18000
+lhz | rD,d(rA) | UISA | lhz r0,32767(r0) | 0xA0007FFF
+lhz | rD,(rA) | UISA | lhz r5,(r6) | 0xA0A60000
+lha | rD,d(rA) | UISA | lha r3,0(r4) | 0xA8640000
+lha | rD,d(rA) | UISA | lha r31,-32768(r1) | 0xABE18000
+lha | rD,d(rA) | UISA | lha r0,32767(r0) | 0xA8007FFF
+lha | rD,(rA) | UISA | lha r5,(r6) | 0xA8A60000
+lwz | rD,d(rA) | UISA | lwz r3,0(r4) | 0x80640000
+lwz | rD,d(rA) | UISA | lwz r31,-32768(r1) | 0x83E18000
+lwz | rD,d(rA) | UISA | lwz r0,32767(r0) | 0x80007FFF
+lwz | rD,(rA) | UISA | lwz r5,(r6) | 0x80A60000
+stb | rD,d(rA) | UISA | stb r3,0(r4) | 0x98640000
+stb | rD,d(rA) | UISA | stb r31,-32768(r1) | 0x9BE18000
+stb | rD,d(rA) | UISA | stb r0,32767(r0) | 0x98007FFF
+stb | rD,(rA) | UISA | stb r5,(r6) | 0x98A60000
+sth | rD,d(rA) | UISA | sth r3,0(r4) | 0xB0640000
+sth | rD,d(rA) | UISA | sth r31,-32768(r1) | 0xB3E18000
+sth | rD,d(rA) | UISA | sth r0,32767(r0) | 0xB0007FFF
+sth | rD,(rA) | UISA | sth r5,(r6) | 0xB0A60000
+stw | rD,d(rA) | UISA | stw r3,0(r4) | 0x90640000
+stw | rD,d(rA) | UISA | stw r31,-32768(r1) | 0x93E18000
+stw | rD,d(rA) | UISA | stw r0,32767(r0) | 0x90007FFF
+stw | rD,(rA) | UISA | stw r5,(r6) | 0x90A60000
+lbzu | rD,d(rA) | UISA | lbzu r3,8(r4) | 0x8C640008
+lbzu | rD,d(rA) | UISA | lbzu r31,-4(r1) | 0x8FE1FFFC
+lhzu | rD,d(rA) | UISA | lhzu r3,8(r4) | 0xA4640008
+lhzu | rD,d(rA) | UISA | lhzu r31,-4(r1) | 0xA7E1FFFC
+lhau | rD,d(rA) | UISA | lhau r3,8(r4) | 0xAC640008
+lhau | rD,d(rA) | UISA | lhau r31,-4(r1) | 0xAFE1FFFC
+lwzu | rD,d(rA) | UISA | lwzu r3,8(r4) | 0x84640008
+lwzu | rD,d(rA) | UISA | lwzu r31,-4(r1) | 0x87E1FFFC
+stbu | rD,d(rA) | UISA | stbu r3,8(r4) | 0x9C640008
+stbu | rD,d(rA) | UISA | stbu r31,-4(r1) | 0x9FE1FFFC
+sthu | rD,d(rA) | UISA | sthu r3,8(r4) | 0xB4640008
+sthu | rD,d(rA) | UISA | sthu r31,-4(r1) | 0xB7E1FFFC
+stwu | rD,d(rA) | UISA | stwu r3,8(r4) | 0x94640008
+stwu | rD,d(rA) | UISA | stwu r31,-4(r1) | 0x97E1FFFC
+stwu | rS,d(rA) | UISA | stwu r3,-16(r3) | 0x9463FFF0
+lmw | rD,d(rA) | UISA | lmw r29,0(r1) | 0xBBA10000
+lmw | rD,d(rA) | UISA | lmw r3,-8(r2) | 0xB862FFF8
+stmw | rS,d(rA) | UISA | stmw r29,0(r1) | 0xBFA10000
+stmw | rS,d(rA) | UISA | stmw r3,12(r31) | 0xBC7F000C
+lbzx | rD,rA,rB | UISA | lbzx r3,r4,r5 | 0x7C6428AE
+lbzx | rD,rA,rB | UISA | lbzx r31,r0,r17 | 0x7FE088AE
+lhzx | rD,rA,rB | UISA | lhzx r3,r4,r5 | 0x7C642A2E
+lhzx | rD,rA,rB | UISA | lhzx r31,r0,r17 | 0x7FE08A2E
+lhax | rD,rA,rB | UISA | lhax r3,r4,r5 | 0x7C642AAE
+lhax | rD,rA,rB | UISA | lhax r31,r0,r17 | 0x7FE08AAE
+lwzx | rD,rA,rB | UISA | lwzx r3,r4,r5 | 0x7C64282E
+lwzx | rD,rA,rB | UISA | lwzx r31,r0,r17 | 0x7FE0882E
+stbx | rD,rA,rB | UISA | stbx r3,r4,r5 | 0x7C6429AE
+stbx | rD,rA,rB | UISA | stbx r31,r0,r17 | 0x7FE089AE
+sthx | rD,rA,rB | UISA | sthx r3,r4,r5 | 0x7C642B2E
+sthx | rD,rA,rB | UISA | sthx r31,r0,r17 | 0x7FE08B2E
+stwx | rD,rA,rB | UISA | stwx r3,r4,r5 | 0x7C64292E
+stwx | rD,rA,rB | UISA | stwx r31,r0,r17 | 0x7FE0892E
+lhbrx | rD,rA,rB | UISA | lhbrx r3,r4,r5 | 0x7C642E2C
+lhbrx | rD,rA,rB | UISA | lhbrx r31,r0,r17 | 0x7FE08E2C
+lwbrx | rD,rA,rB | UISA | lwbrx r3,r4,r5 | 0x7C642C2C
+lwbrx | rD,rA,rB | UISA | lwbrx r31,r0,r17 | 0x7FE08C2C
+sthbrx | rD,rA,rB | UISA | sthbrx r3,r4,r5 | 0x7C642F2C
+sthbrx | rD,rA,rB | UISA | sthbrx r31,r0,r17 | 0x7FE08F2C
+stwbrx | rD,rA,rB | UISA | stwbrx r3,r4,r5 | 0x7C642D2C
+stwbrx | rD,rA,rB | UISA | stwbrx r31,r0,r17 | 0x7FE08D2C
+lwarx | rD,rA,rB | UISA | lwarx r3,r4,r5 | 0x7C642828
+lwarx | rD,rA,rB | UISA | lwarx r31,r0,r17 | 0x7FE08828
+stwcx. | rD,rA,rB | UISA | stwcx. r3,r4,r5 | 0x7C64292D
+stwcx. | rD,rA,rB | UISA | stwcx. r31,r0,r17 | 0x7FE0892D
+lswx | rD,rA,rB | UISA (hand) | lswx r3,r4,r5 | 0x7C642C2A
+lswx | rD,rA,rB | UISA (hand) | lswx r31,r0,r17 | 0x7FE08C2A
+lbzux | rD,rA,rB | UISA | lbzux r3,r4,r5 | 0x7C6428EE
+lbzux | rD,rA,rB | UISA | lbzux r31,r1,r17 | 0x7FE188EE
+lhzux | rD,rA,rB | UISA | lhzux r3,r4,r5 | 0x7C642A6E
+lhzux | rD,rA,rB | UISA | lhzux r31,r1,r17 | 0x7FE18A6E
+lhaux | rD,rA,rB | UISA | lhaux r3,r4,r5 | 0x7C642AEE
+lhaux | rD,rA,rB | UISA | lhaux r31,r1,r17 | 0x7FE18AEE
+lwzux | rD,rA,rB | UISA | lwzux r3,r4,r5 | 0x7C64286E
+lwzux | rD,rA,rB | UISA | lwzux r31,r1,r17 | 0x7FE1886E
+stbux | rD,rA,rB | UISA | stbux r3,r4,r5 | 0x7C6429EE
+stbux | rD,rA,rB | UISA | stbux r31,r1,r17 | 0x7FE189EE
+sthux | rD,rA,rB | UISA | sthux r3,r4,r5 | 0x7C642B6E
+sthux | rD,rA,rB | UISA | sthux r31,r1,r17 | 0x7FE18B6E
+stwux | rD,rA,rB | UISA | stwux r3,r4,r5 | 0x7C64296E
+stwux | rD,rA,rB | UISA | stwux r31,r1,r17 | 0x7FE1896E
+stswx | rS,rA,rB | UISA (hand) | stswx r3,r4,r5 | 0x7C642D2A
+stswx | rS,rA,rB | UISA (hand) | stswx r31,r0,r17 | 0x7FE08D2A
+lswi | rD,rA,NB | UISA | lswi r5,r3,0 | 0x7CA304AA
+lswi | rD,rA,NB | UISA | lswi r5,r1,7 | 0x7CA13CAA
+stswi | rS,rA,NB | UISA | stswi r3,r4,31 | 0x7C64FDAA
+stswi | rS,rA,NB | UISA | stswi r31,r0,4 | 0x7FE025AA
+eciwx | rD,rA,rB | UISA opt (hand) | eciwx r3,r4,r5 | 0x7C642A6C
+ecowx | rS,rA,rB | UISA opt (hand) | ecowx r3,r4,r5 | 0x7C642B6C
+
+# --- Floating-point load and store
+lfs | frD,d(rA) | UISA | lfs f1,8(r3) | 0xC0230008
+lfs | frD,d(rA) | UISA | lfs f31,-32768(r0) | 0xC3E08000
+lfd | frD,d(rA) | UISA | lfd f1,8(r3) | 0xC8230008
+lfd | frD,d(rA) | UISA | lfd f31,-32768(r0) | 0xCBE08000
+stfs | frD,d(rA) | UISA | stfs f1,8(r3) | 0xD0230008
+stfs | frD,d(rA) | UISA | stfs f31,-32768(r0) | 0xD3E08000
+stfd | frD,d(rA) | UISA | stfd f1,8(r3) | 0xD8230008
+stfd | frD,d(rA) | UISA | stfd f31,-32768(r0) | 0xDBE08000
+lfsu | frD,d(rA) | UISA | lfsu f1,8(r3) | 0xC4230008
+lfsu | frD,d(rA) | UISA | lfsu f0,-8(r31) | 0xC41FFFF8
+lfdu | frD,d(rA) | UISA | lfdu f1,8(r3) | 0xCC230008
+lfdu | frD,d(rA) | UISA | lfdu f0,-8(r31) | 0xCC1FFFF8
+stfsu | frD,d(rA) | UISA | stfsu f1,8(r3) | 0xD4230008
+stfsu | frD,d(rA) | UISA | stfsu f0,-8(r31) | 0xD41FFFF8
+stfdu | frD,d(rA) | UISA | stfdu f1,8(r3) | 0xDC230008
+stfdu | frD,d(rA) | UISA | stfdu f0,-8(r31) | 0xDC1FFFF8
+lfsx | frD,rA,rB | UISA | lfsx f1,r3,r4 | 0x7C23242E
+lfsx | frD,rA,rB | UISA | lfsx f31,r31,r0 | 0x7FFF042E
+lfdx | frD,rA,rB | UISA | lfdx f1,r3,r4 | 0x7C2324AE
+lfdx | frD,rA,rB | UISA | lfdx f31,r31,r0 | 0x7FFF04AE
+stfsx | frD,rA,rB | UISA | stfsx f1,r3,r4 | 0x7C23252E
+stfsx | frD,rA,rB | UISA | stfsx f31,r31,r0 | 0x7FFF052E
+stfdx | frD,rA,rB | UISA | stfdx f1,r3,r4 | 0x7C2325AE
+stfdx | frD,rA,rB | UISA | stfdx f31,r31,r0 | 0x7FFF05AE
+lfsux | frD,rA,rB | UISA | lfsux f1,r3,r4 | 0x7C23246E
+lfsux | frD,rA,rB | UISA | lfsux f31,r31,r0 | 0x7FFF046E
+lfdux | frD,rA,rB | UISA | lfdux f1,r3,r4 | 0x7C2324EE
+lfdux | frD,rA,rB | UISA | lfdux f31,r31,r0 | 0x7FFF04EE
+stfsux | frD,rA,rB | UISA | stfsux f1,r3,r4 | 0x7C23256E
+stfsux | frD,rA,rB | UISA | stfsux f31,r31,r0 | 0x7FFF056E
+stfdux | frD,rA,rB | UISA | stfdux f1,r3,r4 | 0x7C2325EE
+stfdux | frD,rA,rB | UISA | stfdux f31,r31,r0 | 0x7FFF05EE
+stfiwx | frS,rA,rB | UISA opt | stfiwx f1,r3,r4 | 0x7C2327AE
+stfiwx | frS,rA,rB | UISA opt | stfiwx f31,r0,r17 | 0x7FE08FAE
+
+# --- Floating-point arithmetic, multiply-add, rounding, conversion, compare and FPSCR
+fadd | frD,frA,frB | UISA | fadd f1,f2,f3 | 0xFC22182A
+fadd. | frD,frA,frB | UISA | fadd. f1,f2,f3 | 0xFC22182B
+fadd | frD,frA,frB | UISA | fadd f31,f0,f17 | 0xFFE0882A
+fadds | frD,frA,frB | UISA | fadds f1,f2,f3 | 0xEC22182A
+fadds. | frD,frA,frB | UISA | fadds. f1,f2,f3 | 0xEC22182B
+fadds | frD,frA,frB | UISA | fadds f31,f0,f17 | 0xEFE0882A
+fsub | frD,frA,frB | UISA | fsub f1,f2,f3 | 0xFC221828
+fsub. | frD,frA,frB | UISA | fsub. f1,f2,f3 | 0xFC221829
+fsub | frD,frA,frB | UISA | fsub f31,f0,f17 | 0xFFE08828
+fsubs | frD,frA,frB | UISA | fsubs f1,f2,f3 | 0xEC221828
+fsubs. | frD,frA,frB | UISA | fsubs. f1,f2,f3 | 0xEC221829
+fsubs | frD,frA,frB | UISA | fsubs f31,f0,f17 | 0xEFE08828
+fdiv | frD,frA,frB | UISA | fdiv f1,f2,f3 | 0xFC221824
+fdiv. | frD,frA,frB | UISA | fdiv. f1,f2,f3 | 0xFC221825
+fdiv | frD,frA,frB | UISA | fdiv f31,f0,f17 | 0xFFE08824
+fdivs | frD,frA,frB | UISA | fdivs f1,f2,f3 | 0xEC221824
+fdivs. | frD,frA,frB | UISA | fdivs. f1,f2,f3 | 0xEC221825
+fdivs | frD,frA,frB | UISA | fdivs f31,f0,f17 | 0xEFE08824
+fmul | frD,frA,frC | UISA | fmul f1,f2,f3 | 0xFC2200F2
+fmul. | frD,frA,frC | UISA | fmul. f1,f2,f3 | 0xFC2200F3
+fmul | frD,frA,frC | UISA | fmul f31,f0,f17 | 0xFFE00472
+fmuls | frD,frA,frC | UISA | fmuls f1,f2,f3 | 0xEC2200F2
+fmuls. | frD,frA,frC | UISA | fmuls. f1,f2,f3 | 0xEC2200F3
+fmuls | frD,frA,frC | UISA | fmuls f31,f0,f17 | 0xEFE00472
+fmadd | frD,frA,frC,frB | UISA | fmadd f1,f2,f3,f4 | 0xFC2220FA
+fmadd. | frD,frA,frC,frB | UISA | fmadd. f1,f2,f3,f4 | 0xFC2220FB
+fmadd | frD,frA,frC,frB | UISA | fmadd f31,f0,f17,f9 | 0xFFE04C7A
+fmadds | frD,frA,frC,frB | UISA | fmadds f1,f2,f3,f4 | 0xEC2220FA
+fmadds. | frD,frA,frC,frB | UISA | fmadds. f1,f2,f3,f4 | 0xEC2220FB
+fmadds | frD,frA,frC,frB | UISA | fmadds f31,f0,f17,f9 | 0xEFE04C7A
+fmsub | frD,frA,frC,frB | UISA | fmsub f1,f2,f3,f4 | 0xFC2220F8
+fmsub. | frD,frA,frC,frB | UISA | fmsub. f1,f2,f3,f4 | 0xFC2220F9
+fmsub | frD,frA,frC,frB | UISA | fmsub f31,f0,f17,f9 | 0xFFE04C78
+fmsubs | frD,frA,frC,frB | UISA | fmsubs f1,f2,f3,f4 | 0xEC2220F8
+fmsubs. | frD,frA,frC,frB | UISA | fmsubs. f1,f2,f3,f4 | 0xEC2220F9
+fmsubs | frD,frA,frC,frB | UISA | fmsubs f31,f0,f17,f9 | 0xEFE04C78
+fnmadd | frD,frA,frC,frB | UISA | fnmadd f1,f2,f3,f4 | 0xFC2220FE
+fnmadd. | frD,frA,frC,frB | UISA | fnmadd. f1,f2,f3,f4 | 0xFC2220FF
+fnmadd | frD,frA,frC,frB | UISA | fnmadd f31,f0,f17,f9 | 0xFFE04C7E
+fnmadds | frD,frA,frC,frB | UISA | fnmadds f1,f2,f3,f4 | 0xEC2220FE
+fnmadds. | frD,frA,frC,frB | UISA | fnmadds. f1,f2,f3,f4 | 0xEC2220FF
+fnmadds | frD,frA,frC,frB | UISA | fnmadds f31,f0,f17,f9 | 0xEFE04C7E
+fnmsub | frD,frA,frC,frB | UISA | fnmsub f1,f2,f3,f4 | 0xFC2220FC
+fnmsub. | frD,frA,frC,frB | UISA | fnmsub. f1,f2,f3,f4 | 0xFC2220FD
+fnmsub | frD,frA,frC,frB | UISA | fnmsub f31,f0,f17,f9 | 0xFFE04C7C
+fnmsubs | frD,frA,frC,frB | UISA | fnmsubs f1,f2,f3,f4 | 0xEC2220FC
+fnmsubs. | frD,frA,frC,frB | UISA | fnmsubs. f1,f2,f3,f4 | 0xEC2220FD
+fnmsubs | frD,frA,frC,frB | UISA | fnmsubs f31,f0,f17,f9 | 0xEFE04C7C
+fsel | frD,frA,frC,frB | UISA opt | fsel f1,f2,f3,f4 | 0xFC2220EE
+fsel. | frD,frA,frC,frB | UISA opt | fsel. f1,f2,f3,f4 | 0xFC2220EF
+fabs | frD,frB | UISA | fabs f1,f2 | 0xFC201210
+fabs. | frD,frB | UISA | fabs. f1,f2 | 0xFC201211
+fabs | frD,frB | UISA | fabs f31,f0 | 0xFFE00210
+fmr | frD,frB | UISA | fmr f1,f2 | 0xFC201090
+fmr. | frD,frB | UISA | fmr. f1,f2 | 0xFC201091
+fmr | frD,frB | UISA | fmr f31,f0 | 0xFFE00090
+fnabs | frD,frB | UISA | fnabs f1,f2 | 0xFC201110
+fnabs. | frD,frB | UISA | fnabs. f1,f2 | 0xFC201111
+fnabs | frD,frB | UISA | fnabs f31,f0 | 0xFFE00110
+fneg | frD,frB | UISA | fneg f1,f2 | 0xFC201050
+fneg. | frD,frB | UISA | fneg. f1,f2 | 0xFC201051
+fneg | frD,frB | UISA | fneg f31,f0 | 0xFFE00050
+frsp | frD,frB | UISA | frsp f1,f2 | 0xFC201018
+frsp. | frD,frB | UISA | frsp. f1,f2 | 0xFC201019
+frsp | frD,frB | UISA | frsp f31,f0 | 0xFFE00018
+fctiw | frD,frB | UISA | fctiw f1,f2 | 0xFC20101C
+fctiw. | frD,frB | UISA | fctiw. f1,f2 | 0xFC20101D
+fctiw | frD,frB | UISA | fctiw f31,f0 | 0xFFE0001C
+fctiwz | frD,frB | UISA | fctiwz f1,f2 | 0xFC20101E
+fctiwz. | frD,frB | UISA | fctiwz. f1,f2 | 0xFC20101F
+fctiwz | frD,frB | UISA | fctiwz f31,f0 | 0xFFE0001E
+fsqrt | frD,frB | UISA opt | fsqrt f1,f2 | 0xFC20102C
+fsqrt. | frD,frB | UISA opt | fsqrt. f1,f2 | 0xFC20102D
+fsqrts | frD,frB | UISA opt | fsqrts f1,f2 | 0xEC20102C
+fsqrts. | frD,frB | UISA opt | fsqrts. f1,f2 | 0xEC20102D
+fres | frD,frB | UISA opt | fres f1,f2 | 0xEC201030
+fres. | frD,frB | UISA opt | fres. f1,f2 | 0xEC201031
+frsqrte | frD,frB | UISA opt | frsqrte f1,f2 | 0xFC201034
+frsqrte. | frD,frB | UISA opt | frsqrte. f1,f2 | 0xFC201035
+fcmpu | crfD,frA,frB | UISA | fcmpu cr0,f1,f2 | 0xFC011000
+fcmpu | crfD,frA,frB | UISA | fcmpu cr7,f31,f0 | 0xFF9F0000
+fcmpo | crfD,frA,frB | UISA | fcmpo cr0,f1,f2 | 0xFC011040
+fcmpo | crfD,frA,frB | UISA | fcmpo cr7,f31,f0 | 0xFF9F0040
+mffs | frD | UISA | mffs f1 | 0xFC20048E
+mtfsb0 | crbD | UISA | mtfsb0 31 | 0xFFE0008C
+mtfsb1 | crbD | UISA | mtfsb1 0 | 0xFC00004C
+mtfsf | FM,frB | UISA | mtfsf 255,f1 | 0xFDFE0D8E
+mtfsfi | crfD,IMM | UISA | mtfsfi cr7,15 | 0xFF80F10C
+mffs. | frD | UISA | mffs. f1 | 0xFC20048F
+mtfsb0. | crbD | UISA (hand) | mtfsb0. 31 | 0xFFE0008D
+mtfsb1. | crbD | UISA (hand) | mtfsb1. 0 | 0xFC00004D
+mtfsf. | FM,frB | UISA | mtfsf. 255,f1 | 0xFDFE0D8F
+mtfsfi. | crfD,IMM | UISA | mtfsfi. cr7,15 | 0xFF80F10D
+mtfsf | FM,frB | UISA | mtfsf 1,f31 | 0xFC02FD8E
+mtfsfi | crfD,IMM | UISA | mtfsfi cr0,0 | 0xFC00010C
+mcrfs | crfD,crfS | UISA | mcrfs cr1,cr7 | 0xFC9C0080
+mcrfs | crfD,crfS | UISA | mcrfs cr7,cr0 | 0xFF800080
+
+# --- Branch (I-form; a = absolute, l = link)
+b | target | UISA | b L | L: | 0x48000004
+b | target | UISA | L: | b L | 0x48000000
+b | target | UISA | L: | nop | b L | 0x60000000 0x4BFFFFFC
+bl | target | UISA | bl L | nop | L: | 0x48000009 0x60000000
+ba | address | UISA | ba 0x100 | 0x48000102
+bla | address | UISA | bla 0x1FFFFFC | 0x49FFFFFF
+
+# --- Branch conditional (B-form and XL-form)
+bc | BO,BI,target | UISA | bc 12,2,L | L: | 0x41820004
+bc | BO,BI,target | UISA | L: | bc 4,31,L | 0x409F0000
+bcl | BO,BI,target | UISA | bcl 20,0,L | nop | L: | 0x42800009 0x60000000
+bca | BO,BI,address | UISA | bca 12,0,0x100 | 0x41800102
+bcla | BO,BI,address | UISA | bcla 16,0,0x7FFC | 0x42007FFF
+bclr | BO,BI | UISA | bclr 20,0 | 0x4E800020
+bclr | BO,BI | UISA | bclr 12,30 | 0x4D9E0020
+bclrl | BO,BI | UISA | bclrl 20,0 | 0x4E800021
+bclrl | BO,BI | UISA | bclrl 12,30 | 0x4D9E0021
+bcctr | BO,BI | UISA | bcctr 20,0 | 0x4E800420
+bcctr | BO,BI | UISA | bcctr 12,30 | 0x4D9E0420
+bcctrl | BO,BI | UISA | bcctrl 20,0 | 0x4E800421
+bcctrl | BO,BI | UISA | bcctrl 12,30 | 0x4D9E0421
+blr | - | simplified | blr | 0x4E800020
+blrl | - | simplified | blrl | 0x4E800021
+bctr | - | simplified | bctr | 0x4E800420
+bctrl | - | simplified | bctrl | 0x4E800421
+blt | [crfS,]target | simplified | blt L | L: | 0x41800004
+blt | [crfS,]target | simplified | L: | nop | blt cr7,L | 0x60000000 0x419CFFFC
+bltl | [crfS,]target | simplified | bltl cr1,L | L: | 0x41840005
+blta | [crfS,]address | simplified | blta 0x40 | 0x41800042
+bltla | [crfS,]address | simplified | bltla cr2,0x40 | 0x41880043
+bltlr | [crfS] | simplified | bltlr | 0x4D800020
+bltlr | [crfS] | simplified | bltlr cr3 | 0x4D8C0020
+bltlrl | [crfS] | simplified | bltlrl | 0x4D800021
+bltlrl | [crfS] | simplified | bltlrl cr3 | 0x4D8C0021
+bltctr | [crfS] | simplified | bltctr | 0x4D800420
+bltctr | [crfS] | simplified | bltctr cr3 | 0x4D8C0420
+bltctrl | [crfS] | simplified | bltctrl | 0x4D800421
+bltctrl | [crfS] | simplified | bltctrl cr3 | 0x4D8C0421
+ble | [crfS,]target | simplified | ble L | L: | 0x40810004
+ble | [crfS,]target | simplified | L: | nop | ble cr7,L | 0x60000000 0x409DFFFC
+blel | [crfS,]target | simplified | blel cr1,L | L: | 0x40850005
+blea | [crfS,]address | simplified | blea 0x40 | 0x40810042
+blela | [crfS,]address | simplified | blela cr2,0x40 | 0x40890043
+blelr | [crfS] | simplified | blelr | 0x4C810020
+blelr | [crfS] | simplified | blelr cr3 | 0x4C8D0020
+blelrl | [crfS] | simplified | blelrl | 0x4C810021
+blelrl | [crfS] | simplified | blelrl cr3 | 0x4C8D0021
+blectr | [crfS] | simplified | blectr | 0x4C810420
+blectr | [crfS] | simplified | blectr cr3 | 0x4C8D0420
+blectrl | [crfS] | simplified | blectrl | 0x4C810421
+blectrl | [crfS] | simplified | blectrl cr3 | 0x4C8D0421
+beq | [crfS,]target | simplified | beq L | L: | 0x41820004
+beq | [crfS,]target | simplified | L: | nop | beq cr7,L | 0x60000000 0x419EFFFC
+beql | [crfS,]target | simplified | beql cr1,L | L: | 0x41860005
+beqa | [crfS,]address | simplified | beqa 0x40 | 0x41820042
+beqla | [crfS,]address | simplified | beqla cr2,0x40 | 0x418A0043
+beqlr | [crfS] | simplified | beqlr | 0x4D820020
+beqlr | [crfS] | simplified | beqlr cr3 | 0x4D8E0020
+beqlrl | [crfS] | simplified | beqlrl | 0x4D820021
+beqlrl | [crfS] | simplified | beqlrl cr3 | 0x4D8E0021
+beqctr | [crfS] | simplified | beqctr | 0x4D820420
+beqctr | [crfS] | simplified | beqctr cr3 | 0x4D8E0420
+beqctrl | [crfS] | simplified | beqctrl | 0x4D820421
+beqctrl | [crfS] | simplified | beqctrl cr3 | 0x4D8E0421
+bge | [crfS,]target | simplified | bge L | L: | 0x40800004
+bge | [crfS,]target | simplified | L: | nop | bge cr7,L | 0x60000000 0x409CFFFC
+bgel | [crfS,]target | simplified | bgel cr1,L | L: | 0x40840005
+bgea | [crfS,]address | simplified | bgea 0x40 | 0x40800042
+bgela | [crfS,]address | simplified | bgela cr2,0x40 | 0x40880043
+bgelr | [crfS] | simplified | bgelr | 0x4C800020
+bgelr | [crfS] | simplified | bgelr cr3 | 0x4C8C0020
+bgelrl | [crfS] | simplified | bgelrl | 0x4C800021
+bgelrl | [crfS] | simplified | bgelrl cr3 | 0x4C8C0021
+bgectr | [crfS] | simplified | bgectr | 0x4C800420
+bgectr | [crfS] | simplified | bgectr cr3 | 0x4C8C0420
+bgectrl | [crfS] | simplified | bgectrl | 0x4C800421
+bgectrl | [crfS] | simplified | bgectrl cr3 | 0x4C8C0421
+bgt | [crfS,]target | simplified | bgt L | L: | 0x41810004
+bgt | [crfS,]target | simplified | L: | nop | bgt cr7,L | 0x60000000 0x419DFFFC
+bgtl | [crfS,]target | simplified | bgtl cr1,L | L: | 0x41850005
+bgta | [crfS,]address | simplified | bgta 0x40 | 0x41810042
+bgtla | [crfS,]address | simplified | bgtla cr2,0x40 | 0x41890043
+bgtlr | [crfS] | simplified | bgtlr | 0x4D810020
+bgtlr | [crfS] | simplified | bgtlr cr3 | 0x4D8D0020
+bgtlrl | [crfS] | simplified | bgtlrl | 0x4D810021
+bgtlrl | [crfS] | simplified | bgtlrl cr3 | 0x4D8D0021
+bgtctr | [crfS] | simplified | bgtctr | 0x4D810420
+bgtctr | [crfS] | simplified | bgtctr cr3 | 0x4D8D0420
+bgtctrl | [crfS] | simplified | bgtctrl | 0x4D810421
+bgtctrl | [crfS] | simplified | bgtctrl cr3 | 0x4D8D0421
+bnl | [crfS,]target | simplified | bnl L | L: | 0x40800004
+bnl | [crfS,]target | simplified | L: | nop | bnl cr7,L | 0x60000000 0x409CFFFC
+bnll | [crfS,]target | simplified | bnll cr1,L | L: | 0x40840005
+bnla | [crfS,]address | simplified | bnla 0x40 | 0x40800042
+bnlla | [crfS,]address | simplified | bnlla cr2,0x40 | 0x40880043
+bnllr | [crfS] | simplified | bnllr | 0x4C800020
+bnllr | [crfS] | simplified | bnllr cr3 | 0x4C8C0020
+bnllrl | [crfS] | simplified | bnllrl | 0x4C800021
+bnllrl | [crfS] | simplified | bnllrl cr3 | 0x4C8C0021
+bnlctr | [crfS] | simplified | bnlctr | 0x4C800420
+bnlctr | [crfS] | simplified | bnlctr cr3 | 0x4C8C0420
+bnlctrl | [crfS] | simplified | bnlctrl | 0x4C800421
+bnlctrl | [crfS] | simplified | bnlctrl cr3 | 0x4C8C0421
+bne | [crfS,]target | simplified | bne L | L: | 0x40820004
+bne | [crfS,]target | simplified | L: | nop | bne cr7,L | 0x60000000 0x409EFFFC
+bnel | [crfS,]target | simplified | bnel cr1,L | L: | 0x40860005
+bnea | [crfS,]address | simplified | bnea 0x40 | 0x40820042
+bnela | [crfS,]address | simplified | bnela cr2,0x40 | 0x408A0043
+bnelr | [crfS] | simplified | bnelr | 0x4C820020
+bnelr | [crfS] | simplified | bnelr cr3 | 0x4C8E0020
+bnelrl | [crfS] | simplified | bnelrl | 0x4C820021
+bnelrl | [crfS] | simplified | bnelrl cr3 | 0x4C8E0021
+bnectr | [crfS] | simplified | bnectr | 0x4C820420
+bnectr | [crfS] | simplified | bnectr cr3 | 0x4C8E0420
+bnectrl | [crfS] | simplified | bnectrl | 0x4C820421
+bnectrl | [crfS] | simplified | bnectrl cr3 | 0x4C8E0421
+bng | [crfS,]target | simplified | bng L | L: | 0x40810004
+bng | [crfS,]target | simplified | L: | nop | bng cr7,L | 0x60000000 0x409DFFFC
+bngl | [crfS,]target | simplified | bngl cr1,L | L: | 0x40850005
+bnga | [crfS,]address | simplified | bnga 0x40 | 0x40810042
+bngla | [crfS,]address | simplified | bngla cr2,0x40 | 0x40890043
+bnglr | [crfS] | simplified | bnglr | 0x4C810020
+bnglr | [crfS] | simplified | bnglr cr3 | 0x4C8D0020
+bnglrl | [crfS] | simplified | bnglrl | 0x4C810021
+bnglrl | [crfS] | simplified | bnglrl cr3 | 0x4C8D0021
+bngctr | [crfS] | simplified | bngctr | 0x4C810420
+bngctr | [crfS] | simplified | bngctr cr3 | 0x4C8D0420
+bngctrl | [crfS] | simplified | bngctrl | 0x4C810421
+bngctrl | [crfS] | simplified | bngctrl cr3 | 0x4C8D0421
+bso | [crfS,]target | simplified | bso L | L: | 0x41830004
+bso | [crfS,]target | simplified | L: | nop | bso cr7,L | 0x60000000 0x419FFFFC
+bsol | [crfS,]target | simplified | bsol cr1,L | L: | 0x41870005
+bsoa | [crfS,]address | simplified | bsoa 0x40 | 0x41830042
+bsola | [crfS,]address | simplified | bsola cr2,0x40 | 0x418B0043
+bsolr | [crfS] | simplified | bsolr | 0x4D830020
+bsolr | [crfS] | simplified | bsolr cr3 | 0x4D8F0020
+bsolrl | [crfS] | simplified | bsolrl | 0x4D830021
+bsolrl | [crfS] | simplified | bsolrl cr3 | 0x4D8F0021
+bsoctr | [crfS] | simplified | bsoctr | 0x4D830420
+bsoctr | [crfS] | simplified | bsoctr cr3 | 0x4D8F0420
+bsoctrl | [crfS] | simplified | bsoctrl | 0x4D830421
+bsoctrl | [crfS] | simplified | bsoctrl cr3 | 0x4D8F0421
+bns | [crfS,]target | simplified | bns L | L: | 0x40830004
+bns | [crfS,]target | simplified | L: | nop | bns cr7,L | 0x60000000 0x409FFFFC
+bnsl | [crfS,]target | simplified | bnsl cr1,L | L: | 0x40870005
+bnsa | [crfS,]address | simplified | bnsa 0x40 | 0x40830042
+bnsla | [crfS,]address | simplified | bnsla cr2,0x40 | 0x408B0043
+bnslr | [crfS] | simplified | bnslr | 0x4C830020
+bnslr | [crfS] | simplified | bnslr cr3 | 0x4C8F0020
+bnslrl | [crfS] | simplified | bnslrl | 0x4C830021
+bnslrl | [crfS] | simplified | bnslrl cr3 | 0x4C8F0021
+bnsctr | [crfS] | simplified | bnsctr | 0x4C830420
+bnsctr | [crfS] | simplified | bnsctr cr3 | 0x4C8F0420
+bnsctrl | [crfS] | simplified | bnsctrl | 0x4C830421
+bnsctrl | [crfS] | simplified | bnsctrl cr3 | 0x4C8F0421
+bun | [crfS,]target | simplified | bun L | L: | 0x41830004
+bun | [crfS,]target | simplified | L: | nop | bun cr7,L | 0x60000000 0x419FFFFC
+bunl | [crfS,]target | simplified | bunl cr1,L | L: | 0x41870005
+buna | [crfS,]address | simplified | buna 0x40 | 0x41830042
+bunla | [crfS,]address | simplified | bunla cr2,0x40 | 0x418B0043
+bunlr | [crfS] | simplified | bunlr | 0x4D830020
+bunlr | [crfS] | simplified | bunlr cr3 | 0x4D8F0020
+bunlrl | [crfS] | simplified | bunlrl | 0x4D830021
+bunlrl | [crfS] | simplified | bunlrl cr3 | 0x4D8F0021
+bunctr | [crfS] | simplified | bunctr | 0x4D830420
+bunctr | [crfS] | simplified | bunctr cr3 | 0x4D8F0420
+bunctrl | [crfS] | simplified | bunctrl | 0x4D830421
+bunctrl | [crfS] | simplified | bunctrl cr3 | 0x4D8F0421
+bnu | [crfS,]target | simplified | bnu L | L: | 0x40830004
+bnu | [crfS,]target | simplified | L: | nop | bnu cr7,L | 0x60000000 0x409FFFFC
+bnul | [crfS,]target | simplified | bnul cr1,L | L: | 0x40870005
+bnua | [crfS,]address | simplified | bnua 0x40 | 0x40830042
+bnula | [crfS,]address | simplified | bnula cr2,0x40 | 0x408B0043
+bnulr | [crfS] | simplified | bnulr | 0x4C830020
+bnulr | [crfS] | simplified | bnulr cr3 | 0x4C8F0020
+bnulrl | [crfS] | simplified | bnulrl | 0x4C830021
+bnulrl | [crfS] | simplified | bnulrl cr3 | 0x4C8F0021
+bnuctr | [crfS] | simplified | bnuctr | 0x4C830420
+bnuctr | [crfS] | simplified | bnuctr cr3 | 0x4C8F0420
+bnuctrl | [crfS] | simplified | bnuctrl | 0x4C830421
+bnuctrl | [crfS] | simplified | bnuctrl cr3 | 0x4C8F0421
+bdnz | target | simplified | L: | bdnz L | 0x42000000
+bdnzl | target | simplified | bdnzl L | L: | 0x42000005
+bdnza | address | simplified | bdnza 0x80 | 0x42000082
+bdnzla | address | simplified | bdnzla 0x80 | 0x42000083
+bdnzlr | - | simplified | bdnzlr | 0x4E000020
+bdnzlrl | - | simplified | bdnzlrl | 0x4E000021
+bdz | target | simplified | L: | bdz L | 0x42400000
+bdzl | target | simplified | bdzl L | L: | 0x42400005
+bdza | address | simplified | bdza 0x80 | 0x42400082
+bdzla | address | simplified | bdzla 0x80 | 0x42400083
+bdzlr | - | simplified | bdzlr | 0x4E400020
+bdzlrl | - | simplified | bdzlrl | 0x4E400021
+bt | BI,target | simplified | bt 6,L | L: | 0x41860004
+btl | BI,target | simplified | L: | btl 31,L | 0x419F0001
+bta | BI,address | simplified | bta 2,0x80 | 0x41820082
+btla | BI,address | simplified | btla 2,0x80 | 0x41820083
+btlr | BI | simplified | btlr 2 | 0x4D820020
+btlrl | BI | simplified | btlrl 30 | 0x4D9E0021
+bf | BI,target | simplified | bf 6,L | L: | 0x40860004
+bfl | BI,target | simplified | L: | bfl 31,L | 0x409F0001
+bfa | BI,address | simplified | bfa 2,0x80 | 0x40820082
+bfla | BI,address | simplified | bfla 2,0x80 | 0x40820083
+bflr | BI | simplified | bflr 2 | 0x4C820020
+bflrl | BI | simplified | bflrl 30 | 0x4C9E0021
+bdnzt | BI,target | simplified | bdnzt 6,L | L: | 0x41060004
+bdnztl | BI,target | simplified | L: | bdnztl 31,L | 0x411F0001
+bdnzta | BI,address | simplified | bdnzta 2,0x80 | 0x41020082
+bdnztla | BI,address | simplified | bdnztla 2,0x80 | 0x41020083
+bdnztlr | BI | simplified | bdnztlr 2 | 0x4D020020
+bdnztlrl | BI | simplified | bdnztlrl 30 | 0x4D1E0021
+bdnzf | BI,target | simplified | bdnzf 6,L | L: | 0x40060004
+bdnzfl | BI,target | simplified | L: | bdnzfl 31,L | 0x401F0001
+bdnzfa | BI,address | simplified | bdnzfa 2,0x80 | 0x40020082
+bdnzfla | BI,address | simplified | bdnzfla 2,0x80 | 0x40020083
+bdnzflr | BI | simplified | bdnzflr 2 | 0x4C020020
+bdnzflrl | BI | simplified | bdnzflrl 30 | 0x4C1E0021
+bdzt | BI,target | simplified | bdzt 6,L | L: | 0x41460004
+bdztl | BI,target | simplified | L: | bdztl 31,L | 0x415F0001
+bdzta | BI,address | simplified | bdzta 2,0x80 | 0x41420082
+bdztla | BI,address | simplified | bdztla 2,0x80 | 0x41420083
+bdztlr | BI | simplified | bdztlr 2 | 0x4D420020
+bdztlrl | BI | simplified | bdztlrl 30 | 0x4D5E0021
+bdzf | BI,target | simplified | bdzf 6,L | L: | 0x40460004
+bdzfl | BI,target | simplified | L: | bdzfl 31,L | 0x405F0001
+bdzfa | BI,address | simplified | bdzfa 2,0x80 | 0x40420082
+bdzfla | BI,address | simplified | bdzfla 2,0x80 | 0x40420083
+bdzflr | BI | simplified | bdzflr 2 | 0x4C420020
+bdzflrl | BI | simplified | bdzflrl 30 | 0x4C5E0021
+btctr | BI | simplified | btctr 5 | 0x4D850420
+btctrl | BI | simplified | btctrl 5 | 0x4D850421
+bfctr | BI | simplified | bfctr 5 | 0x4C850420
+bfctrl | BI | simplified | bfctrl 5 | 0x4C850421
+
+# --- Condition register logical and moves
+crand | crbD,crbA,crbB | UISA | crand 1,2,3 | 0x4C221A02
+crand | crbD,crbA,crbB | UISA | crand 31,0,17 | 0x4FE08A02
+crandc | crbD,crbA,crbB | UISA | crandc 1,2,3 | 0x4C221902
+crandc | crbD,crbA,crbB | UISA | crandc 31,0,17 | 0x4FE08902
+creqv | crbD,crbA,crbB | UISA | creqv 1,2,3 | 0x4C221A42
+creqv | crbD,crbA,crbB | UISA | creqv 31,0,17 | 0x4FE08A42
+crnand | crbD,crbA,crbB | UISA | crnand 1,2,3 | 0x4C2219C2
+crnand | crbD,crbA,crbB | UISA | crnand 31,0,17 | 0x4FE089C2
+crnor | crbD,crbA,crbB | UISA | crnor 1,2,3 | 0x4C221842
+crnor | crbD,crbA,crbB | UISA | crnor 31,0,17 | 0x4FE08842
+cror | crbD,crbA,crbB | UISA | cror 1,2,3 | 0x4C221B82
+cror | crbD,crbA,crbB | UISA | cror 31,0,17 | 0x4FE08B82
+crorc | crbD,crbA,crbB | UISA | crorc 1,2,3 | 0x4C221B42
+crorc | crbD,crbA,crbB | UISA | crorc 31,0,17 | 0x4FE08B42
+crxor | crbD,crbA,crbB | UISA | crxor 1,2,3 | 0x4C221982
+crxor | crbD,crbA,crbB | UISA | crxor 31,0,17 | 0x4FE08982
+crset | crbD | simplified | crset 3 | 0x4C631A42
+crclr | crbD | simplified | crclr 3 | 0x4C631982
+crmove | crbD,crbA | simplified | crmove 1,30 | 0x4C3EF382
+crnot | crbD,crbA | simplified | crnot 1,30 | 0x4C3EF042
+mcrf | crfD,crfS | UISA | mcrf cr1,cr7 | 0x4C9C0000
+mcrf | crfD,crfS | UISA | mcrf cr7,cr0 | 0x4F800000
+mcrxr | crfD | UISA (hand) | mcrxr cr0 | 0x7C000400
+mcrxr | crfD | UISA (hand) | mcrxr cr5 | 0x7E800400
+mfcr | rD | UISA | mfcr r3 | 0x7C600026
+mfcr | rD | UISA | mfcr r31 | 0x7FE00026
+mtcrf | FXM,rS | UISA | mtcrf 255,r3 | 0x7C6FF120
+mtcrf | FXM,rS | UISA | mtcrf 1,r31 | 0x7FE01120
+mtcr | rS | simplified | mtcr r3 | 0x7C6FF120
+
+# --- Special-purpose registers and time base
+mfspr | rD,SPR | UISA/OEA | mfspr r3,8 | 0x7C6802A6
+mfspr | rD,SPR | UISA/OEA | mfspr r31,1023 | 0x7FFFFAA6
+mfspr | rD,SPR | UISA/OEA | mfspr r4,272 | 0x7C9042A6
+mtspr | SPR,rS | UISA/OEA | mtspr 9,r3 | 0x7C6903A6
+mtspr | SPR,rS | UISA/OEA | mtspr 1023,r31 | 0x7FFFFBA6
+mtspr | SPR,rS | UISA/OEA | mtspr 272,r4 | 0x7C9043A6
+mfxer | rD | simplified | mfxer r3 | 0x7C6102A6
+mtxer | rS | simplified | mtxer r31 | 0x7FE103A6
+mflr | rD | simplified | mflr r3 | 0x7C6802A6
+mtlr | rS | simplified | mtlr r31 | 0x7FE803A6
+mfctr | rD | simplified | mfctr r3 | 0x7C6902A6
+mtctr | rS | simplified | mtctr r31 | 0x7FE903A6
+mftb | rD[,TBR] | VEA (hand) | mftb r3 | 0x7C6C42E6
+mftb | rD[,TBR] | VEA (hand) | mftb r3,269 | 0x7C6D42E6
+mftbu | rD | simplified (hand) | mftbu r31 | 0x7FED42E6
+
+# --- Synchronization, cache management and system call
+sync | - | UISA/VEA | sync | 0x7C0004AC
+eieio | - | UISA/VEA | eieio | 0x7C0006AC
+isync | - | UISA/VEA | isync | 0x4C00012C
+sc | - | UISA/VEA | sc | 0x44000002
+nop | - | simplified | nop | 0x60000000
+dcbf | rA,rB | VEA | dcbf r3,r4 | 0x7C0320AC
+dcbf | rA,rB | VEA | dcbf r0,r31 | 0x7C00F8AC
+dcbst | rA,rB | VEA | dcbst r3,r4 | 0x7C03206C
+dcbst | rA,rB | VEA | dcbst r0,r31 | 0x7C00F86C
+dcbt | rA,rB | VEA | dcbt r3,r4 | 0x7C03222C
+dcbt | rA,rB | VEA | dcbt r0,r31 | 0x7C00FA2C
+dcbtst | rA,rB | VEA | dcbtst r3,r4 | 0x7C0321EC
+dcbtst | rA,rB | VEA | dcbtst r0,r31 | 0x7C00F9EC
+dcbz | rA,rB | VEA | dcbz r3,r4 | 0x7C0327EC
+dcbz | rA,rB | VEA | dcbz r0,r31 | 0x7C00FFEC
+icbi | rA,rB | VEA | icbi r3,r4 | 0x7C0327AC
+icbi | rA,rB | VEA | icbi r0,r31 | 0x7C00FFAC
+dcba | rA,rB | VEA opt | dcba r3,r4 | 0x7C0325EC
+
+# --- Supervisor (OEA): rcc's powerpc output runs bare-metal in supervisor mode, so these are in scope
+rfi | - | OEA | rfi | 0x4C000064
+mfmsr | rD | OEA | mfmsr r3 | 0x7C6000A6
+mtmsr | rS | OEA | mtmsr r31 | 0x7FE00124
+mfsr | rD,SR | OEA | mfsr r3,0 | 0x7C6004A6
+mfsr | rD,SR | OEA | mfsr r31,15 | 0x7FEF04A6
+mtsr | SR,rS | OEA | mtsr 15,r3 | 0x7C6F01A4
+mtsr | SR,rS | OEA | mtsr 0,r31 | 0x7FE001A4
+mfsrin | rD,rB | OEA | mfsrin r3,r4 | 0x7C602526
+mtsrin | rS,rB | OEA | mtsrin r3,r4 | 0x7C6021E4
+dcbi | rA,rB | OEA | dcbi r3,r4 | 0x7C0323AC
+tlbie | rB | OEA opt | tlbie r3 | 0x7C001A64
+tlbsync | - | OEA opt | tlbsync | 0x7C00046C
+tlbia | - | OEA opt | tlbia | 0x7C0002E4
+
+# --- Other simplified mnemonics (appendix F)
+li | rD,SIMM | simplified | li r3,-32768 | 0x38608000
+li | rD,SIMM | simplified | li r31,32767 | 0x3BE07FFF
+lis | rD,SIMM | simplified | lis r3,-1 | 0x3C60FFFF
+lis | rD,UIMM | simplified | lis r31,65535 | 0x3FE0FFFF
+la | rD,d(rA) | simplified | la r3,8(r4) | 0x38640008
+la | rD,d(rA) | simplified | la r31,-4(r1) | 0x3BE1FFFC
+mr | rA,rS | simplified | mr r3,r4 | 0x7C832378
+not | rA,rS | simplified | not r3,r4 | 0x7C8320F8
+mr. | rA,rS | simplified | mr. r3,r4 | 0x7C832379
+not. | rA,rS | simplified | not. r3,r4 | 0x7C8320F9
+sub | rD,rA,rB | simplified | sub r3,r4,r5 | 0x7C652050
+sub. | rD,rA,rB | simplified | sub. r3,r4,r5 | 0x7C652051
+subo | rD,rA,rB | simplified | subo r3,r4,r5 | 0x7C652450
+subo. | rD,rA,rB | simplified | subo. r3,r4,r5 | 0x7C652451
+subc | rD,rA,rB | simplified | subc r3,r4,r5 | 0x7C652010
+subc. | rD,rA,rB | simplified | subc. r3,r4,r5 | 0x7C652011
+subco | rD,rA,rB | simplified | subco r3,r4,r5 | 0x7C652410
+subco. | rD,rA,rB | simplified | subco. r3,r4,r5 | 0x7C652411
+subi | rD,rA,value | simplified | subi r3,r4,5 | 0x3864FFFB
+subi | rD,rA,value | simplified | subi r3,r4,-32767 | 0x38647FFF
+subis | rD,rA,value | simplified | subis r3,r4,1 | 0x3C64FFFF
+subic. | rD,rA,value | simplified | subic. r3,r4,7 | 0x3464FFF9
+subic | rD,rA,value | simplified (hand) | subic r3,r4,32768 | 0x30648000
+slwi | rA,rS,n | simplified | slwi r3,r4,0 | 0x5483003E
+slwi. | rA,rS,n | simplified | slwi. r3,r4,0 | 0x5483003F
+slwi | rA,rS,n | simplified | slwi r3,r4,31 | 0x5483F800
+slwi. | rA,rS,n | simplified | slwi. r3,r4,31 | 0x5483F801
+srwi | rA,rS,n | simplified | srwi r3,r4,0 | 0x5483003E
+srwi. | rA,rS,n | simplified | srwi. r3,r4,0 | 0x5483003F
+srwi | rA,rS,n | simplified | srwi r3,r4,8 | 0x5483C23E
+srwi. | rA,rS,n | simplified | srwi. r3,r4,8 | 0x5483C23F
+rotlwi | rA,rS,n | simplified | rotlwi r3,r4,5 | 0x5483283E
+rotlwi. | rA,rS,n | simplified | rotlwi. r3,r4,5 | 0x5483283F
+rotrwi | rA,rS,n | simplified | rotrwi r3,r4,5 | 0x5483D83E
+rotrwi. | rA,rS,n | simplified | rotrwi. r3,r4,5 | 0x5483D83F
+clrlwi | rA,rS,n | simplified | clrlwi r3,r4,16 | 0x5483043E
+clrlwi. | rA,rS,n | simplified | clrlwi. r3,r4,16 | 0x5483043F
+clrrwi | rA,rS,n | simplified | clrrwi r3,r4,2 | 0x5483003A
+clrrwi. | rA,rS,n | simplified | clrrwi. r3,r4,2 | 0x5483003B
+extlwi | rA,rS,n,b | simplified | extlwi r3,r4,8,4 | 0x5483200E
+extlwi. | rA,rS,n,b | simplified | extlwi. r3,r4,8,4 | 0x5483200F
+extrwi | rA,rS,n,b | simplified | extrwi r3,r4,8,4 | 0x5483663E
+extrwi. | rA,rS,n,b | simplified | extrwi. r3,r4,8,4 | 0x5483663F
+inslwi | rA,rS,n,b | simplified | inslwi r3,r4,8,4 | 0x5083E116
+inslwi. | rA,rS,n,b | simplified | inslwi. r3,r4,8,4 | 0x5083E117
+insrwi | rA,rS,n,b | simplified | insrwi r3,r4,8,4 | 0x5083A116
+insrwi. | rA,rS,n,b | simplified | insrwi. r3,r4,8,4 | 0x5083A117
+clrlslwi | rA,rS,b,n | simplified | clrlslwi r3,r4,8,4 | 0x54832136
+clrlslwi. | rA,rS,b,n | simplified | clrlslwi. r3,r4,8,4 | 0x54832137
+extrwi | rA,rS,n,b | simplified | extrwi r3,r4,1,31 | 0x548307FE
+extlwi | rA,rS,n,b | simplified (hand) | extlwi r3,r4,32,0 | 0x5483003E
+rotlw | rA,rS,rB | simplified | rotlw r3,r4,r5 | 0x5C83283E
+rotlw. | rA,rS,rB | simplified | rotlw. r3,r4,r5 | 0x5C83283F
+
+# --- rcc codegen dialect (hand: the equivalent real instruction is assembled instead)
+ldind | base,rD | rcc | ldind sp,t0 | 0x80610000
+stind | base,rS | rcc | stind sp,fp | 0x93E10000
+ldindd | base,rD,d | rcc | ldindd fp,t1,-8 | 0x809FFFF8
+stindd | base,rS,d | rcc | stindd fp,t1,12 | 0x909F000C
+ldindb | base,rD[,d] | rcc | ldindb t2,t0 | 0x88650000
+ldindb | base,rD[,d] | rcc | ldindb fp,t0,11 | 0x887F000B
+ldindh | base,rD[,d] | rcc | ldindh fp,t0,10 | 0xA87F000A
+ldindhu | base,rD[,d] | rcc | ldindhu t2,t0 | 0xA0650000
+stindb | base,rS[,d] | rcc | stindb fp,t0,-1 | 0x987FFFFF
+stindh | base,rS[,d] | rcc | stindh t2,t0 | 0xB0650000
+lis/ori | rD,label | rcc | org 0x12345678 | lis t2,X | ori t2,t2,X | X: | 0x3CA01234 0x60A55680
+
+# --- Not part of this target (rejected, with the reason)
+ld | 64-bit | reject | ld r3,0(r4) | REJECT is a 64-bit PowerPC instruction
+std | 64-bit | reject | std r3,0(r4) | REJECT is a 64-bit PowerPC instruction
+mulld | 64-bit | reject | mulld r3,r4,r5 | REJECT is a 64-bit PowerPC instruction
+divd | 64-bit | reject | divd r3,r4,r5 | REJECT is a 64-bit PowerPC instruction
+rldicl | 64-bit | reject | rldicl r3,r4,1,2 | REJECT is a 64-bit PowerPC instruction
+cmpd | 64-bit | reject | cmpd r3,r4 | REJECT is a 64-bit PowerPC instruction
+extsw | 64-bit | reject | extsw r3,r4 | REJECT is a 64-bit PowerPC instruction
+sradi | 64-bit | reject | sradi r3,r4,5 | REJECT is a 64-bit PowerPC instruction
+td | 64-bit | reject | td 4,r3,r4 | REJECT is a 64-bit PowerPC instruction
+fcfid | 64-bit | reject | fcfid f1,f2 | REJECT is a 64-bit PowerPC instruction
+rfid | 64-bit | reject | rfid | REJECT is a 64-bit PowerPC instruction
+ldarx | 64-bit | reject | ldarx r3,r4,r5 | REJECT is a 64-bit PowerPC instruction
+cmp | 64-bit | reject | cmp cr0,1,r3,r4 | REJECT L=1 is a 64-bit comparison
+lvx | AltiVec | reject | lvx 1,r3,r4 | REJECT is an AltiVec instruction
+vaddubm | AltiVec | reject | vaddubm 1,2,3 | REJECT is an AltiVec instruction
+mtvscr | AltiVec | reject | mtvscr 1 | REJECT is an AltiVec instruction
+isel | later ISA | reject | isel r3,r4,r5,2 | REJECT is from a later Power ISA or Book E
+popcntb | later ISA | reject | popcntb r3,r4 | REJECT is from a later Power ISA or Book E
+mfocrf | later ISA | reject | mfocrf r3,1 | REJECT is from a later Power ISA or Book E
+lwsync | later ISA | reject | lwsync | REJECT is from a later Power ISA or Book E
+
+# --- Invalid operands and invalid forms
+add | illegal | reject | add r3,r4 | REJECT takes 3 operands, not 2
+add | illegal | reject | add r3,r4,r5,r6 | REJECT takes 3 operands, not 4
+add | illegal | reject | add r3,r4,5 | REJECT must be a general-purpose register
+add | illegal | reject | add r3,r4,r32 | REJECT unknown register 'r32'
+fadd | illegal | reject | fadd f1,f2,r3 | REJECT must be a floating-point register
+fadd | illegal | reject | fadd f1,f2,f32 | REJECT unknown register 'f32'
+lfd | illegal | reject | lfd r1,0(r3) | REJECT must be a floating-point register
+cmpw | illegal | reject | cmpw cr8,r3,r4 | REJECT unknown register 'cr8'
+mcrf | illegal | reject | mcrf cr1,r3 | REJECT must be a condition register field
+addi | illegal | reject | addi r3,r4,32768 | REJECT immediate 32768 out of -32768..32767
+addi | illegal | reject | addi r3,r4,r5 | REJECT must be a constant, not a register
+ori | illegal | reject | ori r3,r4,-1 | REJECT immediate -1 out of 0..65535
+andi. | illegal | reject | andi. r3,r4,65536 | REJECT immediate 65536 out of 0..65535
+cmpwi | illegal | reject | cmpwi r3,32768 | REJECT immediate 32768 out of -32768..32767
+lwz | illegal | reject | lwz r3,32768(r4) | REJECT displacement 32768 out of -32768..32767
+lwz | illegal | reject | lwz r3,r4 | REJECT needs a memory operand d(rA)
+lwz | illegal | reject | lwz r3,[r4] | REJECT bracketed operands
+lwz | illegal | reject | lwz r3,0(f1) | REJECT must be a general-purpose register
+lwzu | illegal | reject | lwzu r3,0(r0) | REJECT rA = r0 is an invalid form
+lwzu | illegal | reject | lwzu r3,0(r3) | REJECT rA = rD is an invalid form
+lbzux | illegal | reject | lbzux r4,r4,r5 | REJECT rA = rD is an invalid form
+stwu | illegal | reject | stwu r3,0(r0) | REJECT rA = r0 is an invalid form
+lfdu | illegal | reject | lfdu f1,0(r0) | REJECT rA = r0 is an invalid form
+lmw | illegal | reject | lmw r3,0(r4) | REJECT rA in the range of registers loaded
+lswi | illegal | reject | lswi r3,r4,8 | REJECT rA in the range of registers loaded
+lswx | illegal | reject | lswx r3,r3,r4 | REJECT invalid form
+srawi | illegal | reject | srawi r3,r4,32 | REJECT shift amount 32 out of 0..31
+rlwinm | illegal | reject | rlwinm r3,r4,1,2,32 | REJECT mask end 32 out of 0..31
+slwi | illegal | reject | slwi r3,r4,32 | REJECT bit count 32 out of 0..31
+extlwi | illegal | reject | extlwi r3,r4,8,28 | REJECT runs past bit 31
+tw | illegal | reject | tw 32,r3,r4 | REJECT TO field 32 out of 0..31
+mtcrf | illegal | reject | mtcrf 256,r3 | REJECT field mask 256 out of 0..255
+mfspr | illegal | reject | mfspr r3,1024 | REJECT SPR number 1024 out of 0..1023
+mftb | illegal | reject | mftb r3,270 | REJECT time base register 270 out of 268..269
+mfsr | illegal | reject | mfsr r3,16 | REJECT segment register 16 out of 0..15
+crand | illegal | reject | crand 32,0,0 | REJECT CR bit 32 out of 0..31
+mtfsfi | illegal | reject | mtfsfi cr0,16 | REJECT immediate 16 out of 0..15
+lswi | illegal | reject | lswi r3,r4,32 | REJECT byte count 32 out of 0..31
+nop | illegal | reject | nop r3 | REJECT takes 0 operands
+blr | illegal | reject | blr r3 | REJECT takes 0 operands
+li | illegal | reject | li r3,X | X: | REJECT needs a numeric constant
+beq | illegal | reject | beq 8 | REJECT target must be a label
+beq | illegal | reject | beq nowhere | REJECT undefined symbol 'nowhere'
+beq | illegal | reject | beq L | org 0x10000 | L: | REJECT out of 16-bit branch range
+b | illegal | reject | b L | org 0x4000000 | L: | REJECT out of 26-bit branch range
+ba | illegal | reject | ba 0x102 | REJECT isn't word-aligned
+beq+ | illegal | reject | beq+ L | L: | REJECT branch prediction hints
+L: | illegal | reject | L: | L: | nop | REJECT duplicate label 'L'
+frob | unknown | reject | frob r3 | REJECT unknown instruction 'frob'
+addiu | unknown | reject | addiu r3,r4,1 | REJECT unknown instruction 'addiu'
+mov | unknown | reject | mov r3,r4 | REJECT unknown instruction 'mov'
+sethi | unknown | reject | sethi 1,r3 | REJECT unknown instruction 'sethi'
+ldq | unknown | reject | ldq r3,0(r4) | REJECT unknown instruction 'ldq'
+jal | unknown | reject | jal L | L: | REJECT unknown instruction 'jal'

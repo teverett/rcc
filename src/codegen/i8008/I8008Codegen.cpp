@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <tuple>
 #include <cstdint>
+#include <cctype>
 #include <stdexcept>
 
 #include "I8008Assembler.h"
@@ -15,25 +16,11 @@ namespace {
     throw std::runtime_error("line " + std::to_string(line) + ": " + msg);
 }
 
-// The 8008's address space tops out at 16KB (14-bit addresses).
-constexpr uint32_t kMemTop = 0x4000;
-// Fixed memory cells (`ac`/`bc`/.../`fpsp`) are pinned to known addresses via the assembler's `name = expr`
-// equates, so the test harness's Python 8008 emulator can read results by fixed address without parsing symbols.
-// Anchored below `kMemTop` (not above 0) since everything from here up stays a small fixed size regardless of
-// program size, leaving the rest of the address space free for generated code and globals.
-constexpr uint32_t kPseudoBase = kMemTop - 0x400;
-// `wac`/`wbc`/`wtmp`/`wtmp2`: the wide (`long`/`long long`) value buffers, 8 bytes each, after the other fixed
-// pseudo-registers (18 bytes total).
-constexpr uint32_t kWideBase = kPseudoBase + 18;
-// Capacity of the subexpression-save stack (`sp`): a fixed limit with no overflow check.
-[[maybe_unused]] constexpr int kStackSize = 32;
-constexpr uint32_t kStackBase = kWideBase + 32;
-// Capacity of the frame-pointer chain (`fpsp`): bounded in practice by the 8008's 7-level hardware call-nesting
-// limit, with no overflow check of its own.
-constexpr int kFpStackCapacity = 16;
-constexpr uint32_t kFpStackBase = kStackBase + kStackSize * 2;
-// Where the per-call Local/Param frame bump allocator (`fnext`/`fp`) starts claiming words from.
-constexpr uint32_t kFrameBase = kFpStackBase + kFpStackCapacity * 2;
+constexpr uint32_t kPseudoBase = kI8008PseudoBase;
+constexpr uint32_t kWideBase = kI8008WideBase;
+constexpr uint32_t kStackBase = kI8008StackBase;
+constexpr uint32_t kFpStackBase = kI8008FpStackBase;
+constexpr uint32_t kFrameBase = kI8008FrameBase;
 }  // namespace
 
 // Pushes `srcCell`'s value onto the stack pointed to by `spCell`: reads `srcCell`'s bytes into B/C first (since
@@ -270,7 +257,7 @@ void I8008Codegen::declareArray(const std::string &lbl, const std::vector<ir::Ar
 
 void I8008Codegen::pointAt(const std::string &lbl) {
     emit("mvihi", cat("h, ", lbl));
-    emit("mvi", cat("l, ", lbl));
+    emit("mvilo", cat("l, ", lbl));
 }
 
 void I8008Codegen::loadHLFromCell(const std::string &cell) {
@@ -284,9 +271,21 @@ void I8008Codegen::loadHLFromCell(const std::string &cell) {
     emit("mov", "h, d");  // HL = (d,e) - the value itself, not cell's own address
 }
 
+// A symbol's address is loaded as one adjacent `mvihi`/`mvilo` pair, the only form whose high byte the linker can
+// relocate (it carries out of the low byte at the very next instruction's operand).
+static bool isSymbolText(const std::string &exprText) {
+    return !exprText.empty() && !std::isdigit(static_cast<unsigned char>(exprText[0])) && exprText[0] != '-';
+}
+
 void I8008Codegen::storeImmediate16(const std::string &dst, const std::string &exprText) {
+    if (isSymbolText(exprText)) {
+        emit("mvihi", cat("h, ", exprText));
+        emit("mvilo", cat("l, ", exprText));
+        storeHLToCell(dst);
+        return;
+    }
     pointAt(dst);
-    emit("mvi", cat("a, ", exprText));
+    emit("mvilo", cat("a, ", exprText));
     emit("mov", "m, a");
     pointAt(dst + "+1");
     emit("mvihi", cat("a, ", exprText));
@@ -449,8 +448,20 @@ void I8008Codegen::copy16ToSlot(const ir::Slot *slot, const std::string &src) {
 }
 
 void I8008Codegen::storeImmediate16ToSlot(const ir::Slot *slot, int elemOffset, const std::string &exprText) {
+    if (isSymbolText(exprText)) {
+        // B,C hold the address across pointAtSlot(), which only uses A, D, E, H and L.
+        emit("mvihi", cat("h, ", exprText));
+        emit("mvilo", cat("l, ", exprText));
+        emit("mov", "b, l");
+        emit("mov", "c, h");
+        pointAtSlot(slot, elemOffset);
+        emit("mov", "m, b");
+        pointAtSlotNextByte(slot, elemOffset);
+        emit("mov", "m, c");
+        return;
+    }
     pointAtSlot(slot, elemOffset);
-    emit("mvi", cat("a, ", exprText));
+    emit("mvilo", cat("a, ", exprText));
     emit("mov", "m, a");
     pointAtSlotNextByte(slot, elemOffset);
     emit("mvihi", cat("a, ", exprText));
@@ -753,7 +764,11 @@ void I8008Codegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            // `__asmline` lets I8008Assembler.cpp report an error inside the block against its
+            // C source line (the block's first text line is on s.line).
+            emit("__asmline", s.line);
             emitVerbatim(s.asmText);
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {
@@ -1039,8 +1054,8 @@ void I8008Codegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr) {
     if (slot->arraySize > 0 && slot->kind == ir::SlotKind::Global) {
         // A Global array's address is a compile-time constant, loaded directly into B,C.
         std::string lbl = label(slot);
-        emit("mvi", cat("b, ", lbl));     // b = low byte of the array's own address
-        emit("mvihi", cat("c, ", lbl));    // c = high byte
+        emit("mvihi", cat("c, ", lbl));    // c = high byte of the array's own address
+        emit("mvilo", cat("b, ", lbl));   // b = low byte
     } else if (slot->arraySize > 0) {
         // A Local array's address is computed into H,L via pointAtSlot(), then copied into B,C.
         pointAtSlot(slot, 0);
@@ -2153,7 +2168,16 @@ void I8008Codegen::genLogicalNot(const ir::Expr &rhs) {
 
 std::optional<std::string> I8008Codegen::assembleInProcess(const std::string &asmText,
                                                              const std::string &format) const {
-    if (format == "raw") return assembleI8008(asmText);
+    if (format == "raw") {
+        // Code and globals load from address 0 and must end below the fixed RAM cells at kPseudoBase.
+        std::string image = assembleI8008(asmText);
+        if (image.size() > kPseudoBase) {
+            throw std::runtime_error("I8008Codegen: the program is " + std::to_string(image.size()) +
+                                     " bytes; code and globals must end below " + std::to_string(kPseudoBase) +
+                                     " (0x3c00), where the 8008's pseudo-registers and software stacks live");
+        }
+        return image;
+    }
     // `coff`/`elf`/`macho`/`aout`/`objraw`: the assembler builds one format-neutral ObjectFile, and the
     // requested format name just picks that format's FileFormatWriter to serialize it.
     if (auto kind = fileFormatKindFromName(format)) {

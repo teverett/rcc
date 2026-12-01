@@ -23,8 +23,7 @@ constexpr uint32_t kInitialSP = 0x100000;
 }  // namespace
 
 // A literal element is its decimal text; a symbol element is the referenced
-// Slot's or Function's label, resolved by `dl`'s expression evaluator the same
-// way `leal label,a0` resolves one into a register.
+// Slot's or Function's label, which `dl`/`#label` resolve to its address.
 std::string M68kCodegen::arrayElemText(const ir::ArrayInitElem &e) {
     if (!e.isSymbol) return std::to_string(static_cast<int32_t>(static_cast<uint32_t>(e.value)));
     return e.slot ? label(e.slot) : label(e.func);
@@ -70,7 +69,7 @@ std::string M68kCodegen::generate(const ir::Program &prog, bool objectMode) {
     emitRaw("");
     if (!objectMode) {
         emitLabel("_start");
-        emit("movel", cat(kInitialSP, ",a7"));
+        emit("move.l", cat("#", kInitialSP, ",sp"));
         emit("jsr", label(mainFn));
         // The result sits in D0 once execution reaches `halt`, a directly
         // inspectable register.
@@ -102,7 +101,7 @@ std::string M68kCodegen::generate(const ir::Program &prog, bool objectMode) {
         const std::string lbl = label(slot.get());
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (slot->type.base == BaseType::Struct) {
+        } else if (isStructValue(slot->type)) {
             // No struct initializer exists in this subset, so this is
             // always zero-filled; reuses declareArray's own element-list
             // emission rather than the 1/2/4/8-bucketed logic below,
@@ -144,13 +143,13 @@ void M68kCodegen::genFunction(const ir::FunctionBody &fn) {
     lastDebugLine_ = 0;
     if (debugMapEnabled_) debugSymbols_.push_back({label(fn.func), /*isFunc=*/true});
     emitLabel(label(fn.func));
-    // `linkl a6,-N` pushes the caller's a6, points this call's a6 at it, and
+    // `link a6,#-N` pushes the caller's a6, points this call's a6 at it, and
     // reserves N bytes of locals below it.
-    emit("linkl", cat("a6,", (-fn.func->frameSize)));
+    emit("link", cat("a6,#", (-fn.func->frameSize)));
 
     genStmt(*fn.body);
 
-    emit("unlkl", "a6");
+    emit("unlk", "a6");
     emit("rts");
     emitRaw("");
 }
@@ -164,8 +163,8 @@ void M68kCodegen::genStmt(const ir::Stmt &s) {
         }
         case ir::StmtKind::If: {
             genExpr(*s.cond);
-            if (isWide(s.cond->type)) emit("orl", "d1,d0");
-            emit("cmpl", "0,d0");
+            if (isWide(s.cond->type)) emit("or.l", "d1,d0");
+            emit("tst.l", "d0");
             std::string Lelse = newLabel();
             std::string Ldone = newLabel();
             emit("beq", (s.elseStmt ? Lelse : Ldone));
@@ -184,8 +183,8 @@ void M68kCodegen::genStmt(const ir::Stmt &s) {
             std::string Lcont = s.postStmt ? newLabel() : Lstart;
             emitLabel(Lstart);
             genExpr(*s.cond);
-            if (isWide(s.cond->type)) emit("orl", "d1,d0");
-            emit("cmpl", "0,d0");
+            if (isWide(s.cond->type)) emit("or.l", "d1,d0");
+            emit("tst.l", "d0");
             emit("beq", Lend);
             loopLabels_.push_back({Lcont, Lend});
             genStmt(*s.loopBody);
@@ -208,7 +207,7 @@ void M68kCodegen::genStmt(const ir::Stmt &s) {
         }
         case ir::StmtKind::Return: {
             if (s.initOrReturnOrExpr) genExpr(*s.initOrReturnOrExpr);
-            emit("unlkl", "a6");
+            emit("unlk", "a6");
             emit("rts");
             return;
         }
@@ -228,7 +227,11 @@ void M68kCodegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            // `__asmline` lets M68kAssembler.cpp report an error inside the block against its
+            // C source line (the block's first text line is on s.line).
+            emit("__asmline", s.line);
             emitVerbatim(s.asmText);
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {
@@ -249,11 +252,11 @@ void M68kCodegen::genExpr(const ir::Expr &e) {
         case ir::ExprKind::IntLit: {
             if (isWide(e.type)) {
                 auto v = static_cast<uint64_t>(e.intValue);
-                emit("movel", cat(static_cast<int32_t>(static_cast<uint32_t>(v)), ",d0"));
-                emit("movel", cat(static_cast<int32_t>(static_cast<uint32_t>(v >> 32)), ",d1"));
+                emitLoadImm(static_cast<int32_t>(static_cast<uint32_t>(v)), "d0");
+                emitLoadImm(static_cast<int32_t>(static_cast<uint32_t>(v >> 32)), "d1");
                 return;
             }
-            emit("movel", cat(static_cast<int32_t>(static_cast<uint32_t>(e.intValue)), ",d0"));
+            emitLoadImm(static_cast<int32_t>(static_cast<uint32_t>(e.intValue)), "d0");
             return;
         }
         case ir::ExprKind::Var: {
@@ -267,9 +270,9 @@ void M68kCodegen::genExpr(const ir::Expr &e) {
         case ir::ExprKind::Assign: {
             if (e.lhs) {  // slot[idx] = rhs
                 genIndexAddr(e.slot, *e.lhs);  // a0 = target address
-                emit("pushl", "a0");
+                emit("move.l", "a0,-(sp)");
                 genExpr(*e.rhs);
-                emit("popl", "a0");
+                emit("move.l", "(sp)+,a0");
                 storeIndirect(e.slot->type);
                 return;
             }
@@ -281,10 +284,10 @@ void M68kCodegen::genExpr(const ir::Expr &e) {
             // Stores at e.type's width/signedness: the pointee type, or a plain
             // int word for untyped-int-as-address.
             genExpr(*e.lhs);  // d0 = pointer value
-            emit("movel", "d0,a0");
-            emit("pushl", "a0");
+            emit("move.l", "d0,a0");
+            emit("move.l", "a0,-(sp)");
             genExpr(*e.rhs);
-            emit("popl", "a0");
+            emit("move.l", "(sp)+,a0");
             storeIndirect(e.type);
             return;
         }
@@ -298,25 +301,25 @@ void M68kCodegen::genExpr(const ir::Expr &e) {
             // needs preserving across rhs's evaluation.
             std::string mem = operandOf(e.slot);
             genExpr(*e.rhs);  // d0 = rhs
-            emit("movel", "d0,d1");
+            emit("move.l", "d0,d1");
             loadOperand(mem, "", e.type);  // d0 = old
-            if (e.yieldOld) emit("pushl", "d0");
+            if (e.yieldOld) emit("move.l", "d0,-(sp)");
             genCompoundOp(e.op, e.type);
             narrowD0To(e.type);
             storeOperand(mem, "", e.type);
-            if (e.yieldOld) emit("popl", "d0");
+            if (e.yieldOld) emit("move.l", "(sp)+,d0");
             return;
         }
         case ir::ExprKind::CompoundDerefAssign: {
             genExpr(*e.lhs);  // d0 = pointer value
-            emit("movel", "d0,a0");  // a0 = address
+            emit("move.l", "d0,a0");  // a0 = address
             genCompoundThroughA0(e);
             return;
         }
         case ir::ExprKind::Ternary: {
             genExpr(*e.lhs);
-            if (isWide(e.lhs->type)) emit("orl", "d1,d0");
-            emit("cmpl", "0,d0");
+            if (isWide(e.lhs->type)) emit("or.l", "d1,d0");
+            emit("tst.l", "d0");
             std::string Lelse = newLabel();
             std::string Ldone = newLabel();
             emit("beq", Lelse);
@@ -333,19 +336,19 @@ void M68kCodegen::genExpr(const ir::Expr &e) {
                 if (isWide(e.rhs->type)) {
                     genNegate64();
                 } else {
-                    emit("negl", "d0");
+                    emit("neg.l", "d0");
                 }
             } else if (e.op == "!") {
                 genLogicalNot(*e.rhs);
             } else if (e.op == "*") {
                 // Loads at e.type's width/signedness (see DerefAssign above).
                 genExpr(*e.rhs);  // d0 = pointer value
-                emit("movel", "d0,a0");
+                emit("move.l", "d0,a0");
                 loadIndirect(e.type);
             } else if (e.op == "~") {
                 genExpr(*e.rhs);
-                emit("notl", "d0");
-                if (isWide(e.rhs->type)) emit("notl", "d1");
+                emit("not.l", "d0");
+                if (isWide(e.rhs->type)) emit("not.l", "d1");
             } else {  // "&"
                 genAddrOf(*e.rhs);
             }
@@ -353,7 +356,7 @@ void M68kCodegen::genExpr(const ir::Expr &e) {
         }
         case ir::ExprKind::Call: {
             // Arguments are pushed right-to-left so param 0 ends up closest to the
-            // return address; the caller cleans up with `adda <N>,a7` afterward
+            // return address; the caller pops them with `addq`/`adda` afterward
             // (cdecl-style). Each argument reserves at least one native int; a wide
             // argument pushes its high word first so its low word lands at the
             // lower address, matching a wide Param's layout.
@@ -361,25 +364,25 @@ void M68kCodegen::genExpr(const ir::Expr &e) {
             for (size_t i = e.args.size(); i-- > 0;) {
                 genExpr(*e.args[i]);
                 if (isWide(e.args[i]->type)) {
-                    emit("pushl", "d1");
-                    emit("pushl", "d0");
+                    emit("move.l", "d1,-(sp)");
+                    emit("move.l", "d0,-(sp)");
                     totalBytes += 8;
                 } else {
-                    emit("pushl", "d0");
+                    emit("move.l", "d0,-(sp)");
                     totalBytes += 4;
                 }
             }
             emit("jsr", label(e.func));
-            if (totalBytes > 0) emit("adda", cat(totalBytes, ",a7"));
+            if (totalBytes > 0 && totalBytes <= 8) emit("addq.l", cat("#", totalBytes, ",sp"));
+            if (totalBytes > 8) emit("adda.l", cat("#", totalBytes, ",sp"));
             return;
         }
         case ir::ExprKind::CallPtr: {
             // e.args is always empty here (IRBuilder rejects arguments on
-            // CallPtr). "jsrind a0" is the (An)-indirect JSR encoding, a call
-            // through whatever address a0 holds.
+            // CallPtr); `jsr (a0)` calls through whatever address a0 holds.
             genExpr(*e.lhs);  // d0 = the callee's own entry address
-            emit("movel", "d0,a0");
-            emit("jsrind", "a0");
+            emit("move.l", "d0,a0");
+            emit("jsr", "(a0)");
             return;
         }
         case ir::ExprKind::Binary: {
@@ -411,64 +414,64 @@ void M68kCodegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr) {
     // non-power-of-two width (a struct's).
     int doublings = elemDoublings(slot->type);
     if (doublings >= 0) {
-        for (int i = 0; i < doublings; i++) emit("addl", "d0,d0");
+        for (int i = 0; i < doublings; i++) emit("add.l", "d0,d0");
     } else {
         scaleIndexByWidth(slot->type);
     }
     if (slot->arraySize > 0) {
         if (slot->kind == ir::SlotKind::Global) {
-            emit("leal", cat(label(slot), ",a0"));
-            emit("adda", "d0,a0");
+            emit("lea", cat(label(slot), ",a0"));
+            emit("adda.l", "d0,a0");
         } else {
-            emit("leal", cat(addr(slot), ",a0"));
-            emit("adda", "d0,a0");
+            emit("lea", cat(addr(slot), ",a0"));
+            emit("adda.l", "d0,a0");
         }
     } else {
-        emit("movel", cat(operandOf(slot), ",a0"));
-        emit("adda", "d0,a0");
+        emit("move.l", cat(operandOf(slot), ",a0"));
+        emit("adda.l", "d0,a0");
     }
 }
 
 void M68kCodegen::genCompoundOp(const std::string &op, Type type) {
     bool isUnsigned = type.isUnsigned;
-    if (op == "+") { emit("addl", "d1,d0"); return; }
-    if (op == "-") { emit("subl", "d1,d0"); return; }
+    if (op == "+") { emit("add.l", "d1,d0"); return; }
+    if (op == "-") { emit("sub.l", "d1,d0"); return; }
     // MULS.W/MULU.W Dn,Dn: 16-bit operands in, correct 32-bit product out.
-    if (op == "*") { emit((isUnsigned ? "muluw" : "mulsw"), "d1,d0"); return; }
-    if (op == "&") { emit("andl", "d1,d0"); return; }
-    if (op == "|") { emit("orl", "d1,d0"); return; }
+    if (op == "*") { emitMul32(); return; }
+    if (op == "&") { emit("and.l", "d1,d0"); return; }
+    if (op == "|") { emit("or.l", "d1,d0"); return; }
     // EOR.L Dn,<ea>: d1 is the source, d0 the destination.
-    if (op == "^") { emit("eorl", "d1,d0"); return; }
+    if (op == "^") { emit("eor.l", "d1,d0"); return; }
     if (op == "<<" || op == ">>") {
-        emit((op == "<<" ? "lsll" : (isUnsigned ? "lsrl" : "asrl")), "d1,d0");
+        emit((op == "<<" ? "lsl.l" : (isUnsigned ? "lsr.l" : "asr.l")), "d1,d0");
         return;
     }
     // "/" or "%": d0 = old value (dividend), d1 = divisor.
-    emit("movel", "d1,d5");
-    emit("movel", "d0,d1");
-    emit("movel", "d5,d0");
+    emit("move.l", "d1,d5");
+    emit("move.l", "d0,d1");
+    emit("move.l", "d5,d0");
     emitDivMod32(isUnsigned);
-    emit("movel", cat((op == "%" ? "d2" : "d3"), ",d0"));
+    emit("move.l", cat((op == "%" ? "d2" : "d3"), ",d0"));
 }
 
 // A0 must hold the resolved address on entry; it's stashed on the stack across
 // e.rhs's evaluation since that can recursively clobber every register.
 void M68kCodegen::genCompoundThroughA0(const ir::Expr &e) {
-    emit("pushl", "a0");
+    emit("move.l", "a0,-(sp)");
     genExpr(*e.rhs);              // d0 = rhs
-    emit("movel", "d0,d1");  // d1 = rhs, held across the a0 reload below
-    emit("popl", "a0");  // a0 = address
+    emit("move.l", "d0,d1");  // d1 = rhs, held across the a0 reload below
+    emit("move.l", "(sp)+,a0");  // a0 = address
     loadIndirect(e.type);             // d0 = old
-    if (e.yieldOld) emit("pushl", "d0");
+    if (e.yieldOld) emit("move.l", "d0,-(sp)");
     genCompoundOp(e.op, e.type);         // d0 = new (raw)
     narrowD0To(e.type);
     if (e.yieldOld) {
-        emit("movel", "d0,d2");  // d2 = new
-        emit("popl", "d0");  // d0 = old
-        emit("movel", "d0,d3");  // d3 = old, preserved across the store below
-        emit("movel", "d2,d0");  // d0 = new (storeIndirect always stores from d0)
+        emit("move.l", "d0,d2");  // d2 = new
+        emit("move.l", "(sp)+,d0");  // d0 = old
+        emit("move.l", "d0,d3");  // d3 = old, preserved across the store below
+        emit("move.l", "d2,d0");  // d0 = new (storeIndirect always stores from d0)
         storeIndirect(e.type);               // a0 still addresses the target (e.type is never wide)
-        emit("movel", "d3,d0");  // d0 = old (final result)
+        emit("move.l", "d3,d0");  // d0 = old (final result)
     } else {
         storeIndirect(e.type);  // d0 already = new; a0 still addresses the target
     }
@@ -484,12 +487,12 @@ void M68kCodegen::genLocalArrayInit(const ir::Slot *slot) {
         int byteOffset = static_cast<int>(i) * w;
         if (w == 8 && !elem.isSymbol) {
             auto v = static_cast<uint64_t>(elem.value);
-            emit("movel", cat(static_cast<int32_t>(static_cast<uint32_t>(v)), ",", addr(slot, byteOffset)));
-            emit("movel", cat(static_cast<int32_t>(static_cast<uint32_t>(v >> 32)), ",", addr(slot, byteOffset + 4)));
+            emit("move.l", cat("#", static_cast<int32_t>(static_cast<uint32_t>(v)), ",", addr(slot, byteOffset)));
+            emit("move.l", cat("#", static_cast<int32_t>(static_cast<uint32_t>(v >> 32)), ",", addr(slot, byteOffset + 4)));
             continue;
         }
-        const char *mnemonic = w == 1 ? "moveb" : w == 2 ? "movew" : "movel";
-        emit(mnemonic, cat(arrayElemText(elem), ",", addr(slot, byteOffset)));
+        const char *mnemonic = w == 1 ? "move.b" : w == 2 ? "move.w" : "move.l";
+        emit(mnemonic, cat("#", arrayElemText(elem), ",", addr(slot, byteOffset)));
     }
 }
 
@@ -501,12 +504,12 @@ void M68kCodegen::genIndex(const ir::Expr &e) {
 void M68kCodegen::narrowD0To(Type to) {
     int w = widthOfType(to);
     if (w == 1) {
-        emit("extw", "d0");
-        emit("extl", "d0");
-        if (to.isUnsigned) emit("andl", "255,d0");
+        emit("ext.w", "d0");
+        emit("ext.l", "d0");
+        if (to.isUnsigned) emit("and.l", "#255,d0");
     } else if (w == 2) {
-        emit("extl", "d0");
-        if (to.isUnsigned) emit("andl", "65535,d0");
+        emit("ext.l", "d0");
+        if (to.isUnsigned) emit("and.l", "#65535,d0");
     }
     // 4 bytes: nothing to do. 8 bytes never reaches here.
 }
@@ -514,39 +517,39 @@ void M68kCodegen::narrowD0To(Type to) {
 void M68kCodegen::loadOperand(const std::string &mem, const std::string &highMem, Type type) {
     int w = widthOfType(type);
     if (w == 1) {
-        emit("moveb", cat(mem, ",d0"));
+        emit("move.b", cat(mem, ",d0"));
         if (type.isUnsigned) {
-            emit("andl", "255,d0");
+            emit("and.l", "#255,d0");
         } else {
-            emit("extw", "d0");
-            emit("extl", "d0");
+            emit("ext.w", "d0");
+            emit("ext.l", "d0");
         }
     } else if (w == 2) {
-        emit("movew", cat(mem, ",d0"));
+        emit("move.w", cat(mem, ",d0"));
         if (type.isUnsigned) {
-            emit("andl", "65535,d0");
+            emit("and.l", "#65535,d0");
         } else {
-            emit("extl", "d0");
+            emit("ext.l", "d0");
         }
     } else if (w == 4) {
-        emit("movel", cat(mem, ",d0"));
+        emit("move.l", cat(mem, ",d0"));
     } else {  // 8 - long long: D0:D1 (lo:hi)
-        emit("movel", cat(mem, ",d0"));
-        emit("movel", cat(highMem, ",d1"));
+        emit("move.l", cat(mem, ",d0"));
+        emit("move.l", cat(highMem, ",d1"));
     }
 }
 
 void M68kCodegen::storeOperand(const std::string &mem, const std::string &highMem, Type type) {
     int w = widthOfType(type);
     if (w == 1) {
-        emit("moveb", cat("d0,", mem));
+        emit("move.b", cat("d0,", mem));
     } else if (w == 2) {
-        emit("movew", cat("d0,", mem));
+        emit("move.w", cat("d0,", mem));
     } else if (w == 4) {
-        emit("movel", cat("d0,", mem));
+        emit("move.l", cat("d0,", mem));
     } else {  // 8
-        emit("movel", cat("d0,", mem));
-        emit("movel", cat("d1,", highMem));
+        emit("move.l", cat("d0,", mem));
+        emit("move.l", cat("d1,", highMem));
     }
 }
 
@@ -555,41 +558,41 @@ void M68kCodegen::storeOperand(const std::string &mem, const std::string &highMe
 void M68kCodegen::loadIndirect(Type type) {
     int w = widthOfType(type);
     if (w == 1) {
-        emit("ldindb", "a0,d0");
+        emit("move.b", "(a0),d0");
         if (type.isUnsigned) {
-            emit("andl", "255,d0");
+            emit("and.l", "#255,d0");
         } else {
-            emit("extw", "d0");
-            emit("extl", "d0");
+            emit("ext.w", "d0");
+            emit("ext.l", "d0");
         }
     } else if (w == 2) {
-        emit("ldindw", "a0,d0");
+        emit("move.w", "(a0),d0");
         if (type.isUnsigned) {
-            emit("andl", "65535,d0");
+            emit("and.l", "#65535,d0");
         } else {
-            emit("extl", "d0");
+            emit("ext.l", "d0");
         }
     } else if (w == 4) {
-        emit("ldind", "a0,d0");
+        emit("move.l", "(a0),d0");
     } else {  // 8
-        emit("ldind", "a0,d0");
-        emit("adda", "4,a0");
-        emit("ldind", "a0,d1");
+        emit("move.l", "(a0),d0");
+        emit("addq.l", "#4,a0");
+        emit("move.l", "(a0),d1");
     }
 }
 
 void M68kCodegen::storeIndirect(Type type) {
     int w = widthOfType(type);
     if (w == 1) {
-        emit("stindb", "d0,a0");
+        emit("move.b", "d0,(a0)");
     } else if (w == 2) {
-        emit("stindw", "d0,a0");
+        emit("move.w", "d0,(a0)");
     } else if (w == 4) {
-        emit("stind", "d0,a0");
+        emit("move.l", "d0,(a0)");
     } else {  // 8
-        emit("stind", "d0,a0");
-        emit("adda", "4,a0");
-        emit("stind", "d1,a0");
+        emit("move.l", "d0,(a0)");
+        emit("addq.l", "#4,a0");
+        emit("move.l", "d1,(a0)");
     }
 }
 
@@ -605,13 +608,13 @@ void M68kCodegen::genConvert(const ir::Expr &e) {
         narrowD0To(to);  // d1 is simply discarded
     } else if (!fromWide && toWide) {
         if (from.isUnsigned) {
-            emit("movel", "0,d1");
+            emit("moveq", "#0,d1");
         } else {
             // 68000 has no cdq-equivalent, so sign-extend D0 into D1 by
             // arithmetic-shifting a copy right 31 bits, leaving D1 all-0s or all-1s.
-            emit("movel", "d0,d1");
-            emit("movel", "31,d2");
-            emit("asrl", "d2,d1");
+            emit("move.l", "d0,d1");
+            emit("moveq", "#31,d2");
+            emit("asr.l", "d2,d1");
         }
     } else if (!fromWide && !toWide) {
         narrowD0To(to);
@@ -624,249 +627,249 @@ void M68kCodegen::genConvert(const ir::Expr &e) {
 // evaluates, then ripples carry/borrow across the word pair with ADDX/SUBX.
 void M68kCodegen::genWideAdd(const ir::Expr &lhs, const ir::Expr &rhs, bool isAdd) {
     genExpr(lhs);  // d0:d1 = lhs
-    emit("pushl", "d1");
-    emit("pushl", "d0");  // stack (top->bottom): lhs_lo, lhs_hi
+    emit("move.l", "d1,-(sp)");
+    emit("move.l", "d0,-(sp)");  // stack (top->bottom): lhs_lo, lhs_hi
     genExpr(rhs);                              // d0:d1 = rhs
-    emit("movel", "d0,d2");
-    emit("movel", "d1,d3");  // d2=rhs_lo, d3=rhs_hi
-    emit("popl", "d0");
-    emit("popl", "d1");  // d0=lhs_lo, d1=lhs_hi
+    emit("move.l", "d0,d2");
+    emit("move.l", "d1,d3");  // d2=rhs_lo, d3=rhs_hi
+    emit("move.l", "(sp)+,d0");
+    emit("move.l", "(sp)+,d1");  // d0=lhs_lo, d1=lhs_hi
     if (isAdd) {
-        emit("addl", "d2,d0");
-        emit("addxl", "d3,d1");
+        emit("add.l", "d2,d0");
+        emit("addx.l", "d3,d1");
     } else {
-        emit("subl", "d2,d0");
-        emit("subxl", "d3,d1");
+        emit("sub.l", "d2,d0");
+        emit("subx.l", "d3,d1");
     }
 }
 
 // 68000 has no 32x32 hardware multiply, so this is a full 64-bit shift-and-add
 // multiply, one bit at a time. Two's-complement multiplication is sign-agnostic at
 // the bit-pattern level, so no sign handling is needed (unlike genWideDivMod()).
-// Scratch block at [a0]: +0/4 multiplicand, +8/12 multiplier, +16/20 result.
+// Scratch block at (a0): +0/4 multiplicand, +8/12 multiplier, +16/20 result.
 // Leaves the result in D0(lo):D1(hi).
 void M68kCodegen::genWideMul(const ir::Expr &lhs, const ir::Expr &rhs) {
     genExpr(lhs);
-    emit("pushl", "d1");
-    emit("pushl", "d0");  // mcand_hi, mcand_lo (lo on top)
+    emit("move.l", "d1,-(sp)");
+    emit("move.l", "d0,-(sp)");  // mcand_hi, mcand_lo (lo on top)
     genExpr(rhs);
-    emit("pushl", "d1");
-    emit("pushl", "d0");  // mplier_hi, mplier_lo (lo on top)
-    emit("suba", "24,a7");
-    emit("movel", "a7,a0");
-    emit("movel", "[a0+32],d0");
-    emit("movel", "d0,[a0+0]");  // mcand_lo
-    emit("movel", "[a0+36],d0");
-    emit("movel", "d0,[a0+4]");  // mcand_hi
-    emit("movel", "[a0+24],d0");
-    emit("movel", "d0,[a0+8]");  // mplier_lo
-    emit("movel", "[a0+28],d0");
-    emit("movel", "d0,[a0+12]");  // mplier_hi
-    emit("movel", "0,d0");
-    emit("movel", "d0,[a0+16]");
-    emit("movel", "d0,[a0+20]");  // result = 0
-    emit("movel", "1,d3");
-    emit("movel", "31,d6");  // fixed shift-count registers
+    emit("move.l", "d1,-(sp)");
+    emit("move.l", "d0,-(sp)");  // mplier_hi, mplier_lo (lo on top)
+    emit("suba.l", "#24,sp");
+    emit("move.l", "sp,a0");
+    emit("move.l", "32(a0),d0");
+    emit("move.l", "d0,0(a0)");  // mcand_lo
+    emit("move.l", "36(a0),d0");
+    emit("move.l", "d0,4(a0)");  // mcand_hi
+    emit("move.l", "24(a0),d0");
+    emit("move.l", "d0,8(a0)");  // mplier_lo
+    emit("move.l", "28(a0),d0");
+    emit("move.l", "d0,12(a0)");  // mplier_hi
+    emit("moveq", "#0,d0");
+    emit("move.l", "d0,16(a0)");
+    emit("move.l", "d0,20(a0)");  // result = 0
+    emit("moveq", "#1,d3");
+    emit("moveq", "#31,d6");  // fixed shift-count registers
     std::string Lloop = newLabel(), Ldone = newLabel(), LnoAdd = newLabel();
-    emit("movel", "64,d1");  // loop counter
+    emit("moveq", "#64,d1");  // loop counter
     emitLabel(Lloop);
-    emit("cmpl", "0,d1");
+    emit("tst.l", "d1");
     emit("beq", Ldone);
-    emit("subl", "1,d1");
+    emit("sub.l", "#1,d1");
 
     // if multiplier's bit 0 is set, result += multiplicand (ADD/ADDX ripple-carry).
-    emit("movel", "[a0+8],d0");
-    emit("andl", "1,d0");
-    emit("cmpl", "0,d0");
+    emit("move.l", "8(a0),d0");
+    emit("and.l", "#1,d0");
+    emit("tst.l", "d0");
     emit("beq", LnoAdd);
-    emit("movel", "[a0+16],d0");
-    emit("movel", "[a0+0],d2");
-    emit("addl", "d2,d0");
-    emit("movel", "d0,[a0+16]");
-    emit("movel", "[a0+20],d0");
-    emit("movel", "[a0+4],d2");
-    emit("addxl", "d2,d0");
-    emit("movel", "d0,[a0+20]");
+    emit("move.l", "16(a0),d0");
+    emit("move.l", "0(a0),d2");
+    emit("add.l", "d2,d0");
+    emit("move.l", "d0,16(a0)");
+    emit("move.l", "20(a0),d0");
+    emit("move.l", "4(a0),d2");
+    emit("addx.l", "d2,d0");
+    emit("move.l", "d0,20(a0)");
     emitLabel(LnoAdd);
 
     // multiplicand <<= 1: ADD.L Dn,Dn doubles Dn and sets the carry from bit 31;
     // ADDX.L folds that carry into the high word, a 64-bit shift in two instructions.
-    emit("movel", "[a0+0],d0");
-    emit("addl", "d0,d0");
-    emit("movel", "d0,[a0+0]");
-    emit("movel", "[a0+4],d0");
-    emit("addxl", "d0,d0");
-    emit("movel", "d0,[a0+4]");
+    emit("move.l", "0(a0),d0");
+    emit("add.l", "d0,d0");
+    emit("move.l", "d0,0(a0)");
+    emit("move.l", "4(a0),d0");
+    emit("addx.l", "d0,d0");
+    emit("move.l", "d0,4(a0)");
 
     // multiplier >>= 1: the high word's outgoing bit 0 is carried into the low
     // word's new bit 31 by hand.
-    emit("movel", "[a0+12],d4");  // d4 = mplier_hi (before shifting)
-    emit("movel", "d4,d0");
-    emit("lsrl", "d3,d0");
-    emit("movel", "d0,[a0+12]");  // mplier_hi >>= 1
-    emit("andl", "1,d4");
-    emit("lsll", "d6,d4");  // d4 = (old mplier_hi & 1) << 31
-    emit("movel", "[a0+8],d0");
-    emit("lsrl", "d3,d0");
-    emit("orl", "d4,d0");
-    emit("movel", "d0,[a0+8]");
+    emit("move.l", "12(a0),d4");  // d4 = mplier_hi (before shifting)
+    emit("move.l", "d4,d0");
+    emit("lsr.l", "d3,d0");
+    emit("move.l", "d0,12(a0)");  // mplier_hi >>= 1
+    emit("and.l", "#1,d4");
+    emit("lsl.l", "d6,d4");  // d4 = (old mplier_hi & 1) << 31
+    emit("move.l", "8(a0),d0");
+    emit("lsr.l", "d3,d0");
+    emit("or.l", "d4,d0");
+    emit("move.l", "d0,8(a0)");
 
     emit("bra", Lloop);
     emitLabel(Ldone);
-    emit("movel", "[a0+16],d0");
-    emit("movel", "[a0+20],d1");  // d0:d1 = result
-    emit("adda", "40,a7");  // release the 6-word scratch block and the 4 earlier stashed operand words
+    emit("move.l", "16(a0),d0");
+    emit("move.l", "20(a0),d1");  // d0:d1 = result
+    emit("adda.l", "#40,sp");  // release the 6-word scratch block and the 4 earlier stashed operand words
 }
 
 void M68kCodegen::genNegate64() {
-    emit("notl", "d0");
-    emit("notl", "d1");
-    emit("movel", "0,d2");
-    emit("addl", "1,d0");
-    emit("addxl", "d2,d1");
+    emit("not.l", "d0");
+    emit("not.l", "d1");
+    emit("moveq", "#0,d2");
+    emit("add.l", "#1,d0");
+    emit("addx.l", "d2,d1");
 }
 
 // Bit-serial shift/compare/subtract long division via a0 over a 9-word scratch
 // block, with a signed-magnitude wrapper.
 void M68kCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder, bool isUnsigned) {
     genExpr(lhs);
-    emit("pushl", "d1");
-    emit("pushl", "d0");  // lhs_hi, lhs_lo (lhs_lo on top)
+    emit("move.l", "d1,-(sp)");
+    emit("move.l", "d0,-(sp)");  // lhs_hi, lhs_lo (lhs_lo on top)
     genExpr(rhs);
-    emit("pushl", "d1");
-    emit("pushl", "d0");  // rhs_hi, rhs_lo (rhs_lo on top)
-    emit("suba", "36,a7");
-    emit("movel", "a7,a0");
+    emit("move.l", "d1,-(sp)");
+    emit("move.l", "d0,-(sp)");  // rhs_hi, rhs_lo (rhs_lo on top)
+    emit("suba.l", "#36,sp");
+    emit("move.l", "sp,a0");
     // Fetch the stashed operands from just above the scratch block.
-    emit("movel", "[a0+44],d0");
-    emit("movel", "d0,[a0+0]");  // n_lo = lhs_lo
-    emit("movel", "[a0+48],d0");
-    emit("movel", "d0,[a0+4]");  // n_hi = lhs_hi
-    emit("movel", "[a0+36],d0");
-    emit("movel", "d0,[a0+8]");  // d_lo = rhs_lo
-    emit("movel", "[a0+40],d0");
-    emit("movel", "d0,[a0+12]");  // d_hi = rhs_hi
-    emit("movel", "0,d0");
-    emit("movel", "d0,[a0+16]");
-    emit("movel", "d0,[a0+20]");  // r = 0
-    emit("movel", "d0,[a0+24]");
-    emit("movel", "d0,[a0+28]");  // q = 0
-    emit("movel", "64,d0");
-    emit("movel", "d0,[a0+32]");  // 64 iterations
+    emit("move.l", "44(a0),d0");
+    emit("move.l", "d0,0(a0)");  // n_lo = lhs_lo
+    emit("move.l", "48(a0),d0");
+    emit("move.l", "d0,4(a0)");  // n_hi = lhs_hi
+    emit("move.l", "36(a0),d0");
+    emit("move.l", "d0,8(a0)");  // d_lo = rhs_lo
+    emit("move.l", "40(a0),d0");
+    emit("move.l", "d0,12(a0)");  // d_hi = rhs_hi
+    emit("moveq", "#0,d0");
+    emit("move.l", "d0,16(a0)");
+    emit("move.l", "d0,20(a0)");  // r = 0
+    emit("move.l", "d0,24(a0)");
+    emit("move.l", "d0,28(a0)");  // q = 0
+    emit("moveq", "#64,d0");
+    emit("move.l", "d0,32(a0)");  // 64 iterations
 
-    // d6/d7 are fixed shift counts for the whole routine, set once since this
-    // dialect only has register-count shifts.
-    emit("movel", "1,d6");
-    emit("movel", "31,d7");
+    // d6/d7 hold fixed shift counts (1 and 31) for the whole routine; an
+    // immediate count only reaches 1-8.
+    emit("moveq", "#1,d6");
+    emit("moveq", "#31,d7");
 
     std::string LskipNegN = newLabel(), LskipNegD = newLabel();
     if (!isUnsigned) {
-        // lhsSign/rhsSign reuse [a0+36]/[a0+40] (the rhs staging words, already
+        // lhsSign/rhsSign reuse 36(a0)/40(a0) (the rhs staging words, already
         // copied out and not needed again).
-        emit("movel", "[a0+4],d0");
-        emit("lsrl", "d7,d0");
-        emit("movel", "d0,[a0+36]");  // lhsSign
-        emit("movel", "[a0+12],d0");
-        emit("lsrl", "d7,d0");
-        emit("movel", "d0,[a0+40]");  // rhsSign
-        emit("movel", "[a0+36],d0");
-        emit("cmpl", "0,d0");
+        emit("move.l", "4(a0),d0");
+        emit("lsr.l", "d7,d0");
+        emit("move.l", "d0,36(a0)");  // lhsSign
+        emit("move.l", "12(a0),d0");
+        emit("lsr.l", "d7,d0");
+        emit("move.l", "d0,40(a0)");  // rhsSign
+        emit("move.l", "36(a0),d0");
+        emit("tst.l", "d0");
         emit("beq", LskipNegN);
-        emit("movel", "[a0+0],d0");
-        emit("movel", "[a0+4],d1");
+        emit("move.l", "0(a0),d0");
+        emit("move.l", "4(a0),d1");
         genNegate64();
-        emit("movel", "d0,[a0+0]");
-        emit("movel", "d1,[a0+4]");
+        emit("move.l", "d0,0(a0)");
+        emit("move.l", "d1,4(a0)");
         emitLabel(LskipNegN);
-        emit("movel", "[a0+40],d0");
-        emit("cmpl", "0,d0");
+        emit("move.l", "40(a0),d0");
+        emit("tst.l", "d0");
         emit("beq", LskipNegD);
-        emit("movel", "[a0+8],d0");
-        emit("movel", "[a0+12],d1");
+        emit("move.l", "8(a0),d0");
+        emit("move.l", "12(a0),d1");
         genNegate64();
-        emit("movel", "d0,[a0+8]");
-        emit("movel", "d1,[a0+12]");
+        emit("move.l", "d0,8(a0)");
+        emit("move.l", "d1,12(a0)");
         emitLabel(LskipNegD);
     }
 
     std::string Lloop = newLabel(), Ldone = newLabel();
     std::string LhiDiff = newLabel(), LsubYes = newLabel(), LsubNo = newLabel(), LshiftQ = newLabel();
     emitLabel(Lloop);
-    emit("movel", "[a0+32],d0");
-    emit("cmpl", "0,d0");
+    emit("move.l", "32(a0),d0");
+    emit("tst.l", "d0");
     emit("beq", Ldone);
-    emit("subl", "1,d0");
-    emit("movel", "d0,[a0+32]");
+    emit("sub.l", "#1,d0");
+    emit("move.l", "d0,32(a0)");
 
     // n <<= 1 (0-filled), capturing its own old top bit into d1.
-    emit("movel", "[a0+4],d0");
-    emit("lsrl", "d7,d0");
-    emit("movel", "d0,d1");  // d1 = n's old top bit
-    emit("movel", "[a0+0],d0");
-    emit("lsrl", "d7,d0");
-    emit("movel", "d0,d2");  // d2 = n_lo's old top bit
-    emit("movel", "[a0+0],d0");
-    emit("lsll", "d6,d0");
-    emit("movel", "d0,[a0+0]");
-    emit("movel", "[a0+4],d0");
-    emit("lsll", "d6,d0");
-    emit("orl", "d2,d0");
-    emit("movel", "d0,[a0+4]");
+    emit("move.l", "4(a0),d0");
+    emit("lsr.l", "d7,d0");
+    emit("move.l", "d0,d1");  // d1 = n's old top bit
+    emit("move.l", "0(a0),d0");
+    emit("lsr.l", "d7,d0");
+    emit("move.l", "d0,d2");  // d2 = n_lo's old top bit
+    emit("move.l", "0(a0),d0");
+    emit("lsl.l", "d6,d0");
+    emit("move.l", "d0,0(a0)");
+    emit("move.l", "4(a0),d0");
+    emit("lsl.l", "d6,d0");
+    emit("or.l", "d2,d0");
+    emit("move.l", "d0,4(a0)");
 
     // r = (r << 1) | (n's old top bit, already in d1).
-    emit("movel", "[a0+16],d0");
-    emit("lsrl", "d7,d0");
-    emit("movel", "d0,d3");  // d3 = r_lo's old top bit
-    emit("movel", "[a0+16],d0");
-    emit("lsll", "d6,d0");
-    emit("orl", "d1,d0");
-    emit("movel", "d0,[a0+16]");
-    emit("movel", "[a0+20],d0");
-    emit("lsll", "d6,d0");
-    emit("orl", "d3,d0");
-    emit("movel", "d0,[a0+20]");
+    emit("move.l", "16(a0),d0");
+    emit("lsr.l", "d7,d0");
+    emit("move.l", "d0,d3");  // d3 = r_lo's old top bit
+    emit("move.l", "16(a0),d0");
+    emit("lsl.l", "d6,d0");
+    emit("or.l", "d1,d0");
+    emit("move.l", "d0,16(a0)");
+    emit("move.l", "20(a0),d0");
+    emit("lsl.l", "d6,d0");
+    emit("or.l", "d3,d0");
+    emit("move.l", "d0,20(a0)");
 
     // if (r >= d) { r -= d; quotient bit = 1 }, always an unsigned magnitude
     // compare (n/d already negated to non-negative above).
-    emit("movel", "[a0+20],d0");
-    emit("movel", "[a0+12],d1");
-    emit("cmpl", "d1,d0");
+    emit("move.l", "20(a0),d0");
+    emit("move.l", "12(a0),d1");
+    emit("cmp.l", "d1,d0");
     emit("bne", LhiDiff);
-    emit("movel", "[a0+16],d0");
-    emit("movel", "[a0+8],d1");
-    emit("cmpl", "d1,d0");
+    emit("move.l", "16(a0),d0");
+    emit("move.l", "8(a0),d1");
+    emit("cmp.l", "d1,d0");
     emit("bcc", LsubYes);
     emit("bra", LsubNo);
     emitLabel(LhiDiff);
     emit("bcc", LsubYes);
     emit("bra", LsubNo);
     emitLabel(LsubYes);
-    emit("movel", "[a0+16],d0");
-    emit("movel", "[a0+8],d1");
-    emit("subl", "d1,d0");
-    emit("movel", "d0,[a0+16]");
-    emit("movel", "[a0+20],d0");
-    emit("movel", "[a0+12],d1");
-    emit("subxl", "d1,d0");
-    emit("movel", "d0,[a0+20]");
-    emit("movel", "1,d5");
+    emit("move.l", "16(a0),d0");
+    emit("move.l", "8(a0),d1");
+    emit("sub.l", "d1,d0");
+    emit("move.l", "d0,16(a0)");
+    emit("move.l", "20(a0),d0");
+    emit("move.l", "12(a0),d1");
+    emit("subx.l", "d1,d0");
+    emit("move.l", "d0,20(a0)");
+    emit("moveq", "#1,d5");
     emit("bra", LshiftQ);
     emitLabel(LsubNo);
-    emit("movel", "0,d5");
+    emit("moveq", "#0,d5");
     emitLabel(LshiftQ);
 
     // q = (q << 1) | quotient bit (in d5).
-    emit("movel", "[a0+24],d0");
-    emit("lsrl", "d7,d0");
-    emit("movel", "d0,d2");  // d2 = q_lo's old top bit
-    emit("movel", "[a0+24],d0");
-    emit("lsll", "d6,d0");
-    emit("orl", "d5,d0");
-    emit("movel", "d0,[a0+24]");
-    emit("movel", "[a0+28],d0");
-    emit("lsll", "d6,d0");
-    emit("orl", "d2,d0");
-    emit("movel", "d0,[a0+28]");
+    emit("move.l", "24(a0),d0");
+    emit("lsr.l", "d7,d0");
+    emit("move.l", "d0,d2");  // d2 = q_lo's old top bit
+    emit("move.l", "24(a0),d0");
+    emit("lsl.l", "d6,d0");
+    emit("or.l", "d5,d0");
+    emit("move.l", "d0,24(a0)");
+    emit("move.l", "28(a0),d0");
+    emit("lsl.l", "d6,d0");
+    emit("or.l", "d2,d0");
+    emit("move.l", "d0,28(a0)");
     emit("bra", Lloop);
 
     emitLabel(Ldone);
@@ -874,35 +877,35 @@ void M68kCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool w
         // Quotient is negative iff the operands' signs differed; the
         // remainder always takes the dividend's (lhs) own sign.
         std::string LskipNegQ = newLabel(), LskipNegR = newLabel();
-        emit("movel", "[a0+36],d5");
-        emit("movel", "[a0+40],d0");
-        emit("eorl", "d5,d0");
-        emit("cmpl", "0,d0");
+        emit("move.l", "36(a0),d5");
+        emit("move.l", "40(a0),d0");
+        emit("eor.l", "d5,d0");
+        emit("tst.l", "d0");
         emit("beq", LskipNegQ);
-        emit("movel", "[a0+24],d0");
-        emit("movel", "[a0+28],d1");
+        emit("move.l", "24(a0),d0");
+        emit("move.l", "28(a0),d1");
         genNegate64();
-        emit("movel", "d0,[a0+24]");
-        emit("movel", "d1,[a0+28]");
+        emit("move.l", "d0,24(a0)");
+        emit("move.l", "d1,28(a0)");
         emitLabel(LskipNegQ);
-        emit("movel", "[a0+36],d0");
-        emit("cmpl", "0,d0");
+        emit("move.l", "36(a0),d0");
+        emit("tst.l", "d0");
         emit("beq", LskipNegR);
-        emit("movel", "[a0+16],d0");
-        emit("movel", "[a0+20],d1");
+        emit("move.l", "16(a0),d0");
+        emit("move.l", "20(a0),d1");
         genNegate64();
-        emit("movel", "d0,[a0+16]");
-        emit("movel", "d1,[a0+20]");
+        emit("move.l", "d0,16(a0)");
+        emit("move.l", "d1,20(a0)");
         emitLabel(LskipNegR);
     }
-    emit("movel", "[a0+24],d0");
-    emit("movel", "[a0+28],d1");  // d0:d1 = quotient
-    emit("movel", "[a0+16],d2");
-    emit("movel", "[a0+20],d3");  // d2:d3 = remainder
-    emit("adda", "52,a7");  // release the 9-word scratch block and the 4 earlier stashed operand words
+    emit("move.l", "24(a0),d0");
+    emit("move.l", "28(a0),d1");  // d0:d1 = quotient
+    emit("move.l", "16(a0),d2");
+    emit("move.l", "20(a0),d3");  // d2:d3 = remainder
+    emit("adda.l", "#52,sp");  // release the 9-word scratch block and the 4 earlier stashed operand words
     if (wantRemainder) {
-        emit("movel", "d2,d0");
-        emit("movel", "d3,d1");
+        emit("move.l", "d2,d0");
+        emit("move.l", "d3,d1");
     }
 }
 
@@ -910,31 +913,31 @@ void M68kCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool w
 // loop of 1-bit shifts, carrying the crossing bit by hand.
 void M68kCodegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned) {
     genExpr(lhs);
-    emit("pushl", "d1");
-    emit("pushl", "d0");
+    emit("move.l", "d1,-(sp)");
+    emit("move.l", "d0,-(sp)");
     genExpr(rhs);                   // d0 = shift count (already promoted to a plain int)
-    emit("movel", "d0,d2");  // d2 = remaining count
-    emit("popl", "d0");
-    emit("popl", "d1");  // d0:d1 restored = the value being shifted (lo:hi)
-    emit("movel", "1,d6");
-    emit("movel", "31,d7");  // fixed shift-count registers (register-count-only dialect)
+    emit("move.l", "d0,d2");  // d2 = remaining count
+    emit("move.l", "(sp)+,d0");
+    emit("move.l", "(sp)+,d1");  // d0:d1 restored = the value being shifted (lo:hi)
+    emit("moveq", "#1,d6");
+    emit("moveq", "#31,d7");  // fixed shift counts; an immediate count only reaches 1-8
     std::string Lloop = newLabel(), Ldone = newLabel();
     emitLabel(Lloop);
-    emit("cmpl", "0,d2");
+    emit("tst.l", "d2");
     emit("beq", Ldone);
-    emit("subl", "1,d2");
+    emit("sub.l", "#1,d2");
     if (isLeft) {
-        emit("movel", "d0,d3");
-        emit("lsrl", "d7,d3");  // d3 = d0's old top bit
-        emit("lsll", "d6,d1");
-        emit("orl", "d3,d1");
-        emit("lsll", "d6,d0");
+        emit("move.l", "d0,d3");
+        emit("lsr.l", "d7,d3");  // d3 = d0's old top bit
+        emit("lsl.l", "d6,d1");
+        emit("or.l", "d3,d1");
+        emit("lsl.l", "d6,d0");
     } else {
-        emit("movel", "d1,d3");
-        emit("lsll", "d7,d3");  // d3 = (d1&1)<<31
-        emit("lsrl", "d6,d0");
-        emit("orl", "d3,d0");
-        emit((isUnsigned ? "lsrl" : "asrl"), "d6,d1");
+        emit("move.l", "d1,d3");
+        emit("lsl.l", "d7,d3");  // d3 = (d1&1)<<31
+        emit("lsr.l", "d6,d0");
+        emit("or.l", "d3,d0");
+        emit((isUnsigned ? "lsr.l" : "asr.l"), "d6,d1");
     }
     emit("bra", Lloop);
     emitLabel(Ldone);
@@ -945,25 +948,25 @@ void M68kCodegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool is
 // unsigned compare.
 void M68kCodegen::genWideCompare(const std::string &op, const ir::Expr &lhs, const ir::Expr &rhs, bool isUnsigned) {
     genExpr(lhs);
-    emit("pushl", "d1");
-    emit("pushl", "d0");
+    emit("move.l", "d1,-(sp)");
+    emit("move.l", "d0,-(sp)");
     genExpr(rhs);
-    emit("movel", "d0,d2");
-    emit("movel", "d1,d3");  // d2:d3 = rhs (lo:hi)
-    emit("popl", "d0");
-    emit("popl", "d1");  // d0:d1 = lhs (lo:hi)
+    emit("move.l", "d0,d2");
+    emit("move.l", "d1,d3");  // d2:d3 = rhs (lo:hi)
+    emit("move.l", "(sp)+,d0");
+    emit("move.l", "(sp)+,d1");  // d0:d1 = lhs (lo:hi)
     std::string Ltrue = newLabel(), Lfalse = newLabel(), Ldone = newLabel();
     if (op == "==" || op == "!=") {
         const char *onEqual = op == "==" ? "1" : "0";
         const char *onDiffer = op == "==" ? "0" : "1";
-        emit("cmpl", "d2,d0");
+        emit("cmp.l", "d2,d0");
         emit("bne", Lfalse);
-        emit("cmpl", "d3,d1");
+        emit("cmp.l", "d3,d1");
         emit("bne", Lfalse);
-        emit("movel", cat(onEqual, ",d0"));
+        emit("moveq", cat("#", onEqual, ",d0"));
         emit("bra", Ldone);
         emitLabel(Lfalse);
-        emit("movel", cat(onDiffer, ",d0"));
+        emit("moveq", cat("#", onDiffer, ",d0"));
         emitLabel(Ldone);
         return;
     }
@@ -971,36 +974,36 @@ void M68kCodegen::genWideCompare(const std::string &op, const ir::Expr &lhs, con
     std::string unsignedBcc = op == "<" ? "bcs" : op == "<=" ? "bls" : op == ">" ? "bhi" : "bcc";
     std::string hiBcc = isUnsigned ? unsignedBcc : signedBcc;
     std::string LhiDiff = newLabel();
-    emit("cmpl", "d3,d1");
+    emit("cmp.l", "d3,d1");
     emit("bne", LhiDiff);
-    emit("cmpl", "d2,d0");
+    emit("cmp.l", "d2,d0");
     emit(unsignedBcc, Ltrue);
     emit("bra", Lfalse);
     emitLabel(LhiDiff);
     emit(hiBcc, Ltrue);
     emit("bra", Lfalse);
     emitLabel(Lfalse);
-    emit("movel", "0,d0");
+    emit("moveq", "#0,d0");
     emit("bra", Ldone);
     emitLabel(Ltrue);
-    emit("movel", "1,d0");
+    emit("moveq", "#1,d0");
     emitLabel(Ldone);
 }
 
 void M68kCodegen::genAddrOf(const ir::Expr &operand) {
     if (operand.kind == ir::ExprKind::Var) {
-        emit("leal", cat(operandOf(operand.slot), ",a0"));
-        emit("movel", "a0,d0");
+        emit("lea", cat(operandOf(operand.slot), ",a0"));
+        emit("move.l", "a0,d0");
         return;
     }
     if (operand.kind == ir::ExprKind::Index) {
         genIndexAddr(operand.slot, *operand.lhs);
-        emit("movel", "a0,d0");
+        emit("move.l", "a0,d0");
         return;
     }
     if (operand.kind == ir::ExprKind::Func) {
-        emit("leal", cat(label(operand.func), ",a0"));
-        emit("movel", "a0,d0");
+        emit("lea", cat(label(operand.func), ",a0"));
+        emit("move.l", "a0,d0");
         return;
     }
     err(operand.line, "internal: unhandled addressable-operand kind");
@@ -1020,14 +1023,14 @@ void M68kCodegen::genBinary(const ir::Expr &e) {
             return;
         }
         genExpr(*e.lhs);
-        emit("pushl", "d0");
+        emit("move.l", "d0,-(sp)");
         genExpr(*e.rhs);
-        emit("popl", "d1");  // d1 = lhs, d0 = rhs
+        emit("move.l", "(sp)+,d1");  // d1 = lhs, d0 = rhs
         if (op == "+") {
-            emit("addl", "d1,d0");  // d0 = d0 + d1 = rhs + lhs
+            emit("add.l", "d1,d0");  // d0 = d0 + d1 = rhs + lhs
         } else {
-            emit("subl", "d0,d1");  // d1 = d1 - d0 = lhs - rhs
-            emit("movel", "d1,d0");
+            emit("sub.l", "d0,d1");  // d1 = d1 - d0 = lhs - rhs
+            emit("move.l", "d1,d0");
         }
         return;
     }
@@ -1048,24 +1051,24 @@ void M68kCodegen::genBinary(const ir::Expr &e) {
         return;
     }
     if (op == "&" || op == "|" || op == "^") {
-        const char *insn = op == "&" ? "andl" : op == "|" ? "orl" : "eorl";
+        const char *insn = op == "&" ? "and.l" : op == "|" ? "or.l" : "eor.l";
         if (wide) {
             genExpr(*e.lhs);
-            emit("pushl", "d1");
-            emit("pushl", "d0");
+            emit("move.l", "d1,-(sp)");
+            emit("move.l", "d0,-(sp)");
             genExpr(*e.rhs);
-            emit("movel", "d0,d2");
-            emit("movel", "d1,d3");
-            emit("popl", "d0");
-            emit("popl", "d1");
+            emit("move.l", "d0,d2");
+            emit("move.l", "d1,d3");
+            emit("move.l", "(sp)+,d0");
+            emit("move.l", "(sp)+,d1");
             emit(insn, "d2,d0");
             emit(insn, "d3,d1");
             return;
         }
         genExpr(*e.lhs);
-        emit("pushl", "d0");
+        emit("move.l", "d0,-(sp)");
         genExpr(*e.rhs);
-        emit("popl", "d1");  // d1 = lhs, d0 = rhs
+        emit("move.l", "(sp)+,d1");  // d1 = lhs, d0 = rhs
         // EOR's source/dest convention still gives the right result since this op
         // is commutative.
         emit(insn, "d1,d0");
@@ -1077,11 +1080,11 @@ void M68kCodegen::genBinary(const ir::Expr &e) {
             return;
         }
         genExpr(*e.lhs);
-        emit("pushl", "d0");
+        emit("move.l", "d0,-(sp)");
         genExpr(*e.rhs);
-        emit("movel", "d0,d1");  // d1 = shift count
-        emit("popl", "d0");  // d0 = value to shift
-        const char *insn = op == "<<" ? "lsll" : (isUnsigned ? "lsrl" : "asrl");
+        emit("move.l", "d0,d1");  // d1 = shift count
+        emit("move.l", "(sp)+,d0");  // d0 = value to shift
+        const char *insn = op == "<<" ? "lsl.l" : (isUnsigned ? "lsr.l" : "asr.l");
         emit(insn, "d1,d0");
         return;
     }
@@ -1096,14 +1099,34 @@ void M68kCodegen::genBinary(const ir::Expr &e) {
     genCompare(op, *e.lhs, *e.rhs);
 }
 
-// MULS.W/MULU.W: 16-bit-operand hardware multiply.
 void M68kCodegen::genMul(const ir::Expr &lhs, const ir::Expr &rhs) {
-    bool isUnsigned = lhs.type.isUnsigned;
     genExpr(lhs);
-    emit("pushl", "d0");
+    emit("move.l", "d0,-(sp)");
     genExpr(rhs);
-    emit("popl", "d1");  // d1 = lhs, d0 = rhs
-    emit((isUnsigned ? "muluw" : "mulsw"), "d1,d0");  // d0 = d0 * d1 = rhs * lhs
+    emit("move.l", "(sp)+,d1");
+    emitMul32();
+}
+
+void M68kCodegen::emitMul32() {
+    emit("move.l", "d0,d2");
+    emit("swap", "d2");
+    emit("mulu.w", "d1,d2");  // d2 = hi(d0) * lo(d1)
+    emit("move.l", "d1,d3");
+    emit("swap", "d3");
+    emit("mulu.w", "d0,d3");  // d3 = hi(d1) * lo(d0)
+    emit("add.w", "d3,d2");
+    emit("swap", "d2");
+    emit("clr.w", "d2");      // d2 = cross terms << 16
+    emit("mulu.w", "d1,d0");  // d0 = lo(d0) * lo(d1)
+    emit("add.l", "d2,d0");
+}
+
+void M68kCodegen::emitLoadImm(int32_t v, const std::string &reg) {
+    if (v >= -128 && v <= 127) {
+        emit("moveq", cat("#", v, ",", reg));
+    } else {
+        emit("move.l", cat("#", v, ",", reg));
+    }
 }
 
 // `int`/`long` are 32 bits here, wider than DIVS.W/DIVU.W's 32/16
@@ -1111,11 +1134,11 @@ void M68kCodegen::genMul(const ir::Expr &lhs, const ir::Expr &rhs) {
 // (emitDivMod32()).
 void M68kCodegen::genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder, bool isUnsigned) {
     genExpr(lhs);
-    emit("pushl", "d0");
+    emit("move.l", "d0,-(sp)");
     genExpr(rhs);
-    emit("popl", "d1");  // d1 = lhs (dividend), d0 = rhs (divisor)
+    emit("move.l", "(sp)+,d1");  // d1 = lhs (dividend), d0 = rhs (divisor)
     emitDivMod32(isUnsigned);
-    emit("movel", cat((wantRemainder ? "d2" : "d3"), ",d0"));
+    emit("move.l", cat((wantRemainder ? "d2" : "d3"), ",d0"));
 }
 
 // Restoring shift-subtract division, one quotient bit per iteration.
@@ -1125,78 +1148,78 @@ void M68kCodegen::genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantR
 // are divided as magnitudes; the quotient is negated when the signs
 // differ and the remainder takes the dividend's sign.
 void M68kCodegen::emitDivMod32(bool isUnsigned) {
-    emit("pushl", "a0");  // a compound assignment's target address
-    emit("movel", "1,d6");
-    emit("movel", "31,d7");
+    emit("move.l", "a0,-(sp)");  // a compound assignment's target address
+    emit("moveq", "#1,d6");
+    emit("moveq", "#31,d7");
     std::string LskipN = newLabel(), LskipD = newLabel();
     if (!isUnsigned) {
-        emit("movel", "d1,d5");
-        emit("lsrl", "d7,d5");
-        emit("pushl", "d5");  // dividend sign
-        emit("movel", "d0,d5");
-        emit("lsrl", "d7,d5");
-        emit("pushl", "d5");  // divisor sign
-        emit("movel", "a7,a0");  // [a0+0] divisor sign, [a0+4] dividend sign
-        emit("movel", "[a0+4],d5");
-        emit("cmpl", "0,d5");
+        emit("move.l", "d1,d5");
+        emit("lsr.l", "d7,d5");
+        emit("move.l", "d5,-(sp)");  // dividend sign
+        emit("move.l", "d0,d5");
+        emit("lsr.l", "d7,d5");
+        emit("move.l", "d5,-(sp)");  // divisor sign
+        emit("move.l", "sp,a0");  // 0(a0) divisor sign, 4(a0) dividend sign
+        emit("move.l", "4(a0),d5");
+        emit("tst.l", "d5");
         emit("beq", LskipN);
-        emit("notl", "d1");
-        emit("addl", "1,d1");
+        emit("not.l", "d1");
+        emit("add.l", "#1,d1");
         emitLabel(LskipN);
-        emit("movel", "[a0+0],d5");
-        emit("cmpl", "0,d5");
+        emit("move.l", "0(a0),d5");
+        emit("tst.l", "d5");
         emit("beq", LskipD);
-        emit("notl", "d0");
-        emit("addl", "1,d0");
+        emit("not.l", "d0");
+        emit("add.l", "#1,d0");
         emitLabel(LskipD);
     }
     std::string Lloop = newLabel(), Ldone = newLabel(), Lsub = newLabel(), Lnext = newLabel();
-    emit("movel", "0,d2");
-    emit("movel", "0,d3");
-    emit("movel", "32,d4");
+    emit("moveq", "#0,d2");
+    emit("moveq", "#0,d3");
+    emit("moveq", "#32,d4");
     emitLabel(Lloop);
-    emit("cmpl", "0,d4");
+    emit("tst.l", "d4");
     emit("beq", Ldone);
-    emit("subl", "1,d4");
-    emit("movel", "d1,d5");
-    emit("lsrl", "d7,d5");
-    emit("lsll", "d6,d1");  // d5 = dividend's outgoing bit
-    emit("movel", "d2,a0");  // a0 = remainder before shifting
-    emit("lsll", "d6,d2");
-    emit("orl", "d5,d2");
-    emit("lsll", "d6,d3");
-    emit("movel", "a0,d5");
-    emit("lsrl", "d7,d5");
-    emit("cmpl", "0,d5");
+    emit("sub.l", "#1,d4");
+    emit("move.l", "d1,d5");
+    emit("lsr.l", "d7,d5");
+    emit("lsl.l", "d6,d1");  // d5 = dividend's outgoing bit
+    emit("move.l", "d2,a0");  // a0 = remainder before shifting
+    emit("lsl.l", "d6,d2");
+    emit("or.l", "d5,d2");
+    emit("lsl.l", "d6,d3");
+    emit("move.l", "a0,d5");
+    emit("lsr.l", "d7,d5");
+    emit("tst.l", "d5");
     emit("bne", Lsub);
-    emit("cmpl", "d0,d2");
+    emit("cmp.l", "d0,d2");
     emit("bcc", Lsub);
     emit("bra", Lnext);
     emitLabel(Lsub);
-    emit("subl", "d0,d2");
-    emit("orl", "d6,d3");
+    emit("sub.l", "d0,d2");
+    emit("or.l", "d6,d3");
     emitLabel(Lnext);
     emit("bra", Lloop);
     emitLabel(Ldone);
     if (!isUnsigned) {
         std::string LskipQ = newLabel(), LskipR = newLabel();
-        emit("movel", "a7,a0");
-        emit("movel", "[a0+0],d5");
-        emit("movel", "[a0+4],d4");
-        emit("eorl", "d4,d5");
-        emit("cmpl", "0,d5");
+        emit("move.l", "sp,a0");
+        emit("move.l", "0(a0),d5");
+        emit("move.l", "4(a0),d4");
+        emit("eor.l", "d4,d5");
+        emit("tst.l", "d5");
         emit("beq", LskipQ);
-        emit("notl", "d3");
-        emit("addl", "1,d3");
+        emit("not.l", "d3");
+        emit("add.l", "#1,d3");
         emitLabel(LskipQ);
-        emit("cmpl", "0,d4");
+        emit("tst.l", "d4");
         emit("beq", LskipR);
-        emit("notl", "d2");
-        emit("addl", "1,d2");
+        emit("not.l", "d2");
+        emit("add.l", "#1,d2");
         emitLabel(LskipR);
-        emit("adda", "8,a7");
+        emit("addq.l", "#8,sp");
     }
-    emit("popl", "a0");
+    emit("move.l", "(sp)+,a0");
 }
 
 void M68kCodegen::genCompare(const std::string &op, const ir::Expr &lhs, const ir::Expr &rhs) {
@@ -1218,16 +1241,16 @@ void M68kCodegen::genCompare(const std::string &op, const ir::Expr &lhs, const i
 // unsigned, BGT/BLE/BGE/BLT signed) is applied directly, no fixup needed.
 void M68kCodegen::emitCompare(const ir::Expr &lhs, const ir::Expr &rhs, const std::string &branchIfTrue) {
     genExpr(lhs);
-    emit("pushl", "d0");
+    emit("move.l", "d0,-(sp)");
     genExpr(rhs);
-    emit("popl", "d1");  // d1 = lhs, d0 = rhs
-    emit("cmpl", "d0,d1");  // flags = d1 - d0 = lhs - rhs
+    emit("move.l", "(sp)+,d1");  // d1 = lhs, d0 = rhs
+    emit("cmp.l", "d0,d1");  // flags = d1 - d0 = lhs - rhs
     std::string Ltrue = newLabel(), Ldone = newLabel();
     emit(branchIfTrue, Ltrue);
-    emit("movel", "0,d0");
+    emit("moveq", "#0,d0");
     emit("bra", Ldone);
     emitLabel(Ltrue);
-    emit("movel", "1,d0");
+    emit("moveq", "#1,d0");
     emitLabel(Ldone);
 }
 
@@ -1235,52 +1258,52 @@ void M68kCodegen::emitCompare(const ir::Expr &lhs, const ir::Expr &rhs, const st
 // cmpl, discarding the combined value safely.
 void M68kCodegen::genLogicalAnd(const ir::Expr &lhs, const ir::Expr &rhs) {
     genExpr(lhs);
-    if (isWide(lhs.type)) emit("orl", "d1,d0");
+    if (isWide(lhs.type)) emit("or.l", "d1,d0");
     std::string Lfalse = newLabel(), Ltrue = newLabel(), Ldone = newLabel();
-    emit("cmpl", "0,d0");
+    emit("tst.l", "d0");
     emit("beq", Lfalse);
     genExpr(rhs);
-    if (isWide(rhs.type)) emit("orl", "d1,d0");
-    emit("cmpl", "0,d0");
+    if (isWide(rhs.type)) emit("or.l", "d1,d0");
+    emit("tst.l", "d0");
     emit("beq", Lfalse);
     emit("bra", Ltrue);
     emitLabel(Lfalse);
-    emit("movel", "0,d0");
+    emit("moveq", "#0,d0");
     emit("bra", Ldone);
     emitLabel(Ltrue);
-    emit("movel", "1,d0");
+    emit("moveq", "#1,d0");
     emitLabel(Ldone);
 }
 
 void M68kCodegen::genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs) {
     genExpr(lhs);
-    if (isWide(lhs.type)) emit("orl", "d1,d0");
+    if (isWide(lhs.type)) emit("or.l", "d1,d0");
     std::string Ltrue = newLabel(), Lfalse = newLabel(), Ldone = newLabel();
-    emit("cmpl", "0,d0");
+    emit("tst.l", "d0");
     emit("bne", Ltrue);
     genExpr(rhs);
-    if (isWide(rhs.type)) emit("orl", "d1,d0");
-    emit("cmpl", "0,d0");
+    if (isWide(rhs.type)) emit("or.l", "d1,d0");
+    emit("tst.l", "d0");
     emit("bne", Ltrue);
     emit("bra", Lfalse);
     emitLabel(Ltrue);
-    emit("movel", "1,d0");
+    emit("moveq", "#1,d0");
     emit("bra", Ldone);
     emitLabel(Lfalse);
-    emit("movel", "0,d0");
+    emit("moveq", "#0,d0");
     emitLabel(Ldone);
 }
 
 void M68kCodegen::genLogicalNot(const ir::Expr &rhs) {
     genExpr(rhs);
-    if (isWide(rhs.type)) emit("orl", "d1,d0");
-    emit("cmpl", "0,d0");
+    if (isWide(rhs.type)) emit("or.l", "d1,d0");
+    emit("tst.l", "d0");
     std::string Ltrue = newLabel(), Ldone = newLabel();
     emit("beq", Ltrue);
-    emit("movel", "0,d0");
+    emit("moveq", "#0,d0");
     emit("bra", Ldone);
     emitLabel(Ltrue);
-    emit("movel", "1,d0");
+    emit("moveq", "#1,d0");
     emitLabel(Ldone);
 }
 

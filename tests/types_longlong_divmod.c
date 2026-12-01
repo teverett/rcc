@@ -8,17 +8,6 @@
 // and fixes the quotient/remainder's sign coming out (quotient
 // negative iff signs differ; remainder takes the dividend's own
 // sign, same as plain `int` division already does).
-//
-// On the 8086 target specifically: this routine is the single
-// largest one this backend generates, and even shared as one
-// subroutine per word count (see I8086Codegen.cpp's own
-// genWideDivMod()/emitWideDivModSubroutine() header comments) it
-// still doesn't fit alongside any caller code in that target's own
-// 512-byte boot-sector output (--format=raw - see I8086Codegen.h's
-// own header comment on the format's hard size limit). The
-// implementation itself is the same algorithm already execution-
-// verified correct on i386/ARM/M68k; it just has no way to be
-// exercised under 8086's own boot-sector-only test harness here.
 int main() {
     unsigned long long ua;
     unsigned long long ub;

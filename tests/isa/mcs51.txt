@@ -1,0 +1,601 @@
+# Intel MCS-51 (8051/8052/8031/8032) instruction manifest for rcc's 8051 target.
+#
+# Source: Intel MCS-51 Microcontroller Family User's Manual, chapter 2 "Instruction Set" (opcode
+# map and per-instruction encodings) and its SFR/bit-address tables. Every expected byte below was
+# generated from that opcode map by a script independent of MCS51Assembler.cpp, then cross-checked
+# entry by entry against sdcc's `sdas8051` assembler + `sdld` linker (sdcc 4.6.0): every entry
+# tagged "8051"/"8052"/"undefined" assembles to the same bytes there, except
+#   - the byte.n bit forms on raw addresses (`setb 0x20.0`), the bit names rd/wr/t0/t1/t2/t2ex/
+#     c_t2/cp_rl2 and the ar0-ar7 names, which sdas8051 doesn't predefine: checked against the
+#     Intel bit-address tables instead (bit = (byte-0x20)*8+n for bytes 0x20-0x2F, byte+n for an
+#     SFR at a multiple of 8);
+#   - `org 0x7fe | ajmp 0x800`, which sdld rejects with a "2K Page relocation error": Intel
+#     defines the page as that of the instruction *following* AJMP/ACALL (here 0x800), and ucsim's
+#     `s51` simulator executes `01 00` at 0x7FE as a jump to 0x800, so rcc follows Intel.
+#
+# Opcode space: all 256 opcode bytes are defined except 0xA5, which no mnemonic produces (it is
+# only reachable as data - "undefined" below). tests/mcs51_assembler_test.cpp checks that every
+# other opcode byte is produced by exactly one mnemonic/operand combination.
+#
+# Fields: direct = an 8-bit internal-RAM/SFR address (0-255, or an SFR name); #data = an 8-bit
+# immediate (-128..255); #data16 = 16 bits; bit = a bit address (0-255, a bit name, or byte.n on
+# a bit-addressable byte); rel = a signed 8-bit displacement from the end of the instruction;
+# addr11 = AJMP/ACALL's target within the 2K page of the next instruction; addr16 = 16 bits, high
+# byte first. MOV direct,direct encodes the *source* address first.
+#
+# Rejected entries' "extension" column says why: "illegal" (no such encoding or an operand out of
+# range), "intel-invalid" (MOV A,ACC: the opcode exists, but Intel documents the combination as
+# not a valid instruction). "rcc" marks this dialect's own spellings: `jmp`/`call` with an
+# address (always LJMP/LCALL), `db`/`dw`/`ds`/`org`/`equ`/`=`, `$`, 0x/0b/h-suffixed numbers,
+# character literals.
+#
+# In examples, '|' separates assembly lines and 'L:' defines a label at that point.
+#
+# mnemonic | form | extension | real syntax | example | expected bytes
+
+# --- Arithmetic: ADD/ADDC/SUBB A,<src> (base+4 #imm, +5 direct, +6/+7 @Ri, +8..+F Rn)
+add | a,#data | 8051 | ADD A,#data | add a, #0x5a | 24 5A
+add | a,direct | 8051 | ADD A,direct | add a, 0x45 | 25 45
+add | a,@ri | 8051 | ADD A,@R0 | add a, @r0 | 26
+add | a,@ri | 8051 | ADD A,@R1 | add a, @r1 | 27
+add | a,rn | 8051 | ADD A,R0 | add a, r0 | 28
+add | a,rn | 8051 | ADD A,R1 | add a, r1 | 29
+add | a,rn | 8051 | ADD A,R2 | add a, r2 | 2A
+add | a,rn | 8051 | ADD A,R3 | add a, r3 | 2B
+add | a,rn | 8051 | ADD A,R4 | add a, r4 | 2C
+add | a,rn | 8051 | ADD A,R5 | add a, r5 | 2D
+add | a,rn | 8051 | ADD A,R6 | add a, r6 | 2E
+add | a,rn | 8051 | ADD A,R7 | add a, r7 | 2F
+addc | a,#data | 8051 | ADDC A,#data | addc a, #0x5a | 34 5A
+addc | a,direct | 8051 | ADDC A,direct | addc a, 0x45 | 35 45
+addc | a,@ri | 8051 | ADDC A,@R0 | addc a, @r0 | 36
+addc | a,@ri | 8051 | ADDC A,@R1 | addc a, @r1 | 37
+addc | a,rn | 8051 | ADDC A,R0 | addc a, r0 | 38
+addc | a,rn | 8051 | ADDC A,R1 | addc a, r1 | 39
+addc | a,rn | 8051 | ADDC A,R2 | addc a, r2 | 3A
+addc | a,rn | 8051 | ADDC A,R3 | addc a, r3 | 3B
+addc | a,rn | 8051 | ADDC A,R4 | addc a, r4 | 3C
+addc | a,rn | 8051 | ADDC A,R5 | addc a, r5 | 3D
+addc | a,rn | 8051 | ADDC A,R6 | addc a, r6 | 3E
+addc | a,rn | 8051 | ADDC A,R7 | addc a, r7 | 3F
+subb | a,#data | 8051 | SUBB A,#data | subb a, #0x5a | 94 5A
+subb | a,direct | 8051 | SUBB A,direct | subb a, 0x45 | 95 45
+subb | a,@ri | 8051 | SUBB A,@R0 | subb a, @r0 | 96
+subb | a,@ri | 8051 | SUBB A,@R1 | subb a, @r1 | 97
+subb | a,rn | 8051 | SUBB A,R0 | subb a, r0 | 98
+subb | a,rn | 8051 | SUBB A,R1 | subb a, r1 | 99
+subb | a,rn | 8051 | SUBB A,R2 | subb a, r2 | 9A
+subb | a,rn | 8051 | SUBB A,R3 | subb a, r3 | 9B
+subb | a,rn | 8051 | SUBB A,R4 | subb a, r4 | 9C
+subb | a,rn | 8051 | SUBB A,R5 | subb a, r5 | 9D
+subb | a,rn | 8051 | SUBB A,R6 | subb a, r6 | 9E
+subb | a,rn | 8051 | SUBB A,R7 | subb a, r7 | 9F
+
+# --- Arithmetic: INC/DEC (A, direct, @Ri, Rn), INC DPTR, MUL AB, DIV AB, DA A
+inc | a | 8051 | INC A | inc a | 04
+inc | direct | 8051 | INC direct | inc 0x45 | 05 45
+inc | @ri | 8051 | INC @R0 | inc @r0 | 06
+inc | @ri | 8051 | INC @R1 | inc @r1 | 07
+inc | rn | 8051 | INC R0 | inc r0 | 08
+inc | rn | 8051 | INC R1 | inc r1 | 09
+inc | rn | 8051 | INC R2 | inc r2 | 0A
+inc | rn | 8051 | INC R3 | inc r3 | 0B
+inc | rn | 8051 | INC R4 | inc r4 | 0C
+inc | rn | 8051 | INC R5 | inc r5 | 0D
+inc | rn | 8051 | INC R6 | inc r6 | 0E
+inc | rn | 8051 | INC R7 | inc r7 | 0F
+dec | a | 8051 | DEC A | dec a | 14
+dec | direct | 8051 | DEC direct | dec 0x45 | 15 45
+dec | @ri | 8051 | DEC @R0 | dec @r0 | 16
+dec | @ri | 8051 | DEC @R1 | dec @r1 | 17
+dec | rn | 8051 | DEC R0 | dec r0 | 18
+dec | rn | 8051 | DEC R1 | dec r1 | 19
+dec | rn | 8051 | DEC R2 | dec r2 | 1A
+dec | rn | 8051 | DEC R3 | dec r3 | 1B
+dec | rn | 8051 | DEC R4 | dec r4 | 1C
+dec | rn | 8051 | DEC R5 | dec r5 | 1D
+dec | rn | 8051 | DEC R6 | dec r6 | 1E
+dec | rn | 8051 | DEC R7 | dec r7 | 1F
+inc | dptr | 8051 | INC DPTR | inc dptr | A3
+mul | ab | 8051 | MUL AB | mul ab | A4
+div | ab | 8051 | DIV AB | div ab | 84
+da | a | 8051 | DA A | da a | D4
+
+# --- Logical: ANL/ORL/XRL (direct,A +2; direct,#data +3; A,#data +4; A,direct +5; A,@Ri +6/+7; A,Rn +8..+F)
+orl | direct,a | 8051 | ORL direct,A | orl 0x45, a | 42 45
+orl | direct,#data | 8051 | ORL direct,#data | orl 0x45, #0x5a | 43 45 5A
+orl | a,#data | 8051 | ORL A,#data | orl a, #0x5a | 44 5A
+orl | a,direct | 8051 | ORL A,direct | orl a, 0x45 | 45 45
+orl | a,@ri | 8051 | ORL A,@R0 | orl a, @r0 | 46
+orl | a,@ri | 8051 | ORL A,@R1 | orl a, @r1 | 47
+orl | a,rn | 8051 | ORL A,R0 | orl a, r0 | 48
+orl | a,rn | 8051 | ORL A,R1 | orl a, r1 | 49
+orl | a,rn | 8051 | ORL A,R2 | orl a, r2 | 4A
+orl | a,rn | 8051 | ORL A,R3 | orl a, r3 | 4B
+orl | a,rn | 8051 | ORL A,R4 | orl a, r4 | 4C
+orl | a,rn | 8051 | ORL A,R5 | orl a, r5 | 4D
+orl | a,rn | 8051 | ORL A,R6 | orl a, r6 | 4E
+orl | a,rn | 8051 | ORL A,R7 | orl a, r7 | 4F
+anl | direct,a | 8051 | ANL direct,A | anl 0x45, a | 52 45
+anl | direct,#data | 8051 | ANL direct,#data | anl 0x45, #0x5a | 53 45 5A
+anl | a,#data | 8051 | ANL A,#data | anl a, #0x5a | 54 5A
+anl | a,direct | 8051 | ANL A,direct | anl a, 0x45 | 55 45
+anl | a,@ri | 8051 | ANL A,@R0 | anl a, @r0 | 56
+anl | a,@ri | 8051 | ANL A,@R1 | anl a, @r1 | 57
+anl | a,rn | 8051 | ANL A,R0 | anl a, r0 | 58
+anl | a,rn | 8051 | ANL A,R1 | anl a, r1 | 59
+anl | a,rn | 8051 | ANL A,R2 | anl a, r2 | 5A
+anl | a,rn | 8051 | ANL A,R3 | anl a, r3 | 5B
+anl | a,rn | 8051 | ANL A,R4 | anl a, r4 | 5C
+anl | a,rn | 8051 | ANL A,R5 | anl a, r5 | 5D
+anl | a,rn | 8051 | ANL A,R6 | anl a, r6 | 5E
+anl | a,rn | 8051 | ANL A,R7 | anl a, r7 | 5F
+xrl | direct,a | 8051 | XRL direct,A | xrl 0x45, a | 62 45
+xrl | direct,#data | 8051 | XRL direct,#data | xrl 0x45, #0x5a | 63 45 5A
+xrl | a,#data | 8051 | XRL A,#data | xrl a, #0x5a | 64 5A
+xrl | a,direct | 8051 | XRL A,direct | xrl a, 0x45 | 65 45
+xrl | a,@ri | 8051 | XRL A,@R0 | xrl a, @r0 | 66
+xrl | a,@ri | 8051 | XRL A,@R1 | xrl a, @r1 | 67
+xrl | a,rn | 8051 | XRL A,R0 | xrl a, r0 | 68
+xrl | a,rn | 8051 | XRL A,R1 | xrl a, r1 | 69
+xrl | a,rn | 8051 | XRL A,R2 | xrl a, r2 | 6A
+xrl | a,rn | 8051 | XRL A,R3 | xrl a, r3 | 6B
+xrl | a,rn | 8051 | XRL A,R4 | xrl a, r4 | 6C
+xrl | a,rn | 8051 | XRL A,R5 | xrl a, r5 | 6D
+xrl | a,rn | 8051 | XRL A,R6 | xrl a, r6 | 6E
+xrl | a,rn | 8051 | XRL A,R7 | xrl a, r7 | 6F
+
+# --- Logical on A only: CLR A, CPL A, RL/RLC/RR/RRC A, SWAP A
+clr | a | 8051 | CLR A | clr a | E4
+cpl | a | 8051 | CPL A | cpl a | F4
+rl | a | 8051 | RL A | rl a | 23
+rlc | a | 8051 | RLC A | rlc a | 33
+rr | a | 8051 | RR A | rr a | 03
+rrc | a | 8051 | RRC A | rrc a | 13
+swap | a | 8051 | SWAP A | swap a | C4
+
+# --- Data transfer: MOV to A / Rn / @Ri / direct / DPTR
+mov | a,#data | 8051 | MOV A,#data | mov a, #0x5a | 74 5A
+mov | a,direct | 8051 | MOV A,direct | mov a, 0x45 | E5 45
+mov | a,@ri | 8051 | MOV A,@R0 | mov a, @r0 | E6
+mov | a,@ri | 8051 | MOV A,@R1 | mov a, @r1 | E7
+mov | a,rn | 8051 | MOV A,R0 | mov a, r0 | E8
+mov | a,rn | 8051 | MOV A,R1 | mov a, r1 | E9
+mov | a,rn | 8051 | MOV A,R2 | mov a, r2 | EA
+mov | a,rn | 8051 | MOV A,R3 | mov a, r3 | EB
+mov | a,rn | 8051 | MOV A,R4 | mov a, r4 | EC
+mov | a,rn | 8051 | MOV A,R5 | mov a, r5 | ED
+mov | a,rn | 8051 | MOV A,R6 | mov a, r6 | EE
+mov | a,rn | 8051 | MOV A,R7 | mov a, r7 | EF
+mov | rn,a | 8051 | MOV R0,A | mov r0, a | F8
+mov | rn,#data | 8051 | MOV R0,#data | mov r0, #0x5a | 78 5A
+mov | rn,direct | 8051 | MOV R0,direct | mov r0, 0x45 | A8 45
+mov | rn,a | 8051 | MOV R1,A | mov r1, a | F9
+mov | rn,#data | 8051 | MOV R1,#data | mov r1, #0x5a | 79 5A
+mov | rn,direct | 8051 | MOV R1,direct | mov r1, 0x45 | A9 45
+mov | rn,a | 8051 | MOV R2,A | mov r2, a | FA
+mov | rn,#data | 8051 | MOV R2,#data | mov r2, #0x5a | 7A 5A
+mov | rn,direct | 8051 | MOV R2,direct | mov r2, 0x45 | AA 45
+mov | rn,a | 8051 | MOV R3,A | mov r3, a | FB
+mov | rn,#data | 8051 | MOV R3,#data | mov r3, #0x5a | 7B 5A
+mov | rn,direct | 8051 | MOV R3,direct | mov r3, 0x45 | AB 45
+mov | rn,a | 8051 | MOV R4,A | mov r4, a | FC
+mov | rn,#data | 8051 | MOV R4,#data | mov r4, #0x5a | 7C 5A
+mov | rn,direct | 8051 | MOV R4,direct | mov r4, 0x45 | AC 45
+mov | rn,a | 8051 | MOV R5,A | mov r5, a | FD
+mov | rn,#data | 8051 | MOV R5,#data | mov r5, #0x5a | 7D 5A
+mov | rn,direct | 8051 | MOV R5,direct | mov r5, 0x45 | AD 45
+mov | rn,a | 8051 | MOV R6,A | mov r6, a | FE
+mov | rn,#data | 8051 | MOV R6,#data | mov r6, #0x5a | 7E 5A
+mov | rn,direct | 8051 | MOV R6,direct | mov r6, 0x45 | AE 45
+mov | rn,a | 8051 | MOV R7,A | mov r7, a | FF
+mov | rn,#data | 8051 | MOV R7,#data | mov r7, #0x5a | 7F 5A
+mov | rn,direct | 8051 | MOV R7,direct | mov r7, 0x45 | AF 45
+mov | @ri,a | 8051 | MOV @R0,A | mov @r0, a | F6
+mov | @ri,#data | 8051 | MOV @R0,#data | mov @r0, #0x5a | 76 5A
+mov | @ri,direct | 8051 | MOV @R0,direct | mov @r0, 0x45 | A6 45
+mov | @ri,a | 8051 | MOV @R1,A | mov @r1, a | F7
+mov | @ri,#data | 8051 | MOV @R1,#data | mov @r1, #0x5a | 77 5A
+mov | @ri,direct | 8051 | MOV @R1,direct | mov @r1, 0x45 | A7 45
+mov | direct,a | 8051 | MOV direct,A | mov 0x45, a | F5 45
+mov | direct,#data | 8051 | MOV direct,#data | mov 0x45, #0x5a | 75 45 5A
+mov | direct,direct | 8051 | MOV dest,src (encoded src first) | mov 0x45, 0x67 | 85 67 45
+mov | direct,@ri | 8051 | MOV direct,@R0 | mov 0x45, @r0 | 86 45
+mov | direct,@ri | 8051 | MOV direct,@R1 | mov 0x45, @r1 | 87 45
+mov | direct,rn | 8051 | MOV direct,R0 | mov 0x45, r0 | 88 45
+mov | direct,rn | 8051 | MOV direct,R1 | mov 0x45, r1 | 89 45
+mov | direct,rn | 8051 | MOV direct,R2 | mov 0x45, r2 | 8A 45
+mov | direct,rn | 8051 | MOV direct,R3 | mov 0x45, r3 | 8B 45
+mov | direct,rn | 8051 | MOV direct,R4 | mov 0x45, r4 | 8C 45
+mov | direct,rn | 8051 | MOV direct,R5 | mov 0x45, r5 | 8D 45
+mov | direct,rn | 8051 | MOV direct,R6 | mov 0x45, r6 | 8E 45
+mov | direct,rn | 8051 | MOV direct,R7 | mov 0x45, r7 | 8F 45
+mov | dptr,#data16 | 8051 | MOV DPTR,#data16 | mov dptr, #0x1234 | 90 12 34
+
+# --- Data transfer: MOVC (code memory), MOVX (external RAM via @DPTR or @Ri), PUSH/POP, XCH/XCHD
+movc | a,@a+dptr | 8051 | MOVC A,@A+DPTR | movc a, @a+dptr | 93
+movc | a,@a+pc | 8051 | MOVC A,@A+PC | movc a, @a+pc | 83
+movx | a,@dptr | 8051 | MOVX A,@DPTR | movx a, @dptr | E0
+movx | a,@ri | 8051 | MOVX A,@R0 | movx a, @r0 | E2
+movx | a,@ri | 8051 | MOVX A,@R1 | movx a, @r1 | E3
+movx | @dptr,a | 8051 | MOVX @DPTR,A | movx @dptr, a | F0
+movx | @ri,a | 8051 | MOVX @R0,A | movx @r0, a | F2
+movx | @ri,a | 8051 | MOVX @R1,A | movx @r1, a | F3
+push | direct | 8051 | PUSH direct | push 0x45 | C0 45
+pop | direct | 8051 | POP direct | pop 0x45 | D0 45
+xch | a,direct | 8051 | XCH A,direct | xch a, 0x45 | C5 45
+xch | a,@ri | 8051 | XCH A,@R0 | xch a, @r0 | C6
+xch | a,@ri | 8051 | XCH A,@R1 | xch a, @r1 | C7
+xch | a,rn | 8051 | XCH A,R0 | xch a, r0 | C8
+xch | a,rn | 8051 | XCH A,R1 | xch a, r1 | C9
+xch | a,rn | 8051 | XCH A,R2 | xch a, r2 | CA
+xch | a,rn | 8051 | XCH A,R3 | xch a, r3 | CB
+xch | a,rn | 8051 | XCH A,R4 | xch a, r4 | CC
+xch | a,rn | 8051 | XCH A,R5 | xch a, r5 | CD
+xch | a,rn | 8051 | XCH A,R6 | xch a, r6 | CE
+xch | a,rn | 8051 | XCH A,R7 | xch a, r7 | CF
+xchd | a,@ri | 8051 | XCHD A,@R0 | xchd a, @r0 | D6
+xchd | a,@ri | 8051 | XCHD A,@R1 | xchd a, @r1 | D7
+
+# --- Boolean: CLR/SETB/CPL on C and on bit addresses, ANL/ORL C,bit and C,/bit, MOV C,bit / bit,C
+clr | c | 8051 | CLR C | clr c | C3
+clr | bit | 8051 | CLR bit | clr 0x2c | C2 2C
+setb | c | 8051 | SETB C | setb c | D3
+setb | bit | 8051 | SETB bit | setb 0x2c | D2 2C
+cpl | c | 8051 | CPL C | cpl c | B3
+cpl | bit | 8051 | CPL bit | cpl 0x2c | B2 2C
+anl | c,bit | 8051 | ANL C,bit | anl c, 0x2c | 82 2C
+anl | c,/bit | 8051 | ANL C,/bit | anl c, /0x2c | B0 2C
+orl | c,bit | 8051 | ORL C,bit | orl c, 0x2c | 72 2C
+orl | c,/bit | 8051 | ORL C,/bit | orl c, /0x2c | A0 2C
+mov | c,bit | 8051 | MOV C,bit | mov c, 0x2c | A2 2C
+mov | bit,c | 8051 | MOV bit,C | mov 0x2c, c | 92 2C
+
+# --- Bit addressing: byte.n on 0x20-0x2F (bits 0x00-0x7F) and on SFRs at multiples of 8, named bits
+setb | 0x20.0 | 8051 | SETB 20H.0 | setb 0x20.0 | D2 00
+setb | 0x2F.7 | 8051 | SETB 2FH.7 | setb 0x2f.7 | D2 7F
+setb | 0x25.3 | 8051 | SETB 25H.3 | setb 0x25.3 | D2 2B
+setb | acc.7 | 8051 | SETB ACC.7 | setb acc.7 | D2 E7
+clr | p1.3 | 8051 | CLR P1.3 | clr p1.3 | C2 93
+cpl | b.0 | 8051 | CPL B.0 | cpl b.0 | B2 F0
+mov | c,psw.2 | 8051 | MOV C,PSW.2 | mov c, psw.2 | A2 D2
+setb | 0x80.1 | 8051 | SETB P0.1 by address | setb 0x80.1 | D2 81
+setb | 0xF8.7 | 8051 | SETB F8H.7 | setb 0xf8.7 | D2 FF
+setb | cy | 8051 | SETB CY | setb cy | D2 D7
+setb | ac | 8051 | SETB AC | setb ac | D2 D6
+setb | f0 | 8051 | SETB F0 | setb f0 | D2 D5
+setb | rs1 | 8051 | SETB RS1 | setb rs1 | D2 D4
+setb | rs0 | 8051 | SETB RS0 | setb rs0 | D2 D3
+setb | ov | 8051 | SETB OV | setb ov | D2 D2
+setb | p | 8051 | SETB P | setb p | D2 D0
+setb | ea | 8051 | SETB EA | setb ea | D2 AF
+setb | es | 8051 | SETB ES | setb es | D2 AC
+setb | et1 | 8051 | SETB ET1 | setb et1 | D2 AB
+setb | ex1 | 8051 | SETB EX1 | setb ex1 | D2 AA
+setb | et0 | 8051 | SETB ET0 | setb et0 | D2 A9
+setb | ex0 | 8051 | SETB EX0 | setb ex0 | D2 A8
+setb | ps | 8051 | SETB PS | setb ps | D2 BC
+setb | pt1 | 8051 | SETB PT1 | setb pt1 | D2 BB
+setb | px1 | 8051 | SETB PX1 | setb px1 | D2 BA
+setb | pt0 | 8051 | SETB PT0 | setb pt0 | D2 B9
+setb | px0 | 8051 | SETB PX0 | setb px0 | D2 B8
+setb | tf1 | 8051 | SETB TF1 | setb tf1 | D2 8F
+setb | tr1 | 8051 | SETB TR1 | setb tr1 | D2 8E
+setb | tf0 | 8051 | SETB TF0 | setb tf0 | D2 8D
+setb | tr0 | 8051 | SETB TR0 | setb tr0 | D2 8C
+setb | ie1 | 8051 | SETB IE1 | setb ie1 | D2 8B
+setb | it1 | 8051 | SETB IT1 | setb it1 | D2 8A
+setb | ie0 | 8051 | SETB IE0 | setb ie0 | D2 89
+setb | it0 | 8051 | SETB IT0 | setb it0 | D2 88
+setb | sm0 | 8051 | SETB SM0 | setb sm0 | D2 9F
+setb | sm1 | 8051 | SETB SM1 | setb sm1 | D2 9E
+setb | sm2 | 8051 | SETB SM2 | setb sm2 | D2 9D
+setb | ren | 8051 | SETB REN | setb ren | D2 9C
+setb | tb8 | 8051 | SETB TB8 | setb tb8 | D2 9B
+setb | rb8 | 8051 | SETB RB8 | setb rb8 | D2 9A
+setb | ti | 8051 | SETB TI | setb ti | D2 99
+setb | ri | 8051 | SETB RI | setb ri | D2 98
+setb | rd | 8051 | SETB RD | setb rd | D2 B7
+setb | wr | 8051 | SETB WR | setb wr | D2 B6
+setb | t1 | 8051 | SETB T1 | setb t1 | D2 B5
+setb | t0 | 8051 | SETB T0 | setb t0 | D2 B4
+setb | int1 | 8051 | SETB INT1 | setb int1 | D2 B3
+setb | int0 | 8051 | SETB INT0 | setb int0 | D2 B2
+setb | txd | 8051 | SETB TXD | setb txd | D2 B1
+setb | rxd | 8051 | SETB RXD | setb rxd | D2 B0
+clr | et2 | 8052 | CLR ET2 (8052) | clr et2 | C2 AD
+clr | pt2 | 8052 | CLR PT2 (8052) | clr pt2 | C2 BD
+clr | tf2 | 8052 | CLR TF2 (8052) | clr tf2 | C2 CF
+clr | exf2 | 8052 | CLR EXF2 (8052) | clr exf2 | C2 CE
+clr | rclk | 8052 | CLR RCLK (8052) | clr rclk | C2 CD
+clr | tclk | 8052 | CLR TCLK (8052) | clr tclk | C2 CC
+clr | exen2 | 8052 | CLR EXEN2 (8052) | clr exen2 | C2 CB
+clr | tr2 | 8052 | CLR TR2 (8052) | clr tr2 | C2 CA
+clr | c_t2 | 8052 | CLR C_T2 (8052) | clr c_t2 | C2 C9
+clr | cp_rl2 | 8052 | CLR CP_RL2 (8052) | clr cp_rl2 | C2 C8
+clr | t2 | 8052 | CLR T2 (8052) | clr t2 | C2 90
+clr | t2ex | 8052 | CLR T2EX (8052) | clr t2ex | C2 91
+
+# --- SFR byte names as direct addresses
+push | acc | 8051 | PUSH ACC | push acc | C0 E0
+push | b | 8051 | PUSH B | push b | C0 F0
+push | psw | 8051 | PUSH PSW | push psw | C0 D0
+push | sp | 8051 | PUSH SP | push sp | C0 81
+push | dpl | 8051 | PUSH DPL | push dpl | C0 82
+push | dph | 8051 | PUSH DPH | push dph | C0 83
+push | p0 | 8051 | PUSH P0 | push p0 | C0 80
+push | p1 | 8051 | PUSH P1 | push p1 | C0 90
+push | p2 | 8051 | PUSH P2 | push p2 | C0 A0
+push | p3 | 8051 | PUSH P3 | push p3 | C0 B0
+push | ie | 8051 | PUSH IE | push ie | C0 A8
+push | ip | 8051 | PUSH IP | push ip | C0 B8
+push | tcon | 8051 | PUSH TCON | push tcon | C0 88
+push | tmod | 8051 | PUSH TMOD | push tmod | C0 89
+push | tl0 | 8051 | PUSH TL0 | push tl0 | C0 8A
+push | tl1 | 8051 | PUSH TL1 | push tl1 | C0 8B
+push | th0 | 8051 | PUSH TH0 | push th0 | C0 8C
+push | th1 | 8051 | PUSH TH1 | push th1 | C0 8D
+push | scon | 8051 | PUSH SCON | push scon | C0 98
+push | sbuf | 8051 | PUSH SBUF | push sbuf | C0 99
+push | pcon | 8051 | PUSH PCON | push pcon | C0 87
+pop | t2con | 8052 | POP T2CON (8052) | pop t2con | D0 C8
+pop | rcap2l | 8052 | POP RCAP2L (8052) | pop rcap2l | D0 CA
+pop | rcap2h | 8052 | POP RCAP2H (8052) | pop rcap2h | D0 CB
+pop | tl2 | 8052 | POP TL2 (8052) | pop tl2 | D0 CC
+pop | th2 | 8052 | POP TH2 (8052) | pop th2 | D0 CD
+push | ar0 | 8051 | PUSH AR0 (bank-0 R0 by address) | push ar0 | C0 00
+push | ar1 | 8051 | PUSH AR1 (bank-0 R1 by address) | push ar1 | C0 01
+push | ar2 | 8051 | PUSH AR2 (bank-0 R2 by address) | push ar2 | C0 02
+push | ar3 | 8051 | PUSH AR3 (bank-0 R3 by address) | push ar3 | C0 03
+push | ar4 | 8051 | PUSH AR4 (bank-0 R4 by address) | push ar4 | C0 04
+push | ar5 | 8051 | PUSH AR5 (bank-0 R5 by address) | push ar5 | C0 05
+push | ar6 | 8051 | PUSH AR6 (bank-0 R6 by address) | push ar6 | C0 06
+push | ar7 | 8051 | PUSH AR7 (bank-0 R7 by address) | push ar7 | C0 07
+mov | sp,#data | 8051 | MOV SP,#data | mov sp, #0x60 | 75 81 60
+mov | a,b | 8051 | MOV A,B | mov a, b | E5 F0
+add | a,acc | 8051 | ADD A,ACC | add a, acc | 25 E0
+
+# --- Program branching: AJMP/ACALL (11-bit, same 2K page), LJMP/LCALL (16-bit), SJMP, JMP @A+DPTR, RET/RETI, NOP
+ajmp | addr11 | 8051 | AJMP addr11 (A10-A8=0) | ajmp 0x34 | 01 34
+acall | addr11 | 8051 | ACALL addr11 (A10-A8=0) | acall 0x34 | 11 34
+ajmp | addr11 | 8051 | AJMP addr11 (A10-A8=1) | ajmp 0x134 | 21 34
+acall | addr11 | 8051 | ACALL addr11 (A10-A8=1) | acall 0x134 | 31 34
+ajmp | addr11 | 8051 | AJMP addr11 (A10-A8=2) | ajmp 0x234 | 41 34
+acall | addr11 | 8051 | ACALL addr11 (A10-A8=2) | acall 0x234 | 51 34
+ajmp | addr11 | 8051 | AJMP addr11 (A10-A8=3) | ajmp 0x334 | 61 34
+acall | addr11 | 8051 | ACALL addr11 (A10-A8=3) | acall 0x334 | 71 34
+ajmp | addr11 | 8051 | AJMP addr11 (A10-A8=4) | ajmp 0x434 | 81 34
+acall | addr11 | 8051 | ACALL addr11 (A10-A8=4) | acall 0x434 | 91 34
+ajmp | addr11 | 8051 | AJMP addr11 (A10-A8=5) | ajmp 0x534 | A1 34
+acall | addr11 | 8051 | ACALL addr11 (A10-A8=5) | acall 0x534 | B1 34
+ajmp | addr11 | 8051 | AJMP addr11 (A10-A8=6) | ajmp 0x634 | C1 34
+acall | addr11 | 8051 | ACALL addr11 (A10-A8=6) | acall 0x634 | D1 34
+ajmp | addr11 | 8051 | AJMP addr11 (A10-A8=7) | ajmp 0x734 | E1 34
+acall | addr11 | 8051 | ACALL addr11 (A10-A8=7) | acall 0x734 | F1 34
+ajmp | page 1 | 8051 | AJMP within 0800H-0FFFH | org 0x800 | ajmp 0xfff | E1 FF
+acall | page 31 | 8051 | ACALL within F800H-FFFFH | org 0xf800 | acall 0xf800 | 11 00
+ajmp | page of next instruction | 8051 | AJMP at 07FEH reaches page 1 | org 0x7fe | ajmp 0x800 | 01 00
+ajmp | label | 8051 | AJMP label | L: ajmp L | 01 00
+ljmp | addr16 | 8051 | LJMP addr16 | ljmp 0x1234 | 02 12 34
+lcall | addr16 | 8051 | LCALL addr16 | lcall 0xabcd | 12 AB CD
+jmp | addr16 | rcc | JMP addr = LJMP | jmp 0x1234 | 02 12 34
+call | addr16 | rcc | CALL addr = LCALL | call 0x1234 | 12 12 34
+jmp | @a+dptr | 8051 | JMP @A+DPTR | jmp @a+dptr | 73
+sjmp | rel | 8051 | SJMP rel (self) | L: sjmp L | 80 FE
+sjmp | rel +127 | 8051 | SJMP rel (+127) | sjmp 129 | 80 7F
+sjmp | rel -128 | 8051 | SJMP rel (-128) | org 0x100 | sjmp 0x82 | 80 80
+ret | - | 8051 | RET | ret | 22
+reti | - | 8051 | RETI | reti | 32
+nop | - | 8051 | NOP | nop | 00
+
+# --- Conditional branches: JZ/JNZ/JC/JNC rel, JB/JNB/JBC bit,rel, CJNE (4 forms), DJNZ (Rn, direct)
+jc | rel | 8051 | JC rel | L: jc L | 40 FE
+jc | rel forward | 8051 | JC rel | jc L | nop | L: nop | 40 01 00 00
+jnc | rel | 8051 | JNC rel | L: jnc L | 50 FE
+jnc | rel forward | 8051 | JNC rel | jnc L | nop | L: nop | 50 01 00 00
+jz | rel | 8051 | JZ rel | L: jz L | 60 FE
+jz | rel forward | 8051 | JZ rel | jz L | nop | L: nop | 60 01 00 00
+jnz | rel | 8051 | JNZ rel | L: jnz L | 70 FE
+jnz | rel forward | 8051 | JNZ rel | jnz L | nop | L: nop | 70 01 00 00
+jbc | bit,rel | 8051 | JBC bit,rel | L: jbc 0x2c, L | 10 2C FD
+jbc | named bit,rel | 8051 | JBC ACC.7,rel | L: jbc acc.7, L | 10 E7 FD
+jb | bit,rel | 8051 | JB bit,rel | L: jb 0x2c, L | 20 2C FD
+jb | named bit,rel | 8051 | JB ACC.7,rel | L: jb acc.7, L | 20 E7 FD
+jnb | bit,rel | 8051 | JNB bit,rel | L: jnb 0x2c, L | 30 2C FD
+jnb | named bit,rel | 8051 | JNB ACC.7,rel | L: jnb acc.7, L | 30 E7 FD
+cjne | a,#data,rel | 8051 | CJNE A,#data,rel | L: cjne a, #0x5a, L | B4 5A FD
+cjne | a,direct,rel | 8051 | CJNE A,direct,rel | L: cjne a, 0x45, L | B5 45 FD
+cjne | @ri,#data,rel | 8051 | CJNE @R0,#data,rel | L: cjne @r0, #0x5a, L | B6 5A FD
+cjne | @ri,#data,rel | 8051 | CJNE @R1,#data,rel | L: cjne @r1, #0x5a, L | B7 5A FD
+cjne | rn,#data,rel | 8051 | CJNE R0,#data,rel | L: cjne r0, #0x5a, L | B8 5A FD
+cjne | rn,#data,rel | 8051 | CJNE R1,#data,rel | L: cjne r1, #0x5a, L | B9 5A FD
+cjne | rn,#data,rel | 8051 | CJNE R2,#data,rel | L: cjne r2, #0x5a, L | BA 5A FD
+cjne | rn,#data,rel | 8051 | CJNE R3,#data,rel | L: cjne r3, #0x5a, L | BB 5A FD
+cjne | rn,#data,rel | 8051 | CJNE R4,#data,rel | L: cjne r4, #0x5a, L | BC 5A FD
+cjne | rn,#data,rel | 8051 | CJNE R5,#data,rel | L: cjne r5, #0x5a, L | BD 5A FD
+cjne | rn,#data,rel | 8051 | CJNE R6,#data,rel | L: cjne r6, #0x5a, L | BE 5A FD
+cjne | rn,#data,rel | 8051 | CJNE R7,#data,rel | L: cjne r7, #0x5a, L | BF 5A FD
+djnz | direct,rel | 8051 | DJNZ direct,rel | L: djnz 0x45, L | D5 45 FD
+djnz | rn,rel | 8051 | DJNZ R0,rel | L: djnz r0, L | D8 FE
+djnz | rn,rel | 8051 | DJNZ R1,rel | L: djnz r1, L | D9 FE
+djnz | rn,rel | 8051 | DJNZ R2,rel | L: djnz r2, L | DA FE
+djnz | rn,rel | 8051 | DJNZ R3,rel | L: djnz r3, L | DB FE
+djnz | rn,rel | 8051 | DJNZ R4,rel | L: djnz r4, L | DC FE
+djnz | rn,rel | 8051 | DJNZ R5,rel | L: djnz r5, L | DD FE
+djnz | rn,rel | 8051 | DJNZ R6,rel | L: djnz r6, L | DE FE
+djnz | rn,rel | 8051 | DJNZ R7,rel | L: djnz r7, L | DF FE
+
+# --- The one undefined opcode, 0xA5: no mnemonic produces it; it is reachable only as data
+db | 0xA5 | undefined | (reserved opcode A5H) | db 0xa5 | A5
+
+# --- Directives, numbers and expressions
+db | bytes and string | rcc | DB | db 1, 0xff, -1, "Hi", 'z' | 01 FF FF 48 69 7A
+dw | words | rcc | DW (high byte first) | dw 0x1234, 5 | 12 34 00 05
+ds | reserve | rcc | DS | ds 3 | nop | 00 00 00 00
+equ | equ | rcc | name EQU value | k equ 0x30 | mov a, k | E5 30
+= | equate | rcc | name = value | k = 0x30 | mov k+1, #k-0x20 | 75 31 10
+org | label address | rcc | ORG | org 0x1000 | L: ljmp L | 02 10 00
+mov | h-suffix hex | rcc | MOV A,#0FFh | mov a, #0FFh | 74 FF
+mov | binary | rcc | MOV A,#0b101 | mov a, #0b101 | 74 05
+mov | char literal | rcc | MOV A,#'A' | mov a, #'A' | 74 41
+mov | negative immediate | rcc | MOV A,#-1 | mov a, #-1 | 74 FF
+mov | $ (current address) | rcc | MOV DPTR,#$ | org 0x200 | mov dptr, #$ | 90 02 00
+mov | uppercase | rcc | MOV A,@R0 | MOV A, @R0 | E6
+mov | parenthesized | rcc | MOV A,#(...) | mov a, #(3+4)-~0 | 74 08
+mov | label as dptr immediate | rcc | MOV DPTR,#label | L: mov dptr, #L | 90 00 00
+mov | xdata label | rcc | MOV DPTR,#xdata label | buf: xdata 4 | v: xdata 2 | mov dptr, #v+1 | 90 00 05
+
+# --- Rejected: Intel-documented invalid combination
+mov | a,acc | intel-invalid | - | mov a, acc | REJECT 'mov a,acc' isn't a valid instruction
+mov | a,0xE0 | intel-invalid | - | mov a, 0xe0 | REJECT 'mov a,acc' isn't a valid instruction
+
+# --- Rejected: addressing modes the 8051 doesn't have
+mov | bad mode | illegal | - | mov r0, r1 | REJECT 'mov rn,rn' doesn't exist
+mov | bad mode | illegal | - | mov @r0, @r1 | REJECT invalid addressing mode for 'mov'
+mov | bad mode | illegal | - | mov a, a | REJECT invalid addressing mode for 'mov'
+mov | bad mode | illegal | - | mov @r0, r1 | REJECT invalid addressing mode for 'mov'
+mov | bad mode | illegal | - | mov a, @dptr | REJECT external/code memory isn't reachable by 'mov'
+mov | bad mode | illegal | - | mov a, @a+dptr | REJECT external/code memory isn't reachable by 'mov'
+mov | bad mode | illegal | - | mov @dptr, a | REJECT invalid addressing mode for 'mov'
+mov | bad mode | illegal | - | mov #5, a | REJECT an immediate can't be a destination
+mov | bad mode | illegal | - | mov c, /0x20 | REJECT invalid addressing mode for 'mov'
+mov | bad mode | illegal | - | mov dptr, 0x30 | REJECT 'mov dptr' only loads a 16-bit immediate
+mov | bad mode | illegal | - | mov dptr, a | REJECT 'mov dptr' only loads a 16-bit immediate
+mov | bad mode | illegal | - | mov c, a | REJECT invalid addressing mode for 'mov'
+mov | bad mode | illegal | - | mov r0, dptr | REJECT invalid addressing mode for 'mov'
+mov | bad mode | illegal | - | mov 0x30, dptr | REJECT invalid addressing mode for 'mov'
+movx | bad mode | illegal | - | movx a, 0x30 | REJECT 'movx' moves between 'a' and external memory at @dptr, @r0 or @r1 only
+movx | bad mode | illegal | - | movx 0x30, a | REJECT 'movx' moves between
+movx | bad mode | illegal | - | movx r0, @dptr | REJECT 'movx' moves between
+movx | bad mode | illegal | - | movx @dptr, r0 | REJECT 'movx' moves between
+movx | bad mode | illegal | - | movx @r0, @dptr | REJECT 'movx' moves between
+movx | bad mode | illegal | - | movx a, @a+dptr | REJECT 'movx' moves between
+movc | bad mode | illegal | - | movc a, @dptr | REJECT 'movc' only reads 'a,@a+dptr' or 'a,@a+pc'
+movc | bad mode | illegal | - | movc a, @r0 | REJECT 'movc' only reads
+movc | bad mode | illegal | - | movc @a+dptr, a | REJECT 'movc' only reads
+movc | bad mode | illegal | - | movc r0, @a+dptr | REJECT 'movc' only reads
+push | bad mode | illegal | - | push a | REJECT 'push a' doesn't exist; use 'push acc'
+pop | bad mode | illegal | - | pop a | REJECT 'pop a' doesn't exist; use 'pop acc'
+push | bad mode | illegal | - | push r0 | REJECT 'push' only takes a direct address
+push | bad mode | illegal | - | push #5 | REJECT 'push' only takes a direct address
+pop | bad mode | illegal | - | pop @r0 | REJECT 'pop' only takes a direct address
+inc | bad mode | illegal | - | inc @dptr | REJECT invalid addressing mode for 'inc'
+dec | bad mode | illegal | - | dec dptr | REJECT 'dec dptr' doesn't exist
+inc | bad mode | illegal | - | inc c | REJECT invalid addressing mode for 'inc'
+inc | bad mode | illegal | - | inc #1 | REJECT invalid addressing mode for 'inc'
+mul | bad mode | illegal | - | mul a | REJECT 'mul' only takes 'ab'
+div | bad mode | illegal | - | div a, b | REJECT 'div' takes 1 operand, got 2
+add | bad mode | illegal | - | add r0, a | REJECT 'add' needs the accumulator 'a' as its destination
+add | bad mode | illegal | - | add 0x30, a | REJECT 'add' needs the accumulator 'a' as its destination
+subb | bad mode | illegal | - | subb 0x30, #1 | REJECT 'subb' needs the accumulator 'a' as its destination
+addc | bad mode | illegal | - | addc a, @dptr | REJECT invalid addressing mode for 'addc'
+add | bad mode | illegal | - | add a, c | REJECT invalid addressing mode for 'add'
+xrl | bad mode | illegal | - | xrl c, 0x20 | REJECT invalid addressing mode for 'xrl'
+anl | bad mode | illegal | - | anl c, a | REJECT invalid addressing mode for 'anl'
+orl | bad mode | illegal | - | orl c, #1 | REJECT invalid addressing mode for 'orl'
+anl | bad mode | illegal | - | anl 0x30, r0 | REJECT invalid addressing mode for 'anl'
+orl | bad mode | illegal | - | orl r0, a | REJECT invalid addressing mode for 'orl'
+anl | bad mode | illegal | - | anl a, /0x20 | REJECT invalid addressing mode for 'anl'
+cpl | bad mode | illegal | - | cpl @r0 | REJECT invalid addressing mode for 'cpl'
+setb | bad mode | illegal | - | setb a | REJECT 'setb a' doesn't exist
+clr | bad mode | illegal | - | clr r0 | REJECT invalid addressing mode for 'clr'
+setb | bad mode | illegal | - | setb #1 | REJECT invalid addressing mode for 'setb'
+swap | bad mode | illegal | - | swap r0 | REJECT 'swap' only operates on the accumulator 'a'
+da | bad mode | illegal | - | da 0x30 | REJECT 'da' only operates on the accumulator 'a'
+rl | bad mode | illegal | - | rl 0x30 | REJECT 'rl' only operates on the accumulator 'a'
+rrc | bad mode | illegal | - | rrc c | REJECT 'rrc' only operates on the accumulator 'a'
+xch | bad mode | illegal | - | xch 0x30, a | REJECT 'xch' needs 'a' as its first operand
+xch | bad mode | illegal | - | xch a, #1 | REJECT invalid addressing mode for 'xch'
+xchd | bad mode | illegal | - | xchd a, r0 | REJECT 'xchd' only takes 'a,@r0' or 'a,@r1'
+xchd | bad mode | illegal | - | xchd a, 0x30 | REJECT 'xchd' only takes
+cjne | bad mode | illegal | - | L: cjne 0x30, #1, L | REJECT invalid addressing mode for 'cjne'
+cjne | bad mode | illegal | - | L: cjne r0, 0x30, L | REJECT 'cjne' compares @ri or rn only against an immediate
+cjne | bad mode | illegal | - | L: cjne a, @r0, L | REJECT invalid addressing mode for 'cjne'
+cjne | bad mode | illegal | - | L: cjne @r0, a, L | REJECT 'cjne' compares @ri or rn only
+djnz | bad mode | illegal | - | L: djnz a, L | REJECT 'djnz' counts down a register rn or a direct address
+djnz | bad mode | illegal | - | L: djnz @r0, L | REJECT 'djnz' counts down
+jmp | bad mode | illegal | - | jmp @dptr | REJECT invalid addressing mode for 'jmp'
+jmp | bad mode | illegal | - | jmp @a+pc | REJECT invalid addressing mode for 'jmp'
+call | bad mode | illegal | - | call @a+dptr | REJECT invalid addressing mode for 'call'
+ljmp | bad mode | illegal | - | ljmp @a+dptr | REJECT invalid addressing mode for 'ljmp'
+jb | bad mode | illegal | - | L: jb c, L | REJECT invalid addressing mode for 'jb'
+jnb | bad mode | illegal | - | L: jnb #1, L | REJECT invalid addressing mode for 'jnb'
+jz | bad mode | illegal | - | jz a | REJECT branch target must be an address
+sjmp | bad mode | illegal | - | sjmp @a+dptr | REJECT branch target must be an address
+ajmp | bad mode | illegal | - | ajmp #0 | REJECT target must be an address
+mov | bad mode | illegal | - | mov a, @r2 | REJECT invalid indirect operand '@r2'
+mov | bad mode | illegal | - | mov a, @dpl | REJECT invalid indirect operand '@dpl'
+mov | bad mode | illegal | - | mov a, pc | REJECT 'pc' is only an operand of '@a+pc'
+
+# --- Rejected: range errors (immediates, addresses, bit addresses, branch reach, the AJMP/ACALL 2K page)
+mov | out of range | illegal | - | mov a, #256 | REJECT immediate 256 doesn't fit in 8 bits
+mov | out of range | illegal | - | mov a, #-129 | REJECT immediate -129 doesn't fit in 8 bits
+mov | out of range | illegal | - | mov 0x30, #300 | REJECT immediate 300 doesn't fit in 8 bits
+mov | out of range | illegal | - | mov 256, a | REJECT direct address 256 is out of range 0-255
+mov | out of range | illegal | - | mov a, -1 | REJECT direct address -1 is out of range 0-255
+inc | out of range | illegal | - | inc 0x100 | REJECT direct address 256 is out of range
+mov | out of range | illegal | - | mov dptr, #0x10000 | REJECT immediate 65536 doesn't fit in 16 bits
+mov | out of range | illegal | - | mov dptr, #-32769 | REJECT immediate -32769 doesn't fit in 16 bits
+ljmp | out of range | illegal | - | ljmp 0x10000 | REJECT address 65536 is out of range 0-0xFFFF
+lcall | out of range | illegal | - | lcall -1 | REJECT address -1 is out of range
+setb | out of range | illegal | - | setb 256 | REJECT bit address 256 is out of range 0-255
+clr | out of range | illegal | - | clr -1 | REJECT bit address -1 is out of range
+setb | out of range | illegal | - | setb acc.8 | REJECT bit number 8 is out of range 0-7
+setb | out of range | illegal | - | setb 0x30.1 | REJECT byte address 48 isn't bit-addressable
+setb | out of range | illegal | - | setb 0x81.0 | REJECT byte address 129 isn't bit-addressable
+jb | out of range | illegal | - | L: jb 0x1f.0, L | REJECT byte address 31 isn't bit-addressable
+clr | out of range | illegal | - | clr acc | REJECT 'acc' is a byte address; name one of its bits as acc.N
+mov | out of range | illegal | - | mov c, p1 | REJECT 'p1' is a byte address
+sjmp | out of range | illegal | - | sjmp 130 | REJECT branch target is 128 bytes away, outside the -128..127 range
+sjmp | out of range | illegal | - | org 0x100 | sjmp 0x81 | REJECT branch target is -129 bytes away
+jz | out of range | illegal | - | jz 0x1000 | REJECT outside the -128..127 range
+djnz | out of range | illegal | - | L: djnz r0, 0x200 | REJECT outside the -128..127 range
+cjne | out of range | illegal | - | cjne a, #0, 0x300 | REJECT outside the -128..127 range
+jb | out of range | illegal | - | jb acc.0, 0x400 | REJECT outside the -128..127 range
+ajmp | out of range | illegal | - | ajmp 0x800 | REJECT target 2048 is outside the 2K page of the next instruction (0-2047)
+acall | out of range | illegal | - | acall 0x1234 | REJECT target 4660 is outside the 2K page of the next instruction (0-2047)
+acall | out of range | illegal | - | org 0x7fe | acall 0x7ff | REJECT target 2047 is outside the 2K page of the next instruction (2048-4095)
+ajmp | out of range | illegal | - | org 0x1000 | ajmp 0xfff | REJECT outside the 2K page of the next instruction (4096-6143)
+db | out of range | illegal | - | db 256 | REJECT immediate 256 doesn't fit in 8 bits
+dw | out of range | illegal | - | dw 0x10000 | REJECT immediate 65536 doesn't fit in 16 bits
+org | out of range | illegal | - | org 0x10000 | REJECT 'org' needs a fixed address 0-0xFFFF
+mov | out of range | illegal | - | mov a, #99999999999 | REJECT is too large
+
+# --- Rejected: unknown mnemonics, other CPUs' instructions, wrong operand counts, bad symbols
+frob | bad form | illegal | - | frob a | REJECT unknown instruction 'frob'
+ld | bad form | illegal | - | ld a, b | REJECT unknown instruction 'ld'
+jr | bad form | illegal | - | jr 0 | REJECT unknown instruction 'jr'
+halt | bad form | illegal | - | halt | REJECT unknown instruction 'halt'
+movw | bad form | illegal | - | movw dptr, #1 | REJECT unknown instruction 'movw'
+sub | bad form | illegal | - | sub a, r0 | REJECT unknown instruction 'sub'
+mova | bad form | illegal | - | mova 0x30 | REJECT unknown instruction 'mova'
+movai | bad form | illegal | - | movai 5 | REJECT unknown instruction 'movai'
+clrc | bad form | illegal | - | clrc | REJECT unknown instruction 'clrc'
+setea | bad form | illegal | - | setea | REJECT unknown instruction 'setea'
+movxr | bad form | illegal | - | movxr | REJECT unknown instruction 'movxr'
+jbacc7 | bad form | illegal | - | jbacc7 0 | REJECT unknown instruction 'jbacc7'
+nop | bad form | illegal | - | nop a | REJECT 'nop' takes 0 operands, got 1
+ret | bad form | illegal | - | ret 1 | REJECT 'ret' takes 0 operands, got 1
+mov | bad form | illegal | - | mov a | REJECT 'mov' takes 2 operands, got 1
+mov | bad form | illegal | - | mov a, #1, #2 | REJECT 'mov' takes 2 operands, got 3
+cjne | bad form | illegal | - | L: cjne a, #1 | REJECT 'cjne' takes 3 operands, got 2
+djnz | bad form | illegal | - | djnz r0 | REJECT 'djnz' takes 2 operands, got 1
+ljmp | bad form | illegal | - | ljmp | REJECT 'ljmp' takes 1 operand, got 0
+rl | bad form | illegal | - | rl | REJECT 'rl' takes 1 operand, got 0
+mul | bad form | illegal | - | mul | REJECT 'mul' takes 1 operand, got 0
+add | bad form | illegal | - | add a, | REJECT empty operand
+ljmp | bad form | illegal | - | ljmp nowhere | REJECT undefined symbol 'nowhere'
+mov | bad form | illegal | - | mov a, #missing | REJECT undefined symbol 'missing'
+mov | bad form | illegal | - | mov r8, a | REJECT undefined symbol 'r8'
+mov | bad form | illegal | - | mov a, #r0 | REJECT register 'r0' can't be used in an expression here
+nop | bad form | illegal | - | L: nop | L: nop | REJECT symbol 'L' is defined more than once
+nop | bad form | illegal | - | a: nop | REJECT 'a' is a predefined name and can't be a label
+nop | bad form | illegal | - | p1: nop | REJECT 'p1' is a predefined name and can't be a label
+acc | bad form | illegal | - | acc = 5 | REJECT 'acc' is a predefined name and can't be redefined
+org | bad form | illegal | - | nop | org 0x100 | REJECT 'org' must come before any code
+mov | bad form | illegal | - | mov a, [5] | REJECT unexpected character '['
+mov | bad form | illegal | - | mov a, #5) | REJECT unexpected ')' in expression
+mov | bad form | illegal | - | mov a, #(5 | REJECT missing ')'
+db | bad form | illegal | - | db "abc | REJECT unterminated string
+mov | bad form | illegal | - | mov a, #0x | REJECT malformed number '0x'
+mov | bad form | illegal | - | mov a, #12z | REJECT malformed number '12z'

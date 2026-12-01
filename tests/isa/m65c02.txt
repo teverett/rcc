@@ -1,0 +1,534 @@
+# WDC W65C02S instruction manifest for rcc's 65c02 target.
+#
+# Source: the WDC W65C02S 8-bit Microprocessor datasheet (Western Design Center), its instruction
+# set table and opcode matrix: 212 defined opcodes across 70 mnemonics (counting RMB0-7, SMB0-7,
+# BBR0-7 and BBS0-7 as 32), and 44 reserved opcodes. The W65C02S includes the Rockwell bit
+# instructions (RMB/SMB/BBR/BBS) and WDC's WAI/STP; this target implements all of them. Every
+# expected byte was produced by a generator script from a transcription of the datasheet's opcode
+# matrix, independent of M65C02Assembler.cpp, and cross-checked opcode by opcode against py65's
+# 65C02 disassembler table (py65.devices.mpu65c02), which decodes 195 of the 212 to the same
+# mnemonic and addressing mode; it has no BBR0-7/BBS0-7/STP, which are checked against the
+# datasheet's regular layout instead (BBRn = $0F + n*$10, BBSn = $8F + n*$10, STP = $DB). The
+# "extension" column comes from py65's NMOS table (py65.devices.mpu6502, the 151 documented NMOS
+# opcodes). No other 6502-family assembler (ca65, xa, dasm, 64tass, vasm) is installed on the
+# machine this was written on.
+#
+# "extension" column: "6502" = in the NMOS 6502's documented set; "65c02" = added by the CMOS
+# 65C02 (STZ, TSB, TRB, BRA, PHX/PLX/PHY/PLY, INC A/DEC A, (zp) addressing, JMP (abs,X), BIT
+# #imm/zp,X/abs,X); "wdc" = the Rockwell/WDC bit instructions and WAI/STP; "rcc" = this dialect's
+# own spellings and directives; "reserved" = an unassigned opcode (a NOP of fixed length);
+# "invalid"/"out-of-scope" = rejected input.
+#
+# rcc syntax (all inside the shared rccasm grammar, which has no '#' and no '(v,x)' form):
+#   implied/accumulator  tax, asl, asl a        immediate   ldai v (low byte), ldai_hi v (high)
+#   absolute             lda v, lda v, x/y      zero page   lda.z v, lda.z v, x, ldx.z v, y
+#   (zp), (zp,X), (zp),Y lda (v), lda (v+x), lda (v), y
+#   (abs), (abs,X)       jmp (v), jmp (v+x)     relative    beq label, bbr0 zp, label
+# Mnemonics and register names are case-insensitive; a, x and y are reserved. Aliases kept from
+# the m6502 dialect: ldaind/staind = (zp),Y, jmpi = JMP (abs), stzp = STZ zp.
+#
+# Behavioral differences from NMOS that need no new encoding: JMP ($xxFF) reads its high byte from
+# $xx+1:00 (no page-wrap bug); ADC/SBC set N and Z correctly in decimal mode; BRK and interrupts
+# clear D. Cycle counts are not the assembler's concern.
+#
+# In examples, '|' separates assembly lines and 'L:' defines a label at that point.
+#
+# mnemonic | form | extension | real syntax | example | expected bytes
+
+# --- Load/store
+lda | immediate | 6502 | LDA #$56 | ldai 0x56 | 0xA9 0x56
+lda | zp | 6502 | LDA $12 | lda.z 0x12 | 0xA5 0x12
+lda | zp,X | 6502 | LDA $12,X | lda.z 0x12, x | 0xB5 0x12
+lda | abs | 6502 | LDA $1234 | lda 0x1234 | 0xAD 0x34 0x12
+lda | abs,X | 6502 | LDA $1234,X | lda 0x1234, x | 0xBD 0x34 0x12
+lda | abs,Y | 6502 | LDA $1234,Y | lda 0x1234, y | 0xB9 0x34 0x12
+lda | (zp) | 65c02 | LDA ($12) | lda (0x12) | 0xB2 0x12
+lda | (zp,X) | 6502 | LDA ($12,X) | lda (0x12+x) | 0xA1 0x12
+lda | (zp),Y | 6502 | LDA ($12),Y | lda (0x12), y | 0xB1 0x12
+ldx | immediate | 6502 | LDX #$56 | ldxi 0x56 | 0xA2 0x56
+ldx | zp | 6502 | LDX $12 | ldx.z 0x12 | 0xA6 0x12
+ldx | zp,Y | 6502 | LDX $12,Y | ldx.z 0x12, y | 0xB6 0x12
+ldx | abs | 6502 | LDX $1234 | ldx 0x1234 | 0xAE 0x34 0x12
+ldx | abs,Y | 6502 | LDX $1234,Y | ldx 0x1234, y | 0xBE 0x34 0x12
+ldy | immediate | 6502 | LDY #$56 | ldyi 0x56 | 0xA0 0x56
+ldy | zp | 6502 | LDY $12 | ldy.z 0x12 | 0xA4 0x12
+ldy | zp,X | 6502 | LDY $12,X | ldy.z 0x12, x | 0xB4 0x12
+ldy | abs | 6502 | LDY $1234 | ldy 0x1234 | 0xAC 0x34 0x12
+ldy | abs,X | 6502 | LDY $1234,X | ldy 0x1234, x | 0xBC 0x34 0x12
+sta | zp | 6502 | STA $12 | sta.z 0x12 | 0x85 0x12
+sta | zp,X | 6502 | STA $12,X | sta.z 0x12, x | 0x95 0x12
+sta | abs | 6502 | STA $1234 | sta 0x1234 | 0x8D 0x34 0x12
+sta | abs,X | 6502 | STA $1234,X | sta 0x1234, x | 0x9D 0x34 0x12
+sta | abs,Y | 6502 | STA $1234,Y | sta 0x1234, y | 0x99 0x34 0x12
+sta | (zp) | 65c02 | STA ($12) | sta (0x12) | 0x92 0x12
+sta | (zp,X) | 6502 | STA ($12,X) | sta (0x12+x) | 0x81 0x12
+sta | (zp),Y | 6502 | STA ($12),Y | sta (0x12), y | 0x91 0x12
+stx | zp | 6502 | STX $12 | stx.z 0x12 | 0x86 0x12
+stx | zp,Y | 6502 | STX $12,Y | stx.z 0x12, y | 0x96 0x12
+stx | abs | 6502 | STX $1234 | stx 0x1234 | 0x8E 0x34 0x12
+sty | zp | 6502 | STY $12 | sty.z 0x12 | 0x84 0x12
+sty | zp,X | 6502 | STY $12,X | sty.z 0x12, x | 0x94 0x12
+sty | abs | 6502 | STY $1234 | sty 0x1234 | 0x8C 0x34 0x12
+stz | zp | 65c02 | STZ $12 | stz.z 0x12 | 0x64 0x12
+stz | zp,X | 65c02 | STZ $12,X | stz.z 0x12, x | 0x74 0x12
+stz | abs | 65c02 | STZ $1234 | stz 0x1234 | 0x9C 0x34 0x12
+stz | abs,X | 65c02 | STZ $1234,X | stz 0x1234, x | 0x9E 0x34 0x12
+
+# --- Arithmetic and logic
+adc | immediate | 6502 | ADC #$56 | adci 0x56 | 0x69 0x56
+adc | zp | 6502 | ADC $12 | adc.z 0x12 | 0x65 0x12
+adc | zp,X | 6502 | ADC $12,X | adc.z 0x12, x | 0x75 0x12
+adc | abs | 6502 | ADC $1234 | adc 0x1234 | 0x6D 0x34 0x12
+adc | abs,X | 6502 | ADC $1234,X | adc 0x1234, x | 0x7D 0x34 0x12
+adc | abs,Y | 6502 | ADC $1234,Y | adc 0x1234, y | 0x79 0x34 0x12
+adc | (zp) | 65c02 | ADC ($12) | adc (0x12) | 0x72 0x12
+adc | (zp,X) | 6502 | ADC ($12,X) | adc (0x12+x) | 0x61 0x12
+adc | (zp),Y | 6502 | ADC ($12),Y | adc (0x12), y | 0x71 0x12
+sbc | immediate | 6502 | SBC #$56 | sbci 0x56 | 0xE9 0x56
+sbc | zp | 6502 | SBC $12 | sbc.z 0x12 | 0xE5 0x12
+sbc | zp,X | 6502 | SBC $12,X | sbc.z 0x12, x | 0xF5 0x12
+sbc | abs | 6502 | SBC $1234 | sbc 0x1234 | 0xED 0x34 0x12
+sbc | abs,X | 6502 | SBC $1234,X | sbc 0x1234, x | 0xFD 0x34 0x12
+sbc | abs,Y | 6502 | SBC $1234,Y | sbc 0x1234, y | 0xF9 0x34 0x12
+sbc | (zp) | 65c02 | SBC ($12) | sbc (0x12) | 0xF2 0x12
+sbc | (zp,X) | 6502 | SBC ($12,X) | sbc (0x12+x) | 0xE1 0x12
+sbc | (zp),Y | 6502 | SBC ($12),Y | sbc (0x12), y | 0xF1 0x12
+and | immediate | 6502 | AND #$56 | andi 0x56 | 0x29 0x56
+and | zp | 6502 | AND $12 | and.z 0x12 | 0x25 0x12
+and | zp,X | 6502 | AND $12,X | and.z 0x12, x | 0x35 0x12
+and | abs | 6502 | AND $1234 | and 0x1234 | 0x2D 0x34 0x12
+and | abs,X | 6502 | AND $1234,X | and 0x1234, x | 0x3D 0x34 0x12
+and | abs,Y | 6502 | AND $1234,Y | and 0x1234, y | 0x39 0x34 0x12
+and | (zp) | 65c02 | AND ($12) | and (0x12) | 0x32 0x12
+and | (zp,X) | 6502 | AND ($12,X) | and (0x12+x) | 0x21 0x12
+and | (zp),Y | 6502 | AND ($12),Y | and (0x12), y | 0x31 0x12
+ora | immediate | 6502 | ORA #$56 | orai 0x56 | 0x09 0x56
+ora | zp | 6502 | ORA $12 | ora.z 0x12 | 0x05 0x12
+ora | zp,X | 6502 | ORA $12,X | ora.z 0x12, x | 0x15 0x12
+ora | abs | 6502 | ORA $1234 | ora 0x1234 | 0x0D 0x34 0x12
+ora | abs,X | 6502 | ORA $1234,X | ora 0x1234, x | 0x1D 0x34 0x12
+ora | abs,Y | 6502 | ORA $1234,Y | ora 0x1234, y | 0x19 0x34 0x12
+ora | (zp) | 65c02 | ORA ($12) | ora (0x12) | 0x12 0x12
+ora | (zp,X) | 6502 | ORA ($12,X) | ora (0x12+x) | 0x01 0x12
+ora | (zp),Y | 6502 | ORA ($12),Y | ora (0x12), y | 0x11 0x12
+eor | immediate | 6502 | EOR #$56 | eori 0x56 | 0x49 0x56
+eor | zp | 6502 | EOR $12 | eor.z 0x12 | 0x45 0x12
+eor | zp,X | 6502 | EOR $12,X | eor.z 0x12, x | 0x55 0x12
+eor | abs | 6502 | EOR $1234 | eor 0x1234 | 0x4D 0x34 0x12
+eor | abs,X | 6502 | EOR $1234,X | eor 0x1234, x | 0x5D 0x34 0x12
+eor | abs,Y | 6502 | EOR $1234,Y | eor 0x1234, y | 0x59 0x34 0x12
+eor | (zp) | 65c02 | EOR ($12) | eor (0x12) | 0x52 0x12
+eor | (zp,X) | 6502 | EOR ($12,X) | eor (0x12+x) | 0x41 0x12
+eor | (zp),Y | 6502 | EOR ($12),Y | eor (0x12), y | 0x51 0x12
+cmp | immediate | 6502 | CMP #$56 | cmpi 0x56 | 0xC9 0x56
+cmp | zp | 6502 | CMP $12 | cmp.z 0x12 | 0xC5 0x12
+cmp | zp,X | 6502 | CMP $12,X | cmp.z 0x12, x | 0xD5 0x12
+cmp | abs | 6502 | CMP $1234 | cmp 0x1234 | 0xCD 0x34 0x12
+cmp | abs,X | 6502 | CMP $1234,X | cmp 0x1234, x | 0xDD 0x34 0x12
+cmp | abs,Y | 6502 | CMP $1234,Y | cmp 0x1234, y | 0xD9 0x34 0x12
+cmp | (zp) | 65c02 | CMP ($12) | cmp (0x12) | 0xD2 0x12
+cmp | (zp,X) | 6502 | CMP ($12,X) | cmp (0x12+x) | 0xC1 0x12
+cmp | (zp),Y | 6502 | CMP ($12),Y | cmp (0x12), y | 0xD1 0x12
+cpx | immediate | 6502 | CPX #$56 | cpxi 0x56 | 0xE0 0x56
+cpx | zp | 6502 | CPX $12 | cpx.z 0x12 | 0xE4 0x12
+cpx | abs | 6502 | CPX $1234 | cpx 0x1234 | 0xEC 0x34 0x12
+cpy | immediate | 6502 | CPY #$56 | cpyi 0x56 | 0xC0 0x56
+cpy | zp | 6502 | CPY $12 | cpy.z 0x12 | 0xC4 0x12
+cpy | abs | 6502 | CPY $1234 | cpy 0x1234 | 0xCC 0x34 0x12
+bit | immediate | 65c02 | BIT #$56 | biti 0x56 | 0x89 0x56
+bit | zp | 6502 | BIT $12 | bit.z 0x12 | 0x24 0x12
+bit | zp,X | 65c02 | BIT $12,X | bit.z 0x12, x | 0x34 0x12
+bit | abs | 6502 | BIT $1234 | bit 0x1234 | 0x2C 0x34 0x12
+bit | abs,X | 65c02 | BIT $1234,X | bit 0x1234, x | 0x3C 0x34 0x12
+tsb | zp | 65c02 | TSB $12 | tsb.z 0x12 | 0x04 0x12
+tsb | abs | 65c02 | TSB $1234 | tsb 0x1234 | 0x0C 0x34 0x12
+trb | zp | 65c02 | TRB $12 | trb.z 0x12 | 0x14 0x12
+trb | abs | 65c02 | TRB $1234 | trb 0x1234 | 0x1C 0x34 0x12
+
+# --- Increment/decrement and shifts
+inc | accumulator | 65c02 | INC A | inc | 0x1A
+inc | zp | 6502 | INC $12 | inc.z 0x12 | 0xE6 0x12
+inc | zp,X | 6502 | INC $12,X | inc.z 0x12, x | 0xF6 0x12
+inc | abs | 6502 | INC $1234 | inc 0x1234 | 0xEE 0x34 0x12
+inc | abs,X | 6502 | INC $1234,X | inc 0x1234, x | 0xFE 0x34 0x12
+dec | accumulator | 65c02 | DEC A | dec | 0x3A
+dec | zp | 6502 | DEC $12 | dec.z 0x12 | 0xC6 0x12
+dec | zp,X | 6502 | DEC $12,X | dec.z 0x12, x | 0xD6 0x12
+dec | abs | 6502 | DEC $1234 | dec 0x1234 | 0xCE 0x34 0x12
+dec | abs,X | 6502 | DEC $1234,X | dec 0x1234, x | 0xDE 0x34 0x12
+inx | implied | 6502 | INX | inx | 0xE8
+iny | implied | 6502 | INY | iny | 0xC8
+dex | implied | 6502 | DEX | dex | 0xCA
+dey | implied | 6502 | DEY | dey | 0x88
+asl | accumulator | 6502 | ASL A | asl | 0x0A
+asl | zp | 6502 | ASL $12 | asl.z 0x12 | 0x06 0x12
+asl | zp,X | 6502 | ASL $12,X | asl.z 0x12, x | 0x16 0x12
+asl | abs | 6502 | ASL $1234 | asl 0x1234 | 0x0E 0x34 0x12
+asl | abs,X | 6502 | ASL $1234,X | asl 0x1234, x | 0x1E 0x34 0x12
+lsr | accumulator | 6502 | LSR A | lsr | 0x4A
+lsr | zp | 6502 | LSR $12 | lsr.z 0x12 | 0x46 0x12
+lsr | zp,X | 6502 | LSR $12,X | lsr.z 0x12, x | 0x56 0x12
+lsr | abs | 6502 | LSR $1234 | lsr 0x1234 | 0x4E 0x34 0x12
+lsr | abs,X | 6502 | LSR $1234,X | lsr 0x1234, x | 0x5E 0x34 0x12
+rol | accumulator | 6502 | ROL A | rol | 0x2A
+rol | zp | 6502 | ROL $12 | rol.z 0x12 | 0x26 0x12
+rol | zp,X | 6502 | ROL $12,X | rol.z 0x12, x | 0x36 0x12
+rol | abs | 6502 | ROL $1234 | rol 0x1234 | 0x2E 0x34 0x12
+rol | abs,X | 6502 | ROL $1234,X | rol 0x1234, x | 0x3E 0x34 0x12
+ror | accumulator | 6502 | ROR A | ror | 0x6A
+ror | zp | 6502 | ROR $12 | ror.z 0x12 | 0x66 0x12
+ror | zp,X | 6502 | ROR $12,X | ror.z 0x12, x | 0x76 0x12
+ror | abs | 6502 | ROR $1234 | ror 0x1234 | 0x6E 0x34 0x12
+ror | abs,X | 6502 | ROR $1234,X | ror 0x1234, x | 0x7E 0x34 0x12
+
+# --- Jumps, calls and returns
+jmp | abs | 6502 | JMP $1234 | jmp 0x1234 | 0x4C 0x34 0x12
+jmp | (abs) | 6502 | JMP ($1234) | jmp (0x1234) | 0x6C 0x34 0x12
+jmp | (abs,X) | 65c02 | JMP ($1234,X) | jmp (0x1234+x) | 0x7C 0x34 0x12
+jsr | abs | 6502 | JSR $1234 | jsr 0x1234 | 0x20 0x34 0x12
+rts | implied | 6502 | RTS | rts | 0x60
+rti | implied | 6502 | RTI | rti | 0x40
+brk | implied | 6502 | BRK | brk | 0x00
+
+# --- Branches
+bpl | rel | 6502 | BPL * | L: | bpl L | 0x10 0xFE
+bmi | rel | 6502 | BMI * | L: | bmi L | 0x30 0xFE
+bvc | rel | 6502 | BVC * | L: | bvc L | 0x50 0xFE
+bvs | rel | 6502 | BVS * | L: | bvs L | 0x70 0xFE
+bcc | rel | 6502 | BCC * | L: | bcc L | 0x90 0xFE
+bcs | rel | 6502 | BCS * | L: | bcs L | 0xB0 0xFE
+bne | rel | 6502 | BNE * | L: | bne L | 0xD0 0xFE
+beq | rel | 6502 | BEQ * | L: | beq L | 0xF0 0xFE
+bra | rel | 65c02 | BRA * | L: | bra L | 0x80 0xFE
+
+# --- Flags
+clc | implied | 6502 | CLC | clc | 0x18
+sec | implied | 6502 | SEC | sec | 0x38
+cli | implied | 6502 | CLI | cli | 0x58
+sei | implied | 6502 | SEI | sei | 0x78
+cld | implied | 6502 | CLD | cld | 0xD8
+sed | implied | 6502 | SED | sed | 0xF8
+clv | implied | 6502 | CLV | clv | 0xB8
+
+# --- Transfers and stack
+tax | implied | 6502 | TAX | tax | 0xAA
+txa | implied | 6502 | TXA | txa | 0x8A
+tay | implied | 6502 | TAY | tay | 0xA8
+tya | implied | 6502 | TYA | tya | 0x98
+tsx | implied | 6502 | TSX | tsx | 0xBA
+txs | implied | 6502 | TXS | txs | 0x9A
+pha | implied | 6502 | PHA | pha | 0x48
+pla | implied | 6502 | PLA | pla | 0x68
+php | implied | 6502 | PHP | php | 0x08
+plp | implied | 6502 | PLP | plp | 0x28
+phx | implied | 65c02 | PHX | phx | 0xDA
+plx | implied | 65c02 | PLX | plx | 0xFA
+phy | implied | 65c02 | PHY | phy | 0x5A
+ply | implied | 65c02 | PLY | ply | 0x7A
+
+# --- No operation, wait and stop
+nop | implied | 6502 | NOP | nop | 0xEA
+wai | implied | wdc | WAI | wai | 0xCB
+stp | implied | wdc | STP | stp | 0xDB
+
+# --- Bit manipulation (Rockwell/WDC): RMBn/SMBn zp, BBRn/BBSn zp,rel
+rmb0 | zp | wdc | RMB0 $12 | rmb0 0x12 | 0x07 0x12
+rmb1 | zp | wdc | RMB1 $12 | rmb1 0x12 | 0x17 0x12
+rmb2 | zp | wdc | RMB2 $12 | rmb2 0x12 | 0x27 0x12
+rmb3 | zp | wdc | RMB3 $12 | rmb3 0x12 | 0x37 0x12
+rmb4 | zp | wdc | RMB4 $12 | rmb4 0x12 | 0x47 0x12
+rmb5 | zp | wdc | RMB5 $12 | rmb5 0x12 | 0x57 0x12
+rmb6 | zp | wdc | RMB6 $12 | rmb6 0x12 | 0x67 0x12
+rmb7 | zp | wdc | RMB7 $12 | rmb7 0x12 | 0x77 0x12
+smb0 | zp | wdc | SMB0 $12 | smb0 0x12 | 0x87 0x12
+smb1 | zp | wdc | SMB1 $12 | smb1 0x12 | 0x97 0x12
+smb2 | zp | wdc | SMB2 $12 | smb2 0x12 | 0xA7 0x12
+smb3 | zp | wdc | SMB3 $12 | smb3 0x12 | 0xB7 0x12
+smb4 | zp | wdc | SMB4 $12 | smb4 0x12 | 0xC7 0x12
+smb5 | zp | wdc | SMB5 $12 | smb5 0x12 | 0xD7 0x12
+smb6 | zp | wdc | SMB6 $12 | smb6 0x12 | 0xE7 0x12
+smb7 | zp | wdc | SMB7 $12 | smb7 0x12 | 0xF7 0x12
+bbr0 | zp,rel | wdc | BBR0 $12,* | L: | bbr0 0x12, L | 0x0F 0x12 0xFD
+bbr1 | zp,rel | wdc | BBR1 $12,* | L: | bbr1 0x12, L | 0x1F 0x12 0xFD
+bbr2 | zp,rel | wdc | BBR2 $12,* | L: | bbr2 0x12, L | 0x2F 0x12 0xFD
+bbr3 | zp,rel | wdc | BBR3 $12,* | L: | bbr3 0x12, L | 0x3F 0x12 0xFD
+bbr4 | zp,rel | wdc | BBR4 $12,* | L: | bbr4 0x12, L | 0x4F 0x12 0xFD
+bbr5 | zp,rel | wdc | BBR5 $12,* | L: | bbr5 0x12, L | 0x5F 0x12 0xFD
+bbr6 | zp,rel | wdc | BBR6 $12,* | L: | bbr6 0x12, L | 0x6F 0x12 0xFD
+bbr7 | zp,rel | wdc | BBR7 $12,* | L: | bbr7 0x12, L | 0x7F 0x12 0xFD
+bbs0 | zp,rel | wdc | BBS0 $12,* | L: | bbs0 0x12, L | 0x8F 0x12 0xFD
+bbs1 | zp,rel | wdc | BBS1 $12,* | L: | bbs1 0x12, L | 0x9F 0x12 0xFD
+bbs2 | zp,rel | wdc | BBS2 $12,* | L: | bbs2 0x12, L | 0xAF 0x12 0xFD
+bbs3 | zp,rel | wdc | BBS3 $12,* | L: | bbs3 0x12, L | 0xBF 0x12 0xFD
+bbs4 | zp,rel | wdc | BBS4 $12,* | L: | bbs4 0x12, L | 0xCF 0x12 0xFD
+bbs5 | zp,rel | wdc | BBS5 $12,* | L: | bbs5 0x12, L | 0xDF 0x12 0xFD
+bbs6 | zp,rel | wdc | BBS6 $12,* | L: | bbs6 0x12, L | 0xEF 0x12 0xFD
+bbs7 | zp,rel | wdc | BBS7 $12,* | L: | bbs7 0x12, L | 0xFF 0x12 0xFD
+
+# --- Reserved opcodes: the 44 the W65C02S leaves unassigned. Each executes as a NOP of a fixed
+# length and cycle count (most NMOS undocumented opcodes became these). No mnemonic produces one;
+# `db` writes the bytes when one is wanted.
+db | reserved-nop | reserved | NOP (opcode $02, 2 bytes, 2 cycles) | db 0x02, 0x00 | 0x02 0x00
+db | reserved-nop | reserved | NOP (opcode $03, 1 byte, 1 cycle) | db 0x03 | 0x03
+db | reserved-nop | reserved | NOP (opcode $0B, 1 byte, 1 cycle) | db 0x0B | 0x0B
+db | reserved-nop | reserved | NOP (opcode $13, 1 byte, 1 cycle) | db 0x13 | 0x13
+db | reserved-nop | reserved | NOP (opcode $1B, 1 byte, 1 cycle) | db 0x1B | 0x1B
+db | reserved-nop | reserved | NOP (opcode $22, 2 bytes, 2 cycles) | db 0x22, 0x00 | 0x22 0x00
+db | reserved-nop | reserved | NOP (opcode $23, 1 byte, 1 cycle) | db 0x23 | 0x23
+db | reserved-nop | reserved | NOP (opcode $2B, 1 byte, 1 cycle) | db 0x2B | 0x2B
+db | reserved-nop | reserved | NOP (opcode $33, 1 byte, 1 cycle) | db 0x33 | 0x33
+db | reserved-nop | reserved | NOP (opcode $3B, 1 byte, 1 cycle) | db 0x3B | 0x3B
+db | reserved-nop | reserved | NOP (opcode $42, 2 bytes, 2 cycles) | db 0x42, 0x00 | 0x42 0x00
+db | reserved-nop | reserved | NOP (opcode $43, 1 byte, 1 cycle) | db 0x43 | 0x43
+db | reserved-nop | reserved | NOP (opcode $44, 2 bytes, 3 cycles) | db 0x44, 0x00 | 0x44 0x00
+db | reserved-nop | reserved | NOP (opcode $4B, 1 byte, 1 cycle) | db 0x4B | 0x4B
+db | reserved-nop | reserved | NOP (opcode $53, 1 byte, 1 cycle) | db 0x53 | 0x53
+db | reserved-nop | reserved | NOP (opcode $54, 2 bytes, 4 cycles) | db 0x54, 0x00 | 0x54 0x00
+db | reserved-nop | reserved | NOP (opcode $5B, 1 byte, 1 cycle) | db 0x5B | 0x5B
+db | reserved-nop | reserved | NOP (opcode $5C, 3 bytes, 8 cycles) | db 0x5C, 0x00, 0x00 | 0x5C 0x00 0x00
+db | reserved-nop | reserved | NOP (opcode $62, 2 bytes, 2 cycles) | db 0x62, 0x00 | 0x62 0x00
+db | reserved-nop | reserved | NOP (opcode $63, 1 byte, 1 cycle) | db 0x63 | 0x63
+db | reserved-nop | reserved | NOP (opcode $6B, 1 byte, 1 cycle) | db 0x6B | 0x6B
+db | reserved-nop | reserved | NOP (opcode $73, 1 byte, 1 cycle) | db 0x73 | 0x73
+db | reserved-nop | reserved | NOP (opcode $7B, 1 byte, 1 cycle) | db 0x7B | 0x7B
+db | reserved-nop | reserved | NOP (opcode $82, 2 bytes, 2 cycles) | db 0x82, 0x00 | 0x82 0x00
+db | reserved-nop | reserved | NOP (opcode $83, 1 byte, 1 cycle) | db 0x83 | 0x83
+db | reserved-nop | reserved | NOP (opcode $8B, 1 byte, 1 cycle) | db 0x8B | 0x8B
+db | reserved-nop | reserved | NOP (opcode $93, 1 byte, 1 cycle) | db 0x93 | 0x93
+db | reserved-nop | reserved | NOP (opcode $9B, 1 byte, 1 cycle) | db 0x9B | 0x9B
+db | reserved-nop | reserved | NOP (opcode $A3, 1 byte, 1 cycle) | db 0xA3 | 0xA3
+db | reserved-nop | reserved | NOP (opcode $AB, 1 byte, 1 cycle) | db 0xAB | 0xAB
+db | reserved-nop | reserved | NOP (opcode $B3, 1 byte, 1 cycle) | db 0xB3 | 0xB3
+db | reserved-nop | reserved | NOP (opcode $BB, 1 byte, 1 cycle) | db 0xBB | 0xBB
+db | reserved-nop | reserved | NOP (opcode $C2, 2 bytes, 2 cycles) | db 0xC2, 0x00 | 0xC2 0x00
+db | reserved-nop | reserved | NOP (opcode $C3, 1 byte, 1 cycle) | db 0xC3 | 0xC3
+db | reserved-nop | reserved | NOP (opcode $D3, 1 byte, 1 cycle) | db 0xD3 | 0xD3
+db | reserved-nop | reserved | NOP (opcode $D4, 2 bytes, 4 cycles) | db 0xD4, 0x00 | 0xD4 0x00
+db | reserved-nop | reserved | NOP (opcode $DC, 3 bytes, 4 cycles) | db 0xDC, 0x00, 0x00 | 0xDC 0x00 0x00
+db | reserved-nop | reserved | NOP (opcode $E2, 2 bytes, 2 cycles) | db 0xE2, 0x00 | 0xE2 0x00
+db | reserved-nop | reserved | NOP (opcode $E3, 1 byte, 1 cycle) | db 0xE3 | 0xE3
+db | reserved-nop | reserved | NOP (opcode $EB, 1 byte, 1 cycle) | db 0xEB | 0xEB
+db | reserved-nop | reserved | NOP (opcode $F3, 1 byte, 1 cycle) | db 0xF3 | 0xF3
+db | reserved-nop | reserved | NOP (opcode $F4, 2 bytes, 4 cycles) | db 0xF4, 0x00 | 0xF4 0x00
+db | reserved-nop | reserved | NOP (opcode $FB, 1 byte, 1 cycle) | db 0xFB | 0xFB
+db | reserved-nop | reserved | NOP (opcode $FC, 3 bytes, 4 cycles) | db 0xFC, 0x00, 0x00 | 0xFC 0x00 0x00
+
+# --- Alternative spellings of the same encodings
+asl | accumulator | rcc | ASL A | asl a | 0x0A
+inc | accumulator | rcc | INC A | inc a | 0x1A
+dec | accumulator | rcc | DEC A | DEC A | 0x3A
+ror | accumulator | rcc | ROR A | ror A | 0x6A
+lda | zp,X | rcc | LDA $12,X | LDA.Z 0x12, X | 0xB5 0x12
+lda | (zp),Y | rcc | LDA ($12),Y | LDA (0x12), Y | 0xB1 0x12
+lda | (zp,X) | rcc | LDA ($12,X) | lda (0x10+2+X) | 0xA1 0x12
+jmp | (abs,X) | rcc | JMP ($1234,X) | JMP (0x1234+X) | 0x7C 0x34 0x12
+rmb0 | zp | rcc | RMB0 $12 | rmb0.z 0x12 | 0x07 0x12
+smb7 | zp | rcc | SMB7 $12 | smb7.z 0x12 | 0xF7 0x12
+lda | (zp),Y | rcc | LDA ($12),Y | ldaind 0x12 | 0xB1 0x12
+sta | (zp),Y | rcc | STA ($12),Y | staind 0x12 | 0x91 0x12
+jmp | (abs) | rcc | JMP ($1234) | jmpi 0x1234 | 0x6C 0x34 0x12
+stz | zp | rcc | STZ $12 | stzp 0x12 | 0x64 0x12
+brk | signature | 6502 | BRK $42 | brk 0x42 | 0x00 0x42
+
+# --- Immediate operands: the low byte of a 16-bit value, or its high byte with the _hi suffix
+lda | immediate | rcc | LDA #<$1234 | ldai 0x1234 | 0xA9 0x34
+lda | immediate | rcc | LDA #>$1234 | ldai_hi 0x1234 | 0xA9 0x12
+ldx | immediate | rcc | LDX #>$1234 | ldxi_hi 0x1234 | 0xA2 0x12
+ldy | immediate | rcc | LDY #>$1234 | ldyi_hi 0x1234 | 0xA0 0x12
+adc | immediate | rcc | ADC #>$FFFE | adci_hi 65534 | 0x69 0xFF
+adc | immediate | rcc | ADC #<$FFFE | adci 65534 | 0x69 0xFE
+cmp | immediate | rcc | CMP #>$1234 | cmpi_hi 0x1234 | 0xC9 0x12
+bit | immediate | rcc | BIT #>$8000 | biti_hi 0x8000 | 0x89 0x80
+lda | immediate | rcc | LDA #$FF | ldai -1 | 0xA9 0xFF
+lda | immediate | rcc | LDA #>-2 | ldai_hi -2 | 0xA9 0xFF
+lda | immediate | rcc | LDA #<-32768 | ldai -32768 | 0xA9 0x00
+lda | immediate | rcc | LDA #$00 | ldai 0 | 0xA9 0x00
+
+# --- Operand expressions, labels and equates
+lda | abs | rcc | LDA $1234 | lda 0x1200+0x34 | 0xAD 0x34 0x12
+lda | abs | rcc | LDA $1234 | lda (0x1300-0x100)+0x34 | 0xAD 0x34 0x12
+lda | zp | rcc | LDA $03 | ac = 2 | lda.z ac+1 | 0xA5 0x03
+lda | (zp),Y | rcc | LDA ($00),Y | ptr = 0 | lda (ptr), y | 0xB1 0x00
+lda | zp | rcc | LDA $FF | lda.z 255 | 0xA5 0xFF
+lda | zp | rcc | LDA $00 | lda.z 0 | 0xA5 0x00
+jmp | abs | rcc | JMP L (backward) | org 0x0600 | L: | jmp L | 0x4C 0x00 0x06
+jmp | abs | rcc | JMP L (forward) | org 0x0600 | jmp L | L: | 0x4C 0x03 0x06
+lda | immediate | rcc | LDA #<L | org 0x0612 | L: | ldai L | ldai_hi L | 0xA9 0x12 0xA9 0x06
+beq | rel | 6502 | BEQ +127 | org 0x1000 | beq 0x1081 | 0xF0 0x7F
+beq | rel | 6502 | BEQ -128 | org 0x1000 | beq 0x0F82 | 0xF0 0x80
+bne | rel | 6502 | BNE forward | bne L | nop | L: | 0xD0 0x01 0xEA
+bra | rel | 65c02 | BRA forward | bra L | nop | nop | L: | 0x80 0x02 0xEA 0xEA
+bbs7 | zp,rel | wdc | BBS7 $12,+127 | org 0x1000 | bbs7 0x12, 0x1082 | 0xFF 0x12 0x7F
+bbr0 | zp,rel | wdc | BBR0 $12,-128 | org 0x1000 | bbr0 0x12, 0x0F83 | 0x0F 0x12 0x80
+bbr3 | zp,rel | wdc | BBR3 $12,forward | bbr3 0x12, L | nop | L: | 0x3F 0x12 0x01 0xEA
+
+# --- Directives
+db | bytes | rcc | .byte 1,255,-1 | db 1, 255, -1 | 0x01 0xFF 0xFF
+db | bytes | rcc | .byte -128 | db -128 | 0x80
+dblo | byte | rcc | .byte <L, >L | org 0x0634 | L: | dblo L | dbhi L | 0x34 0x06
+times | fill | rcc | .res 3,7 | times (3) db 7 | 0x07 0x07 0x07
+org | origin | rcc | .org | org 0x2000 | L: | jmp L | 0x4C 0x00 0x20
+__line | debug | rcc | (debug-map line marker) | __line 5 | nop | 0xEA
+
+# --- Wrong addressing mode for the instruction (REJECT "invalid")
+sta | immediate | invalid | STA #$12 | stai 0x12 | REJECT 'sta' has no immediate addressing mode
+stx | immediate | invalid | STX #$12 | stxi 0x12 | REJECT 'stx' has no immediate addressing mode
+stz | immediate | invalid | STZ #$12 | stzi 0x12 | REJECT 'stz' has no immediate addressing mode
+bra | immediate | invalid | BRA #$12 | brai 0x12 | REJECT 'bra' has no immediate addressing mode
+stx | abs,X | invalid | STX $1234,X | stx 0x1234, x | REJECT 'stx' has no absolute,X addressing mode
+stx | abs,Y | invalid | STX $1234,Y | stx 0x1234, y | REJECT 'stx' has no absolute,Y addressing mode
+sty | abs,X | invalid | STY $1234,X | sty 0x1234, x | REJECT 'sty' has no absolute,X addressing mode
+stz | abs,Y | invalid | STZ $1234,Y | stz 0x1234, y | REJECT 'stz' has no absolute,Y addressing mode
+stz | (zp) | invalid | STZ ($12) | stz (0x12) | REJECT 'stz' has no (zero-page) addressing mode
+ldx | zp,X | invalid | LDX $12,X | ldx.z 0x12, x | REJECT 'ldx.z' has no zero-page,X addressing mode
+ldx | abs,X | invalid | LDX $1234,X | ldx 0x1234, x | REJECT 'ldx' has no absolute,X addressing mode
+ldx | (zp),Y | invalid | LDX ($12),Y | ldx (0x12), y | REJECT 'ldx' has no (zero-page),Y addressing mode
+ldy | zp,Y | invalid | LDY $12,Y | ldy.z 0x12, y | REJECT 'ldy.z' has no zero-page,Y addressing mode
+ldy | abs,Y | invalid | LDY $1234,Y | ldy 0x1234, y | REJECT 'ldy' has no absolute,Y addressing mode
+lda | zp,Y | invalid | LDA $12,Y | lda.z 0x12, y | REJECT 'lda.z' has no zero-page,Y addressing mode
+sta | zp,Y | invalid | STA $12,Y | sta.z 0x12, y | REJECT 'sta.z' has no zero-page,Y addressing mode
+stx | zp,X | invalid | STX $12,X | stx.z 0x12, x | REJECT 'stx.z' has no zero-page,X addressing mode
+sty | zp,Y | invalid | STY $12,Y | sty.z 0x12, y | REJECT 'sty.z' has no zero-page,Y addressing mode
+jsr | (abs) | invalid | JSR ($1234) | jsr (0x1234) | REJECT 'jsr' has no (absolute) addressing mode
+jsr | (abs,X) | invalid | JSR ($1234,X) | jsr (0x1234+x) | REJECT 'jsr' has no (absolute,X) addressing mode
+jmp | abs,X | invalid | JMP $1234,X | jmp 0x1234, x | REJECT 'jmp' has no absolute,X addressing mode
+jmp | zp | invalid | JMP $12 | jmp.z 0x12 | REJECT 'jmp.z' has no zero-page addressing mode
+jmp | (abs),Y | invalid | JMP ($1234),Y | jmp (0x1234), y | REJECT 'jmp' has no (zero-page),Y addressing mode
+bit | (zp) | invalid | BIT ($12) | bit (0x12) | REJECT 'bit' has no (zero-page) addressing mode
+bit | abs,Y | invalid | BIT $1234,Y | bit 0x1234, y | REJECT 'bit' has no absolute,Y addressing mode
+bit | accumulator | invalid | BIT A | bit a | REJECT 'bit' has no accumulator addressing mode
+tsb | abs,X | invalid | TSB $1234,X | tsb 0x1234, x | REJECT 'tsb' has no absolute,X addressing mode
+trb | zp,X | invalid | TRB $12,X | trb.z 0x12, x | REJECT 'trb.z' has no zero-page,X addressing mode
+tsb | immediate | invalid | TSB #$12 | tsbi 0x12 | REJECT 'tsb' has no immediate addressing mode
+inc | abs,Y | invalid | INC $1234,Y | inc 0x1234, y | REJECT 'inc' has no absolute,Y addressing mode
+dec | (zp) | invalid | DEC ($12) | dec (0x12) | REJECT 'dec' has no (zero-page) addressing mode
+asl | (zp) | invalid | ASL ($12) | asl (0x12) | REJECT 'asl' has no (zero-page) addressing mode
+asl | abs,Y | invalid | ASL $1234,Y | asl 0x1234, y | REJECT 'asl' has no absolute,Y addressing mode
+cpx | abs,X | invalid | CPX $1234,X | cpx 0x1234, x | REJECT 'cpx' has no absolute,X addressing mode
+cpy | zp,X | invalid | CPY $12,X | cpy.z 0x12, x | REJECT 'cpy.z' has no zero-page,X addressing mode
+lda | accumulator | invalid | LDA A | lda a | REJECT 'lda' has no accumulator addressing mode
+lda | (zp),X | invalid | LDA ($12),X | lda (0x12), x | REJECT '(zp), x' isn't a 65C02 addressing mode
+lda | (zp+y) | invalid | LDA ($12,Y) | lda (0x12+y) | REJECT register 'y' can't be used as a value
+lda | zp indirect | invalid | LDA.Z ($12) | lda.z (0x12) | REJECT '.z' only applies to zero-page direct and indexed operands
+asl | zp accumulator | invalid | ASL.Z | asl.z | REJECT '.z' only applies to zero-page direct and indexed operands
+rmb0 | zp,X | invalid | RMB0 $12,X | rmb0 0x12, x | REJECT 'rmb0' has no absolute,X addressing mode
+rmb0 | abs | invalid | RMB0 $1234 | rmb0 0x1234 | REJECT 'rmb0' operand 4660 isn't a zero-page address (0-255)
+lda | bracketed | invalid | - | lda [0x12] | REJECT bracketed operands aren't part of this target's dialect
+
+# --- Wrong operand count (REJECT "invalid")
+lda | no operand | invalid | LDA | lda | REJECT 'lda' needs an operand
+stz | no operand | invalid | STZ | stz | REJECT 'stz' needs an operand
+tax | operand | invalid | TAX $12 | tax 0x12 | REJECT 'tax' takes no operand
+nop | operand | invalid | NOP $12 | nop 0x12 | REJECT 'nop' takes no operand
+wai | operand | invalid | WAI $12 | wai 0x12 | REJECT 'wai' takes no operand
+beq | no operand | invalid | BEQ | beq | REJECT 'beq' needs exactly one branch-target operand
+bra | two operands | invalid | BRA 1,2 | bra 1, 2 | REJECT 'bra' needs exactly one branch-target operand
+bbr0 | one operand | invalid | BBR0 $12 | bbr0 0x12 | REJECT 'bbr0' needs a zero-page address and a branch target
+bbs0 | indexed | invalid | BBS0 $12,X | bbs0 0x12, x | REJECT 'bbs0' needs a zero-page address and a branch target
+lda | three operands | invalid | - | lda 1, 2, 3 | REJECT 'lda' takes at most two operands
+lda | index not a register | invalid | - | lda 0x1234, 5 | REJECT 'lda''s second operand must be x or y
+ldai | no operand | invalid | LDA # | ldai | REJECT 'ldai' needs exactly one operand
+ldai | two operands | invalid | - | ldai 1, 2 | REJECT 'ldai' needs exactly one operand
+lda | register operand | invalid | LDA X | lda x | REJECT register 'x' can't be the first operand
+
+# --- Out-of-range operands (REJECT "invalid")
+lda | zp | invalid | LDA $100 | lda.z 256 | REJECT 'lda.z' operand 256 isn't a zero-page address (0-255)
+lda | zp | invalid | LDA -1 | lda.z -1 | REJECT 'lda.z' operand -1 isn't a zero-page address (0-255)
+lda | (zp) | invalid | LDA ($100) | lda (256) | REJECT 'lda' operand 256 isn't a zero-page address (0-255)
+lda | (zp),Y | invalid | LDA ($100),Y | lda (0x100), y | REJECT 'lda' operand 256 isn't a zero-page address (0-255)
+smb3 | zp | invalid | SMB3 $12C | smb3 300 | REJECT 'smb3' operand 300 isn't a zero-page address (0-255)
+bbr0 | zp,rel | invalid | BBR0 $100,* | L: | bbr0 256, L | REJECT 'bbr0' operand 256 isn't a zero-page address (0-255)
+lda | immediate | invalid | LDA #65536 | ldai 65536 | REJECT 'ldai' value 65536 doesn't fit in 16 bits
+lda | immediate | invalid | LDA #-32769 | ldai -32769 | REJECT 'ldai' value -32769 doesn't fit in 16 bits
+lda | abs | invalid | LDA $10000 | lda 65536 | REJECT 'lda' address 65536 doesn't fit in 16 bits
+db | bytes | invalid | .byte 256 | db 256 | REJECT 'db' value 256 doesn't fit in a byte
+db | bytes | invalid | .byte -129 | db -129 | REJECT 'db' value -129 doesn't fit in a byte
+brk | signature | invalid | BRK $100 | brk 256 | REJECT 'brk' signature byte 256 doesn't fit in a byte
+beq | rel | invalid | BEQ +128 | org 0x1000 | beq 0x1082 | REJECT 'beq' target out of range (128 bytes
+beq | rel | invalid | BEQ -129 | org 0x1000 | beq 0x0F81 | REJECT 'beq' target out of range (-129 bytes
+bbs7 | zp,rel | invalid | BBS7 $12,+128 | org 0x1000 | bbs7 0x12, 0x1083 | REJECT 'bbs7' target out of range (128 bytes
+lda | number | invalid | - | lda 99999999999 | REJECT number '99999999999' is too large
+
+# --- Symbols (REJECT "invalid")
+jmp | undefined | invalid | JMP nowhere | jmp nowhere | REJECT undefined symbol 'nowhere'
+label | duplicate | invalid | L: L: | L: | L: nop | REJECT symbol 'L' is defined more than once
+label | register name | invalid | X: | x: nop | REJECT 'x' is a register name and can't be defined as a symbol
+equate | register name | invalid | A = 5 | a = 5 | REJECT 'a' is a register name and can't be defined as a symbol
+times | non-db body | invalid | - | times (2) dw 0 | REJECT 'times' only supports a 'db' body
+
+# --- NMOS 6502 undocumented opcodes: their mnemonics are not part of the W65C02S, whose
+# corresponding opcodes are reserved NOPs (REJECT "out-of-scope")
+lax | NMOS-illegal | out-of-scope | - | lax 0x12 | REJECT unknown instruction 'lax'
+sax | NMOS-illegal | out-of-scope | - | sax 0x12 | REJECT unknown instruction 'sax'
+dcp | NMOS-illegal | out-of-scope | - | dcp 0x12 | REJECT unknown instruction 'dcp'
+isc | NMOS-illegal | out-of-scope | - | isc 0x12 | REJECT unknown instruction 'isc'
+slo | NMOS-illegal | out-of-scope | - | slo 0x12 | REJECT unknown instruction 'slo'
+rla | NMOS-illegal | out-of-scope | - | rla 0x12 | REJECT unknown instruction 'rla'
+sre | NMOS-illegal | out-of-scope | - | sre 0x12 | REJECT unknown instruction 'sre'
+rra | NMOS-illegal | out-of-scope | - | rra 0x12 | REJECT unknown instruction 'rra'
+anc | NMOS-illegal | out-of-scope | - | anc 0x12 | REJECT unknown instruction 'anc'
+alr | NMOS-illegal | out-of-scope | - | alr 0x12 | REJECT unknown instruction 'alr'
+arr | NMOS-illegal | out-of-scope | - | arr 0x12 | REJECT unknown instruction 'arr'
+xaa | NMOS-illegal | out-of-scope | - | xaa 0x12 | REJECT unknown instruction 'xaa'
+axs | NMOS-illegal | out-of-scope | - | axs 0x12 | REJECT unknown instruction 'axs'
+ahx | NMOS-illegal | out-of-scope | - | ahx 0x1234 | REJECT unknown instruction 'ahx'
+shx | NMOS-illegal | out-of-scope | - | shx 0x1234 | REJECT unknown instruction 'shx'
+shy | NMOS-illegal | out-of-scope | - | shy 0x1234 | REJECT unknown instruction 'shy'
+tas | NMOS-illegal | out-of-scope | - | tas 0x1234 | REJECT unknown instruction 'tas'
+las | NMOS-illegal | out-of-scope | - | las 0x1234 | REJECT unknown instruction 'las'
+kil | NMOS-illegal | out-of-scope | - | kil | REJECT unknown instruction 'kil'
+jam | NMOS-illegal | out-of-scope | - | jam | REJECT unknown instruction 'jam'
+dop | NMOS-illegal | out-of-scope | - | dop 0x12 | REJECT unknown instruction 'dop'
+top | NMOS-illegal | out-of-scope | - | top 0x1234 | REJECT unknown instruction 'top'
+
+# --- 65C816 / 65802 additions (REJECT "out-of-scope": not W65C02S instructions)
+xba | 65816-only | out-of-scope | - | xba | REJECT unknown instruction 'xba'
+xce | 65816-only | out-of-scope | - | xce | REJECT unknown instruction 'xce'
+rep | 65816-only | out-of-scope | - | rep 0x30 | REJECT unknown instruction 'rep'
+sep | 65816-only | out-of-scope | - | sep 0x30 | REJECT unknown instruction 'sep'
+phb | 65816-only | out-of-scope | - | phb | REJECT unknown instruction 'phb'
+plb | 65816-only | out-of-scope | - | plb | REJECT unknown instruction 'plb'
+phd | 65816-only | out-of-scope | - | phd | REJECT unknown instruction 'phd'
+pld | 65816-only | out-of-scope | - | pld | REJECT unknown instruction 'pld'
+phk | 65816-only | out-of-scope | - | phk | REJECT unknown instruction 'phk'
+pea | 65816-only | out-of-scope | - | pea 0x1234 | REJECT unknown instruction 'pea'
+per | 65816-only | out-of-scope | - | per 0x1234 | REJECT unknown instruction 'per'
+brl | 65816-only | out-of-scope | - | brl 0x1234 | REJECT unknown instruction 'brl'
+jml | 65816-only | out-of-scope | - | jml 0x1234 | REJECT unknown instruction 'jml'
+rtl | 65816-only | out-of-scope | - | rtl | REJECT unknown instruction 'rtl'
+mvn | 65816-only | out-of-scope | - | mvn 1, 2 | REJECT unknown instruction 'mvn'
+mvp | 65816-only | out-of-scope | - | mvp 1, 2 | REJECT unknown instruction 'mvp'
+cop | 65816-only | out-of-scope | - | cop 0x12 | REJECT unknown instruction 'cop'
+wdm | 65816-only | out-of-scope | - | wdm 0x12 | REJECT unknown instruction 'wdm'
+txy | 65816-only | out-of-scope | - | txy | REJECT unknown instruction 'txy'
+tyx | 65816-only | out-of-scope | - | tyx | REJECT unknown instruction 'tyx'
+tcd | 65816-only | out-of-scope | - | tcd | REJECT unknown instruction 'tcd'
+tcs | 65816-only | out-of-scope | - | tcs | REJECT unknown instruction 'tcs'
+tdc | 65816-only | out-of-scope | - | tdc | REJECT unknown instruction 'tdc'
+tsc | 65816-only | out-of-scope | - | tsc | REJECT unknown instruction 'tsc'
+
+# --- 65CE02 / HuC6280 additions (REJECT "out-of-scope": not W65C02S instructions)
+bsr | 65CE02-only | out-of-scope | - | bsr 0x1234 | REJECT unknown instruction 'bsr'
+neg | 65CE02-only | out-of-scope | - | neg | REJECT unknown instruction 'neg'
+asr | 65CE02-only | out-of-scope | - | asr | REJECT unknown instruction 'asr'
+taz | 65CE02-only | out-of-scope | - | taz | REJECT unknown instruction 'taz'
+tza | 65CE02-only | out-of-scope | - | tza | REJECT unknown instruction 'tza'
+ldz | 65CE02-only | out-of-scope | - | ldz 0x1234 | REJECT unknown instruction 'ldz'
+phz | 65CE02-only | out-of-scope | - | phz | REJECT unknown instruction 'phz'
+plz | 65CE02-only | out-of-scope | - | plz | REJECT unknown instruction 'plz'
+inz | 65CE02-only | out-of-scope | - | inz | REJECT unknown instruction 'inz'
+dez | 65CE02-only | out-of-scope | - | dez | REJECT unknown instruction 'dez'
+inw | 65CE02-only | out-of-scope | - | inw 0x12 | REJECT unknown instruction 'inw'
+dew | 65CE02-only | out-of-scope | - | dew 0x12 | REJECT unknown instruction 'dew'
+cle | 65CE02-only | out-of-scope | - | cle | REJECT unknown instruction 'cle'
+see | 65CE02-only | out-of-scope | - | see | REJECT unknown instruction 'see'
+cla | HuC6280-only | out-of-scope | - | cla | REJECT unknown instruction 'cla'
+clx | HuC6280-only | out-of-scope | - | clx | REJECT unknown instruction 'clx'
+cly | HuC6280-only | out-of-scope | - | cly | REJECT unknown instruction 'cly'
+csl | HuC6280-only | out-of-scope | - | csl | REJECT unknown instruction 'csl'
+csh | HuC6280-only | out-of-scope | - | csh | REJECT unknown instruction 'csh'
+sxy | HuC6280-only | out-of-scope | - | sxy | REJECT unknown instruction 'sxy'
+st0 | HuC6280-only | out-of-scope | - | st0 0x12 | REJECT unknown instruction 'st0'
+tam | HuC6280-only | out-of-scope | - | tam 0x12 | REJECT unknown instruction 'tam'
+tma | HuC6280-only | out-of-scope | - | tma 0x12 | REJECT unknown instruction 'tma'
+tii | HuC6280-only | out-of-scope | - | tii 1, 2, 3 | REJECT unknown instruction 'tii'

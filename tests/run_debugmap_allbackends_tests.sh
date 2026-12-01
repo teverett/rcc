@@ -60,14 +60,14 @@ riscv32:riscv32:2147483648
 riscv64:riscv64:2147483648
 powerpc:powerpc:1048576
 sparc:sparc:16384
-stm8:stm8:256
+stm8:stm8:32768:6144
 mcs51:8051:0
 tms9900:tms9900:8192
 cp1610:cp1610:4096
 i8008:8008:0
 i8080:8080:256
 alpha:alpha:1179648
-vax:vax:16384
+vax:vax780:16384
 avr:avr:0
 m16c:m16c:1024
 m32c:m32c:1024
@@ -141,8 +141,10 @@ check_target() {
     size="$(wc -c <"$dir/t.bin" | tr -d ' ')"
     base="$2"
     local bad
-    bad="$(awk -v base="$base" -v top="$((base + size))" \
-        '($1=="SYM" || $1=="LINE") { addr=$2; if (addr<base || addr>=top) print }' "$dir/build/t.dbgmap")"
+    # A target whose globals live in a separate RAM range below its image (the optional fourth
+    # TARGETS field, RAM's end) may have DATA symbols there instead.
+    bad="$(awk -v base="$base" -v top="$((base + size))" -v ramtop="${3:-0}" \
+        '($1=="SYM" || $1=="LINE") { addr=$2; if ($1=="SYM" && $4=="DATA" && addr<ramtop) next; if (addr<base || addr>=top) print }' "$dir/build/t.dbgmap")"
     if [ -n "$bad" ]; then
         echo "FAIL $target: record(s) outside the compiled image's own [$base,$((base+size))) range:"
         echo "$bad"
@@ -212,7 +214,9 @@ for entry in $TARGETS; do
     rest="${entry#*:}"
     target="${rest%%:*}"
     base="${rest#*:}"
-    check_target "$target" "$base" || fail=1
+    ramtop=0
+    case "$base" in *:*) ramtop="${base#*:}"; base="${base%%:*}" ;; esac
+    check_target "$target" "$base" "$ramtop" || fail=1
 done
 
 exit $fail

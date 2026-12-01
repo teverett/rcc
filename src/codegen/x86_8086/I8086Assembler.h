@@ -9,15 +9,16 @@
 
 namespace rcc {
 
-// A from-scratch, in-process two-pass assembler for the narrow 16-bit real-mode x86
-// dialect I8086Codegen.cpp emits - not general-purpose (no 32-bit operands, only
-// `[label]`/`[bx]`/`[label+bx]` addressing). A mnemonic selects a real x86 instruction
-// and each operand is a distinct register/memory/immediate argument.
+// The in-process two-pass assembler for 16-bit real-mode x86, NASM syntax: the full Intel
+// 8086/8088 instruction set (every addressing mode, byte and word registers, segment
+// overrides, string instructions with repeat prefixes, near and far control transfers), plus
+// the 80286 additions when assembling for --target=i286. tests/isa/x86_8086.txt lists every
+// form with its encoding.
 //
-// Every instruction's size is fixed by its syntactic form alone (e.g. `jmp` is always
-// near/rel16, `jCC` always short/rel8), never by an operand's resolved value: pass 1
-// walks every line to record label addresses, pass 2 re-walks and emits real bytes. A
-// jump target out of short-jump range is a pass-2 error, not silent miscompilation.
+// An instruction's size depends only on its text: a literal number picks the shortest
+// displacement or immediate form, a symbol always gets the 16-bit one. `jmp label` is always
+// near (rel16) and `jmp short label` short (rel8); a conditional jump starts short and becomes
+// a reversed short jump around a near `jmp` when its target is out of range.
 //
 // Throws std::runtime_error on any assembly error.
 enum class I8086OutputFormat { Bin, Coff, Elf };
@@ -69,14 +70,11 @@ std::string assembleI8086DebugMap(const std::string &asmText, const std::string 
                                    const std::vector<std::pair<std::string, bool>> &symbols,
                                      bool allowExternal = false);
 
-// Same narrow dialect as assembleI8086()/assembleI8086Object()/assembleI8086DebugMap(), plus
-// the instructions the 80286 adds over the plain 8086: `pusha`/`popa`, `push`/`pushb` of an
-// immediate, 2- and 3-operand `imul` with an immediate, a shift/rotate (`shl`/`shr`/`sar`/
-// `rcl`/`rcr`) by an immediate count other than 1, `bound`, `enter`/`leave`, `insb`/`insw`/
-// `outsb`/`outsw`, and the protected-mode/descriptor-table group (`lgdt`/`sgdt`/`lidt`/`sidt`/
-// `lldt`/`sldt`/`ltr`/`str`/`lmsw`/`smsw`/`clts`/`arpl`/`verr`/`verw`). assembleI8086()'s own
-// three entry points still reject every one of those with a clear "needs --target=i286" error,
-// so a plain 8086/8088/8086-dos program can never silently depend on one.
+// The same assembler with the 80286's additions enabled: `push` of an immediate, `pusha`/
+// `popa`, `imul` by an immediate, a shift/rotate by an immediate count other than 1, `bound`,
+// `enter`/`leave`, `insb`/`insw`/`outsb`/`outsw`, and the protected-mode group (`lgdt`/`sgdt`/
+// `lidt`/`sidt`/`lldt`/`sldt`/`ltr`/`str`/`lmsw`/`smsw`/`clts`/`arpl`/`lar`/`lsl`/`verr`/`verw`).
+// assembleI8086() rejects every one of those with a "needs --target=i286" error.
 std::string assembleI286(const std::string &asmText, I8086OutputFormat format = I8086OutputFormat::Bin,
                           bool allowExternal = false, uint16_t machineType = kI8086CoffMachine);
 ObjectFile assembleI286Object(const std::string &asmText, uint16_t machineType = kI8086CoffMachine);

@@ -14,7 +14,8 @@ namespace rcc {
 // Generates this project's WDC 65C02 assembly dialect (see
 // M65C02Assembler.h) for the IR built by IRBuilder. Identical to
 // M6502Codegen.cpp's NMOS 6502 backend, except zeroing ac/bc/cx/dx uses the
-// CMOS-only stzp instead of "LDA #0 / STA" (see zeroZp()).
+// CMOS-only stzp instead of "LDA #0 / STA" (see zeroZp()), and a call through
+// a function pointer steps over its JMP (ptr) trampoline with BRA.
 //
 // generate() returns a flat binary loaded and entered at kBaseAddress,
 // halting in an infinite loop; no OS, no I/O. JSR/RTS and PHA/PLA use the
@@ -219,7 +220,7 @@ class M65C02Codegen : public Backend, protected TextCodegenBase {
     // "If the branch holds, jump to targetIfTaken, else targetIfNot" via a
     // short branch to an immediately-following label (always in range)
     // plus an unconditional full-range JMP. branchMnemonic is one of
-    // M65C02Assembler.cpp's branch mnemonics (beq/bne/bcs/bmi/bpl/bvc).
+    // the conditional branch mnemonics (beq/bne/bcs/bcc/bmi/bpl/bvc/bvs).
     void safeBranch(const std::string &branchMnemonic, const std::string &targetIfTaken,
                      const std::string &targetIfNot);
 

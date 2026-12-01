@@ -1,5 +1,7 @@
 #include "ParrotVmCodegen.h"
 
+#include <climits>
+#include <cstdint>
 #include <stdexcept>
 #include <tuple>
 #include <vector>
@@ -11,9 +13,7 @@ namespace {
     throw std::runtime_error("line " + std::to_string(line) + ": " + msg);
 }
 
-// Headroom above the globals region for the per-call bump-allocated "stack" - see the class
-// comment's "$regs" global. Generous and fixed, the same kind of documented bound every
-// other backend's own small address space has (e.g. pdp1's 4096-word field).
+// Cells above the globals region for the bump-allocated call frames.
 constexpr long kStackReserve = 65536;
 }  // namespace
 
@@ -26,34 +26,47 @@ int ParrotVmCodegen::funcIndex(const ir::Function *fn) {
     return idx;
 }
 
-std::string ParrotVmCodegen::narrow(const std::string &reg, Type to) {
-    if (isPointer(to)) return reg;
-    long mask, signBit, wrap;
-    if (to.base == BaseType::Char) {
-        mask = 0xFF;
-        signBit = 0x80;
-        wrap = 0x100;
-    } else if (to.base == BaseType::Short) {
-        mask = 0xFFFF;
-        signBit = 0x8000;
-        wrap = 0x10000;
-    } else {
-        return reg;  // int/long/longlong: Parrot's native $I already covers every one of
-                     // these widths in a single register - no masking needed.
+long ParrotVmCodegen::normalizeConst(long v, Type t) const {
+    if (isPointer(t) || t.base == BaseType::Struct) return v;
+    int w = widthOfType(t);
+    if (w >= 8) return v;
+    uint64_t mask = (uint64_t{1} << (8 * w)) - 1;
+    uint64_t u = static_cast<uint64_t>(v) & mask;
+    if (!t.isUnsigned && (u >> (8 * w - 1)) != 0) u |= ~mask;
+    return static_cast<long>(u);
+}
+
+bool ParrotVmCodegen::isWideUnsigned(Type t) const {
+    return !isPointer(t) && t.base != BaseType::Struct && t.isUnsigned && widthOfType(t) >= 8;
+}
+
+// IMCC reads an integer literal as a signed 64-bit value, so LLONG_MIN (whose magnitude does
+// not fit) is built from LLONG_MIN + 1.
+std::string ParrotVmCodegen::loadConst(long v) {
+    std::string reg = newReg();
+    if (v == LONG_MIN) {
+        emit(reg, cat("= ", LONG_MIN + 1));
+        emit("sub", cat(reg, ", ", reg, ", 1"));
+        return reg;
     }
+    emit(reg, cat("= ", v));
+    return reg;
+}
+
+// Unsigned keeps `x & mask`; signed is `((x & mask) ^ sign) - sign`.
+std::string ParrotVmCodegen::narrow(const std::string &reg, Type to) {
+    if (isPointer(to) || to.base == BaseType::Struct) return reg;
+    int w = widthOfType(to);
+    if (w >= 8) return reg;
+    long mask = static_cast<long>((uint64_t{1} << (8 * w)) - 1);
+    long signBit = 1L << (8 * w - 1);
     std::string masked = newReg();
     emit("band", cat(masked, ", ", reg, ", ", mask));
     if (to.isUnsigned) return masked;
-    std::string signReg = newReg();
-    emit("band", cat(signReg, ", ", masked, ", ", signBit));
+    std::string flipped = newReg();
+    emit("bxor", cat(flipped, ", ", masked, ", ", signBit));
     std::string result = newReg();
-    std::string Lneg = newLabel(), Ldone = newLabel();
-    emit("if", cat(signReg, " goto ", Lneg));
-    emit(result, cat("= ", masked));
-    emit("goto", Ldone);
-    emitLabel(Lneg);
-    emit("sub", cat(result, ", ", masked, ", ", wrap));
-    emitLabel(Ldone);
+    emit("sub", cat(result, ", ", flipped, ", ", signBit));
     return result;
 }
 
@@ -76,15 +89,17 @@ std::string ParrotVmCodegen::slotAddress(const ir::Slot *slot) {
     }
     long off = localOffsets_.at(slot);
     if (off == 0) {
-        emit(reg, "= $I_fp");
+        emit(reg, "= rcc_fp");
     } else {
-        emit("add", cat(reg, ", $I_fp, ", off));
+        emit("add", cat(reg, ", rcc_fp, ", off));
     }
     return reg;
 }
 
+// An array slot's elements start at the slot itself; indexing a scalar slot (an int holding
+// an address) starts at the address the slot holds.
 std::string ParrotVmCodegen::elementAddress(const ir::Slot *slot, const ir::Expr &idxExpr) {
-    std::string base = slotAddress(slot);
+    std::string base = slot->arraySize > 0 ? slotAddress(slot) : loadSlot(slot);
     std::string idx = genExpr(idxExpr);
     int elemW = widthOfType(slot->type);
     std::string scaled = idx;
@@ -106,16 +121,58 @@ void ParrotVmCodegen::storeSlot(const ir::Slot *slot, const std::string &valueRe
 std::string ParrotVmCodegen::genAddress(const ir::Expr &e) {
     if (e.kind == ir::ExprKind::Var) return slotAddress(e.slot);
     if (e.kind == ir::ExprKind::Index) return elementAddress(e.slot, *e.lhs);
-    if (e.kind == ir::ExprKind::Func) {
-        std::string reg = newReg();
-        emit(reg, cat("= ", funcIndex(e.func)));
-        return reg;
-    }
+    if (e.kind == ir::ExprKind::Func) return loadConst(funcIndex(e.func));
     err(e.line, "internal: unhandled addressable-operand kind in parrotvm backend");
+}
+
+// a <u b as a signed comparison of both operands with their sign bits flipped.
+std::string ParrotVmCodegen::unsignedLess(const std::string &a, const std::string &b) {
+    std::string minReg = loadConst(LONG_MIN);
+    std::string fa = newReg(), fb = newReg(), d = newReg();
+    emit("bxor", cat(fa, ", ", a, ", ", minReg));
+    emit("bxor", cat(fb, ", ", b, ", ", minReg));
+    emit("islt", cat(d, ", ", fa, ", ", fb));
+    return d;
+}
+
+// 64-bit unsigned a / b (or a % b) from signed ops: a divisor with its top bit set gives a
+// quotient of 0 or 1; otherwise the quotient of a >>> 1 doubled is at most one short.
+std::string ParrotVmCodegen::unsignedDivMod(const std::string &a, const std::string &b, bool wantRemainder) {
+    std::string q = newReg(), r = newReg();
+    std::string Lbig = newLabel(), Ldone = newLabel();
+    std::string big = newReg();
+    emit("islt", cat(big, ", ", b, ", 0"));
+    emit("if", cat(big, " goto ", Lbig));
+    std::string half = newReg(), q0 = newReg(), prod = newReg();
+    emit("lsr", cat(half, ", ", a, ", 1"));
+    emit("div", cat(q0, ", ", half, ", ", b));
+    emit("shl", cat(q, ", ", q0, ", 1"));
+    emit("mul", cat(prod, ", ", q, ", ", b));
+    emit("sub", cat(r, ", ", a, ", ", prod));
+    std::string less = unsignedLess(r, b);
+    emit("if", cat(less, " goto ", Ldone));
+    emit("add", cat(q, ", ", q, ", 1"));
+    emit("sub", cat(r, ", ", r, ", ", b));
+    emit("goto", Ldone);
+    emitLabel(Lbig);
+    std::string below = unsignedLess(a, b);
+    emit("iseq", cat(q, ", ", below, ", 0"));
+    std::string prod2 = newReg();
+    emit("mul", cat(prod2, ", ", q, ", ", b));
+    emit("sub", cat(r, ", ", a, ", ", prod2));
+    emitLabel(Ldone);
+    return wantRemainder ? r : q;
 }
 
 std::string ParrotVmCodegen::genCompare(const std::string &op, const ir::Expr &lhs, const ir::Expr &rhs) {
     std::string a = genExpr(lhs), b = genExpr(rhs), d = newReg();
+    if (isWideUnsigned(lhs.type) && op != "==" && op != "!=") {
+        if (op == "<") return unsignedLess(a, b);
+        if (op == ">") return unsignedLess(b, a);
+        std::string lt = op == "<=" ? unsignedLess(b, a) : unsignedLess(a, b);
+        emit("iseq", cat(d, ", ", lt, ", 0"));
+        return d;
+    }
     if (op == "==") {
         emit("iseq", cat(d, ", ", a, ", ", b));
     } else if (op == "!=") {
@@ -125,9 +182,9 @@ std::string ParrotVmCodegen::genCompare(const std::string &op, const ir::Expr &l
     } else if (op == "<=") {
         emit("isle", cat(d, ", ", a, ", ", b));
     } else if (op == ">") {
-        emit("isgt", cat(d, ", ", a, ", ", b));
+        emit("islt", cat(d, ", ", b, ", ", a));
     } else if (op == ">=") {
-        emit("isge", cat(d, ", ", a, ", ", b));
+        emit("isle", cat(d, ", ", b, ", ", a));
     } else {
         err(lhs.line, "internal: unhandled comparison operator '" + op + "' in parrotvm backend");
     }
@@ -172,6 +229,46 @@ std::string ParrotVmCodegen::genLogicalOr(const ir::Expr &lhs, const ir::Expr &r
     return result;
 }
 
+// `type` is the operation's (already-converted) operand type. A type narrower than 8 bytes
+// holds a nonnegative value when unsigned, so only an 8-byte unsigned type needs the
+// unsigned sequences.
+std::string ParrotVmCodegen::applyBinOp(const std::string &op, const std::string &a, const std::string &b, Type type,
+                                        int line) {
+    bool wideUnsigned = isWideUnsigned(type);
+    std::string d = newReg();
+    if (op == "/" || op == "%") {
+        if (wideUnsigned) return unsignedDivMod(a, b, op == "%");
+        // `div` truncates like C; `mod` rounds toward negative infinity, so the remainder is
+        // a - (a / b) * b.
+        emit("div", cat(d, ", ", a, ", ", b));
+        if (op == "/") return d;
+        std::string prod = newReg(), rem = newReg();
+        emit("mul", cat(prod, ", ", d, ", ", b));
+        emit("sub", cat(rem, ", ", a, ", ", prod));
+        return rem;
+    }
+    if (op == "+") {
+        emit("add", cat(d, ", ", a, ", ", b));
+    } else if (op == "-") {
+        emit("sub", cat(d, ", ", a, ", ", b));
+    } else if (op == "*") {
+        emit("mul", cat(d, ", ", a, ", ", b));
+    } else if (op == "<<") {
+        emit("shl", cat(d, ", ", a, ", ", b));
+    } else if (op == ">>") {
+        emit(wideUnsigned ? "lsr" : "shr", cat(d, ", ", a, ", ", b));
+    } else if (op == "&") {
+        emit("band", cat(d, ", ", a, ", ", b));
+    } else if (op == "^") {
+        emit("bxor", cat(d, ", ", a, ", ", b));
+    } else if (op == "|") {
+        emit("bor", cat(d, ", ", a, ", ", b));
+    } else {
+        err(line, "internal: unhandled binary operator '" + op + "' in parrotvm backend");
+    }
+    return d;
+}
+
 std::string ParrotVmCodegen::genBinary(const ir::Expr &e) {
     const std::string &op = e.op;
     if (op == "&&") return genLogicalAnd(*e.lhs, *e.rhs);
@@ -181,72 +278,20 @@ std::string ParrotVmCodegen::genBinary(const ir::Expr &e) {
     }
     std::string a = genExpr(*e.lhs);
     std::string b = genExpr(*e.rhs);
-    std::string d = newReg();
-    if (op == "+") {
-        emit("add", cat(d, ", ", a, ", ", b));
-    } else if (op == "-") {
-        emit("sub", cat(d, ", ", a, ", ", b));
-    } else if (op == "*") {
-        emit("mul", cat(d, ", ", a, ", ", b));
-    } else if (op == "/") {
-        emit("div", cat(d, ", ", a, ", ", b));
-    } else if (op == "%") {
-        emit("mod", cat(d, ", ", a, ", ", b));
-    } else if (op == "<<") {
-        emit("shl", cat(d, ", ", a, ", ", b));
-    } else if (op == ">>") {
-        emit("shr", cat(d, ", ", a, ", ", b));
-    } else if (op == "&") {
-        emit("band", cat(d, ", ", a, ", ", b));
-    } else if (op == "^") {
-        emit("bxor", cat(d, ", ", a, ", ", b));
-    } else if (op == "|") {
-        emit("bor", cat(d, ", ", a, ", ", b));
-    } else {
-        err(e.line, "internal: unhandled binary operator '" + op + "' in parrotvm backend");
-    }
-    return narrow(d, e.type);
+    return narrow(applyBinOp(op, a, b, e.type, e.line), e.type);
 }
 
 std::string ParrotVmCodegen::applyCompoundOp(const ir::Expr &e, const std::string &oldVal,
                                               const std::string &rhsVal) {
-    const std::string &op = e.op;
-    std::string d = newReg();
-    if (op == "+") {
-        emit("add", cat(d, ", ", oldVal, ", ", rhsVal));
-    } else if (op == "-") {
-        emit("sub", cat(d, ", ", oldVal, ", ", rhsVal));
-    } else if (op == "*") {
-        emit("mul", cat(d, ", ", oldVal, ", ", rhsVal));
-    } else if (op == "/") {
-        emit("div", cat(d, ", ", oldVal, ", ", rhsVal));
-    } else if (op == "%") {
-        emit("mod", cat(d, ", ", oldVal, ", ", rhsVal));
-    } else if (op == "<<") {
-        emit("shl", cat(d, ", ", oldVal, ", ", rhsVal));
-    } else if (op == ">>") {
-        emit("shr", cat(d, ", ", oldVal, ", ", rhsVal));
-    } else if (op == "&") {
-        emit("band", cat(d, ", ", oldVal, ", ", rhsVal));
-    } else if (op == "^") {
-        emit("bxor", cat(d, ", ", oldVal, ", ", rhsVal));
-    } else if (op == "|") {
-        emit("bor", cat(d, ", ", oldVal, ", ", rhsVal));
-    } else {
-        err(e.line, "internal: unhandled compound-assignment operator '" + op + "' in parrotvm backend");
-    }
-    return narrow(d, e.type);
+    return narrow(applyBinOp(e.op, oldVal, rhsVal, e.type, e.line), e.type);
 }
 
 std::string ParrotVmCodegen::genExpr(const ir::Expr &e) {
     switch (e.kind) {
         case ir::ExprKind::FloatLit:
             err(e.line, "float/double is not supported on this target (floatSupport() == None)");
-        case ir::ExprKind::IntLit: {
-            std::string reg = newReg();
-            emit(reg, cat("= ", e.intValue));
-            return reg;
-        }
+        case ir::ExprKind::IntLit:
+            return loadConst(normalizeConst(e.intValue, e.type));
         case ir::ExprKind::Var:
             return loadSlot(e.slot);
         case ir::ExprKind::Index:
@@ -307,8 +352,7 @@ std::string ParrotVmCodegen::genExpr(const ir::Expr &e) {
                 return d;
             }
             if (e.op == "~") {
-                // C's '~x' is the VALUE -x-1, representation-independent (same identity
-                // Pdp1Codegen uses for the same operator).
+                // ~x == -x - 1 in two's complement.
                 std::string v = genExpr(*e.rhs);
                 std::string t = newReg();
                 emit("neg", cat(t, ", ", v));
@@ -325,17 +369,19 @@ std::string ParrotVmCodegen::genExpr(const ir::Expr &e) {
         case ir::ExprKind::Binary:
             return genBinary(e);
         case ir::ExprKind::Call: {
+            if (!funcIndices_.count(e.func)) {
+                err(e.line, "parrotvm backend has no runtime library: '" + e.func->sourceName +
+                                "' is declared but never defined");
+            }
             std::vector<std::string> argRegs;
             argRegs.reserve(e.args.size());
-            for (const auto &a : e.args) argRegs.push_back(genExpr(*a));
+            for (size_t i = 0; i < e.args.size(); i++) {
+                std::string v = genExpr(*e.args[i]);
+                if (i < e.func->params.size()) v = narrow(v, e.func->params[i]->type);
+                argRegs.push_back(v);
+            }
             std::string argList;
             for (size_t i = 0; i < argRegs.size(); i++) argList += (i ? ", " : "") + argRegs[i];
-            if (e.func->isVoid) {
-                emitRaw(cat(indent(), "'", label(e.func), "'(", argList, ")"));
-                std::string d = newReg();
-                emit(d, "= 0");
-                return d;
-            }
             std::string d = newReg();
             emit(d, cat("= '", label(e.func), "'(", argList, ")"));
             return d;
@@ -349,12 +395,8 @@ std::string ParrotVmCodegen::genExpr(const ir::Expr &e) {
             return d;
         }
         case ir::ExprKind::Intrinsic: {
-            // No interrupt-mask/IO instruction exists on this target (no such hardware
-            // concept) - a no-op value, same as a target with no real instruction for it.
-            (void)e.op;
-            std::string d = newReg();
-            emit(d, "= 0");
-            return d;
+            // Parrot has no interrupt mask, so the interrupt intrinsics do nothing.
+            return loadConst(0);
         }
         case ir::ExprKind::Convert:
             return narrow(genExpr(*e.lhs), e.type);
@@ -428,35 +470,26 @@ void ParrotVmCodegen::genStmt(const ir::Stmt &s) {
                 int elemW = widthOfType(s.declSlot->type);
                 for (size_t i = 0; i < s.declSlot->arrayInit.size(); i++) {
                     const ir::ArrayInitElem &elem = s.declSlot->arrayInit[i];
-                    std::string addr = newReg();
                     long offset = static_cast<long>(i) * elemW;
-                    if (offset == 0) {
-                        // Deliberately NOT routed through emit()/cat(): slotAddress() has its
-                        // own code_-emission side effects, and chaining it as a late operand of
-                        // this '<<' (same as the pre-refactor original) interleaves its emitted
-                        // line into this one's still-open text - a real, pre-existing bug (see
-                        // docs/known-bugs.md), reproduced here on purpose rather than silently
-                        // fixed by this refactor.
-                        code_ << "   " << addr << " = " << slotAddress(s.declSlot) << "\n";
-                    } else {
-                        std::string base = slotAddress(s.declSlot);
-                        emit("add", cat(addr, ", ", base, ", ", offset));
+                    std::string addr = slotAddress(s.declSlot);
+                    if (offset != 0) {
+                        std::string moved = newReg();
+                        emit("add", cat(moved, ", ", addr, ", ", offset));
+                        addr = moved;
                     }
-                    std::string val = newReg();
+                    std::string val;
                     if (!elem.isSymbol) {
-                        emit(val, cat("= ", elem.value));
+                        val = loadConst(normalizeConst(elem.value, s.declSlot->type));
                     } else if (elem.slot) {
-                        // Same deliberate non-conversion as the offset==0 case above.
-                        code_ << "   " << val << " = " << slotAddress(elem.slot) << "\n";
+                        val = slotAddress(elem.slot);
                     } else {
-                        emit(val, cat("= ", funcIndex(elem.func)));
+                        val = loadConst(funcIndex(elem.func));
                     }
                     emit(cat("mem[", addr, "]"), cat("= ", val));
                 }
                 return;
             }
-            std::string val = s.initOrReturnOrExpr ? genExpr(*s.initOrReturnOrExpr) : newReg();
-            if (!s.initOrReturnOrExpr) emit(val, "= 0");
+            std::string val = s.initOrReturnOrExpr ? genExpr(*s.initOrReturnOrExpr) : loadConst(0);
             storeSlot(s.declSlot, val);
             return;
         }
@@ -466,6 +499,14 @@ void ParrotVmCodegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            parrotvm::AsmBlock block = parrotvm::checkAsmBlock(s.asmText, s.line);
+            for (const auto &l : block.definedLabels) {
+                if (!asmLabels_.insert(l).second) {
+                    err(s.line, "asm { ... }: label '" + l + "' is defined more than once in function '" +
+                                    currentFn_->sourceName + "'");
+                }
+            }
+            asmLabelRefs_.insert(asmLabelRefs_.end(), block.labelRefs.begin(), block.labelRefs.end());
             emitVerbatim(s.asmText);
             return;
         }
@@ -502,18 +543,20 @@ void ParrotVmCodegen::collectLocalDecls(const ir::Stmt *s) {
 }
 
 void ParrotVmCodegen::emitEpilogueAndReturn(bool hasValue, const std::string &retReg) {
+    std::string value = retReg;
+    if (hasValue && currentFn_ && !currentFn_->isVoid) value = narrow(retReg, currentFn_->returnType);
+    if (!hasValue || currentFn_->isVoid) value = loadConst(0);
     std::string newSp = newReg();
-    emit("add", cat(newSp, ", $I_fp, ", currentFrameSize_));
+    emit("add", cat(newSp, ", rcc_fp, ", currentFrameSize_));
     emit("regs[0]", cat("= ", newSp));
-    if (hasValue) {
-        emit(".return", cat("(", retReg, ")"));
-    } else {
-        emit(".return", "()");
-    }
+    emit(".return", cat("(", value, ")"));
 }
 
 void ParrotVmCodegen::genFunction(const ir::FunctionBody &fn) {
     const ir::Function *f = fn.func;
+    currentFn_ = f;
+    asmLabels_.clear();
+    asmLabelRefs_.clear();
 
     localOffsets_.clear();
     currentFrameSize_ = 0;
@@ -525,39 +568,44 @@ void ParrotVmCodegen::genFunction(const ir::FunctionBody &fn) {
 
     emitRaw(cat(".sub '", label(f), "'"));
     for (ir::Slot *p : f->params) {
-        emit(".param", cat("int p", p->paramIndex));
+        emit(".param", cat("int rcc_p", p->paramIndex));
     }
     emit(".local", "pmc mem");
     emit(".local", "pmc regs");
     emit(".local", "pmc funcs");
+    emit(".local", "int rcc_fp");
     emit("mem", "= get_global '$mem'");
     emit("regs", "= get_global '$regs'");
     emit("funcs", "= get_global '$funcs'");
-    emit(".local", "int $I_sp");
-    emit(".local", "int $I_fp");
-    emit("$I_sp", "= regs[0]");
-    if (currentFrameSize_ > 0) emit("sub", cat("$I_sp, $I_sp, ", currentFrameSize_));
-    emit("$I_fp", "= $I_sp");
-    emit("regs[0]", "= $I_sp");
+    emit("rcc_fp", "= regs[0]");
+    if (currentFrameSize_ > 0) emit("sub", cat("rcc_fp, rcc_fp, ", currentFrameSize_));
+    emit("regs[0]", "= rcc_fp");
     for (ir::Slot *p : f->params) {
         std::string addr = slotAddress(p);
-        emit(cat("mem[", addr, "]"), cat("= p", p->paramIndex));
+        storeMem(addr, cat("rcc_p", p->paramIndex), p->type);
     }
 
     genStmt(*fn.body);
     emitEpilogueAndReturn(false, "");
     emitRaw(".end");
+
+    for (const auto &[name, line] : asmLabelRefs_) {
+        if (!asmLabels_.count(name)) {
+            err(line, "asm { ... }: label '" + name + "' is not defined in an asm { } block of function '" +
+                          f->sourceName + "'");
+        }
+    }
+    currentFn_ = nullptr;
 }
 
 std::string ParrotVmCodegen::generate(const ir::Program &prog, bool objectMode) {
-    (void)objectMode;  // this backend has no separate-compilation/object mode - always whole-program,
-                        // same as Pdp1Codegen.
+    (void)objectMode;  // whole-program only: there is no separate-compilation mode.
 
     globalOffsets_.clear();
     long globalsSize = 0;
     for (const auto &slot : prog.slots) {
         if (slot->kind != ir::SlotKind::Global || slot->isExternal) continue;
-        globalOffsets_[slot.get()] = globalsSize;
+        globalOffsets_[slot.get()] = 1 + globalsSize;  // address 0 is the null pointer
         globalsSize += slotUnits(slot.get());
     }
 
@@ -567,7 +615,7 @@ std::string ParrotVmCodegen::generate(const ir::Program &prog, bool objectMode) 
 
     const ir::Function *mainFn = nullptr;
     for (const auto &fn : prog.functions) {
-        if (fn->sourceName == "main") mainFn = fn.get();
+        if (fn->sourceName == "main" && funcIndices_.count(fn.get())) mainFn = fn.get();
     }
 
     std::string homeFile = mainFn ? mainFn->sourceFile
@@ -577,7 +625,7 @@ std::string ParrotVmCodegen::generate(const ir::Program &prog, bool objectMode) 
 
     std::vector<std::tuple<std::string, size_t, size_t>> ranges;
 
-    long memSize = globalsSize + kStackReserve;
+    long memSize = 1 + globalsSize + kStackReserve;
     size_t startPos = static_cast<size_t>(code_.tellp());
     emitRaw(".sub '_start' :main");
     emit(".local", "pmc mem");
@@ -593,7 +641,9 @@ std::string ParrotVmCodegen::generate(const ir::Program &prog, bool objectMode) 
     emit("funcs", "= new ['ResizablePMCArray']");
     emit("funcs", cat("= ", funcTable_.size()));
     for (size_t i = 0; i < funcTable_.size(); i++) {
-        emit(cat("funcs[", i, "]"), cat("= find_sub '", label(funcTable_[i]), "'"));
+        std::string sub = newReg("P");
+        emit(sub, cat("= get_global '", label(funcTable_[i]), "'"));
+        emit(cat("funcs[", i, "]"), cat("= ", sub));
     }
     emit("set_global", "'$funcs', funcs");
     for (const auto &slot : prog.slots) {
@@ -604,22 +654,28 @@ std::string ParrotVmCodegen::generate(const ir::Program &prog, bool objectMode) 
             for (size_t i = 0; i < slot->arrayInit.size(); i++) {
                 const ir::ArrayInitElem &elem = slot->arrayInit[i];
                 long addr = base + static_cast<long>(i) * elemW;
+                long value;
                 if (!elem.isSymbol) {
-                    emit(cat("mem[", addr, "]"), cat("= ", elem.value));
+                    value = normalizeConst(elem.value, slot->type);
                 } else if (elem.slot) {
-                    emit(cat("mem[", addr, "]"), cat("= ", globalOffsets_[elem.slot]));
+                    value = globalOffsets_.at(elem.slot);
                 } else {
-                    emit(cat("mem[", addr, "]"), cat("= ", funcIndex(elem.func)));
+                    value = funcIndex(elem.func);
                 }
+                emit(cat("mem[", addr, "]"), cat("= ", loadConst(value)));
             }
         } else if (slot->hasInit) {
-            emit(cat("mem[", base, "]"), cat("= ", slot->initValue));
+            emit(cat("mem[", base, "]"), cat("= ", loadConst(normalizeConst(slot->initValue, slot->type))));
         }
     }
+    // main's return value becomes the process exit status, as for a hosted C program.
     if (mainFn) {
-        emit("$I0", cat("= '", label(mainFn), "'()"));
+        std::string status = newReg();
+        std::string args;
+        for (size_t i = 0; i < mainFn->params.size(); i++) args += (i ? ", " : "") + loadConst(0);
+        emit(status, cat("= '", label(mainFn), "'(", args, ")"));
+        emit("exit", status);
     }
-    emit(".return", "()");
     emitRaw(".end");
     ranges.push_back({homeFile, startPos, static_cast<size_t>(code_.tellp())});
 

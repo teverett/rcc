@@ -70,20 +70,11 @@ class QemuWaitTest(unittest.TestCase):
     def tearDown(self):
         if os.path.exists(self.path):
             os.unlink(self.path)
-        image = os.path.join(self.dir, "program.bin")
-        if os.path.exists(image):
-            os.unlink(image)
         for name in ("test.qemu.log", "test.wait.log", "test.out"):
             path = os.path.join(self.dir, name)
             if os.path.exists(path):
                 os.unlink(path)
         os.rmdir(self.dir)
-
-    def i8086_image(self):
-        path = os.path.join(self.dir, "program.bin")
-        with open(path, "wb") as stream:
-            stream.write(bytes.fromhex("fa31c08ed88ec08ed0bc007cfbe80000f4e9fdff"))
-        return path
 
     def run_runner(self, *extra):
         with open(os.path.join(HERE, "run_tests.sh")) as stream:
@@ -185,51 +176,6 @@ wait_for_qemu test "$monitor" "$tmpdir/test.out" "$qemu_pid" "$watcher" "$@"
         self.assertIn("monitor failure", out.stderr)
         self.assertEqual(out.stdout, "")
 
-    def test_8086_startup_does_not_stop_the_bios(self):
-        commands = []
-        image = self.i8086_image()
-        serve(self.path, lambda n: "EIP=0000ff00 CS =f000 " if n < 3
-              else "EAX=0000002e EIP=00007c11 CS =0000 ", commands)
-        out, elapsed = run_wait(self.path, 10, "--8086-image", image)
-        self.assertEqual(commands[:4], ["info registers"] * 4)
-        self.assertEqual(commands[4:], ["stop", "info registers"])
-        self.assertGreaterEqual(elapsed, 1.5)
-        self.assertIn("EAX=0000002e", out.stdout)
-
-    def test_8086_stable_nonterminal_program_location_is_not_completion(self):
-        image = self.i8086_image()
-        serve(self.path, lambda n: "EAX=0000f9b6 EIP=00007c80 CS =0000 ")
-        out, _ = run_wait(self.path, 1.2, "--8086-image", image, check=False)
-        self.assertNotEqual(out.returncode, 0)
-        self.assertIn("timed out", out.stderr)
-        self.assertIn("EIP=00007c80", out.stdout)
-
-    def test_8086_completion_is_rechecked_with_cpu_stopped(self):
-        image = self.i8086_image()
-        commands = []
-        serve(self.path, lambda n: "EIP=0000ff00 CS =f000 " if n == 1
-              else "EAX=0000000b EIP=00007c11 CS =0000 ", commands)
-        out, _ = run_wait(self.path, 10, "--8086-image", image)
-        self.assertEqual(commands, ["info registers", "stop", "info registers", "cont",
-                                    "info registers", "stop", "info registers"])
-        self.assertIn("EAX=0000000b", out.stdout)
-
-    def test_8086_rejects_unknown_entry_sequence(self):
-        image = self.i8086_image()
-        with open(image, "wb") as stream:
-            stream.write(b"\0" * 19)
-        out, _ = run_wait(self.path, 10, "--8086-image", image, check=False)
-        self.assertNotEqual(out.returncode, 0)
-        self.assertIn("unrecognized entry sequence", out.stderr)
-
-    def test_8086_accepts_short_branch_to_self(self):
-        image = self.i8086_image()
-        with open(image, "wb") as stream:
-            stream.write(bytes.fromhex("fa31c08ed88ec08ed0bc007cfbe80000f4ebfe"))
-        serve(self.path, lambda n: "EAX=0000002a EIP=00007c11 CS =0000 ")
-        out, _ = run_wait(self.path, 10, "--8086-image", image)
-        self.assertIn("EAX=0000002a", out.stdout)
-
     def test_runner_does_not_accept_result_after_monitor_disconnect(self):
         serve(self.path, lambda n: "EAX=0000002a PC=0100", disconnect_after=1)
         out = self.run_runner()
@@ -239,14 +185,11 @@ wait_for_qemu test "$monitor" "$tmpdir/test.out" "$qemu_pid" "$watcher" "$@"
         self.assertIn("EAX=0000002a", out.stdout)
         self.assertIn("QEMU diagnostic", out.stdout)
 
-    def test_runner_reports_invalid_image_and_qemu_diagnostics(self):
-        image = self.i8086_image()
-        with open(image, "wb") as stream:
-            stream.write(b"\0" * 20)
-        out = self.run_runner("--8086-image", image)
+    def test_runner_reports_invalid_arguments_and_qemu_diagnostics(self):
+        out = self.run_runner("--no-such-option")
         self.assertNotEqual(out.returncode, 0)
         self.assertIn("qemu execution failed", out.stdout)
-        self.assertIn("unrecognized entry sequence", out.stdout)
+        self.assertIn("unrecognized arguments", out.stdout)
         self.assertIn("QEMU diagnostic", out.stdout)
 
 

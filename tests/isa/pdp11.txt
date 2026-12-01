@@ -1,0 +1,2096 @@
+# DEC PDP-11 instruction manifest for rcc's pdp11 target.
+#
+# Source: Digital Equipment Corporation, "PDP-11 Processor Handbook" (1979; PDP-11/04, 11/34A,
+# 11/44, 11/60, 11/70): chapter 3 (addressing modes), chapter 4 Table 4-1 (the instruction set,
+# with each instruction's octal opcode, operand layout, assembler syntax and model notes) and the
+# "Floating Point Processors" chapter (FP11 instruction formats, opcodes, and mode-0 accumulator
+# addressing). FIS (FADD/FSUB/FMUL/FDIV) is from the "PDP11/40 Processor Handbook" (1972). Every
+# expected word below was built by a generator script from those octal opcodes and the field
+# layout (SS/DD = mode<<3|register, R = bits 8-6, FP11 AC = bits 7-6), independently of
+# Pdp11Assembler.cpp, and every accepted single-instruction encoding was disassembled by
+# open-simh's `pdp11` (`e -m`), which decoded each to the same instruction and operands (an
+# explicit `(pc)+` operand, which MACRO-11 encodes with no word of its own, decodes as `#` and
+# whatever word follows).
+#
+# rcc's pdp11 target is the PDP-11/70: the basic instruction set, EIS (MUL/DIV/ASH/ASHC/XOR/SOB/
+# SXT/MARK), SPL, MFPI/MTPI/MFPD/MTPD, RTT and the FP11 floating point processor. Instructions
+# only other models have (MFPS/MTPS, MFPT, CSM, TSTSET/WRTLCK, FIS, CIS, the 11/60's MED/LDUB/
+# XFC) are rejected as "other model".
+#
+# Syntax is MACRO-11's: R, (R) or @R, (R)+, @(R)+, -(R), @-(R), X(R), @X(R) (@(R) is @0(R)), #n
+# (PC immediate), @#a (absolute), a (PC relative) and @a (relative deferred); registers r0-r7,
+# sp, pc; FP11 accumulators ac0-ac5 or f0-f5. Two-operand FP11 instructions are written
+# `op FSRC,AC` (LDF, ADDF, CMPF, LDCIF, LDEXP, ...) or `op AC,FDST` (STF, STCFD, STCFI, STEXP);
+# F and D spellings share an opcode (the FPS FD/FL bits pick the precision at run time).
+# rcc differences: numbers are decimal, octal with a leading 0, or hex with 0x (MACRO-11's
+# default radix is 8); expressions use C operators and parentheses; directives are org, dw/.word,
+# db/.byte, even/.even and `name = expr`.
+#
+# Sample operands: R r1, (R) (r2), @R @r3, (R)+ (r3)+, @(R)+ @(r4)+, -(R) -(r5), @-(R) @-(r0),
+# X(R) -6(r1), @X(R) @10(r2), @(R) @(r3), #n #0123, @#a @#0177560, rel/@rel `tgt` (a label right
+# after the instruction).
+#
+# Examples assemble at address 0; ' / ' separates lines. Expected words are octal, or
+# REJECT <text the error must contain>. variant: 11/70, 11/70 EIS, 11/70 FP11, rcc (dialect),
+# invalid, other model, other architecture.
+#
+# mnemonic | form | variant | example | expected words (octal)
+
+# --- Double operand: OP src,dst (opcode SS DD); handbook Table 4-1. MOV: every source mode with every destination mode
+mov | R,R | 11/70 | mov r1,r1 | 010101
+mov | R,(R) | 11/70 | mov r1,(r2) | 010112
+mov | R,@R | 11/70 | mov r1,@r3 | 010113
+mov | R,(R)+ | 11/70 | mov r1,(r3)+ | 010123
+mov | R,@(R)+ | 11/70 | mov r1,@(r4)+ | 010134
+mov | R,-(R) | 11/70 | mov r1,-(r5) | 010145
+mov | R,@-(R) | 11/70 | mov r1,@-(r0) | 010150
+mov | R,X(R) | 11/70 | mov r1,-6(r1) | 010161 177772
+mov | R,@X(R) | 11/70 | mov r1,@10(r2) | 010172 000012
+mov | R,@(R) | 11/70 | mov r1,@(r3) | 010173 000000
+mov | R,#n | 11/70 | mov r1,#0123 | 010127 000123
+mov | R,@#a | 11/70 | mov r1,@#0177560 | 010137 177560
+mov | R,rel | 11/70 | mov r1,tgt / tgt: dw 0 | 010167 000000 000000
+mov | R,@rel | 11/70 | mov r1,@tgt / tgt: dw 0 | 010177 000000 000000
+mov | R,-(SP) | 11/70 | mov r1,-(sp) | 010146
+mov | R,(SP)+ | 11/70 | mov r1,(sp)+ | 010126
+mov | R,X(SP) | 11/70 | mov r1,4(sp) | 010166 000004
+mov | R,(PC)+ word | 11/70 | mov r1,(pc)+ | 010127
+mov | R,X(PC) | 11/70 | mov r1,2(pc) | 010167 000002
+mov | (R),R | 11/70 | mov (r2),r1 | 011201
+mov | (R),(R) | 11/70 | mov (r2),(r2) | 011212
+mov | (R),@R | 11/70 | mov (r2),@r3 | 011213
+mov | (R),(R)+ | 11/70 | mov (r2),(r3)+ | 011223
+mov | (R),@(R)+ | 11/70 | mov (r2),@(r4)+ | 011234
+mov | (R),-(R) | 11/70 | mov (r2),-(r5) | 011245
+mov | (R),@-(R) | 11/70 | mov (r2),@-(r0) | 011250
+mov | (R),X(R) | 11/70 | mov (r2),-6(r1) | 011261 177772
+mov | (R),@X(R) | 11/70 | mov (r2),@10(r2) | 011272 000012
+mov | (R),@(R) | 11/70 | mov (r2),@(r3) | 011273 000000
+mov | (R),#n | 11/70 | mov (r2),#0123 | 011227 000123
+mov | (R),@#a | 11/70 | mov (r2),@#0177560 | 011237 177560
+mov | (R),rel | 11/70 | mov (r2),tgt / tgt: dw 0 | 011267 000000 000000
+mov | (R),@rel | 11/70 | mov (r2),@tgt / tgt: dw 0 | 011277 000000 000000
+mov | (R),-(SP) | 11/70 | mov (r2),-(sp) | 011246
+mov | (R),(SP)+ | 11/70 | mov (r2),(sp)+ | 011226
+mov | (R),X(SP) | 11/70 | mov (r2),4(sp) | 011266 000004
+mov | (R),(PC)+ word | 11/70 | mov (r2),(pc)+ | 011227
+mov | (R),X(PC) | 11/70 | mov (r2),2(pc) | 011267 000002
+mov | @R,R | 11/70 | mov @r3,r1 | 011301
+mov | @R,(R) | 11/70 | mov @r3,(r2) | 011312
+mov | @R,@R | 11/70 | mov @r3,@r3 | 011313
+mov | @R,(R)+ | 11/70 | mov @r3,(r3)+ | 011323
+mov | @R,@(R)+ | 11/70 | mov @r3,@(r4)+ | 011334
+mov | @R,-(R) | 11/70 | mov @r3,-(r5) | 011345
+mov | @R,@-(R) | 11/70 | mov @r3,@-(r0) | 011350
+mov | @R,X(R) | 11/70 | mov @r3,-6(r1) | 011361 177772
+mov | @R,@X(R) | 11/70 | mov @r3,@10(r2) | 011372 000012
+mov | @R,@(R) | 11/70 | mov @r3,@(r3) | 011373 000000
+mov | @R,#n | 11/70 | mov @r3,#0123 | 011327 000123
+mov | @R,@#a | 11/70 | mov @r3,@#0177560 | 011337 177560
+mov | @R,rel | 11/70 | mov @r3,tgt / tgt: dw 0 | 011367 000000 000000
+mov | @R,@rel | 11/70 | mov @r3,@tgt / tgt: dw 0 | 011377 000000 000000
+mov | @R,-(SP) | 11/70 | mov @r3,-(sp) | 011346
+mov | @R,(SP)+ | 11/70 | mov @r3,(sp)+ | 011326
+mov | @R,X(SP) | 11/70 | mov @r3,4(sp) | 011366 000004
+mov | @R,(PC)+ word | 11/70 | mov @r3,(pc)+ | 011327
+mov | @R,X(PC) | 11/70 | mov @r3,2(pc) | 011367 000002
+mov | (R)+,R | 11/70 | mov (r3)+,r1 | 012301
+mov | (R)+,(R) | 11/70 | mov (r3)+,(r2) | 012312
+mov | (R)+,@R | 11/70 | mov (r3)+,@r3 | 012313
+mov | (R)+,(R)+ | 11/70 | mov (r3)+,(r3)+ | 012323
+mov | (R)+,@(R)+ | 11/70 | mov (r3)+,@(r4)+ | 012334
+mov | (R)+,-(R) | 11/70 | mov (r3)+,-(r5) | 012345
+mov | (R)+,@-(R) | 11/70 | mov (r3)+,@-(r0) | 012350
+mov | (R)+,X(R) | 11/70 | mov (r3)+,-6(r1) | 012361 177772
+mov | (R)+,@X(R) | 11/70 | mov (r3)+,@10(r2) | 012372 000012
+mov | (R)+,@(R) | 11/70 | mov (r3)+,@(r3) | 012373 000000
+mov | (R)+,#n | 11/70 | mov (r3)+,#0123 | 012327 000123
+mov | (R)+,@#a | 11/70 | mov (r3)+,@#0177560 | 012337 177560
+mov | (R)+,rel | 11/70 | mov (r3)+,tgt / tgt: dw 0 | 012367 000000 000000
+mov | (R)+,@rel | 11/70 | mov (r3)+,@tgt / tgt: dw 0 | 012377 000000 000000
+mov | (R)+,-(SP) | 11/70 | mov (r3)+,-(sp) | 012346
+mov | (R)+,(SP)+ | 11/70 | mov (r3)+,(sp)+ | 012326
+mov | (R)+,X(SP) | 11/70 | mov (r3)+,4(sp) | 012366 000004
+mov | (R)+,(PC)+ word | 11/70 | mov (r3)+,(pc)+ | 012327
+mov | (R)+,X(PC) | 11/70 | mov (r3)+,2(pc) | 012367 000002
+mov | @(R)+,R | 11/70 | mov @(r4)+,r1 | 013401
+mov | @(R)+,(R) | 11/70 | mov @(r4)+,(r2) | 013412
+mov | @(R)+,@R | 11/70 | mov @(r4)+,@r3 | 013413
+mov | @(R)+,(R)+ | 11/70 | mov @(r4)+,(r3)+ | 013423
+mov | @(R)+,@(R)+ | 11/70 | mov @(r4)+,@(r4)+ | 013434
+mov | @(R)+,-(R) | 11/70 | mov @(r4)+,-(r5) | 013445
+mov | @(R)+,@-(R) | 11/70 | mov @(r4)+,@-(r0) | 013450
+mov | @(R)+,X(R) | 11/70 | mov @(r4)+,-6(r1) | 013461 177772
+mov | @(R)+,@X(R) | 11/70 | mov @(r4)+,@10(r2) | 013472 000012
+mov | @(R)+,@(R) | 11/70 | mov @(r4)+,@(r3) | 013473 000000
+mov | @(R)+,#n | 11/70 | mov @(r4)+,#0123 | 013427 000123
+mov | @(R)+,@#a | 11/70 | mov @(r4)+,@#0177560 | 013437 177560
+mov | @(R)+,rel | 11/70 | mov @(r4)+,tgt / tgt: dw 0 | 013467 000000 000000
+mov | @(R)+,@rel | 11/70 | mov @(r4)+,@tgt / tgt: dw 0 | 013477 000000 000000
+mov | @(R)+,-(SP) | 11/70 | mov @(r4)+,-(sp) | 013446
+mov | @(R)+,(SP)+ | 11/70 | mov @(r4)+,(sp)+ | 013426
+mov | @(R)+,X(SP) | 11/70 | mov @(r4)+,4(sp) | 013466 000004
+mov | @(R)+,(PC)+ word | 11/70 | mov @(r4)+,(pc)+ | 013427
+mov | @(R)+,X(PC) | 11/70 | mov @(r4)+,2(pc) | 013467 000002
+mov | -(R),R | 11/70 | mov -(r5),r1 | 014501
+mov | -(R),(R) | 11/70 | mov -(r5),(r2) | 014512
+mov | -(R),@R | 11/70 | mov -(r5),@r3 | 014513
+mov | -(R),(R)+ | 11/70 | mov -(r5),(r3)+ | 014523
+mov | -(R),@(R)+ | 11/70 | mov -(r5),@(r4)+ | 014534
+mov | -(R),-(R) | 11/70 | mov -(r5),-(r5) | 014545
+mov | -(R),@-(R) | 11/70 | mov -(r5),@-(r0) | 014550
+mov | -(R),X(R) | 11/70 | mov -(r5),-6(r1) | 014561 177772
+mov | -(R),@X(R) | 11/70 | mov -(r5),@10(r2) | 014572 000012
+mov | -(R),@(R) | 11/70 | mov -(r5),@(r3) | 014573 000000
+mov | -(R),#n | 11/70 | mov -(r5),#0123 | 014527 000123
+mov | -(R),@#a | 11/70 | mov -(r5),@#0177560 | 014537 177560
+mov | -(R),rel | 11/70 | mov -(r5),tgt / tgt: dw 0 | 014567 000000 000000
+mov | -(R),@rel | 11/70 | mov -(r5),@tgt / tgt: dw 0 | 014577 000000 000000
+mov | -(R),-(SP) | 11/70 | mov -(r5),-(sp) | 014546
+mov | -(R),(SP)+ | 11/70 | mov -(r5),(sp)+ | 014526
+mov | -(R),X(SP) | 11/70 | mov -(r5),4(sp) | 014566 000004
+mov | -(R),(PC)+ word | 11/70 | mov -(r5),(pc)+ | 014527
+mov | -(R),X(PC) | 11/70 | mov -(r5),2(pc) | 014567 000002
+mov | @-(R),R | 11/70 | mov @-(r0),r1 | 015001
+mov | @-(R),(R) | 11/70 | mov @-(r0),(r2) | 015012
+mov | @-(R),@R | 11/70 | mov @-(r0),@r3 | 015013
+mov | @-(R),(R)+ | 11/70 | mov @-(r0),(r3)+ | 015023
+mov | @-(R),@(R)+ | 11/70 | mov @-(r0),@(r4)+ | 015034
+mov | @-(R),-(R) | 11/70 | mov @-(r0),-(r5) | 015045
+mov | @-(R),@-(R) | 11/70 | mov @-(r0),@-(r0) | 015050
+mov | @-(R),X(R) | 11/70 | mov @-(r0),-6(r1) | 015061 177772
+mov | @-(R),@X(R) | 11/70 | mov @-(r0),@10(r2) | 015072 000012
+mov | @-(R),@(R) | 11/70 | mov @-(r0),@(r3) | 015073 000000
+mov | @-(R),#n | 11/70 | mov @-(r0),#0123 | 015027 000123
+mov | @-(R),@#a | 11/70 | mov @-(r0),@#0177560 | 015037 177560
+mov | @-(R),rel | 11/70 | mov @-(r0),tgt / tgt: dw 0 | 015067 000000 000000
+mov | @-(R),@rel | 11/70 | mov @-(r0),@tgt / tgt: dw 0 | 015077 000000 000000
+mov | @-(R),-(SP) | 11/70 | mov @-(r0),-(sp) | 015046
+mov | @-(R),(SP)+ | 11/70 | mov @-(r0),(sp)+ | 015026
+mov | @-(R),X(SP) | 11/70 | mov @-(r0),4(sp) | 015066 000004
+mov | @-(R),(PC)+ word | 11/70 | mov @-(r0),(pc)+ | 015027
+mov | @-(R),X(PC) | 11/70 | mov @-(r0),2(pc) | 015067 000002
+mov | X(R),R | 11/70 | mov -6(r1),r1 | 016101 177772
+mov | X(R),(R) | 11/70 | mov -6(r1),(r2) | 016112 177772
+mov | X(R),@R | 11/70 | mov -6(r1),@r3 | 016113 177772
+mov | X(R),(R)+ | 11/70 | mov -6(r1),(r3)+ | 016123 177772
+mov | X(R),@(R)+ | 11/70 | mov -6(r1),@(r4)+ | 016134 177772
+mov | X(R),-(R) | 11/70 | mov -6(r1),-(r5) | 016145 177772
+mov | X(R),@-(R) | 11/70 | mov -6(r1),@-(r0) | 016150 177772
+mov | X(R),X(R) | 11/70 | mov -6(r1),-6(r1) | 016161 177772 177772
+mov | X(R),@X(R) | 11/70 | mov -6(r1),@10(r2) | 016172 177772 000012
+mov | X(R),@(R) | 11/70 | mov -6(r1),@(r3) | 016173 177772 000000
+mov | X(R),#n | 11/70 | mov -6(r1),#0123 | 016127 177772 000123
+mov | X(R),@#a | 11/70 | mov -6(r1),@#0177560 | 016137 177772 177560
+mov | X(R),rel | 11/70 | mov -6(r1),tgt / tgt: dw 0 | 016167 177772 000000 000000
+mov | X(R),@rel | 11/70 | mov -6(r1),@tgt / tgt: dw 0 | 016177 177772 000000 000000
+mov | X(R),-(SP) | 11/70 | mov -6(r1),-(sp) | 016146 177772
+mov | X(R),(SP)+ | 11/70 | mov -6(r1),(sp)+ | 016126 177772
+mov | X(R),X(SP) | 11/70 | mov -6(r1),4(sp) | 016166 177772 000004
+mov | X(R),(PC)+ word | 11/70 | mov -6(r1),(pc)+ | 016127 177772
+mov | X(R),X(PC) | 11/70 | mov -6(r1),2(pc) | 016167 177772 000002
+mov | @X(R),R | 11/70 | mov @10(r2),r1 | 017201 000012
+mov | @X(R),(R) | 11/70 | mov @10(r2),(r2) | 017212 000012
+mov | @X(R),@R | 11/70 | mov @10(r2),@r3 | 017213 000012
+mov | @X(R),(R)+ | 11/70 | mov @10(r2),(r3)+ | 017223 000012
+mov | @X(R),@(R)+ | 11/70 | mov @10(r2),@(r4)+ | 017234 000012
+mov | @X(R),-(R) | 11/70 | mov @10(r2),-(r5) | 017245 000012
+mov | @X(R),@-(R) | 11/70 | mov @10(r2),@-(r0) | 017250 000012
+mov | @X(R),X(R) | 11/70 | mov @10(r2),-6(r1) | 017261 000012 177772
+mov | @X(R),@X(R) | 11/70 | mov @10(r2),@10(r2) | 017272 000012 000012
+mov | @X(R),@(R) | 11/70 | mov @10(r2),@(r3) | 017273 000012 000000
+mov | @X(R),#n | 11/70 | mov @10(r2),#0123 | 017227 000012 000123
+mov | @X(R),@#a | 11/70 | mov @10(r2),@#0177560 | 017237 000012 177560
+mov | @X(R),rel | 11/70 | mov @10(r2),tgt / tgt: dw 0 | 017267 000012 000000 000000
+mov | @X(R),@rel | 11/70 | mov @10(r2),@tgt / tgt: dw 0 | 017277 000012 000000 000000
+mov | @X(R),-(SP) | 11/70 | mov @10(r2),-(sp) | 017246 000012
+mov | @X(R),(SP)+ | 11/70 | mov @10(r2),(sp)+ | 017226 000012
+mov | @X(R),X(SP) | 11/70 | mov @10(r2),4(sp) | 017266 000012 000004
+mov | @X(R),(PC)+ word | 11/70 | mov @10(r2),(pc)+ | 017227 000012
+mov | @X(R),X(PC) | 11/70 | mov @10(r2),2(pc) | 017267 000012 000002
+mov | @(R),R | 11/70 | mov @(r3),r1 | 017301 000000
+mov | @(R),(R) | 11/70 | mov @(r3),(r2) | 017312 000000
+mov | @(R),@R | 11/70 | mov @(r3),@r3 | 017313 000000
+mov | @(R),(R)+ | 11/70 | mov @(r3),(r3)+ | 017323 000000
+mov | @(R),@(R)+ | 11/70 | mov @(r3),@(r4)+ | 017334 000000
+mov | @(R),-(R) | 11/70 | mov @(r3),-(r5) | 017345 000000
+mov | @(R),@-(R) | 11/70 | mov @(r3),@-(r0) | 017350 000000
+mov | @(R),X(R) | 11/70 | mov @(r3),-6(r1) | 017361 000000 177772
+mov | @(R),@X(R) | 11/70 | mov @(r3),@10(r2) | 017372 000000 000012
+mov | @(R),@(R) | 11/70 | mov @(r3),@(r3) | 017373 000000 000000
+mov | @(R),#n | 11/70 | mov @(r3),#0123 | 017327 000000 000123
+mov | @(R),@#a | 11/70 | mov @(r3),@#0177560 | 017337 000000 177560
+mov | @(R),rel | 11/70 | mov @(r3),tgt / tgt: dw 0 | 017367 000000 000000 000000
+mov | @(R),@rel | 11/70 | mov @(r3),@tgt / tgt: dw 0 | 017377 000000 000000 000000
+mov | @(R),-(SP) | 11/70 | mov @(r3),-(sp) | 017346 000000
+mov | @(R),(SP)+ | 11/70 | mov @(r3),(sp)+ | 017326 000000
+mov | @(R),X(SP) | 11/70 | mov @(r3),4(sp) | 017366 000000 000004
+mov | @(R),(PC)+ word | 11/70 | mov @(r3),(pc)+ | 017327 000000
+mov | @(R),X(PC) | 11/70 | mov @(r3),2(pc) | 017367 000000 000002
+mov | #n,R | 11/70 | mov #0123,r1 | 012701 000123
+mov | #n,(R) | 11/70 | mov #0123,(r2) | 012712 000123
+mov | #n,@R | 11/70 | mov #0123,@r3 | 012713 000123
+mov | #n,(R)+ | 11/70 | mov #0123,(r3)+ | 012723 000123
+mov | #n,@(R)+ | 11/70 | mov #0123,@(r4)+ | 012734 000123
+mov | #n,-(R) | 11/70 | mov #0123,-(r5) | 012745 000123
+mov | #n,@-(R) | 11/70 | mov #0123,@-(r0) | 012750 000123
+mov | #n,X(R) | 11/70 | mov #0123,-6(r1) | 012761 000123 177772
+mov | #n,@X(R) | 11/70 | mov #0123,@10(r2) | 012772 000123 000012
+mov | #n,@(R) | 11/70 | mov #0123,@(r3) | 012773 000123 000000
+mov | #n,#n | 11/70 | mov #0123,#0123 | 012727 000123 000123
+mov | #n,@#a | 11/70 | mov #0123,@#0177560 | 012737 000123 177560
+mov | #n,rel | 11/70 | mov #0123,tgt / tgt: dw 0 | 012767 000123 000000 000000
+mov | #n,@rel | 11/70 | mov #0123,@tgt / tgt: dw 0 | 012777 000123 000000 000000
+mov | #n,-(SP) | 11/70 | mov #0123,-(sp) | 012746 000123
+mov | #n,(SP)+ | 11/70 | mov #0123,(sp)+ | 012726 000123
+mov | #n,X(SP) | 11/70 | mov #0123,4(sp) | 012766 000123 000004
+mov | #n,(PC)+ word | 11/70 | mov #0123,(pc)+ | 012727 000123
+mov | #n,X(PC) | 11/70 | mov #0123,2(pc) | 012767 000123 000002
+mov | @#a,R | 11/70 | mov @#0177560,r1 | 013701 177560
+mov | @#a,(R) | 11/70 | mov @#0177560,(r2) | 013712 177560
+mov | @#a,@R | 11/70 | mov @#0177560,@r3 | 013713 177560
+mov | @#a,(R)+ | 11/70 | mov @#0177560,(r3)+ | 013723 177560
+mov | @#a,@(R)+ | 11/70 | mov @#0177560,@(r4)+ | 013734 177560
+mov | @#a,-(R) | 11/70 | mov @#0177560,-(r5) | 013745 177560
+mov | @#a,@-(R) | 11/70 | mov @#0177560,@-(r0) | 013750 177560
+mov | @#a,X(R) | 11/70 | mov @#0177560,-6(r1) | 013761 177560 177772
+mov | @#a,@X(R) | 11/70 | mov @#0177560,@10(r2) | 013772 177560 000012
+mov | @#a,@(R) | 11/70 | mov @#0177560,@(r3) | 013773 177560 000000
+mov | @#a,#n | 11/70 | mov @#0177560,#0123 | 013727 177560 000123
+mov | @#a,@#a | 11/70 | mov @#0177560,@#0177560 | 013737 177560 177560
+mov | @#a,rel | 11/70 | mov @#0177560,tgt / tgt: dw 0 | 013767 177560 000000 000000
+mov | @#a,@rel | 11/70 | mov @#0177560,@tgt / tgt: dw 0 | 013777 177560 000000 000000
+mov | @#a,-(SP) | 11/70 | mov @#0177560,-(sp) | 013746 177560
+mov | @#a,(SP)+ | 11/70 | mov @#0177560,(sp)+ | 013726 177560
+mov | @#a,X(SP) | 11/70 | mov @#0177560,4(sp) | 013766 177560 000004
+mov | @#a,(PC)+ word | 11/70 | mov @#0177560,(pc)+ | 013727 177560
+mov | @#a,X(PC) | 11/70 | mov @#0177560,2(pc) | 013767 177560 000002
+mov | rel,R | 11/70 | mov tgt,r1 / tgt: dw 0 | 016701 000000 000000
+mov | rel,(R) | 11/70 | mov tgt,(r2) / tgt: dw 0 | 016712 000000 000000
+mov | rel,@R | 11/70 | mov tgt,@r3 / tgt: dw 0 | 016713 000000 000000
+mov | rel,(R)+ | 11/70 | mov tgt,(r3)+ / tgt: dw 0 | 016723 000000 000000
+mov | rel,@(R)+ | 11/70 | mov tgt,@(r4)+ / tgt: dw 0 | 016734 000000 000000
+mov | rel,-(R) | 11/70 | mov tgt,-(r5) / tgt: dw 0 | 016745 000000 000000
+mov | rel,@-(R) | 11/70 | mov tgt,@-(r0) / tgt: dw 0 | 016750 000000 000000
+mov | rel,X(R) | 11/70 | mov tgt,-6(r1) / tgt: dw 0 | 016761 000002 177772 000000
+mov | rel,@X(R) | 11/70 | mov tgt,@10(r2) / tgt: dw 0 | 016772 000002 000012 000000
+mov | rel,@(R) | 11/70 | mov tgt,@(r3) / tgt: dw 0 | 016773 000002 000000 000000
+mov | rel,#n | 11/70 | mov tgt,#0123 / tgt: dw 0 | 016727 000002 000123 000000
+mov | rel,@#a | 11/70 | mov tgt,@#0177560 / tgt: dw 0 | 016737 000002 177560 000000
+mov | rel,rel | 11/70 | mov tgt,tgt / tgt: dw 0 | 016767 000002 000000 000000
+mov | rel,@rel | 11/70 | mov tgt,@tgt / tgt: dw 0 | 016777 000002 000000 000000
+mov | rel,-(SP) | 11/70 | mov tgt,-(sp) / tgt: dw 0 | 016746 000000 000000
+mov | rel,(SP)+ | 11/70 | mov tgt,(sp)+ / tgt: dw 0 | 016726 000000 000000
+mov | rel,X(SP) | 11/70 | mov tgt,4(sp) / tgt: dw 0 | 016766 000002 000004 000000
+mov | rel,(PC)+ word | 11/70 | mov tgt,(pc)+ / tgt: dw 0 | 016727 000000 000000
+mov | rel,X(PC) | 11/70 | mov tgt,2(pc) / tgt: dw 0 | 016767 000002 000002 000000
+mov | @rel,R | 11/70 | mov @tgt,r1 / tgt: dw 0 | 017701 000000 000000
+mov | @rel,(R) | 11/70 | mov @tgt,(r2) / tgt: dw 0 | 017712 000000 000000
+mov | @rel,@R | 11/70 | mov @tgt,@r3 / tgt: dw 0 | 017713 000000 000000
+mov | @rel,(R)+ | 11/70 | mov @tgt,(r3)+ / tgt: dw 0 | 017723 000000 000000
+mov | @rel,@(R)+ | 11/70 | mov @tgt,@(r4)+ / tgt: dw 0 | 017734 000000 000000
+mov | @rel,-(R) | 11/70 | mov @tgt,-(r5) / tgt: dw 0 | 017745 000000 000000
+mov | @rel,@-(R) | 11/70 | mov @tgt,@-(r0) / tgt: dw 0 | 017750 000000 000000
+mov | @rel,X(R) | 11/70 | mov @tgt,-6(r1) / tgt: dw 0 | 017761 000002 177772 000000
+mov | @rel,@X(R) | 11/70 | mov @tgt,@10(r2) / tgt: dw 0 | 017772 000002 000012 000000
+mov | @rel,@(R) | 11/70 | mov @tgt,@(r3) / tgt: dw 0 | 017773 000002 000000 000000
+mov | @rel,#n | 11/70 | mov @tgt,#0123 / tgt: dw 0 | 017727 000002 000123 000000
+mov | @rel,@#a | 11/70 | mov @tgt,@#0177560 / tgt: dw 0 | 017737 000002 177560 000000
+mov | @rel,rel | 11/70 | mov @tgt,tgt / tgt: dw 0 | 017767 000002 000000 000000
+mov | @rel,@rel | 11/70 | mov @tgt,@tgt / tgt: dw 0 | 017777 000002 000000 000000
+mov | @rel,-(SP) | 11/70 | mov @tgt,-(sp) / tgt: dw 0 | 017746 000000 000000
+mov | @rel,(SP)+ | 11/70 | mov @tgt,(sp)+ / tgt: dw 0 | 017726 000000 000000
+mov | @rel,X(SP) | 11/70 | mov @tgt,4(sp) / tgt: dw 0 | 017766 000002 000004 000000
+mov | @rel,(PC)+ word | 11/70 | mov @tgt,(pc)+ / tgt: dw 0 | 017727 000000 000000
+mov | @rel,X(PC) | 11/70 | mov @tgt,2(pc) / tgt: dw 0 | 017767 000002 000002 000000
+mov | -(SP),R | 11/70 | mov -(sp),r1 | 014601
+mov | -(SP),(R) | 11/70 | mov -(sp),(r2) | 014612
+mov | -(SP),@R | 11/70 | mov -(sp),@r3 | 014613
+mov | -(SP),(R)+ | 11/70 | mov -(sp),(r3)+ | 014623
+mov | -(SP),@(R)+ | 11/70 | mov -(sp),@(r4)+ | 014634
+mov | -(SP),-(R) | 11/70 | mov -(sp),-(r5) | 014645
+mov | -(SP),@-(R) | 11/70 | mov -(sp),@-(r0) | 014650
+mov | -(SP),X(R) | 11/70 | mov -(sp),-6(r1) | 014661 177772
+mov | -(SP),@X(R) | 11/70 | mov -(sp),@10(r2) | 014672 000012
+mov | -(SP),@(R) | 11/70 | mov -(sp),@(r3) | 014673 000000
+mov | -(SP),#n | 11/70 | mov -(sp),#0123 | 014627 000123
+mov | -(SP),@#a | 11/70 | mov -(sp),@#0177560 | 014637 177560
+mov | -(SP),rel | 11/70 | mov -(sp),tgt / tgt: dw 0 | 014667 000000 000000
+mov | -(SP),@rel | 11/70 | mov -(sp),@tgt / tgt: dw 0 | 014677 000000 000000
+mov | -(SP),-(SP) | 11/70 | mov -(sp),-(sp) | 014646
+mov | -(SP),(SP)+ | 11/70 | mov -(sp),(sp)+ | 014626
+mov | -(SP),X(SP) | 11/70 | mov -(sp),4(sp) | 014666 000004
+mov | -(SP),(PC)+ word | 11/70 | mov -(sp),(pc)+ | 014627
+mov | -(SP),X(PC) | 11/70 | mov -(sp),2(pc) | 014667 000002
+mov | (SP)+,R | 11/70 | mov (sp)+,r1 | 012601
+mov | (SP)+,(R) | 11/70 | mov (sp)+,(r2) | 012612
+mov | (SP)+,@R | 11/70 | mov (sp)+,@r3 | 012613
+mov | (SP)+,(R)+ | 11/70 | mov (sp)+,(r3)+ | 012623
+mov | (SP)+,@(R)+ | 11/70 | mov (sp)+,@(r4)+ | 012634
+mov | (SP)+,-(R) | 11/70 | mov (sp)+,-(r5) | 012645
+mov | (SP)+,@-(R) | 11/70 | mov (sp)+,@-(r0) | 012650
+mov | (SP)+,X(R) | 11/70 | mov (sp)+,-6(r1) | 012661 177772
+mov | (SP)+,@X(R) | 11/70 | mov (sp)+,@10(r2) | 012672 000012
+mov | (SP)+,@(R) | 11/70 | mov (sp)+,@(r3) | 012673 000000
+mov | (SP)+,#n | 11/70 | mov (sp)+,#0123 | 012627 000123
+mov | (SP)+,@#a | 11/70 | mov (sp)+,@#0177560 | 012637 177560
+mov | (SP)+,rel | 11/70 | mov (sp)+,tgt / tgt: dw 0 | 012667 000000 000000
+mov | (SP)+,@rel | 11/70 | mov (sp)+,@tgt / tgt: dw 0 | 012677 000000 000000
+mov | (SP)+,-(SP) | 11/70 | mov (sp)+,-(sp) | 012646
+mov | (SP)+,(SP)+ | 11/70 | mov (sp)+,(sp)+ | 012626
+mov | (SP)+,X(SP) | 11/70 | mov (sp)+,4(sp) | 012666 000004
+mov | (SP)+,(PC)+ word | 11/70 | mov (sp)+,(pc)+ | 012627
+mov | (SP)+,X(PC) | 11/70 | mov (sp)+,2(pc) | 012667 000002
+mov | X(SP),R | 11/70 | mov 4(sp),r1 | 016601 000004
+mov | X(SP),(R) | 11/70 | mov 4(sp),(r2) | 016612 000004
+mov | X(SP),@R | 11/70 | mov 4(sp),@r3 | 016613 000004
+mov | X(SP),(R)+ | 11/70 | mov 4(sp),(r3)+ | 016623 000004
+mov | X(SP),@(R)+ | 11/70 | mov 4(sp),@(r4)+ | 016634 000004
+mov | X(SP),-(R) | 11/70 | mov 4(sp),-(r5) | 016645 000004
+mov | X(SP),@-(R) | 11/70 | mov 4(sp),@-(r0) | 016650 000004
+mov | X(SP),X(R) | 11/70 | mov 4(sp),-6(r1) | 016661 000004 177772
+mov | X(SP),@X(R) | 11/70 | mov 4(sp),@10(r2) | 016672 000004 000012
+mov | X(SP),@(R) | 11/70 | mov 4(sp),@(r3) | 016673 000004 000000
+mov | X(SP),#n | 11/70 | mov 4(sp),#0123 | 016627 000004 000123
+mov | X(SP),@#a | 11/70 | mov 4(sp),@#0177560 | 016637 000004 177560
+mov | X(SP),rel | 11/70 | mov 4(sp),tgt / tgt: dw 0 | 016667 000004 000000 000000
+mov | X(SP),@rel | 11/70 | mov 4(sp),@tgt / tgt: dw 0 | 016677 000004 000000 000000
+mov | X(SP),-(SP) | 11/70 | mov 4(sp),-(sp) | 016646 000004
+mov | X(SP),(SP)+ | 11/70 | mov 4(sp),(sp)+ | 016626 000004
+mov | X(SP),X(SP) | 11/70 | mov 4(sp),4(sp) | 016666 000004 000004
+mov | X(SP),(PC)+ word | 11/70 | mov 4(sp),(pc)+ | 016627 000004
+mov | X(SP),X(PC) | 11/70 | mov 4(sp),2(pc) | 016667 000004 000002
+mov | (PC)+ word,R | 11/70 | mov (pc)+,r1 | 012701
+mov | (PC)+ word,(R) | 11/70 | mov (pc)+,(r2) | 012712
+mov | (PC)+ word,@R | 11/70 | mov (pc)+,@r3 | 012713
+mov | (PC)+ word,(R)+ | 11/70 | mov (pc)+,(r3)+ | 012723
+mov | (PC)+ word,@(R)+ | 11/70 | mov (pc)+,@(r4)+ | 012734
+mov | (PC)+ word,-(R) | 11/70 | mov (pc)+,-(r5) | 012745
+mov | (PC)+ word,@-(R) | 11/70 | mov (pc)+,@-(r0) | 012750
+mov | (PC)+ word,X(R) | 11/70 | mov (pc)+,-6(r1) | 012761 177772
+mov | (PC)+ word,@X(R) | 11/70 | mov (pc)+,@10(r2) | 012772 000012
+mov | (PC)+ word,@(R) | 11/70 | mov (pc)+,@(r3) | 012773 000000
+mov | (PC)+ word,#n | 11/70 | mov (pc)+,#0123 | 012727 000123
+mov | (PC)+ word,@#a | 11/70 | mov (pc)+,@#0177560 | 012737 177560
+mov | (PC)+ word,rel | 11/70 | mov (pc)+,tgt / tgt: dw 0 | 012767 000000 000000
+mov | (PC)+ word,@rel | 11/70 | mov (pc)+,@tgt / tgt: dw 0 | 012777 000000 000000
+mov | (PC)+ word,-(SP) | 11/70 | mov (pc)+,-(sp) | 012746
+mov | (PC)+ word,(SP)+ | 11/70 | mov (pc)+,(sp)+ | 012726
+mov | (PC)+ word,X(SP) | 11/70 | mov (pc)+,4(sp) | 012766 000004
+mov | (PC)+ word,(PC)+ word | 11/70 | mov (pc)+,(pc)+ | 012727
+mov | (PC)+ word,X(PC) | 11/70 | mov (pc)+,2(pc) | 012767 000002
+mov | X(PC),R | 11/70 | mov 2(pc),r1 | 016701 000002
+mov | X(PC),(R) | 11/70 | mov 2(pc),(r2) | 016712 000002
+mov | X(PC),@R | 11/70 | mov 2(pc),@r3 | 016713 000002
+mov | X(PC),(R)+ | 11/70 | mov 2(pc),(r3)+ | 016723 000002
+mov | X(PC),@(R)+ | 11/70 | mov 2(pc),@(r4)+ | 016734 000002
+mov | X(PC),-(R) | 11/70 | mov 2(pc),-(r5) | 016745 000002
+mov | X(PC),@-(R) | 11/70 | mov 2(pc),@-(r0) | 016750 000002
+mov | X(PC),X(R) | 11/70 | mov 2(pc),-6(r1) | 016761 000002 177772
+mov | X(PC),@X(R) | 11/70 | mov 2(pc),@10(r2) | 016772 000002 000012
+mov | X(PC),@(R) | 11/70 | mov 2(pc),@(r3) | 016773 000002 000000
+mov | X(PC),#n | 11/70 | mov 2(pc),#0123 | 016727 000002 000123
+mov | X(PC),@#a | 11/70 | mov 2(pc),@#0177560 | 016737 000002 177560
+mov | X(PC),rel | 11/70 | mov 2(pc),tgt / tgt: dw 0 | 016767 000002 000000 000000
+mov | X(PC),@rel | 11/70 | mov 2(pc),@tgt / tgt: dw 0 | 016777 000002 000000 000000
+mov | X(PC),-(SP) | 11/70 | mov 2(pc),-(sp) | 016746 000002
+mov | X(PC),(SP)+ | 11/70 | mov 2(pc),(sp)+ | 016726 000002
+mov | X(PC),X(SP) | 11/70 | mov 2(pc),4(sp) | 016766 000002 000004
+mov | X(PC),(PC)+ word | 11/70 | mov 2(pc),(pc)+ | 016727 000002
+mov | X(PC),X(PC) | 11/70 | mov 2(pc),2(pc) | 016767 000002 000002
+
+# --- Double operand MOVB: every source mode into R, R into every destination mode
+movb | R,R | 11/70 | movb r1,r1 | 110101
+movb | (R),R | 11/70 | movb (r2),r1 | 111201
+movb | @R,R | 11/70 | movb @r3,r1 | 111301
+movb | (R)+,R | 11/70 | movb (r3)+,r1 | 112301
+movb | @(R)+,R | 11/70 | movb @(r4)+,r1 | 113401
+movb | -(R),R | 11/70 | movb -(r5),r1 | 114501
+movb | @-(R),R | 11/70 | movb @-(r0),r1 | 115001
+movb | X(R),R | 11/70 | movb -6(r1),r1 | 116101 177772
+movb | @X(R),R | 11/70 | movb @10(r2),r1 | 117201 000012
+movb | @(R),R | 11/70 | movb @(r3),r1 | 117301 000000
+movb | #n,R | 11/70 | movb #0123,r1 | 112701 000123
+movb | @#a,R | 11/70 | movb @#0177560,r1 | 113701 177560
+movb | rel,R | 11/70 | movb tgt,r1 / tgt: dw 0 | 116701 000000 000000
+movb | @rel,R | 11/70 | movb @tgt,r1 / tgt: dw 0 | 117701 000000 000000
+movb | R,(R) | 11/70 | movb r1,(r2) | 110112
+movb | R,@R | 11/70 | movb r1,@r3 | 110113
+movb | R,(R)+ | 11/70 | movb r1,(r3)+ | 110123
+movb | R,@(R)+ | 11/70 | movb r1,@(r4)+ | 110134
+movb | R,-(R) | 11/70 | movb r1,-(r5) | 110145
+movb | R,@-(R) | 11/70 | movb r1,@-(r0) | 110150
+movb | R,X(R) | 11/70 | movb r1,-6(r1) | 110161 177772
+movb | R,@X(R) | 11/70 | movb r1,@10(r2) | 110172 000012
+movb | R,@(R) | 11/70 | movb r1,@(r3) | 110173 000000
+movb | R,#n | 11/70 | movb r1,#0123 | 110127 000123
+movb | R,@#a | 11/70 | movb r1,@#0177560 | 110137 177560
+movb | R,rel | 11/70 | movb r1,tgt / tgt: dw 0 | 110167 000000 000000
+movb | R,@rel | 11/70 | movb r1,@tgt / tgt: dw 0 | 110177 000000 000000
+movb | -(SP),(SP)+ | 11/70 | movb -(sp),(sp)+ | 114626
+
+# --- Double operand CMP: every source mode into R, R into every destination mode
+cmp | R,R | 11/70 | cmp r1,r1 | 020101
+cmp | (R),R | 11/70 | cmp (r2),r1 | 021201
+cmp | @R,R | 11/70 | cmp @r3,r1 | 021301
+cmp | (R)+,R | 11/70 | cmp (r3)+,r1 | 022301
+cmp | @(R)+,R | 11/70 | cmp @(r4)+,r1 | 023401
+cmp | -(R),R | 11/70 | cmp -(r5),r1 | 024501
+cmp | @-(R),R | 11/70 | cmp @-(r0),r1 | 025001
+cmp | X(R),R | 11/70 | cmp -6(r1),r1 | 026101 177772
+cmp | @X(R),R | 11/70 | cmp @10(r2),r1 | 027201 000012
+cmp | @(R),R | 11/70 | cmp @(r3),r1 | 027301 000000
+cmp | #n,R | 11/70 | cmp #0123,r1 | 022701 000123
+cmp | @#a,R | 11/70 | cmp @#0177560,r1 | 023701 177560
+cmp | rel,R | 11/70 | cmp tgt,r1 / tgt: dw 0 | 026701 000000 000000
+cmp | @rel,R | 11/70 | cmp @tgt,r1 / tgt: dw 0 | 027701 000000 000000
+cmp | R,(R) | 11/70 | cmp r1,(r2) | 020112
+cmp | R,@R | 11/70 | cmp r1,@r3 | 020113
+cmp | R,(R)+ | 11/70 | cmp r1,(r3)+ | 020123
+cmp | R,@(R)+ | 11/70 | cmp r1,@(r4)+ | 020134
+cmp | R,-(R) | 11/70 | cmp r1,-(r5) | 020145
+cmp | R,@-(R) | 11/70 | cmp r1,@-(r0) | 020150
+cmp | R,X(R) | 11/70 | cmp r1,-6(r1) | 020161 177772
+cmp | R,@X(R) | 11/70 | cmp r1,@10(r2) | 020172 000012
+cmp | R,@(R) | 11/70 | cmp r1,@(r3) | 020173 000000
+cmp | R,#n | 11/70 | cmp r1,#0123 | 020127 000123
+cmp | R,@#a | 11/70 | cmp r1,@#0177560 | 020137 177560
+cmp | R,rel | 11/70 | cmp r1,tgt / tgt: dw 0 | 020167 000000 000000
+cmp | R,@rel | 11/70 | cmp r1,@tgt / tgt: dw 0 | 020177 000000 000000
+cmp | -(SP),(SP)+ | 11/70 | cmp -(sp),(sp)+ | 024626
+
+# --- Double operand CMPB: every source mode into R, R into every destination mode
+cmpb | R,R | 11/70 | cmpb r1,r1 | 120101
+cmpb | (R),R | 11/70 | cmpb (r2),r1 | 121201
+cmpb | @R,R | 11/70 | cmpb @r3,r1 | 121301
+cmpb | (R)+,R | 11/70 | cmpb (r3)+,r1 | 122301
+cmpb | @(R)+,R | 11/70 | cmpb @(r4)+,r1 | 123401
+cmpb | -(R),R | 11/70 | cmpb -(r5),r1 | 124501
+cmpb | @-(R),R | 11/70 | cmpb @-(r0),r1 | 125001
+cmpb | X(R),R | 11/70 | cmpb -6(r1),r1 | 126101 177772
+cmpb | @X(R),R | 11/70 | cmpb @10(r2),r1 | 127201 000012
+cmpb | @(R),R | 11/70 | cmpb @(r3),r1 | 127301 000000
+cmpb | #n,R | 11/70 | cmpb #0123,r1 | 122701 000123
+cmpb | @#a,R | 11/70 | cmpb @#0177560,r1 | 123701 177560
+cmpb | rel,R | 11/70 | cmpb tgt,r1 / tgt: dw 0 | 126701 000000 000000
+cmpb | @rel,R | 11/70 | cmpb @tgt,r1 / tgt: dw 0 | 127701 000000 000000
+cmpb | R,(R) | 11/70 | cmpb r1,(r2) | 120112
+cmpb | R,@R | 11/70 | cmpb r1,@r3 | 120113
+cmpb | R,(R)+ | 11/70 | cmpb r1,(r3)+ | 120123
+cmpb | R,@(R)+ | 11/70 | cmpb r1,@(r4)+ | 120134
+cmpb | R,-(R) | 11/70 | cmpb r1,-(r5) | 120145
+cmpb | R,@-(R) | 11/70 | cmpb r1,@-(r0) | 120150
+cmpb | R,X(R) | 11/70 | cmpb r1,-6(r1) | 120161 177772
+cmpb | R,@X(R) | 11/70 | cmpb r1,@10(r2) | 120172 000012
+cmpb | R,@(R) | 11/70 | cmpb r1,@(r3) | 120173 000000
+cmpb | R,#n | 11/70 | cmpb r1,#0123 | 120127 000123
+cmpb | R,@#a | 11/70 | cmpb r1,@#0177560 | 120137 177560
+cmpb | R,rel | 11/70 | cmpb r1,tgt / tgt: dw 0 | 120167 000000 000000
+cmpb | R,@rel | 11/70 | cmpb r1,@tgt / tgt: dw 0 | 120177 000000 000000
+cmpb | -(SP),(SP)+ | 11/70 | cmpb -(sp),(sp)+ | 124626
+
+# --- Double operand BIT: every source mode into R, R into every destination mode
+bit | R,R | 11/70 | bit r1,r1 | 030101
+bit | (R),R | 11/70 | bit (r2),r1 | 031201
+bit | @R,R | 11/70 | bit @r3,r1 | 031301
+bit | (R)+,R | 11/70 | bit (r3)+,r1 | 032301
+bit | @(R)+,R | 11/70 | bit @(r4)+,r1 | 033401
+bit | -(R),R | 11/70 | bit -(r5),r1 | 034501
+bit | @-(R),R | 11/70 | bit @-(r0),r1 | 035001
+bit | X(R),R | 11/70 | bit -6(r1),r1 | 036101 177772
+bit | @X(R),R | 11/70 | bit @10(r2),r1 | 037201 000012
+bit | @(R),R | 11/70 | bit @(r3),r1 | 037301 000000
+bit | #n,R | 11/70 | bit #0123,r1 | 032701 000123
+bit | @#a,R | 11/70 | bit @#0177560,r1 | 033701 177560
+bit | rel,R | 11/70 | bit tgt,r1 / tgt: dw 0 | 036701 000000 000000
+bit | @rel,R | 11/70 | bit @tgt,r1 / tgt: dw 0 | 037701 000000 000000
+bit | R,(R) | 11/70 | bit r1,(r2) | 030112
+bit | R,@R | 11/70 | bit r1,@r3 | 030113
+bit | R,(R)+ | 11/70 | bit r1,(r3)+ | 030123
+bit | R,@(R)+ | 11/70 | bit r1,@(r4)+ | 030134
+bit | R,-(R) | 11/70 | bit r1,-(r5) | 030145
+bit | R,@-(R) | 11/70 | bit r1,@-(r0) | 030150
+bit | R,X(R) | 11/70 | bit r1,-6(r1) | 030161 177772
+bit | R,@X(R) | 11/70 | bit r1,@10(r2) | 030172 000012
+bit | R,@(R) | 11/70 | bit r1,@(r3) | 030173 000000
+bit | R,#n | 11/70 | bit r1,#0123 | 030127 000123
+bit | R,@#a | 11/70 | bit r1,@#0177560 | 030137 177560
+bit | R,rel | 11/70 | bit r1,tgt / tgt: dw 0 | 030167 000000 000000
+bit | R,@rel | 11/70 | bit r1,@tgt / tgt: dw 0 | 030177 000000 000000
+bit | -(SP),(SP)+ | 11/70 | bit -(sp),(sp)+ | 034626
+
+# --- Double operand BITB: every source mode into R, R into every destination mode
+bitb | R,R | 11/70 | bitb r1,r1 | 130101
+bitb | (R),R | 11/70 | bitb (r2),r1 | 131201
+bitb | @R,R | 11/70 | bitb @r3,r1 | 131301
+bitb | (R)+,R | 11/70 | bitb (r3)+,r1 | 132301
+bitb | @(R)+,R | 11/70 | bitb @(r4)+,r1 | 133401
+bitb | -(R),R | 11/70 | bitb -(r5),r1 | 134501
+bitb | @-(R),R | 11/70 | bitb @-(r0),r1 | 135001
+bitb | X(R),R | 11/70 | bitb -6(r1),r1 | 136101 177772
+bitb | @X(R),R | 11/70 | bitb @10(r2),r1 | 137201 000012
+bitb | @(R),R | 11/70 | bitb @(r3),r1 | 137301 000000
+bitb | #n,R | 11/70 | bitb #0123,r1 | 132701 000123
+bitb | @#a,R | 11/70 | bitb @#0177560,r1 | 133701 177560
+bitb | rel,R | 11/70 | bitb tgt,r1 / tgt: dw 0 | 136701 000000 000000
+bitb | @rel,R | 11/70 | bitb @tgt,r1 / tgt: dw 0 | 137701 000000 000000
+bitb | R,(R) | 11/70 | bitb r1,(r2) | 130112
+bitb | R,@R | 11/70 | bitb r1,@r3 | 130113
+bitb | R,(R)+ | 11/70 | bitb r1,(r3)+ | 130123
+bitb | R,@(R)+ | 11/70 | bitb r1,@(r4)+ | 130134
+bitb | R,-(R) | 11/70 | bitb r1,-(r5) | 130145
+bitb | R,@-(R) | 11/70 | bitb r1,@-(r0) | 130150
+bitb | R,X(R) | 11/70 | bitb r1,-6(r1) | 130161 177772
+bitb | R,@X(R) | 11/70 | bitb r1,@10(r2) | 130172 000012
+bitb | R,@(R) | 11/70 | bitb r1,@(r3) | 130173 000000
+bitb | R,#n | 11/70 | bitb r1,#0123 | 130127 000123
+bitb | R,@#a | 11/70 | bitb r1,@#0177560 | 130137 177560
+bitb | R,rel | 11/70 | bitb r1,tgt / tgt: dw 0 | 130167 000000 000000
+bitb | R,@rel | 11/70 | bitb r1,@tgt / tgt: dw 0 | 130177 000000 000000
+bitb | -(SP),(SP)+ | 11/70 | bitb -(sp),(sp)+ | 134626
+
+# --- Double operand BIC: every source mode into R, R into every destination mode
+bic | R,R | 11/70 | bic r1,r1 | 040101
+bic | (R),R | 11/70 | bic (r2),r1 | 041201
+bic | @R,R | 11/70 | bic @r3,r1 | 041301
+bic | (R)+,R | 11/70 | bic (r3)+,r1 | 042301
+bic | @(R)+,R | 11/70 | bic @(r4)+,r1 | 043401
+bic | -(R),R | 11/70 | bic -(r5),r1 | 044501
+bic | @-(R),R | 11/70 | bic @-(r0),r1 | 045001
+bic | X(R),R | 11/70 | bic -6(r1),r1 | 046101 177772
+bic | @X(R),R | 11/70 | bic @10(r2),r1 | 047201 000012
+bic | @(R),R | 11/70 | bic @(r3),r1 | 047301 000000
+bic | #n,R | 11/70 | bic #0123,r1 | 042701 000123
+bic | @#a,R | 11/70 | bic @#0177560,r1 | 043701 177560
+bic | rel,R | 11/70 | bic tgt,r1 / tgt: dw 0 | 046701 000000 000000
+bic | @rel,R | 11/70 | bic @tgt,r1 / tgt: dw 0 | 047701 000000 000000
+bic | R,(R) | 11/70 | bic r1,(r2) | 040112
+bic | R,@R | 11/70 | bic r1,@r3 | 040113
+bic | R,(R)+ | 11/70 | bic r1,(r3)+ | 040123
+bic | R,@(R)+ | 11/70 | bic r1,@(r4)+ | 040134
+bic | R,-(R) | 11/70 | bic r1,-(r5) | 040145
+bic | R,@-(R) | 11/70 | bic r1,@-(r0) | 040150
+bic | R,X(R) | 11/70 | bic r1,-6(r1) | 040161 177772
+bic | R,@X(R) | 11/70 | bic r1,@10(r2) | 040172 000012
+bic | R,@(R) | 11/70 | bic r1,@(r3) | 040173 000000
+bic | R,#n | 11/70 | bic r1,#0123 | 040127 000123
+bic | R,@#a | 11/70 | bic r1,@#0177560 | 040137 177560
+bic | R,rel | 11/70 | bic r1,tgt / tgt: dw 0 | 040167 000000 000000
+bic | R,@rel | 11/70 | bic r1,@tgt / tgt: dw 0 | 040177 000000 000000
+bic | -(SP),(SP)+ | 11/70 | bic -(sp),(sp)+ | 044626
+
+# --- Double operand BICB: every source mode into R, R into every destination mode
+bicb | R,R | 11/70 | bicb r1,r1 | 140101
+bicb | (R),R | 11/70 | bicb (r2),r1 | 141201
+bicb | @R,R | 11/70 | bicb @r3,r1 | 141301
+bicb | (R)+,R | 11/70 | bicb (r3)+,r1 | 142301
+bicb | @(R)+,R | 11/70 | bicb @(r4)+,r1 | 143401
+bicb | -(R),R | 11/70 | bicb -(r5),r1 | 144501
+bicb | @-(R),R | 11/70 | bicb @-(r0),r1 | 145001
+bicb | X(R),R | 11/70 | bicb -6(r1),r1 | 146101 177772
+bicb | @X(R),R | 11/70 | bicb @10(r2),r1 | 147201 000012
+bicb | @(R),R | 11/70 | bicb @(r3),r1 | 147301 000000
+bicb | #n,R | 11/70 | bicb #0123,r1 | 142701 000123
+bicb | @#a,R | 11/70 | bicb @#0177560,r1 | 143701 177560
+bicb | rel,R | 11/70 | bicb tgt,r1 / tgt: dw 0 | 146701 000000 000000
+bicb | @rel,R | 11/70 | bicb @tgt,r1 / tgt: dw 0 | 147701 000000 000000
+bicb | R,(R) | 11/70 | bicb r1,(r2) | 140112
+bicb | R,@R | 11/70 | bicb r1,@r3 | 140113
+bicb | R,(R)+ | 11/70 | bicb r1,(r3)+ | 140123
+bicb | R,@(R)+ | 11/70 | bicb r1,@(r4)+ | 140134
+bicb | R,-(R) | 11/70 | bicb r1,-(r5) | 140145
+bicb | R,@-(R) | 11/70 | bicb r1,@-(r0) | 140150
+bicb | R,X(R) | 11/70 | bicb r1,-6(r1) | 140161 177772
+bicb | R,@X(R) | 11/70 | bicb r1,@10(r2) | 140172 000012
+bicb | R,@(R) | 11/70 | bicb r1,@(r3) | 140173 000000
+bicb | R,#n | 11/70 | bicb r1,#0123 | 140127 000123
+bicb | R,@#a | 11/70 | bicb r1,@#0177560 | 140137 177560
+bicb | R,rel | 11/70 | bicb r1,tgt / tgt: dw 0 | 140167 000000 000000
+bicb | R,@rel | 11/70 | bicb r1,@tgt / tgt: dw 0 | 140177 000000 000000
+bicb | -(SP),(SP)+ | 11/70 | bicb -(sp),(sp)+ | 144626
+
+# --- Double operand BIS: every source mode into R, R into every destination mode
+bis | R,R | 11/70 | bis r1,r1 | 050101
+bis | (R),R | 11/70 | bis (r2),r1 | 051201
+bis | @R,R | 11/70 | bis @r3,r1 | 051301
+bis | (R)+,R | 11/70 | bis (r3)+,r1 | 052301
+bis | @(R)+,R | 11/70 | bis @(r4)+,r1 | 053401
+bis | -(R),R | 11/70 | bis -(r5),r1 | 054501
+bis | @-(R),R | 11/70 | bis @-(r0),r1 | 055001
+bis | X(R),R | 11/70 | bis -6(r1),r1 | 056101 177772
+bis | @X(R),R | 11/70 | bis @10(r2),r1 | 057201 000012
+bis | @(R),R | 11/70 | bis @(r3),r1 | 057301 000000
+bis | #n,R | 11/70 | bis #0123,r1 | 052701 000123
+bis | @#a,R | 11/70 | bis @#0177560,r1 | 053701 177560
+bis | rel,R | 11/70 | bis tgt,r1 / tgt: dw 0 | 056701 000000 000000
+bis | @rel,R | 11/70 | bis @tgt,r1 / tgt: dw 0 | 057701 000000 000000
+bis | R,(R) | 11/70 | bis r1,(r2) | 050112
+bis | R,@R | 11/70 | bis r1,@r3 | 050113
+bis | R,(R)+ | 11/70 | bis r1,(r3)+ | 050123
+bis | R,@(R)+ | 11/70 | bis r1,@(r4)+ | 050134
+bis | R,-(R) | 11/70 | bis r1,-(r5) | 050145
+bis | R,@-(R) | 11/70 | bis r1,@-(r0) | 050150
+bis | R,X(R) | 11/70 | bis r1,-6(r1) | 050161 177772
+bis | R,@X(R) | 11/70 | bis r1,@10(r2) | 050172 000012
+bis | R,@(R) | 11/70 | bis r1,@(r3) | 050173 000000
+bis | R,#n | 11/70 | bis r1,#0123 | 050127 000123
+bis | R,@#a | 11/70 | bis r1,@#0177560 | 050137 177560
+bis | R,rel | 11/70 | bis r1,tgt / tgt: dw 0 | 050167 000000 000000
+bis | R,@rel | 11/70 | bis r1,@tgt / tgt: dw 0 | 050177 000000 000000
+bis | -(SP),(SP)+ | 11/70 | bis -(sp),(sp)+ | 054626
+
+# --- Double operand BISB: every source mode into R, R into every destination mode
+bisb | R,R | 11/70 | bisb r1,r1 | 150101
+bisb | (R),R | 11/70 | bisb (r2),r1 | 151201
+bisb | @R,R | 11/70 | bisb @r3,r1 | 151301
+bisb | (R)+,R | 11/70 | bisb (r3)+,r1 | 152301
+bisb | @(R)+,R | 11/70 | bisb @(r4)+,r1 | 153401
+bisb | -(R),R | 11/70 | bisb -(r5),r1 | 154501
+bisb | @-(R),R | 11/70 | bisb @-(r0),r1 | 155001
+bisb | X(R),R | 11/70 | bisb -6(r1),r1 | 156101 177772
+bisb | @X(R),R | 11/70 | bisb @10(r2),r1 | 157201 000012
+bisb | @(R),R | 11/70 | bisb @(r3),r1 | 157301 000000
+bisb | #n,R | 11/70 | bisb #0123,r1 | 152701 000123
+bisb | @#a,R | 11/70 | bisb @#0177560,r1 | 153701 177560
+bisb | rel,R | 11/70 | bisb tgt,r1 / tgt: dw 0 | 156701 000000 000000
+bisb | @rel,R | 11/70 | bisb @tgt,r1 / tgt: dw 0 | 157701 000000 000000
+bisb | R,(R) | 11/70 | bisb r1,(r2) | 150112
+bisb | R,@R | 11/70 | bisb r1,@r3 | 150113
+bisb | R,(R)+ | 11/70 | bisb r1,(r3)+ | 150123
+bisb | R,@(R)+ | 11/70 | bisb r1,@(r4)+ | 150134
+bisb | R,-(R) | 11/70 | bisb r1,-(r5) | 150145
+bisb | R,@-(R) | 11/70 | bisb r1,@-(r0) | 150150
+bisb | R,X(R) | 11/70 | bisb r1,-6(r1) | 150161 177772
+bisb | R,@X(R) | 11/70 | bisb r1,@10(r2) | 150172 000012
+bisb | R,@(R) | 11/70 | bisb r1,@(r3) | 150173 000000
+bisb | R,#n | 11/70 | bisb r1,#0123 | 150127 000123
+bisb | R,@#a | 11/70 | bisb r1,@#0177560 | 150137 177560
+bisb | R,rel | 11/70 | bisb r1,tgt / tgt: dw 0 | 150167 000000 000000
+bisb | R,@rel | 11/70 | bisb r1,@tgt / tgt: dw 0 | 150177 000000 000000
+bisb | -(SP),(SP)+ | 11/70 | bisb -(sp),(sp)+ | 154626
+
+# --- Double operand ADD: every source mode into R, R into every destination mode
+add | R,R | 11/70 | add r1,r1 | 060101
+add | (R),R | 11/70 | add (r2),r1 | 061201
+add | @R,R | 11/70 | add @r3,r1 | 061301
+add | (R)+,R | 11/70 | add (r3)+,r1 | 062301
+add | @(R)+,R | 11/70 | add @(r4)+,r1 | 063401
+add | -(R),R | 11/70 | add -(r5),r1 | 064501
+add | @-(R),R | 11/70 | add @-(r0),r1 | 065001
+add | X(R),R | 11/70 | add -6(r1),r1 | 066101 177772
+add | @X(R),R | 11/70 | add @10(r2),r1 | 067201 000012
+add | @(R),R | 11/70 | add @(r3),r1 | 067301 000000
+add | #n,R | 11/70 | add #0123,r1 | 062701 000123
+add | @#a,R | 11/70 | add @#0177560,r1 | 063701 177560
+add | rel,R | 11/70 | add tgt,r1 / tgt: dw 0 | 066701 000000 000000
+add | @rel,R | 11/70 | add @tgt,r1 / tgt: dw 0 | 067701 000000 000000
+add | R,(R) | 11/70 | add r1,(r2) | 060112
+add | R,@R | 11/70 | add r1,@r3 | 060113
+add | R,(R)+ | 11/70 | add r1,(r3)+ | 060123
+add | R,@(R)+ | 11/70 | add r1,@(r4)+ | 060134
+add | R,-(R) | 11/70 | add r1,-(r5) | 060145
+add | R,@-(R) | 11/70 | add r1,@-(r0) | 060150
+add | R,X(R) | 11/70 | add r1,-6(r1) | 060161 177772
+add | R,@X(R) | 11/70 | add r1,@10(r2) | 060172 000012
+add | R,@(R) | 11/70 | add r1,@(r3) | 060173 000000
+add | R,#n | 11/70 | add r1,#0123 | 060127 000123
+add | R,@#a | 11/70 | add r1,@#0177560 | 060137 177560
+add | R,rel | 11/70 | add r1,tgt / tgt: dw 0 | 060167 000000 000000
+add | R,@rel | 11/70 | add r1,@tgt / tgt: dw 0 | 060177 000000 000000
+add | -(SP),(SP)+ | 11/70 | add -(sp),(sp)+ | 064626
+
+# --- Double operand SUB: every source mode into R, R into every destination mode
+sub | R,R | 11/70 | sub r1,r1 | 160101
+sub | (R),R | 11/70 | sub (r2),r1 | 161201
+sub | @R,R | 11/70 | sub @r3,r1 | 161301
+sub | (R)+,R | 11/70 | sub (r3)+,r1 | 162301
+sub | @(R)+,R | 11/70 | sub @(r4)+,r1 | 163401
+sub | -(R),R | 11/70 | sub -(r5),r1 | 164501
+sub | @-(R),R | 11/70 | sub @-(r0),r1 | 165001
+sub | X(R),R | 11/70 | sub -6(r1),r1 | 166101 177772
+sub | @X(R),R | 11/70 | sub @10(r2),r1 | 167201 000012
+sub | @(R),R | 11/70 | sub @(r3),r1 | 167301 000000
+sub | #n,R | 11/70 | sub #0123,r1 | 162701 000123
+sub | @#a,R | 11/70 | sub @#0177560,r1 | 163701 177560
+sub | rel,R | 11/70 | sub tgt,r1 / tgt: dw 0 | 166701 000000 000000
+sub | @rel,R | 11/70 | sub @tgt,r1 / tgt: dw 0 | 167701 000000 000000
+sub | R,(R) | 11/70 | sub r1,(r2) | 160112
+sub | R,@R | 11/70 | sub r1,@r3 | 160113
+sub | R,(R)+ | 11/70 | sub r1,(r3)+ | 160123
+sub | R,@(R)+ | 11/70 | sub r1,@(r4)+ | 160134
+sub | R,-(R) | 11/70 | sub r1,-(r5) | 160145
+sub | R,@-(R) | 11/70 | sub r1,@-(r0) | 160150
+sub | R,X(R) | 11/70 | sub r1,-6(r1) | 160161 177772
+sub | R,@X(R) | 11/70 | sub r1,@10(r2) | 160172 000012
+sub | R,@(R) | 11/70 | sub r1,@(r3) | 160173 000000
+sub | R,#n | 11/70 | sub r1,#0123 | 160127 000123
+sub | R,@#a | 11/70 | sub r1,@#0177560 | 160137 177560
+sub | R,rel | 11/70 | sub r1,tgt / tgt: dw 0 | 160167 000000 000000
+sub | R,@rel | 11/70 | sub r1,@tgt / tgt: dw 0 | 160177 000000 000000
+sub | -(SP),(SP)+ | 11/70 | sub -(sp),(sp)+ | 164626
+
+# --- EIS: MUL/DIV/ASH/ASHC src,R (07xRSS), XOR R,dst (074RDD); every source/destination mode
+mul | R,R | 11/70 EIS | mul r1,r1 | 070101
+mul | (R),R | 11/70 EIS | mul (r2),r1 | 070112
+mul | @R,R | 11/70 EIS | mul @r3,r1 | 070113
+mul | (R)+,R | 11/70 EIS | mul (r3)+,r1 | 070123
+mul | @(R)+,R | 11/70 EIS | mul @(r4)+,r1 | 070134
+mul | -(R),R | 11/70 EIS | mul -(r5),r1 | 070145
+mul | @-(R),R | 11/70 EIS | mul @-(r0),r1 | 070150
+mul | X(R),R | 11/70 EIS | mul -6(r1),r1 | 070161 177772
+mul | @X(R),R | 11/70 EIS | mul @10(r2),r1 | 070172 000012
+mul | @(R),R | 11/70 EIS | mul @(r3),r1 | 070173 000000
+mul | #n,R | 11/70 EIS | mul #0123,r1 | 070127 000123
+mul | @#a,R | 11/70 EIS | mul @#0177560,r1 | 070137 177560
+mul | rel,R | 11/70 EIS | mul tgt,r1 / tgt: dw 0 | 070167 000000 000000
+mul | @rel,R | 11/70 EIS | mul @tgt,r1 / tgt: dw 0 | 070177 000000 000000
+div | R,R | 11/70 EIS | div r1,r2 | 071201
+div | (R),R | 11/70 EIS | div (r2),r2 | 071212
+div | @R,R | 11/70 EIS | div @r3,r2 | 071213
+div | (R)+,R | 11/70 EIS | div (r3)+,r2 | 071223
+div | @(R)+,R | 11/70 EIS | div @(r4)+,r2 | 071234
+div | -(R),R | 11/70 EIS | div -(r5),r2 | 071245
+div | @-(R),R | 11/70 EIS | div @-(r0),r2 | 071250
+div | X(R),R | 11/70 EIS | div -6(r1),r2 | 071261 177772
+div | @X(R),R | 11/70 EIS | div @10(r2),r2 | 071272 000012
+div | @(R),R | 11/70 EIS | div @(r3),r2 | 071273 000000
+div | #n,R | 11/70 EIS | div #0123,r2 | 071227 000123
+div | @#a,R | 11/70 EIS | div @#0177560,r2 | 071237 177560
+div | rel,R | 11/70 EIS | div tgt,r2 / tgt: dw 0 | 071267 000000 000000
+div | @rel,R | 11/70 EIS | div @tgt,r2 / tgt: dw 0 | 071277 000000 000000
+ash | R,R | 11/70 EIS | ash r1,r3 | 072301
+ash | (R),R | 11/70 EIS | ash (r2),r3 | 072312
+ash | @R,R | 11/70 EIS | ash @r3,r3 | 072313
+ash | (R)+,R | 11/70 EIS | ash (r3)+,r3 | 072323
+ash | @(R)+,R | 11/70 EIS | ash @(r4)+,r3 | 072334
+ash | -(R),R | 11/70 EIS | ash -(r5),r3 | 072345
+ash | @-(R),R | 11/70 EIS | ash @-(r0),r3 | 072350
+ash | X(R),R | 11/70 EIS | ash -6(r1),r3 | 072361 177772
+ash | @X(R),R | 11/70 EIS | ash @10(r2),r3 | 072372 000012
+ash | @(R),R | 11/70 EIS | ash @(r3),r3 | 072373 000000
+ash | #n,R | 11/70 EIS | ash #0123,r3 | 072327 000123
+ash | @#a,R | 11/70 EIS | ash @#0177560,r3 | 072337 177560
+ash | rel,R | 11/70 EIS | ash tgt,r3 / tgt: dw 0 | 072367 000000 000000
+ash | @rel,R | 11/70 EIS | ash @tgt,r3 / tgt: dw 0 | 072377 000000 000000
+ashc | R,R | 11/70 EIS | ashc r1,r4 | 073401
+ashc | (R),R | 11/70 EIS | ashc (r2),r4 | 073412
+ashc | @R,R | 11/70 EIS | ashc @r3,r4 | 073413
+ashc | (R)+,R | 11/70 EIS | ashc (r3)+,r4 | 073423
+ashc | @(R)+,R | 11/70 EIS | ashc @(r4)+,r4 | 073434
+ashc | -(R),R | 11/70 EIS | ashc -(r5),r4 | 073445
+ashc | @-(R),R | 11/70 EIS | ashc @-(r0),r4 | 073450
+ashc | X(R),R | 11/70 EIS | ashc -6(r1),r4 | 073461 177772
+ashc | @X(R),R | 11/70 EIS | ashc @10(r2),r4 | 073472 000012
+ashc | @(R),R | 11/70 EIS | ashc @(r3),r4 | 073473 000000
+ashc | #n,R | 11/70 EIS | ashc #0123,r4 | 073427 000123
+ashc | @#a,R | 11/70 EIS | ashc @#0177560,r4 | 073437 177560
+ashc | rel,R | 11/70 EIS | ashc tgt,r4 / tgt: dw 0 | 073467 000000 000000
+ashc | @rel,R | 11/70 EIS | ashc @tgt,r4 / tgt: dw 0 | 073477 000000 000000
+xor | R,R | 11/70 EIS | xor r4,r1 | 074401
+xor | R,(R) | 11/70 EIS | xor r4,(r2) | 074412
+xor | R,@R | 11/70 EIS | xor r4,@r3 | 074413
+xor | R,(R)+ | 11/70 EIS | xor r4,(r3)+ | 074423
+xor | R,@(R)+ | 11/70 EIS | xor r4,@(r4)+ | 074434
+xor | R,-(R) | 11/70 EIS | xor r4,-(r5) | 074445
+xor | R,@-(R) | 11/70 EIS | xor r4,@-(r0) | 074450
+xor | R,X(R) | 11/70 EIS | xor r4,-6(r1) | 074461 177772
+xor | R,@X(R) | 11/70 EIS | xor r4,@10(r2) | 074472 000012
+xor | R,@(R) | 11/70 EIS | xor r4,@(r3) | 074473 000000
+xor | R,#n | 11/70 EIS | xor r4,#0123 | 074427 000123
+xor | R,@#a | 11/70 EIS | xor r4,@#0177560 | 074437 177560
+xor | R,rel | 11/70 EIS | xor r4,tgt / tgt: dw 0 | 074467 000000 000000
+xor | R,@rel | 11/70 EIS | xor r4,@tgt / tgt: dw 0 | 074477 000000 000000
+mul | src,R odd | 11/70 EIS | mul #3,r1 | 070127 000003
+ash | #count negative | 11/70 EIS | ash #-3,r0 | 072027 177775
+ashc | #count | 11/70 EIS | ashc #8,r2 | 073227 000010
+div | R odd | invalid | div r1,r3 | REJECT needs an even register
+mul | src,non-register | invalid | mul r1,(r2) | REJECT needs a general register
+xor | non-register,dst | invalid | xor (r1),r2 | REJECT needs a general register
+
+# --- Single operand: OP dst (opcode DD); every addressing mode
+clr | R | 11/70 | clr r1 | 005001
+clr | (R) | 11/70 | clr (r2) | 005012
+clr | @R | 11/70 | clr @r3 | 005013
+clr | (R)+ | 11/70 | clr (r3)+ | 005023
+clr | @(R)+ | 11/70 | clr @(r4)+ | 005034
+clr | -(R) | 11/70 | clr -(r5) | 005045
+clr | @-(R) | 11/70 | clr @-(r0) | 005050
+clr | X(R) | 11/70 | clr -6(r1) | 005061 177772
+clr | @X(R) | 11/70 | clr @10(r2) | 005072 000012
+clr | @(R) | 11/70 | clr @(r3) | 005073 000000
+clr | #n | 11/70 | clr #0123 | 005027 000123
+clr | @#a | 11/70 | clr @#0177560 | 005037 177560
+clr | rel | 11/70 | clr tgt / tgt: dw 0 | 005067 000000 000000
+clr | @rel | 11/70 | clr @tgt / tgt: dw 0 | 005077 000000 000000
+clr | -(SP) | 11/70 | clr -(sp) | 005046
+clrb | R | 11/70 | clrb r1 | 105001
+clrb | (R) | 11/70 | clrb (r2) | 105012
+clrb | @R | 11/70 | clrb @r3 | 105013
+clrb | (R)+ | 11/70 | clrb (r3)+ | 105023
+clrb | @(R)+ | 11/70 | clrb @(r4)+ | 105034
+clrb | -(R) | 11/70 | clrb -(r5) | 105045
+clrb | @-(R) | 11/70 | clrb @-(r0) | 105050
+clrb | X(R) | 11/70 | clrb -6(r1) | 105061 177772
+clrb | @X(R) | 11/70 | clrb @10(r2) | 105072 000012
+clrb | @(R) | 11/70 | clrb @(r3) | 105073 000000
+clrb | #n | 11/70 | clrb #0123 | 105027 000123
+clrb | @#a | 11/70 | clrb @#0177560 | 105037 177560
+clrb | rel | 11/70 | clrb tgt / tgt: dw 0 | 105067 000000 000000
+clrb | @rel | 11/70 | clrb @tgt / tgt: dw 0 | 105077 000000 000000
+clrb | -(SP) | 11/70 | clrb -(sp) | 105046
+com | R | 11/70 | com r1 | 005101
+com | (R) | 11/70 | com (r2) | 005112
+com | @R | 11/70 | com @r3 | 005113
+com | (R)+ | 11/70 | com (r3)+ | 005123
+com | @(R)+ | 11/70 | com @(r4)+ | 005134
+com | -(R) | 11/70 | com -(r5) | 005145
+com | @-(R) | 11/70 | com @-(r0) | 005150
+com | X(R) | 11/70 | com -6(r1) | 005161 177772
+com | @X(R) | 11/70 | com @10(r2) | 005172 000012
+com | @(R) | 11/70 | com @(r3) | 005173 000000
+com | #n | 11/70 | com #0123 | 005127 000123
+com | @#a | 11/70 | com @#0177560 | 005137 177560
+com | rel | 11/70 | com tgt / tgt: dw 0 | 005167 000000 000000
+com | @rel | 11/70 | com @tgt / tgt: dw 0 | 005177 000000 000000
+com | -(SP) | 11/70 | com -(sp) | 005146
+comb | R | 11/70 | comb r1 | 105101
+comb | (R) | 11/70 | comb (r2) | 105112
+comb | @R | 11/70 | comb @r3 | 105113
+comb | (R)+ | 11/70 | comb (r3)+ | 105123
+comb | @(R)+ | 11/70 | comb @(r4)+ | 105134
+comb | -(R) | 11/70 | comb -(r5) | 105145
+comb | @-(R) | 11/70 | comb @-(r0) | 105150
+comb | X(R) | 11/70 | comb -6(r1) | 105161 177772
+comb | @X(R) | 11/70 | comb @10(r2) | 105172 000012
+comb | @(R) | 11/70 | comb @(r3) | 105173 000000
+comb | #n | 11/70 | comb #0123 | 105127 000123
+comb | @#a | 11/70 | comb @#0177560 | 105137 177560
+comb | rel | 11/70 | comb tgt / tgt: dw 0 | 105167 000000 000000
+comb | @rel | 11/70 | comb @tgt / tgt: dw 0 | 105177 000000 000000
+comb | -(SP) | 11/70 | comb -(sp) | 105146
+inc | R | 11/70 | inc r1 | 005201
+inc | (R) | 11/70 | inc (r2) | 005212
+inc | @R | 11/70 | inc @r3 | 005213
+inc | (R)+ | 11/70 | inc (r3)+ | 005223
+inc | @(R)+ | 11/70 | inc @(r4)+ | 005234
+inc | -(R) | 11/70 | inc -(r5) | 005245
+inc | @-(R) | 11/70 | inc @-(r0) | 005250
+inc | X(R) | 11/70 | inc -6(r1) | 005261 177772
+inc | @X(R) | 11/70 | inc @10(r2) | 005272 000012
+inc | @(R) | 11/70 | inc @(r3) | 005273 000000
+inc | #n | 11/70 | inc #0123 | 005227 000123
+inc | @#a | 11/70 | inc @#0177560 | 005237 177560
+inc | rel | 11/70 | inc tgt / tgt: dw 0 | 005267 000000 000000
+inc | @rel | 11/70 | inc @tgt / tgt: dw 0 | 005277 000000 000000
+inc | -(SP) | 11/70 | inc -(sp) | 005246
+incb | R | 11/70 | incb r1 | 105201
+incb | (R) | 11/70 | incb (r2) | 105212
+incb | @R | 11/70 | incb @r3 | 105213
+incb | (R)+ | 11/70 | incb (r3)+ | 105223
+incb | @(R)+ | 11/70 | incb @(r4)+ | 105234
+incb | -(R) | 11/70 | incb -(r5) | 105245
+incb | @-(R) | 11/70 | incb @-(r0) | 105250
+incb | X(R) | 11/70 | incb -6(r1) | 105261 177772
+incb | @X(R) | 11/70 | incb @10(r2) | 105272 000012
+incb | @(R) | 11/70 | incb @(r3) | 105273 000000
+incb | #n | 11/70 | incb #0123 | 105227 000123
+incb | @#a | 11/70 | incb @#0177560 | 105237 177560
+incb | rel | 11/70 | incb tgt / tgt: dw 0 | 105267 000000 000000
+incb | @rel | 11/70 | incb @tgt / tgt: dw 0 | 105277 000000 000000
+incb | -(SP) | 11/70 | incb -(sp) | 105246
+dec | R | 11/70 | dec r1 | 005301
+dec | (R) | 11/70 | dec (r2) | 005312
+dec | @R | 11/70 | dec @r3 | 005313
+dec | (R)+ | 11/70 | dec (r3)+ | 005323
+dec | @(R)+ | 11/70 | dec @(r4)+ | 005334
+dec | -(R) | 11/70 | dec -(r5) | 005345
+dec | @-(R) | 11/70 | dec @-(r0) | 005350
+dec | X(R) | 11/70 | dec -6(r1) | 005361 177772
+dec | @X(R) | 11/70 | dec @10(r2) | 005372 000012
+dec | @(R) | 11/70 | dec @(r3) | 005373 000000
+dec | #n | 11/70 | dec #0123 | 005327 000123
+dec | @#a | 11/70 | dec @#0177560 | 005337 177560
+dec | rel | 11/70 | dec tgt / tgt: dw 0 | 005367 000000 000000
+dec | @rel | 11/70 | dec @tgt / tgt: dw 0 | 005377 000000 000000
+dec | -(SP) | 11/70 | dec -(sp) | 005346
+decb | R | 11/70 | decb r1 | 105301
+decb | (R) | 11/70 | decb (r2) | 105312
+decb | @R | 11/70 | decb @r3 | 105313
+decb | (R)+ | 11/70 | decb (r3)+ | 105323
+decb | @(R)+ | 11/70 | decb @(r4)+ | 105334
+decb | -(R) | 11/70 | decb -(r5) | 105345
+decb | @-(R) | 11/70 | decb @-(r0) | 105350
+decb | X(R) | 11/70 | decb -6(r1) | 105361 177772
+decb | @X(R) | 11/70 | decb @10(r2) | 105372 000012
+decb | @(R) | 11/70 | decb @(r3) | 105373 000000
+decb | #n | 11/70 | decb #0123 | 105327 000123
+decb | @#a | 11/70 | decb @#0177560 | 105337 177560
+decb | rel | 11/70 | decb tgt / tgt: dw 0 | 105367 000000 000000
+decb | @rel | 11/70 | decb @tgt / tgt: dw 0 | 105377 000000 000000
+decb | -(SP) | 11/70 | decb -(sp) | 105346
+neg | R | 11/70 | neg r1 | 005401
+neg | (R) | 11/70 | neg (r2) | 005412
+neg | @R | 11/70 | neg @r3 | 005413
+neg | (R)+ | 11/70 | neg (r3)+ | 005423
+neg | @(R)+ | 11/70 | neg @(r4)+ | 005434
+neg | -(R) | 11/70 | neg -(r5) | 005445
+neg | @-(R) | 11/70 | neg @-(r0) | 005450
+neg | X(R) | 11/70 | neg -6(r1) | 005461 177772
+neg | @X(R) | 11/70 | neg @10(r2) | 005472 000012
+neg | @(R) | 11/70 | neg @(r3) | 005473 000000
+neg | #n | 11/70 | neg #0123 | 005427 000123
+neg | @#a | 11/70 | neg @#0177560 | 005437 177560
+neg | rel | 11/70 | neg tgt / tgt: dw 0 | 005467 000000 000000
+neg | @rel | 11/70 | neg @tgt / tgt: dw 0 | 005477 000000 000000
+neg | -(SP) | 11/70 | neg -(sp) | 005446
+negb | R | 11/70 | negb r1 | 105401
+negb | (R) | 11/70 | negb (r2) | 105412
+negb | @R | 11/70 | negb @r3 | 105413
+negb | (R)+ | 11/70 | negb (r3)+ | 105423
+negb | @(R)+ | 11/70 | negb @(r4)+ | 105434
+negb | -(R) | 11/70 | negb -(r5) | 105445
+negb | @-(R) | 11/70 | negb @-(r0) | 105450
+negb | X(R) | 11/70 | negb -6(r1) | 105461 177772
+negb | @X(R) | 11/70 | negb @10(r2) | 105472 000012
+negb | @(R) | 11/70 | negb @(r3) | 105473 000000
+negb | #n | 11/70 | negb #0123 | 105427 000123
+negb | @#a | 11/70 | negb @#0177560 | 105437 177560
+negb | rel | 11/70 | negb tgt / tgt: dw 0 | 105467 000000 000000
+negb | @rel | 11/70 | negb @tgt / tgt: dw 0 | 105477 000000 000000
+negb | -(SP) | 11/70 | negb -(sp) | 105446
+adc | R | 11/70 | adc r1 | 005501
+adc | (R) | 11/70 | adc (r2) | 005512
+adc | @R | 11/70 | adc @r3 | 005513
+adc | (R)+ | 11/70 | adc (r3)+ | 005523
+adc | @(R)+ | 11/70 | adc @(r4)+ | 005534
+adc | -(R) | 11/70 | adc -(r5) | 005545
+adc | @-(R) | 11/70 | adc @-(r0) | 005550
+adc | X(R) | 11/70 | adc -6(r1) | 005561 177772
+adc | @X(R) | 11/70 | adc @10(r2) | 005572 000012
+adc | @(R) | 11/70 | adc @(r3) | 005573 000000
+adc | #n | 11/70 | adc #0123 | 005527 000123
+adc | @#a | 11/70 | adc @#0177560 | 005537 177560
+adc | rel | 11/70 | adc tgt / tgt: dw 0 | 005567 000000 000000
+adc | @rel | 11/70 | adc @tgt / tgt: dw 0 | 005577 000000 000000
+adc | -(SP) | 11/70 | adc -(sp) | 005546
+adcb | R | 11/70 | adcb r1 | 105501
+adcb | (R) | 11/70 | adcb (r2) | 105512
+adcb | @R | 11/70 | adcb @r3 | 105513
+adcb | (R)+ | 11/70 | adcb (r3)+ | 105523
+adcb | @(R)+ | 11/70 | adcb @(r4)+ | 105534
+adcb | -(R) | 11/70 | adcb -(r5) | 105545
+adcb | @-(R) | 11/70 | adcb @-(r0) | 105550
+adcb | X(R) | 11/70 | adcb -6(r1) | 105561 177772
+adcb | @X(R) | 11/70 | adcb @10(r2) | 105572 000012
+adcb | @(R) | 11/70 | adcb @(r3) | 105573 000000
+adcb | #n | 11/70 | adcb #0123 | 105527 000123
+adcb | @#a | 11/70 | adcb @#0177560 | 105537 177560
+adcb | rel | 11/70 | adcb tgt / tgt: dw 0 | 105567 000000 000000
+adcb | @rel | 11/70 | adcb @tgt / tgt: dw 0 | 105577 000000 000000
+adcb | -(SP) | 11/70 | adcb -(sp) | 105546
+sbc | R | 11/70 | sbc r1 | 005601
+sbc | (R) | 11/70 | sbc (r2) | 005612
+sbc | @R | 11/70 | sbc @r3 | 005613
+sbc | (R)+ | 11/70 | sbc (r3)+ | 005623
+sbc | @(R)+ | 11/70 | sbc @(r4)+ | 005634
+sbc | -(R) | 11/70 | sbc -(r5) | 005645
+sbc | @-(R) | 11/70 | sbc @-(r0) | 005650
+sbc | X(R) | 11/70 | sbc -6(r1) | 005661 177772
+sbc | @X(R) | 11/70 | sbc @10(r2) | 005672 000012
+sbc | @(R) | 11/70 | sbc @(r3) | 005673 000000
+sbc | #n | 11/70 | sbc #0123 | 005627 000123
+sbc | @#a | 11/70 | sbc @#0177560 | 005637 177560
+sbc | rel | 11/70 | sbc tgt / tgt: dw 0 | 005667 000000 000000
+sbc | @rel | 11/70 | sbc @tgt / tgt: dw 0 | 005677 000000 000000
+sbc | -(SP) | 11/70 | sbc -(sp) | 005646
+sbcb | R | 11/70 | sbcb r1 | 105601
+sbcb | (R) | 11/70 | sbcb (r2) | 105612
+sbcb | @R | 11/70 | sbcb @r3 | 105613
+sbcb | (R)+ | 11/70 | sbcb (r3)+ | 105623
+sbcb | @(R)+ | 11/70 | sbcb @(r4)+ | 105634
+sbcb | -(R) | 11/70 | sbcb -(r5) | 105645
+sbcb | @-(R) | 11/70 | sbcb @-(r0) | 105650
+sbcb | X(R) | 11/70 | sbcb -6(r1) | 105661 177772
+sbcb | @X(R) | 11/70 | sbcb @10(r2) | 105672 000012
+sbcb | @(R) | 11/70 | sbcb @(r3) | 105673 000000
+sbcb | #n | 11/70 | sbcb #0123 | 105627 000123
+sbcb | @#a | 11/70 | sbcb @#0177560 | 105637 177560
+sbcb | rel | 11/70 | sbcb tgt / tgt: dw 0 | 105667 000000 000000
+sbcb | @rel | 11/70 | sbcb @tgt / tgt: dw 0 | 105677 000000 000000
+sbcb | -(SP) | 11/70 | sbcb -(sp) | 105646
+tst | R | 11/70 | tst r1 | 005701
+tst | (R) | 11/70 | tst (r2) | 005712
+tst | @R | 11/70 | tst @r3 | 005713
+tst | (R)+ | 11/70 | tst (r3)+ | 005723
+tst | @(R)+ | 11/70 | tst @(r4)+ | 005734
+tst | -(R) | 11/70 | tst -(r5) | 005745
+tst | @-(R) | 11/70 | tst @-(r0) | 005750
+tst | X(R) | 11/70 | tst -6(r1) | 005761 177772
+tst | @X(R) | 11/70 | tst @10(r2) | 005772 000012
+tst | @(R) | 11/70 | tst @(r3) | 005773 000000
+tst | #n | 11/70 | tst #0123 | 005727 000123
+tst | @#a | 11/70 | tst @#0177560 | 005737 177560
+tst | rel | 11/70 | tst tgt / tgt: dw 0 | 005767 000000 000000
+tst | @rel | 11/70 | tst @tgt / tgt: dw 0 | 005777 000000 000000
+tst | -(SP) | 11/70 | tst -(sp) | 005746
+tstb | R | 11/70 | tstb r1 | 105701
+tstb | (R) | 11/70 | tstb (r2) | 105712
+tstb | @R | 11/70 | tstb @r3 | 105713
+tstb | (R)+ | 11/70 | tstb (r3)+ | 105723
+tstb | @(R)+ | 11/70 | tstb @(r4)+ | 105734
+tstb | -(R) | 11/70 | tstb -(r5) | 105745
+tstb | @-(R) | 11/70 | tstb @-(r0) | 105750
+tstb | X(R) | 11/70 | tstb -6(r1) | 105761 177772
+tstb | @X(R) | 11/70 | tstb @10(r2) | 105772 000012
+tstb | @(R) | 11/70 | tstb @(r3) | 105773 000000
+tstb | #n | 11/70 | tstb #0123 | 105727 000123
+tstb | @#a | 11/70 | tstb @#0177560 | 105737 177560
+tstb | rel | 11/70 | tstb tgt / tgt: dw 0 | 105767 000000 000000
+tstb | @rel | 11/70 | tstb @tgt / tgt: dw 0 | 105777 000000 000000
+tstb | -(SP) | 11/70 | tstb -(sp) | 105746
+ror | R | 11/70 | ror r1 | 006001
+ror | (R) | 11/70 | ror (r2) | 006012
+ror | @R | 11/70 | ror @r3 | 006013
+ror | (R)+ | 11/70 | ror (r3)+ | 006023
+ror | @(R)+ | 11/70 | ror @(r4)+ | 006034
+ror | -(R) | 11/70 | ror -(r5) | 006045
+ror | @-(R) | 11/70 | ror @-(r0) | 006050
+ror | X(R) | 11/70 | ror -6(r1) | 006061 177772
+ror | @X(R) | 11/70 | ror @10(r2) | 006072 000012
+ror | @(R) | 11/70 | ror @(r3) | 006073 000000
+ror | #n | 11/70 | ror #0123 | 006027 000123
+ror | @#a | 11/70 | ror @#0177560 | 006037 177560
+ror | rel | 11/70 | ror tgt / tgt: dw 0 | 006067 000000 000000
+ror | @rel | 11/70 | ror @tgt / tgt: dw 0 | 006077 000000 000000
+ror | -(SP) | 11/70 | ror -(sp) | 006046
+rorb | R | 11/70 | rorb r1 | 106001
+rorb | (R) | 11/70 | rorb (r2) | 106012
+rorb | @R | 11/70 | rorb @r3 | 106013
+rorb | (R)+ | 11/70 | rorb (r3)+ | 106023
+rorb | @(R)+ | 11/70 | rorb @(r4)+ | 106034
+rorb | -(R) | 11/70 | rorb -(r5) | 106045
+rorb | @-(R) | 11/70 | rorb @-(r0) | 106050
+rorb | X(R) | 11/70 | rorb -6(r1) | 106061 177772
+rorb | @X(R) | 11/70 | rorb @10(r2) | 106072 000012
+rorb | @(R) | 11/70 | rorb @(r3) | 106073 000000
+rorb | #n | 11/70 | rorb #0123 | 106027 000123
+rorb | @#a | 11/70 | rorb @#0177560 | 106037 177560
+rorb | rel | 11/70 | rorb tgt / tgt: dw 0 | 106067 000000 000000
+rorb | @rel | 11/70 | rorb @tgt / tgt: dw 0 | 106077 000000 000000
+rorb | -(SP) | 11/70 | rorb -(sp) | 106046
+rol | R | 11/70 | rol r1 | 006101
+rol | (R) | 11/70 | rol (r2) | 006112
+rol | @R | 11/70 | rol @r3 | 006113
+rol | (R)+ | 11/70 | rol (r3)+ | 006123
+rol | @(R)+ | 11/70 | rol @(r4)+ | 006134
+rol | -(R) | 11/70 | rol -(r5) | 006145
+rol | @-(R) | 11/70 | rol @-(r0) | 006150
+rol | X(R) | 11/70 | rol -6(r1) | 006161 177772
+rol | @X(R) | 11/70 | rol @10(r2) | 006172 000012
+rol | @(R) | 11/70 | rol @(r3) | 006173 000000
+rol | #n | 11/70 | rol #0123 | 006127 000123
+rol | @#a | 11/70 | rol @#0177560 | 006137 177560
+rol | rel | 11/70 | rol tgt / tgt: dw 0 | 006167 000000 000000
+rol | @rel | 11/70 | rol @tgt / tgt: dw 0 | 006177 000000 000000
+rol | -(SP) | 11/70 | rol -(sp) | 006146
+rolb | R | 11/70 | rolb r1 | 106101
+rolb | (R) | 11/70 | rolb (r2) | 106112
+rolb | @R | 11/70 | rolb @r3 | 106113
+rolb | (R)+ | 11/70 | rolb (r3)+ | 106123
+rolb | @(R)+ | 11/70 | rolb @(r4)+ | 106134
+rolb | -(R) | 11/70 | rolb -(r5) | 106145
+rolb | @-(R) | 11/70 | rolb @-(r0) | 106150
+rolb | X(R) | 11/70 | rolb -6(r1) | 106161 177772
+rolb | @X(R) | 11/70 | rolb @10(r2) | 106172 000012
+rolb | @(R) | 11/70 | rolb @(r3) | 106173 000000
+rolb | #n | 11/70 | rolb #0123 | 106127 000123
+rolb | @#a | 11/70 | rolb @#0177560 | 106137 177560
+rolb | rel | 11/70 | rolb tgt / tgt: dw 0 | 106167 000000 000000
+rolb | @rel | 11/70 | rolb @tgt / tgt: dw 0 | 106177 000000 000000
+rolb | -(SP) | 11/70 | rolb -(sp) | 106146
+asr | R | 11/70 | asr r1 | 006201
+asr | (R) | 11/70 | asr (r2) | 006212
+asr | @R | 11/70 | asr @r3 | 006213
+asr | (R)+ | 11/70 | asr (r3)+ | 006223
+asr | @(R)+ | 11/70 | asr @(r4)+ | 006234
+asr | -(R) | 11/70 | asr -(r5) | 006245
+asr | @-(R) | 11/70 | asr @-(r0) | 006250
+asr | X(R) | 11/70 | asr -6(r1) | 006261 177772
+asr | @X(R) | 11/70 | asr @10(r2) | 006272 000012
+asr | @(R) | 11/70 | asr @(r3) | 006273 000000
+asr | #n | 11/70 | asr #0123 | 006227 000123
+asr | @#a | 11/70 | asr @#0177560 | 006237 177560
+asr | rel | 11/70 | asr tgt / tgt: dw 0 | 006267 000000 000000
+asr | @rel | 11/70 | asr @tgt / tgt: dw 0 | 006277 000000 000000
+asr | -(SP) | 11/70 | asr -(sp) | 006246
+asrb | R | 11/70 | asrb r1 | 106201
+asrb | (R) | 11/70 | asrb (r2) | 106212
+asrb | @R | 11/70 | asrb @r3 | 106213
+asrb | (R)+ | 11/70 | asrb (r3)+ | 106223
+asrb | @(R)+ | 11/70 | asrb @(r4)+ | 106234
+asrb | -(R) | 11/70 | asrb -(r5) | 106245
+asrb | @-(R) | 11/70 | asrb @-(r0) | 106250
+asrb | X(R) | 11/70 | asrb -6(r1) | 106261 177772
+asrb | @X(R) | 11/70 | asrb @10(r2) | 106272 000012
+asrb | @(R) | 11/70 | asrb @(r3) | 106273 000000
+asrb | #n | 11/70 | asrb #0123 | 106227 000123
+asrb | @#a | 11/70 | asrb @#0177560 | 106237 177560
+asrb | rel | 11/70 | asrb tgt / tgt: dw 0 | 106267 000000 000000
+asrb | @rel | 11/70 | asrb @tgt / tgt: dw 0 | 106277 000000 000000
+asrb | -(SP) | 11/70 | asrb -(sp) | 106246
+asl | R | 11/70 | asl r1 | 006301
+asl | (R) | 11/70 | asl (r2) | 006312
+asl | @R | 11/70 | asl @r3 | 006313
+asl | (R)+ | 11/70 | asl (r3)+ | 006323
+asl | @(R)+ | 11/70 | asl @(r4)+ | 006334
+asl | -(R) | 11/70 | asl -(r5) | 006345
+asl | @-(R) | 11/70 | asl @-(r0) | 006350
+asl | X(R) | 11/70 | asl -6(r1) | 006361 177772
+asl | @X(R) | 11/70 | asl @10(r2) | 006372 000012
+asl | @(R) | 11/70 | asl @(r3) | 006373 000000
+asl | #n | 11/70 | asl #0123 | 006327 000123
+asl | @#a | 11/70 | asl @#0177560 | 006337 177560
+asl | rel | 11/70 | asl tgt / tgt: dw 0 | 006367 000000 000000
+asl | @rel | 11/70 | asl @tgt / tgt: dw 0 | 006377 000000 000000
+asl | -(SP) | 11/70 | asl -(sp) | 006346
+aslb | R | 11/70 | aslb r1 | 106301
+aslb | (R) | 11/70 | aslb (r2) | 106312
+aslb | @R | 11/70 | aslb @r3 | 106313
+aslb | (R)+ | 11/70 | aslb (r3)+ | 106323
+aslb | @(R)+ | 11/70 | aslb @(r4)+ | 106334
+aslb | -(R) | 11/70 | aslb -(r5) | 106345
+aslb | @-(R) | 11/70 | aslb @-(r0) | 106350
+aslb | X(R) | 11/70 | aslb -6(r1) | 106361 177772
+aslb | @X(R) | 11/70 | aslb @10(r2) | 106372 000012
+aslb | @(R) | 11/70 | aslb @(r3) | 106373 000000
+aslb | #n | 11/70 | aslb #0123 | 106327 000123
+aslb | @#a | 11/70 | aslb @#0177560 | 106337 177560
+aslb | rel | 11/70 | aslb tgt / tgt: dw 0 | 106367 000000 000000
+aslb | @rel | 11/70 | aslb @tgt / tgt: dw 0 | 106377 000000 000000
+aslb | -(SP) | 11/70 | aslb -(sp) | 106346
+swab | R | 11/70 | swab r1 | 000301
+swab | (R) | 11/70 | swab (r2) | 000312
+swab | @R | 11/70 | swab @r3 | 000313
+swab | (R)+ | 11/70 | swab (r3)+ | 000323
+swab | @(R)+ | 11/70 | swab @(r4)+ | 000334
+swab | -(R) | 11/70 | swab -(r5) | 000345
+swab | @-(R) | 11/70 | swab @-(r0) | 000350
+swab | X(R) | 11/70 | swab -6(r1) | 000361 177772
+swab | @X(R) | 11/70 | swab @10(r2) | 000372 000012
+swab | @(R) | 11/70 | swab @(r3) | 000373 000000
+swab | #n | 11/70 | swab #0123 | 000327 000123
+swab | @#a | 11/70 | swab @#0177560 | 000337 177560
+swab | rel | 11/70 | swab tgt / tgt: dw 0 | 000367 000000 000000
+swab | @rel | 11/70 | swab @tgt / tgt: dw 0 | 000377 000000 000000
+swab | -(SP) | 11/70 | swab -(sp) | 000346
+sxt | R | 11/70 | sxt r1 | 006701
+sxt | (R) | 11/70 | sxt (r2) | 006712
+sxt | @R | 11/70 | sxt @r3 | 006713
+sxt | (R)+ | 11/70 | sxt (r3)+ | 006723
+sxt | @(R)+ | 11/70 | sxt @(r4)+ | 006734
+sxt | -(R) | 11/70 | sxt -(r5) | 006745
+sxt | @-(R) | 11/70 | sxt @-(r0) | 006750
+sxt | X(R) | 11/70 | sxt -6(r1) | 006761 177772
+sxt | @X(R) | 11/70 | sxt @10(r2) | 006772 000012
+sxt | @(R) | 11/70 | sxt @(r3) | 006773 000000
+sxt | #n | 11/70 | sxt #0123 | 006727 000123
+sxt | @#a | 11/70 | sxt @#0177560 | 006737 177560
+sxt | rel | 11/70 | sxt tgt / tgt: dw 0 | 006767 000000 000000
+sxt | @rel | 11/70 | sxt @tgt / tgt: dw 0 | 006777 000000 000000
+sxt | -(SP) | 11/70 | sxt -(sp) | 006746
+mfpi | R | 11/70 | mfpi r1 | 006501
+mfpi | (R) | 11/70 | mfpi (r2) | 006512
+mfpi | @R | 11/70 | mfpi @r3 | 006513
+mfpi | (R)+ | 11/70 | mfpi (r3)+ | 006523
+mfpi | @(R)+ | 11/70 | mfpi @(r4)+ | 006534
+mfpi | -(R) | 11/70 | mfpi -(r5) | 006545
+mfpi | @-(R) | 11/70 | mfpi @-(r0) | 006550
+mfpi | X(R) | 11/70 | mfpi -6(r1) | 006561 177772
+mfpi | @X(R) | 11/70 | mfpi @10(r2) | 006572 000012
+mfpi | @(R) | 11/70 | mfpi @(r3) | 006573 000000
+mfpi | #n | 11/70 | mfpi #0123 | 006527 000123
+mfpi | @#a | 11/70 | mfpi @#0177560 | 006537 177560
+mfpi | rel | 11/70 | mfpi tgt / tgt: dw 0 | 006567 000000 000000
+mfpi | @rel | 11/70 | mfpi @tgt / tgt: dw 0 | 006577 000000 000000
+mfpi | -(SP) | 11/70 | mfpi -(sp) | 006546
+mfpd | R | 11/70 | mfpd r1 | 106501
+mfpd | (R) | 11/70 | mfpd (r2) | 106512
+mfpd | @R | 11/70 | mfpd @r3 | 106513
+mfpd | (R)+ | 11/70 | mfpd (r3)+ | 106523
+mfpd | @(R)+ | 11/70 | mfpd @(r4)+ | 106534
+mfpd | -(R) | 11/70 | mfpd -(r5) | 106545
+mfpd | @-(R) | 11/70 | mfpd @-(r0) | 106550
+mfpd | X(R) | 11/70 | mfpd -6(r1) | 106561 177772
+mfpd | @X(R) | 11/70 | mfpd @10(r2) | 106572 000012
+mfpd | @(R) | 11/70 | mfpd @(r3) | 106573 000000
+mfpd | #n | 11/70 | mfpd #0123 | 106527 000123
+mfpd | @#a | 11/70 | mfpd @#0177560 | 106537 177560
+mfpd | rel | 11/70 | mfpd tgt / tgt: dw 0 | 106567 000000 000000
+mfpd | @rel | 11/70 | mfpd @tgt / tgt: dw 0 | 106577 000000 000000
+mfpd | -(SP) | 11/70 | mfpd -(sp) | 106546
+mtpi | R | 11/70 | mtpi r1 | 006601
+mtpi | (R) | 11/70 | mtpi (r2) | 006612
+mtpi | @R | 11/70 | mtpi @r3 | 006613
+mtpi | (R)+ | 11/70 | mtpi (r3)+ | 006623
+mtpi | @(R)+ | 11/70 | mtpi @(r4)+ | 006634
+mtpi | -(R) | 11/70 | mtpi -(r5) | 006645
+mtpi | @-(R) | 11/70 | mtpi @-(r0) | 006650
+mtpi | X(R) | 11/70 | mtpi -6(r1) | 006661 177772
+mtpi | @X(R) | 11/70 | mtpi @10(r2) | 006672 000012
+mtpi | @(R) | 11/70 | mtpi @(r3) | 006673 000000
+mtpi | #n | 11/70 | mtpi #0123 | 006627 000123
+mtpi | @#a | 11/70 | mtpi @#0177560 | 006637 177560
+mtpi | rel | 11/70 | mtpi tgt / tgt: dw 0 | 006667 000000 000000
+mtpi | @rel | 11/70 | mtpi @tgt / tgt: dw 0 | 006677 000000 000000
+mtpi | -(SP) | 11/70 | mtpi -(sp) | 006646
+mtpd | R | 11/70 | mtpd r1 | 106601
+mtpd | (R) | 11/70 | mtpd (r2) | 106612
+mtpd | @R | 11/70 | mtpd @r3 | 106613
+mtpd | (R)+ | 11/70 | mtpd (r3)+ | 106623
+mtpd | @(R)+ | 11/70 | mtpd @(r4)+ | 106634
+mtpd | -(R) | 11/70 | mtpd -(r5) | 106645
+mtpd | @-(R) | 11/70 | mtpd @-(r0) | 106650
+mtpd | X(R) | 11/70 | mtpd -6(r1) | 106661 177772
+mtpd | @X(R) | 11/70 | mtpd @10(r2) | 106672 000012
+mtpd | @(R) | 11/70 | mtpd @(r3) | 106673 000000
+mtpd | #n | 11/70 | mtpd #0123 | 106627 000123
+mtpd | @#a | 11/70 | mtpd @#0177560 | 106637 177560
+mtpd | rel | 11/70 | mtpd tgt / tgt: dw 0 | 106667 000000 000000
+mtpd | @rel | 11/70 | mtpd @tgt / tgt: dw 0 | 106677 000000 000000
+mtpd | -(SP) | 11/70 | mtpd -(sp) | 106646
+
+# --- JMP dst (0001DD), JSR R,dst (004RDD), RTS R (00020R): register mode is illegal for JMP/JSR
+jmp | (R) | 11/70 | jmp (r2) | 000112
+jsr | PC,(R) | 11/70 | jsr pc,(r2) | 004712
+jmp | @R | 11/70 | jmp @r3 | 000113
+jsr | PC,@R | 11/70 | jsr pc,@r3 | 004713
+jmp | (R)+ | 11/70 | jmp (r3)+ | 000123
+jsr | PC,(R)+ | 11/70 | jsr pc,(r3)+ | 004723
+jmp | @(R)+ | 11/70 | jmp @(r4)+ | 000134
+jsr | PC,@(R)+ | 11/70 | jsr pc,@(r4)+ | 004734
+jmp | -(R) | 11/70 | jmp -(r5) | 000145
+jsr | PC,-(R) | 11/70 | jsr pc,-(r5) | 004745
+jmp | @-(R) | 11/70 | jmp @-(r0) | 000150
+jsr | PC,@-(R) | 11/70 | jsr pc,@-(r0) | 004750
+jmp | X(R) | 11/70 | jmp -6(r1) | 000161 177772
+jsr | PC,X(R) | 11/70 | jsr pc,-6(r1) | 004761 177772
+jmp | @X(R) | 11/70 | jmp @10(r2) | 000172 000012
+jsr | PC,@X(R) | 11/70 | jsr pc,@10(r2) | 004772 000012
+jmp | @(R) | 11/70 | jmp @(r3) | 000173 000000
+jsr | PC,@(R) | 11/70 | jsr pc,@(r3) | 004773 000000
+jmp | #n | 11/70 | jmp #0123 | 000127 000123
+jsr | PC,#n | 11/70 | jsr pc,#0123 | 004727 000123
+jmp | @#a | 11/70 | jmp @#0177560 | 000137 177560
+jsr | PC,@#a | 11/70 | jsr pc,@#0177560 | 004737 177560
+jmp | rel | 11/70 | jmp tgt / tgt: dw 0 | 000167 000000 000000
+jsr | PC,rel | 11/70 | jsr pc,tgt / tgt: dw 0 | 004767 000000 000000
+jmp | @rel | 11/70 | jmp @tgt / tgt: dw 0 | 000177 000000 000000
+jsr | PC,@rel | 11/70 | jsr pc,@tgt / tgt: dw 0 | 004777 000000 000000
+jmp | -(SP) | 11/70 | jmp -(sp) | 000146
+jsr | PC,-(SP) | 11/70 | jsr pc,-(sp) | 004746
+jmp | (SP)+ | 11/70 | jmp (sp)+ | 000126
+jsr | PC,(SP)+ | 11/70 | jsr pc,(sp)+ | 004726
+jmp | X(SP) | 11/70 | jmp 4(sp) | 000166 000004
+jsr | PC,X(SP) | 11/70 | jsr pc,4(sp) | 004766 000004
+jmp | (PC)+ word | 11/70 | jmp (pc)+ | 000127
+jsr | PC,(PC)+ word | 11/70 | jsr pc,(pc)+ | 004727
+jmp | X(PC) | 11/70 | jmp 2(pc) | 000167 000002
+jsr | PC,X(PC) | 11/70 | jsr pc,2(pc) | 004767 000002
+jsr | R5,(R) | 11/70 | jsr r5,(r1) | 004511
+jsr | R0,@#a | 11/70 | jsr r0,@#01000 | 004037 001000
+rts | R0 | 11/70 | rts r0 | 000200
+rts | R1 | 11/70 | rts r1 | 000201
+rts | R2 | 11/70 | rts r2 | 000202
+rts | R3 | 11/70 | rts r3 | 000203
+rts | R4 | 11/70 | rts r4 | 000204
+rts | R5 | 11/70 | rts r5 | 000205
+rts | R6 | 11/70 | rts r6 | 000206
+rts | R7 | 11/70 | rts r7 | 000207
+rts | PC | 11/70 | rts pc | 000207
+jmp | R | invalid | jmp r1 | REJECT can't jump to a register
+jsr | PC,R | invalid | jsr pc,r2 | REJECT can't jump to a register
+rts | (R) | invalid | rts (r5) | REJECT needs a general register
+rts | no operand | invalid | rts | REJECT takes 1 operand
+
+# --- MARK N (0064NN), SOB R,label (077RNN, 0-63 words back), SPL N (00023N)
+mark | N=0 | 11/70 | mark 0 | 006400
+mark | N=1 | 11/70 | mark 1 | 006401
+mark | N=7 | 11/70 | mark 7 | 006407
+mark | N=63 | 11/70 | mark 63 | 006477
+mark | N=64 | invalid | mark 64 | REJECT is outside 0..63
+spl | N=0 | 11/70 | spl 0 | 000230
+spl | N=1 | 11/70 | spl 1 | 000231
+spl | N=2 | 11/70 | spl 2 | 000232
+spl | N=3 | 11/70 | spl 3 | 000233
+spl | N=4 | 11/70 | spl 4 | 000234
+spl | N=5 | 11/70 | spl 5 | 000235
+spl | N=6 | 11/70 | spl 6 | 000236
+spl | N=7 | 11/70 | spl 7 | 000237
+spl | N=8 | invalid | spl 8 | REJECT is outside 0..7
+sob | R,self (offset 1) | 11/70 | l: sob r0,l | 077001
+sob | R,back 1 instruction | 11/70 | l: inc r1 / sob r3,l | 005201 077302
+sob | R,offset 63 | 11/70 | l: nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / sob r5,l | 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 077577
+sob | R,label at next instruction (offset 0) | 11/70 | sob r2,l / l: nop | 077200 000240
+sob | R,offset 64 | invalid | l: nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / sob r5,l | REJECT must be 0..63 words back
+sob | R,forward | invalid | sob r1,l / nop / l: nop | REJECT must be 0..63 words back
+
+# --- Branches: 8-bit signed word offset from the next instruction (handbook Table 4-1)
+br | forward | 11/70 | br l / nop / l: nop | 000401 000240 000240
+br | self | 11/70 | l: br l | 000777
+bne | forward | 11/70 | bne l / nop / l: nop | 001001 000240 000240
+bne | self | 11/70 | l: bne l | 001377
+beq | forward | 11/70 | beq l / nop / l: nop | 001401 000240 000240
+beq | self | 11/70 | l: beq l | 001777
+bge | forward | 11/70 | bge l / nop / l: nop | 002001 000240 000240
+bge | self | 11/70 | l: bge l | 002377
+blt | forward | 11/70 | blt l / nop / l: nop | 002401 000240 000240
+blt | self | 11/70 | l: blt l | 002777
+bgt | forward | 11/70 | bgt l / nop / l: nop | 003001 000240 000240
+bgt | self | 11/70 | l: bgt l | 003377
+ble | forward | 11/70 | ble l / nop / l: nop | 003401 000240 000240
+ble | self | 11/70 | l: ble l | 003777
+bpl | forward | 11/70 | bpl l / nop / l: nop | 100001 000240 000240
+bpl | self | 11/70 | l: bpl l | 100377
+bmi | forward | 11/70 | bmi l / nop / l: nop | 100401 000240 000240
+bmi | self | 11/70 | l: bmi l | 100777
+bhi | forward | 11/70 | bhi l / nop / l: nop | 101001 000240 000240
+bhi | self | 11/70 | l: bhi l | 101377
+blos | forward | 11/70 | blos l / nop / l: nop | 101401 000240 000240
+blos | self | 11/70 | l: blos l | 101777
+bvc | forward | 11/70 | bvc l / nop / l: nop | 102001 000240 000240
+bvc | self | 11/70 | l: bvc l | 102377
+bvs | forward | 11/70 | bvs l / nop / l: nop | 102401 000240 000240
+bvs | self | 11/70 | l: bvs l | 102777
+bcc | forward | 11/70 | bcc l / nop / l: nop | 103001 000240 000240
+bcc | self | 11/70 | l: bcc l | 103377
+bhis | forward | 11/70 | bhis l / nop / l: nop | 103001 000240 000240
+bhis | self | 11/70 | l: bhis l | 103377
+bcs | forward | 11/70 | bcs l / nop / l: nop | 103401 000240 000240
+bcs | self | 11/70 | l: bcs l | 103777
+blo | forward | 11/70 | blo l / nop / l: nop | 103401 000240 000240
+blo | self | 11/70 | l: blo l | 103777
+br | offset +127 | 11/70 | br l / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / l: halt | 000577 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000000
+bne | offset -128 | 11/70 | l: nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / bne l | 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 000240 001200
+br | offset +128 | invalid | br l / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / l: halt | REJECT out of range
+beq | offset -129 | invalid | l: nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / nop / beq l | REJECT out of range
+br | odd target | invalid | br l / db 0 / l: db 0 | REJECT odd address
+br | register | invalid | br r1 | REJECT needs a label
+bne | immediate | invalid | bne #4 | REJECT needs a label
+
+# --- Traps and miscellaneous (handbook Table 4-1)
+emt | no operand | 11/70 | emt | 104000
+emt | N=0377 | 11/70 | emt 0377 | 104377
+emt | N=17 | 11/70 | emt 17 | 104021
+trap | no operand | 11/70 | trap | 104400
+trap | N=255 | 11/70 | trap 255 | 104777
+trap | N=256 | invalid | trap 256 | REJECT is outside 0..255
+halt | - | 11/70 | halt | 000000
+halt | with operand | invalid | halt r0 | REJECT takes no operand
+wait | - | 11/70 | wait | 000001
+wait | with operand | invalid | wait r0 | REJECT takes no operand
+rti | - | 11/70 | rti | 000002
+rti | with operand | invalid | rti r0 | REJECT takes no operand
+bpt | - | 11/70 | bpt | 000003
+bpt | with operand | invalid | bpt r0 | REJECT takes no operand
+iot | - | 11/70 | iot | 000004
+iot | with operand | invalid | iot r0 | REJECT takes no operand
+reset | - | 11/70 | reset | 000005
+reset | with operand | invalid | reset r0 | REJECT takes no operand
+rtt | - | 11/70 | rtt | 000006
+rtt | with operand | invalid | rtt r0 | REJECT takes no operand
+
+# --- Condition code operators (0002xx): 240 + C=1 V=2 Z=4 N=10, 260 sets
+nop | - | 11/70 | nop | 000240
+clc | - | 11/70 | clc | 000241
+clv | - | 11/70 | clv | 000242
+clz | - | 11/70 | clz | 000244
+cln | - | 11/70 | cln | 000250
+ccc | - | 11/70 | ccc | 000257
+sec | - | 11/70 | sec | 000261
+sev | - | 11/70 | sev | 000262
+sez | - | 11/70 | sez | 000264
+sen | - | 11/70 | sen | 000270
+scc | - | 11/70 | scc | 000277
+
+# --- FP11 floating point (handbook chapter 'Floating Point Processors'): mode 0 of FSRC/FDST is an accumulator ac0-ac5; the AC field holds ac0-ac3; immediate mode loads one word
+cfcc | - | 11/70 FP11 | cfcc | 170000
+setf | - | 11/70 FP11 | setf | 170001
+seti | - | 11/70 FP11 | seti | 170002
+setd | - | 11/70 FP11 | setd | 170011
+setl | - | 11/70 FP11 | setl | 170012
+ldfps | R | 11/70 FP11 | ldfps r1 | 170101
+ldfps | (R) | 11/70 FP11 | ldfps (r2) | 170112
+ldfps | @R | 11/70 FP11 | ldfps @r3 | 170113
+ldfps | (R)+ | 11/70 FP11 | ldfps (r3)+ | 170123
+ldfps | @(R)+ | 11/70 FP11 | ldfps @(r4)+ | 170134
+ldfps | -(R) | 11/70 FP11 | ldfps -(r5) | 170145
+ldfps | @-(R) | 11/70 FP11 | ldfps @-(r0) | 170150
+ldfps | X(R) | 11/70 FP11 | ldfps -6(r1) | 170161 177772
+ldfps | @X(R) | 11/70 FP11 | ldfps @10(r2) | 170172 000012
+ldfps | @(R) | 11/70 FP11 | ldfps @(r3) | 170173 000000
+ldfps | #n | 11/70 FP11 | ldfps #0123 | 170127 000123
+ldfps | @#a | 11/70 FP11 | ldfps @#0177560 | 170137 177560
+ldfps | rel | 11/70 FP11 | ldfps tgt / tgt: dw 0 | 170167 000000 000000
+ldfps | @rel | 11/70 FP11 | ldfps @tgt / tgt: dw 0 | 170177 000000 000000
+stfps | R | 11/70 FP11 | stfps r1 | 170201
+stfps | (R) | 11/70 FP11 | stfps (r2) | 170212
+stfps | @R | 11/70 FP11 | stfps @r3 | 170213
+stfps | (R)+ | 11/70 FP11 | stfps (r3)+ | 170223
+stfps | @(R)+ | 11/70 FP11 | stfps @(r4)+ | 170234
+stfps | -(R) | 11/70 FP11 | stfps -(r5) | 170245
+stfps | @-(R) | 11/70 FP11 | stfps @-(r0) | 170250
+stfps | X(R) | 11/70 FP11 | stfps -6(r1) | 170261 177772
+stfps | @X(R) | 11/70 FP11 | stfps @10(r2) | 170272 000012
+stfps | @(R) | 11/70 FP11 | stfps @(r3) | 170273 000000
+stfps | #n | 11/70 FP11 | stfps #0123 | 170227 000123
+stfps | @#a | 11/70 FP11 | stfps @#0177560 | 170237 177560
+stfps | rel | 11/70 FP11 | stfps tgt / tgt: dw 0 | 170267 000000 000000
+stfps | @rel | 11/70 FP11 | stfps @tgt / tgt: dw 0 | 170277 000000 000000
+stst | R | 11/70 FP11 | stst r1 | 170301
+stst | (R) | 11/70 FP11 | stst (r2) | 170312
+stst | @R | 11/70 FP11 | stst @r3 | 170313
+stst | (R)+ | 11/70 FP11 | stst (r3)+ | 170323
+stst | @(R)+ | 11/70 FP11 | stst @(r4)+ | 170334
+stst | -(R) | 11/70 FP11 | stst -(r5) | 170345
+stst | @-(R) | 11/70 FP11 | stst @-(r0) | 170350
+stst | X(R) | 11/70 FP11 | stst -6(r1) | 170361 177772
+stst | @X(R) | 11/70 FP11 | stst @10(r2) | 170372 000012
+stst | @(R) | 11/70 FP11 | stst @(r3) | 170373 000000
+stst | #n | 11/70 FP11 | stst #0123 | 170327 000123
+stst | @#a | 11/70 FP11 | stst @#0177560 | 170337 177560
+stst | rel | 11/70 FP11 | stst tgt / tgt: dw 0 | 170367 000000 000000
+stst | @rel | 11/70 FP11 | stst @tgt / tgt: dw 0 | 170377 000000 000000
+clrf | AC5 | 11/70 FP11 | clrf ac5 | 170405
+clrf | F4 | 11/70 FP11 | clrf f4 | 170404
+clrf | AC0 | 11/70 FP11 | clrf ac0 | 170400
+clrf | (R) | 11/70 FP11 | clrf (r2) | 170412
+clrf | (R)+ | 11/70 FP11 | clrf (r3)+ | 170423
+clrf | @(R)+ | 11/70 FP11 | clrf @(r4)+ | 170434
+clrf | -(R) | 11/70 FP11 | clrf -(r5) | 170445
+clrf | @-(R) | 11/70 FP11 | clrf @-(r0) | 170450
+clrf | X(R) | 11/70 FP11 | clrf -6(r1) | 170461 177772
+clrf | @X(R) | 11/70 FP11 | clrf @10(r2) | 170472 000012
+clrf | #n | 11/70 FP11 | clrf #0123 | 170427 000123
+clrf | @#a | 11/70 FP11 | clrf @#0177560 | 170437 177560
+clrf | rel | 11/70 FP11 | clrf tgt / tgt: dw 0 | 170467 000000 000000
+clrf | @rel | 11/70 FP11 | clrf @tgt / tgt: dw 0 | 170477 000000 000000
+clrd | AC5 | 11/70 FP11 | clrd ac5 | 170405
+clrd | F4 | 11/70 FP11 | clrd f4 | 170404
+clrd | AC0 | 11/70 FP11 | clrd ac0 | 170400
+clrd | (R) | 11/70 FP11 | clrd (r2) | 170412
+clrd | (R)+ | 11/70 FP11 | clrd (r3)+ | 170423
+clrd | @(R)+ | 11/70 FP11 | clrd @(r4)+ | 170434
+clrd | -(R) | 11/70 FP11 | clrd -(r5) | 170445
+clrd | @-(R) | 11/70 FP11 | clrd @-(r0) | 170450
+clrd | X(R) | 11/70 FP11 | clrd -6(r1) | 170461 177772
+clrd | @X(R) | 11/70 FP11 | clrd @10(r2) | 170472 000012
+clrd | #n | 11/70 FP11 | clrd #0123 | 170427 000123
+clrd | @#a | 11/70 FP11 | clrd @#0177560 | 170437 177560
+clrd | rel | 11/70 FP11 | clrd tgt / tgt: dw 0 | 170467 000000 000000
+clrd | @rel | 11/70 FP11 | clrd @tgt / tgt: dw 0 | 170477 000000 000000
+tstf | AC5 | 11/70 FP11 | tstf ac5 | 170505
+tstf | F4 | 11/70 FP11 | tstf f4 | 170504
+tstf | AC0 | 11/70 FP11 | tstf ac0 | 170500
+tstf | (R) | 11/70 FP11 | tstf (r2) | 170512
+tstf | (R)+ | 11/70 FP11 | tstf (r3)+ | 170523
+tstf | @(R)+ | 11/70 FP11 | tstf @(r4)+ | 170534
+tstf | -(R) | 11/70 FP11 | tstf -(r5) | 170545
+tstf | @-(R) | 11/70 FP11 | tstf @-(r0) | 170550
+tstf | X(R) | 11/70 FP11 | tstf -6(r1) | 170561 177772
+tstf | @X(R) | 11/70 FP11 | tstf @10(r2) | 170572 000012
+tstf | #n | 11/70 FP11 | tstf #0123 | 170527 000123
+tstf | @#a | 11/70 FP11 | tstf @#0177560 | 170537 177560
+tstf | rel | 11/70 FP11 | tstf tgt / tgt: dw 0 | 170567 000000 000000
+tstf | @rel | 11/70 FP11 | tstf @tgt / tgt: dw 0 | 170577 000000 000000
+tstd | AC5 | 11/70 FP11 | tstd ac5 | 170505
+tstd | F4 | 11/70 FP11 | tstd f4 | 170504
+tstd | AC0 | 11/70 FP11 | tstd ac0 | 170500
+tstd | (R) | 11/70 FP11 | tstd (r2) | 170512
+tstd | (R)+ | 11/70 FP11 | tstd (r3)+ | 170523
+tstd | @(R)+ | 11/70 FP11 | tstd @(r4)+ | 170534
+tstd | -(R) | 11/70 FP11 | tstd -(r5) | 170545
+tstd | @-(R) | 11/70 FP11 | tstd @-(r0) | 170550
+tstd | X(R) | 11/70 FP11 | tstd -6(r1) | 170561 177772
+tstd | @X(R) | 11/70 FP11 | tstd @10(r2) | 170572 000012
+tstd | #n | 11/70 FP11 | tstd #0123 | 170527 000123
+tstd | @#a | 11/70 FP11 | tstd @#0177560 | 170537 177560
+tstd | rel | 11/70 FP11 | tstd tgt / tgt: dw 0 | 170567 000000 000000
+tstd | @rel | 11/70 FP11 | tstd @tgt / tgt: dw 0 | 170577 000000 000000
+absf | AC5 | 11/70 FP11 | absf ac5 | 170605
+absf | F4 | 11/70 FP11 | absf f4 | 170604
+absf | AC0 | 11/70 FP11 | absf ac0 | 170600
+absf | (R) | 11/70 FP11 | absf (r2) | 170612
+absf | (R)+ | 11/70 FP11 | absf (r3)+ | 170623
+absf | @(R)+ | 11/70 FP11 | absf @(r4)+ | 170634
+absf | -(R) | 11/70 FP11 | absf -(r5) | 170645
+absf | @-(R) | 11/70 FP11 | absf @-(r0) | 170650
+absf | X(R) | 11/70 FP11 | absf -6(r1) | 170661 177772
+absf | @X(R) | 11/70 FP11 | absf @10(r2) | 170672 000012
+absf | #n | 11/70 FP11 | absf #0123 | 170627 000123
+absf | @#a | 11/70 FP11 | absf @#0177560 | 170637 177560
+absf | rel | 11/70 FP11 | absf tgt / tgt: dw 0 | 170667 000000 000000
+absf | @rel | 11/70 FP11 | absf @tgt / tgt: dw 0 | 170677 000000 000000
+absd | AC5 | 11/70 FP11 | absd ac5 | 170605
+absd | F4 | 11/70 FP11 | absd f4 | 170604
+absd | AC0 | 11/70 FP11 | absd ac0 | 170600
+absd | (R) | 11/70 FP11 | absd (r2) | 170612
+absd | (R)+ | 11/70 FP11 | absd (r3)+ | 170623
+absd | @(R)+ | 11/70 FP11 | absd @(r4)+ | 170634
+absd | -(R) | 11/70 FP11 | absd -(r5) | 170645
+absd | @-(R) | 11/70 FP11 | absd @-(r0) | 170650
+absd | X(R) | 11/70 FP11 | absd -6(r1) | 170661 177772
+absd | @X(R) | 11/70 FP11 | absd @10(r2) | 170672 000012
+absd | #n | 11/70 FP11 | absd #0123 | 170627 000123
+absd | @#a | 11/70 FP11 | absd @#0177560 | 170637 177560
+absd | rel | 11/70 FP11 | absd tgt / tgt: dw 0 | 170667 000000 000000
+absd | @rel | 11/70 FP11 | absd @tgt / tgt: dw 0 | 170677 000000 000000
+negf | AC5 | 11/70 FP11 | negf ac5 | 170705
+negf | F4 | 11/70 FP11 | negf f4 | 170704
+negf | AC0 | 11/70 FP11 | negf ac0 | 170700
+negf | (R) | 11/70 FP11 | negf (r2) | 170712
+negf | (R)+ | 11/70 FP11 | negf (r3)+ | 170723
+negf | @(R)+ | 11/70 FP11 | negf @(r4)+ | 170734
+negf | -(R) | 11/70 FP11 | negf -(r5) | 170745
+negf | @-(R) | 11/70 FP11 | negf @-(r0) | 170750
+negf | X(R) | 11/70 FP11 | negf -6(r1) | 170761 177772
+negf | @X(R) | 11/70 FP11 | negf @10(r2) | 170772 000012
+negf | #n | 11/70 FP11 | negf #0123 | 170727 000123
+negf | @#a | 11/70 FP11 | negf @#0177560 | 170737 177560
+negf | rel | 11/70 FP11 | negf tgt / tgt: dw 0 | 170767 000000 000000
+negf | @rel | 11/70 FP11 | negf @tgt / tgt: dw 0 | 170777 000000 000000
+negd | AC5 | 11/70 FP11 | negd ac5 | 170705
+negd | F4 | 11/70 FP11 | negd f4 | 170704
+negd | AC0 | 11/70 FP11 | negd ac0 | 170700
+negd | (R) | 11/70 FP11 | negd (r2) | 170712
+negd | (R)+ | 11/70 FP11 | negd (r3)+ | 170723
+negd | @(R)+ | 11/70 FP11 | negd @(r4)+ | 170734
+negd | -(R) | 11/70 FP11 | negd -(r5) | 170745
+negd | @-(R) | 11/70 FP11 | negd @-(r0) | 170750
+negd | X(R) | 11/70 FP11 | negd -6(r1) | 170761 177772
+negd | @X(R) | 11/70 FP11 | negd @10(r2) | 170772 000012
+negd | #n | 11/70 FP11 | negd #0123 | 170727 000123
+negd | @#a | 11/70 FP11 | negd @#0177560 | 170737 177560
+negd | rel | 11/70 FP11 | negd tgt / tgt: dw 0 | 170767 000000 000000
+negd | @rel | 11/70 FP11 | negd @tgt / tgt: dw 0 | 170777 000000 000000
+mulf | AC5,AC | 11/70 FP11 | mulf ac5,ac1 | 171105
+mulf | F4,AC | 11/70 FP11 | mulf f4,ac1 | 171104
+mulf | AC0,AC | 11/70 FP11 | mulf ac0,ac1 | 171100
+mulf | (R),AC | 11/70 FP11 | mulf (r2),ac1 | 171112
+mulf | (R)+,AC | 11/70 FP11 | mulf (r3)+,ac1 | 171123
+mulf | @(R)+,AC | 11/70 FP11 | mulf @(r4)+,ac1 | 171134
+mulf | -(R),AC | 11/70 FP11 | mulf -(r5),ac1 | 171145
+mulf | @-(R),AC | 11/70 FP11 | mulf @-(r0),ac1 | 171150
+mulf | X(R),AC | 11/70 FP11 | mulf -6(r1),ac1 | 171161 177772
+mulf | @X(R),AC | 11/70 FP11 | mulf @10(r2),ac1 | 171172 000012
+mulf | #n,AC | 11/70 FP11 | mulf #0123,ac1 | 171127 000123
+mulf | @#a,AC | 11/70 FP11 | mulf @#0177560,ac1 | 171137 177560
+mulf | rel,AC | 11/70 FP11 | mulf tgt,ac1 / tgt: dw 0 | 171167 000000 000000
+mulf | @rel,AC | 11/70 FP11 | mulf @tgt,ac1 / tgt: dw 0 | 171177 000000 000000
+mulf | FSRC,AC3 | 11/70 FP11 | mulf (r0),ac3 | 171310
+muld | AC5,AC | 11/70 FP11 | muld ac5,ac1 | 171105
+muld | F4,AC | 11/70 FP11 | muld f4,ac1 | 171104
+muld | AC0,AC | 11/70 FP11 | muld ac0,ac1 | 171100
+muld | (R),AC | 11/70 FP11 | muld (r2),ac1 | 171112
+muld | (R)+,AC | 11/70 FP11 | muld (r3)+,ac1 | 171123
+muld | @(R)+,AC | 11/70 FP11 | muld @(r4)+,ac1 | 171134
+muld | -(R),AC | 11/70 FP11 | muld -(r5),ac1 | 171145
+muld | @-(R),AC | 11/70 FP11 | muld @-(r0),ac1 | 171150
+muld | X(R),AC | 11/70 FP11 | muld -6(r1),ac1 | 171161 177772
+muld | @X(R),AC | 11/70 FP11 | muld @10(r2),ac1 | 171172 000012
+muld | #n,AC | 11/70 FP11 | muld #0123,ac1 | 171127 000123
+muld | @#a,AC | 11/70 FP11 | muld @#0177560,ac1 | 171137 177560
+muld | rel,AC | 11/70 FP11 | muld tgt,ac1 / tgt: dw 0 | 171167 000000 000000
+muld | @rel,AC | 11/70 FP11 | muld @tgt,ac1 / tgt: dw 0 | 171177 000000 000000
+muld | FSRC,AC3 | 11/70 FP11 | muld (r0),ac3 | 171310
+modf | AC5,AC | 11/70 FP11 | modf ac5,ac1 | 171505
+modf | F4,AC | 11/70 FP11 | modf f4,ac1 | 171504
+modf | AC0,AC | 11/70 FP11 | modf ac0,ac1 | 171500
+modf | (R),AC | 11/70 FP11 | modf (r2),ac1 | 171512
+modf | (R)+,AC | 11/70 FP11 | modf (r3)+,ac1 | 171523
+modf | @(R)+,AC | 11/70 FP11 | modf @(r4)+,ac1 | 171534
+modf | -(R),AC | 11/70 FP11 | modf -(r5),ac1 | 171545
+modf | @-(R),AC | 11/70 FP11 | modf @-(r0),ac1 | 171550
+modf | X(R),AC | 11/70 FP11 | modf -6(r1),ac1 | 171561 177772
+modf | @X(R),AC | 11/70 FP11 | modf @10(r2),ac1 | 171572 000012
+modf | #n,AC | 11/70 FP11 | modf #0123,ac1 | 171527 000123
+modf | @#a,AC | 11/70 FP11 | modf @#0177560,ac1 | 171537 177560
+modf | rel,AC | 11/70 FP11 | modf tgt,ac1 / tgt: dw 0 | 171567 000000 000000
+modf | @rel,AC | 11/70 FP11 | modf @tgt,ac1 / tgt: dw 0 | 171577 000000 000000
+modf | FSRC,AC3 | 11/70 FP11 | modf (r0),ac3 | 171710
+modd | AC5,AC | 11/70 FP11 | modd ac5,ac1 | 171505
+modd | F4,AC | 11/70 FP11 | modd f4,ac1 | 171504
+modd | AC0,AC | 11/70 FP11 | modd ac0,ac1 | 171500
+modd | (R),AC | 11/70 FP11 | modd (r2),ac1 | 171512
+modd | (R)+,AC | 11/70 FP11 | modd (r3)+,ac1 | 171523
+modd | @(R)+,AC | 11/70 FP11 | modd @(r4)+,ac1 | 171534
+modd | -(R),AC | 11/70 FP11 | modd -(r5),ac1 | 171545
+modd | @-(R),AC | 11/70 FP11 | modd @-(r0),ac1 | 171550
+modd | X(R),AC | 11/70 FP11 | modd -6(r1),ac1 | 171561 177772
+modd | @X(R),AC | 11/70 FP11 | modd @10(r2),ac1 | 171572 000012
+modd | #n,AC | 11/70 FP11 | modd #0123,ac1 | 171527 000123
+modd | @#a,AC | 11/70 FP11 | modd @#0177560,ac1 | 171537 177560
+modd | rel,AC | 11/70 FP11 | modd tgt,ac1 / tgt: dw 0 | 171567 000000 000000
+modd | @rel,AC | 11/70 FP11 | modd @tgt,ac1 / tgt: dw 0 | 171577 000000 000000
+modd | FSRC,AC3 | 11/70 FP11 | modd (r0),ac3 | 171710
+addf | AC5,AC | 11/70 FP11 | addf ac5,ac1 | 172105
+addf | F4,AC | 11/70 FP11 | addf f4,ac1 | 172104
+addf | AC0,AC | 11/70 FP11 | addf ac0,ac1 | 172100
+addf | (R),AC | 11/70 FP11 | addf (r2),ac1 | 172112
+addf | (R)+,AC | 11/70 FP11 | addf (r3)+,ac1 | 172123
+addf | @(R)+,AC | 11/70 FP11 | addf @(r4)+,ac1 | 172134
+addf | -(R),AC | 11/70 FP11 | addf -(r5),ac1 | 172145
+addf | @-(R),AC | 11/70 FP11 | addf @-(r0),ac1 | 172150
+addf | X(R),AC | 11/70 FP11 | addf -6(r1),ac1 | 172161 177772
+addf | @X(R),AC | 11/70 FP11 | addf @10(r2),ac1 | 172172 000012
+addf | #n,AC | 11/70 FP11 | addf #0123,ac1 | 172127 000123
+addf | @#a,AC | 11/70 FP11 | addf @#0177560,ac1 | 172137 177560
+addf | rel,AC | 11/70 FP11 | addf tgt,ac1 / tgt: dw 0 | 172167 000000 000000
+addf | @rel,AC | 11/70 FP11 | addf @tgt,ac1 / tgt: dw 0 | 172177 000000 000000
+addf | FSRC,AC3 | 11/70 FP11 | addf (r0),ac3 | 172310
+addd | AC5,AC | 11/70 FP11 | addd ac5,ac1 | 172105
+addd | F4,AC | 11/70 FP11 | addd f4,ac1 | 172104
+addd | AC0,AC | 11/70 FP11 | addd ac0,ac1 | 172100
+addd | (R),AC | 11/70 FP11 | addd (r2),ac1 | 172112
+addd | (R)+,AC | 11/70 FP11 | addd (r3)+,ac1 | 172123
+addd | @(R)+,AC | 11/70 FP11 | addd @(r4)+,ac1 | 172134
+addd | -(R),AC | 11/70 FP11 | addd -(r5),ac1 | 172145
+addd | @-(R),AC | 11/70 FP11 | addd @-(r0),ac1 | 172150
+addd | X(R),AC | 11/70 FP11 | addd -6(r1),ac1 | 172161 177772
+addd | @X(R),AC | 11/70 FP11 | addd @10(r2),ac1 | 172172 000012
+addd | #n,AC | 11/70 FP11 | addd #0123,ac1 | 172127 000123
+addd | @#a,AC | 11/70 FP11 | addd @#0177560,ac1 | 172137 177560
+addd | rel,AC | 11/70 FP11 | addd tgt,ac1 / tgt: dw 0 | 172167 000000 000000
+addd | @rel,AC | 11/70 FP11 | addd @tgt,ac1 / tgt: dw 0 | 172177 000000 000000
+addd | FSRC,AC3 | 11/70 FP11 | addd (r0),ac3 | 172310
+ldf | AC5,AC | 11/70 FP11 | ldf ac5,ac1 | 172505
+ldf | F4,AC | 11/70 FP11 | ldf f4,ac1 | 172504
+ldf | AC0,AC | 11/70 FP11 | ldf ac0,ac1 | 172500
+ldf | (R),AC | 11/70 FP11 | ldf (r2),ac1 | 172512
+ldf | (R)+,AC | 11/70 FP11 | ldf (r3)+,ac1 | 172523
+ldf | @(R)+,AC | 11/70 FP11 | ldf @(r4)+,ac1 | 172534
+ldf | -(R),AC | 11/70 FP11 | ldf -(r5),ac1 | 172545
+ldf | @-(R),AC | 11/70 FP11 | ldf @-(r0),ac1 | 172550
+ldf | X(R),AC | 11/70 FP11 | ldf -6(r1),ac1 | 172561 177772
+ldf | @X(R),AC | 11/70 FP11 | ldf @10(r2),ac1 | 172572 000012
+ldf | #n,AC | 11/70 FP11 | ldf #0123,ac1 | 172527 000123
+ldf | @#a,AC | 11/70 FP11 | ldf @#0177560,ac1 | 172537 177560
+ldf | rel,AC | 11/70 FP11 | ldf tgt,ac1 / tgt: dw 0 | 172567 000000 000000
+ldf | @rel,AC | 11/70 FP11 | ldf @tgt,ac1 / tgt: dw 0 | 172577 000000 000000
+ldf | FSRC,AC3 | 11/70 FP11 | ldf (r0),ac3 | 172710
+ldd | AC5,AC | 11/70 FP11 | ldd ac5,ac1 | 172505
+ldd | F4,AC | 11/70 FP11 | ldd f4,ac1 | 172504
+ldd | AC0,AC | 11/70 FP11 | ldd ac0,ac1 | 172500
+ldd | (R),AC | 11/70 FP11 | ldd (r2),ac1 | 172512
+ldd | (R)+,AC | 11/70 FP11 | ldd (r3)+,ac1 | 172523
+ldd | @(R)+,AC | 11/70 FP11 | ldd @(r4)+,ac1 | 172534
+ldd | -(R),AC | 11/70 FP11 | ldd -(r5),ac1 | 172545
+ldd | @-(R),AC | 11/70 FP11 | ldd @-(r0),ac1 | 172550
+ldd | X(R),AC | 11/70 FP11 | ldd -6(r1),ac1 | 172561 177772
+ldd | @X(R),AC | 11/70 FP11 | ldd @10(r2),ac1 | 172572 000012
+ldd | #n,AC | 11/70 FP11 | ldd #0123,ac1 | 172527 000123
+ldd | @#a,AC | 11/70 FP11 | ldd @#0177560,ac1 | 172537 177560
+ldd | rel,AC | 11/70 FP11 | ldd tgt,ac1 / tgt: dw 0 | 172567 000000 000000
+ldd | @rel,AC | 11/70 FP11 | ldd @tgt,ac1 / tgt: dw 0 | 172577 000000 000000
+ldd | FSRC,AC3 | 11/70 FP11 | ldd (r0),ac3 | 172710
+subf | AC5,AC | 11/70 FP11 | subf ac5,ac1 | 173105
+subf | F4,AC | 11/70 FP11 | subf f4,ac1 | 173104
+subf | AC0,AC | 11/70 FP11 | subf ac0,ac1 | 173100
+subf | (R),AC | 11/70 FP11 | subf (r2),ac1 | 173112
+subf | (R)+,AC | 11/70 FP11 | subf (r3)+,ac1 | 173123
+subf | @(R)+,AC | 11/70 FP11 | subf @(r4)+,ac1 | 173134
+subf | -(R),AC | 11/70 FP11 | subf -(r5),ac1 | 173145
+subf | @-(R),AC | 11/70 FP11 | subf @-(r0),ac1 | 173150
+subf | X(R),AC | 11/70 FP11 | subf -6(r1),ac1 | 173161 177772
+subf | @X(R),AC | 11/70 FP11 | subf @10(r2),ac1 | 173172 000012
+subf | #n,AC | 11/70 FP11 | subf #0123,ac1 | 173127 000123
+subf | @#a,AC | 11/70 FP11 | subf @#0177560,ac1 | 173137 177560
+subf | rel,AC | 11/70 FP11 | subf tgt,ac1 / tgt: dw 0 | 173167 000000 000000
+subf | @rel,AC | 11/70 FP11 | subf @tgt,ac1 / tgt: dw 0 | 173177 000000 000000
+subf | FSRC,AC3 | 11/70 FP11 | subf (r0),ac3 | 173310
+subd | AC5,AC | 11/70 FP11 | subd ac5,ac1 | 173105
+subd | F4,AC | 11/70 FP11 | subd f4,ac1 | 173104
+subd | AC0,AC | 11/70 FP11 | subd ac0,ac1 | 173100
+subd | (R),AC | 11/70 FP11 | subd (r2),ac1 | 173112
+subd | (R)+,AC | 11/70 FP11 | subd (r3)+,ac1 | 173123
+subd | @(R)+,AC | 11/70 FP11 | subd @(r4)+,ac1 | 173134
+subd | -(R),AC | 11/70 FP11 | subd -(r5),ac1 | 173145
+subd | @-(R),AC | 11/70 FP11 | subd @-(r0),ac1 | 173150
+subd | X(R),AC | 11/70 FP11 | subd -6(r1),ac1 | 173161 177772
+subd | @X(R),AC | 11/70 FP11 | subd @10(r2),ac1 | 173172 000012
+subd | #n,AC | 11/70 FP11 | subd #0123,ac1 | 173127 000123
+subd | @#a,AC | 11/70 FP11 | subd @#0177560,ac1 | 173137 177560
+subd | rel,AC | 11/70 FP11 | subd tgt,ac1 / tgt: dw 0 | 173167 000000 000000
+subd | @rel,AC | 11/70 FP11 | subd @tgt,ac1 / tgt: dw 0 | 173177 000000 000000
+subd | FSRC,AC3 | 11/70 FP11 | subd (r0),ac3 | 173310
+cmpf | AC5,AC | 11/70 FP11 | cmpf ac5,ac1 | 173505
+cmpf | F4,AC | 11/70 FP11 | cmpf f4,ac1 | 173504
+cmpf | AC0,AC | 11/70 FP11 | cmpf ac0,ac1 | 173500
+cmpf | (R),AC | 11/70 FP11 | cmpf (r2),ac1 | 173512
+cmpf | (R)+,AC | 11/70 FP11 | cmpf (r3)+,ac1 | 173523
+cmpf | @(R)+,AC | 11/70 FP11 | cmpf @(r4)+,ac1 | 173534
+cmpf | -(R),AC | 11/70 FP11 | cmpf -(r5),ac1 | 173545
+cmpf | @-(R),AC | 11/70 FP11 | cmpf @-(r0),ac1 | 173550
+cmpf | X(R),AC | 11/70 FP11 | cmpf -6(r1),ac1 | 173561 177772
+cmpf | @X(R),AC | 11/70 FP11 | cmpf @10(r2),ac1 | 173572 000012
+cmpf | #n,AC | 11/70 FP11 | cmpf #0123,ac1 | 173527 000123
+cmpf | @#a,AC | 11/70 FP11 | cmpf @#0177560,ac1 | 173537 177560
+cmpf | rel,AC | 11/70 FP11 | cmpf tgt,ac1 / tgt: dw 0 | 173567 000000 000000
+cmpf | @rel,AC | 11/70 FP11 | cmpf @tgt,ac1 / tgt: dw 0 | 173577 000000 000000
+cmpf | FSRC,AC3 | 11/70 FP11 | cmpf (r0),ac3 | 173710
+cmpd | AC5,AC | 11/70 FP11 | cmpd ac5,ac1 | 173505
+cmpd | F4,AC | 11/70 FP11 | cmpd f4,ac1 | 173504
+cmpd | AC0,AC | 11/70 FP11 | cmpd ac0,ac1 | 173500
+cmpd | (R),AC | 11/70 FP11 | cmpd (r2),ac1 | 173512
+cmpd | (R)+,AC | 11/70 FP11 | cmpd (r3)+,ac1 | 173523
+cmpd | @(R)+,AC | 11/70 FP11 | cmpd @(r4)+,ac1 | 173534
+cmpd | -(R),AC | 11/70 FP11 | cmpd -(r5),ac1 | 173545
+cmpd | @-(R),AC | 11/70 FP11 | cmpd @-(r0),ac1 | 173550
+cmpd | X(R),AC | 11/70 FP11 | cmpd -6(r1),ac1 | 173561 177772
+cmpd | @X(R),AC | 11/70 FP11 | cmpd @10(r2),ac1 | 173572 000012
+cmpd | #n,AC | 11/70 FP11 | cmpd #0123,ac1 | 173527 000123
+cmpd | @#a,AC | 11/70 FP11 | cmpd @#0177560,ac1 | 173537 177560
+cmpd | rel,AC | 11/70 FP11 | cmpd tgt,ac1 / tgt: dw 0 | 173567 000000 000000
+cmpd | @rel,AC | 11/70 FP11 | cmpd @tgt,ac1 / tgt: dw 0 | 173577 000000 000000
+cmpd | FSRC,AC3 | 11/70 FP11 | cmpd (r0),ac3 | 173710
+divf | AC5,AC | 11/70 FP11 | divf ac5,ac1 | 174505
+divf | F4,AC | 11/70 FP11 | divf f4,ac1 | 174504
+divf | AC0,AC | 11/70 FP11 | divf ac0,ac1 | 174500
+divf | (R),AC | 11/70 FP11 | divf (r2),ac1 | 174512
+divf | (R)+,AC | 11/70 FP11 | divf (r3)+,ac1 | 174523
+divf | @(R)+,AC | 11/70 FP11 | divf @(r4)+,ac1 | 174534
+divf | -(R),AC | 11/70 FP11 | divf -(r5),ac1 | 174545
+divf | @-(R),AC | 11/70 FP11 | divf @-(r0),ac1 | 174550
+divf | X(R),AC | 11/70 FP11 | divf -6(r1),ac1 | 174561 177772
+divf | @X(R),AC | 11/70 FP11 | divf @10(r2),ac1 | 174572 000012
+divf | #n,AC | 11/70 FP11 | divf #0123,ac1 | 174527 000123
+divf | @#a,AC | 11/70 FP11 | divf @#0177560,ac1 | 174537 177560
+divf | rel,AC | 11/70 FP11 | divf tgt,ac1 / tgt: dw 0 | 174567 000000 000000
+divf | @rel,AC | 11/70 FP11 | divf @tgt,ac1 / tgt: dw 0 | 174577 000000 000000
+divf | FSRC,AC3 | 11/70 FP11 | divf (r0),ac3 | 174710
+divd | AC5,AC | 11/70 FP11 | divd ac5,ac1 | 174505
+divd | F4,AC | 11/70 FP11 | divd f4,ac1 | 174504
+divd | AC0,AC | 11/70 FP11 | divd ac0,ac1 | 174500
+divd | (R),AC | 11/70 FP11 | divd (r2),ac1 | 174512
+divd | (R)+,AC | 11/70 FP11 | divd (r3)+,ac1 | 174523
+divd | @(R)+,AC | 11/70 FP11 | divd @(r4)+,ac1 | 174534
+divd | -(R),AC | 11/70 FP11 | divd -(r5),ac1 | 174545
+divd | @-(R),AC | 11/70 FP11 | divd @-(r0),ac1 | 174550
+divd | X(R),AC | 11/70 FP11 | divd -6(r1),ac1 | 174561 177772
+divd | @X(R),AC | 11/70 FP11 | divd @10(r2),ac1 | 174572 000012
+divd | #n,AC | 11/70 FP11 | divd #0123,ac1 | 174527 000123
+divd | @#a,AC | 11/70 FP11 | divd @#0177560,ac1 | 174537 177560
+divd | rel,AC | 11/70 FP11 | divd tgt,ac1 / tgt: dw 0 | 174567 000000 000000
+divd | @rel,AC | 11/70 FP11 | divd @tgt,ac1 / tgt: dw 0 | 174577 000000 000000
+divd | FSRC,AC3 | 11/70 FP11 | divd (r0),ac3 | 174710
+ldcdf | AC5,AC | 11/70 FP11 | ldcdf ac5,ac1 | 177505
+ldcdf | F4,AC | 11/70 FP11 | ldcdf f4,ac1 | 177504
+ldcdf | AC0,AC | 11/70 FP11 | ldcdf ac0,ac1 | 177500
+ldcdf | (R),AC | 11/70 FP11 | ldcdf (r2),ac1 | 177512
+ldcdf | (R)+,AC | 11/70 FP11 | ldcdf (r3)+,ac1 | 177523
+ldcdf | @(R)+,AC | 11/70 FP11 | ldcdf @(r4)+,ac1 | 177534
+ldcdf | -(R),AC | 11/70 FP11 | ldcdf -(r5),ac1 | 177545
+ldcdf | @-(R),AC | 11/70 FP11 | ldcdf @-(r0),ac1 | 177550
+ldcdf | X(R),AC | 11/70 FP11 | ldcdf -6(r1),ac1 | 177561 177772
+ldcdf | @X(R),AC | 11/70 FP11 | ldcdf @10(r2),ac1 | 177572 000012
+ldcdf | #n,AC | 11/70 FP11 | ldcdf #0123,ac1 | 177527 000123
+ldcdf | @#a,AC | 11/70 FP11 | ldcdf @#0177560,ac1 | 177537 177560
+ldcdf | rel,AC | 11/70 FP11 | ldcdf tgt,ac1 / tgt: dw 0 | 177567 000000 000000
+ldcdf | @rel,AC | 11/70 FP11 | ldcdf @tgt,ac1 / tgt: dw 0 | 177577 000000 000000
+ldcdf | FSRC,AC3 | 11/70 FP11 | ldcdf (r0),ac3 | 177710
+ldcfd | AC5,AC | 11/70 FP11 | ldcfd ac5,ac1 | 177505
+ldcfd | F4,AC | 11/70 FP11 | ldcfd f4,ac1 | 177504
+ldcfd | AC0,AC | 11/70 FP11 | ldcfd ac0,ac1 | 177500
+ldcfd | (R),AC | 11/70 FP11 | ldcfd (r2),ac1 | 177512
+ldcfd | (R)+,AC | 11/70 FP11 | ldcfd (r3)+,ac1 | 177523
+ldcfd | @(R)+,AC | 11/70 FP11 | ldcfd @(r4)+,ac1 | 177534
+ldcfd | -(R),AC | 11/70 FP11 | ldcfd -(r5),ac1 | 177545
+ldcfd | @-(R),AC | 11/70 FP11 | ldcfd @-(r0),ac1 | 177550
+ldcfd | X(R),AC | 11/70 FP11 | ldcfd -6(r1),ac1 | 177561 177772
+ldcfd | @X(R),AC | 11/70 FP11 | ldcfd @10(r2),ac1 | 177572 000012
+ldcfd | #n,AC | 11/70 FP11 | ldcfd #0123,ac1 | 177527 000123
+ldcfd | @#a,AC | 11/70 FP11 | ldcfd @#0177560,ac1 | 177537 177560
+ldcfd | rel,AC | 11/70 FP11 | ldcfd tgt,ac1 / tgt: dw 0 | 177567 000000 000000
+ldcfd | @rel,AC | 11/70 FP11 | ldcfd @tgt,ac1 / tgt: dw 0 | 177577 000000 000000
+ldcfd | FSRC,AC3 | 11/70 FP11 | ldcfd (r0),ac3 | 177710
+stf | AC,AC5 | 11/70 FP11 | stf ac2,ac5 | 174205
+stf | AC,F4 | 11/70 FP11 | stf ac2,f4 | 174204
+stf | AC,AC0 | 11/70 FP11 | stf ac2,ac0 | 174200
+stf | AC,(R) | 11/70 FP11 | stf ac2,(r2) | 174212
+stf | AC,(R)+ | 11/70 FP11 | stf ac2,(r3)+ | 174223
+stf | AC,@(R)+ | 11/70 FP11 | stf ac2,@(r4)+ | 174234
+stf | AC,-(R) | 11/70 FP11 | stf ac2,-(r5) | 174245
+stf | AC,@-(R) | 11/70 FP11 | stf ac2,@-(r0) | 174250
+stf | AC,X(R) | 11/70 FP11 | stf ac2,-6(r1) | 174261 177772
+stf | AC,@X(R) | 11/70 FP11 | stf ac2,@10(r2) | 174272 000012
+stf | AC,#n | 11/70 FP11 | stf ac2,#0123 | 174227 000123
+stf | AC,@#a | 11/70 FP11 | stf ac2,@#0177560 | 174237 177560
+stf | AC,rel | 11/70 FP11 | stf ac2,tgt / tgt: dw 0 | 174267 000000 000000
+stf | AC,@rel | 11/70 FP11 | stf ac2,@tgt / tgt: dw 0 | 174277 000000 000000
+std | AC,AC5 | 11/70 FP11 | std ac2,ac5 | 174205
+std | AC,F4 | 11/70 FP11 | std ac2,f4 | 174204
+std | AC,AC0 | 11/70 FP11 | std ac2,ac0 | 174200
+std | AC,(R) | 11/70 FP11 | std ac2,(r2) | 174212
+std | AC,(R)+ | 11/70 FP11 | std ac2,(r3)+ | 174223
+std | AC,@(R)+ | 11/70 FP11 | std ac2,@(r4)+ | 174234
+std | AC,-(R) | 11/70 FP11 | std ac2,-(r5) | 174245
+std | AC,@-(R) | 11/70 FP11 | std ac2,@-(r0) | 174250
+std | AC,X(R) | 11/70 FP11 | std ac2,-6(r1) | 174261 177772
+std | AC,@X(R) | 11/70 FP11 | std ac2,@10(r2) | 174272 000012
+std | AC,#n | 11/70 FP11 | std ac2,#0123 | 174227 000123
+std | AC,@#a | 11/70 FP11 | std ac2,@#0177560 | 174237 177560
+std | AC,rel | 11/70 FP11 | std ac2,tgt / tgt: dw 0 | 174267 000000 000000
+std | AC,@rel | 11/70 FP11 | std ac2,@tgt / tgt: dw 0 | 174277 000000 000000
+stcfd | AC,AC5 | 11/70 FP11 | stcfd ac2,ac5 | 176205
+stcfd | AC,F4 | 11/70 FP11 | stcfd ac2,f4 | 176204
+stcfd | AC,AC0 | 11/70 FP11 | stcfd ac2,ac0 | 176200
+stcfd | AC,(R) | 11/70 FP11 | stcfd ac2,(r2) | 176212
+stcfd | AC,(R)+ | 11/70 FP11 | stcfd ac2,(r3)+ | 176223
+stcfd | AC,@(R)+ | 11/70 FP11 | stcfd ac2,@(r4)+ | 176234
+stcfd | AC,-(R) | 11/70 FP11 | stcfd ac2,-(r5) | 176245
+stcfd | AC,@-(R) | 11/70 FP11 | stcfd ac2,@-(r0) | 176250
+stcfd | AC,X(R) | 11/70 FP11 | stcfd ac2,-6(r1) | 176261 177772
+stcfd | AC,@X(R) | 11/70 FP11 | stcfd ac2,@10(r2) | 176272 000012
+stcfd | AC,#n | 11/70 FP11 | stcfd ac2,#0123 | 176227 000123
+stcfd | AC,@#a | 11/70 FP11 | stcfd ac2,@#0177560 | 176237 177560
+stcfd | AC,rel | 11/70 FP11 | stcfd ac2,tgt / tgt: dw 0 | 176267 000000 000000
+stcfd | AC,@rel | 11/70 FP11 | stcfd ac2,@tgt / tgt: dw 0 | 176277 000000 000000
+stcdf | AC,AC5 | 11/70 FP11 | stcdf ac2,ac5 | 176205
+stcdf | AC,F4 | 11/70 FP11 | stcdf ac2,f4 | 176204
+stcdf | AC,AC0 | 11/70 FP11 | stcdf ac2,ac0 | 176200
+stcdf | AC,(R) | 11/70 FP11 | stcdf ac2,(r2) | 176212
+stcdf | AC,(R)+ | 11/70 FP11 | stcdf ac2,(r3)+ | 176223
+stcdf | AC,@(R)+ | 11/70 FP11 | stcdf ac2,@(r4)+ | 176234
+stcdf | AC,-(R) | 11/70 FP11 | stcdf ac2,-(r5) | 176245
+stcdf | AC,@-(R) | 11/70 FP11 | stcdf ac2,@-(r0) | 176250
+stcdf | AC,X(R) | 11/70 FP11 | stcdf ac2,-6(r1) | 176261 177772
+stcdf | AC,@X(R) | 11/70 FP11 | stcdf ac2,@10(r2) | 176272 000012
+stcdf | AC,#n | 11/70 FP11 | stcdf ac2,#0123 | 176227 000123
+stcdf | AC,@#a | 11/70 FP11 | stcdf ac2,@#0177560 | 176237 177560
+stcdf | AC,rel | 11/70 FP11 | stcdf ac2,tgt / tgt: dw 0 | 176267 000000 000000
+stcdf | AC,@rel | 11/70 FP11 | stcdf ac2,@tgt / tgt: dw 0 | 176277 000000 000000
+ldexp | R,AC | 11/70 FP11 | ldexp r1,ac3 | 176701
+ldexp | (R),AC | 11/70 FP11 | ldexp (r2),ac3 | 176712
+ldexp | @R,AC | 11/70 FP11 | ldexp @r3,ac3 | 176713
+ldexp | (R)+,AC | 11/70 FP11 | ldexp (r3)+,ac3 | 176723
+ldexp | @(R)+,AC | 11/70 FP11 | ldexp @(r4)+,ac3 | 176734
+ldexp | -(R),AC | 11/70 FP11 | ldexp -(r5),ac3 | 176745
+ldexp | @-(R),AC | 11/70 FP11 | ldexp @-(r0),ac3 | 176750
+ldexp | X(R),AC | 11/70 FP11 | ldexp -6(r1),ac3 | 176761 177772
+ldexp | @X(R),AC | 11/70 FP11 | ldexp @10(r2),ac3 | 176772 000012
+ldexp | @(R),AC | 11/70 FP11 | ldexp @(r3),ac3 | 176773 000000
+ldexp | #n,AC | 11/70 FP11 | ldexp #0123,ac3 | 176727 000123
+ldexp | @#a,AC | 11/70 FP11 | ldexp @#0177560,ac3 | 176737 177560
+ldexp | rel,AC | 11/70 FP11 | ldexp tgt,ac3 / tgt: dw 0 | 176767 000000 000000
+ldexp | @rel,AC | 11/70 FP11 | ldexp @tgt,ac3 / tgt: dw 0 | 176777 000000 000000
+ldcif | R,AC | 11/70 FP11 | ldcif r1,ac3 | 177301
+ldcif | (R),AC | 11/70 FP11 | ldcif (r2),ac3 | 177312
+ldcif | @R,AC | 11/70 FP11 | ldcif @r3,ac3 | 177313
+ldcif | (R)+,AC | 11/70 FP11 | ldcif (r3)+,ac3 | 177323
+ldcif | @(R)+,AC | 11/70 FP11 | ldcif @(r4)+,ac3 | 177334
+ldcif | -(R),AC | 11/70 FP11 | ldcif -(r5),ac3 | 177345
+ldcif | @-(R),AC | 11/70 FP11 | ldcif @-(r0),ac3 | 177350
+ldcif | X(R),AC | 11/70 FP11 | ldcif -6(r1),ac3 | 177361 177772
+ldcif | @X(R),AC | 11/70 FP11 | ldcif @10(r2),ac3 | 177372 000012
+ldcif | @(R),AC | 11/70 FP11 | ldcif @(r3),ac3 | 177373 000000
+ldcif | #n,AC | 11/70 FP11 | ldcif #0123,ac3 | 177327 000123
+ldcif | @#a,AC | 11/70 FP11 | ldcif @#0177560,ac3 | 177337 177560
+ldcif | rel,AC | 11/70 FP11 | ldcif tgt,ac3 / tgt: dw 0 | 177367 000000 000000
+ldcif | @rel,AC | 11/70 FP11 | ldcif @tgt,ac3 / tgt: dw 0 | 177377 000000 000000
+ldcid | R,AC | 11/70 FP11 | ldcid r1,ac3 | 177301
+ldcid | (R),AC | 11/70 FP11 | ldcid (r2),ac3 | 177312
+ldcid | @R,AC | 11/70 FP11 | ldcid @r3,ac3 | 177313
+ldcid | (R)+,AC | 11/70 FP11 | ldcid (r3)+,ac3 | 177323
+ldcid | @(R)+,AC | 11/70 FP11 | ldcid @(r4)+,ac3 | 177334
+ldcid | -(R),AC | 11/70 FP11 | ldcid -(r5),ac3 | 177345
+ldcid | @-(R),AC | 11/70 FP11 | ldcid @-(r0),ac3 | 177350
+ldcid | X(R),AC | 11/70 FP11 | ldcid -6(r1),ac3 | 177361 177772
+ldcid | @X(R),AC | 11/70 FP11 | ldcid @10(r2),ac3 | 177372 000012
+ldcid | @(R),AC | 11/70 FP11 | ldcid @(r3),ac3 | 177373 000000
+ldcid | #n,AC | 11/70 FP11 | ldcid #0123,ac3 | 177327 000123
+ldcid | @#a,AC | 11/70 FP11 | ldcid @#0177560,ac3 | 177337 177560
+ldcid | rel,AC | 11/70 FP11 | ldcid tgt,ac3 / tgt: dw 0 | 177367 000000 000000
+ldcid | @rel,AC | 11/70 FP11 | ldcid @tgt,ac3 / tgt: dw 0 | 177377 000000 000000
+ldclf | R,AC | 11/70 FP11 | ldclf r1,ac3 | 177301
+ldclf | (R),AC | 11/70 FP11 | ldclf (r2),ac3 | 177312
+ldclf | @R,AC | 11/70 FP11 | ldclf @r3,ac3 | 177313
+ldclf | (R)+,AC | 11/70 FP11 | ldclf (r3)+,ac3 | 177323
+ldclf | @(R)+,AC | 11/70 FP11 | ldclf @(r4)+,ac3 | 177334
+ldclf | -(R),AC | 11/70 FP11 | ldclf -(r5),ac3 | 177345
+ldclf | @-(R),AC | 11/70 FP11 | ldclf @-(r0),ac3 | 177350
+ldclf | X(R),AC | 11/70 FP11 | ldclf -6(r1),ac3 | 177361 177772
+ldclf | @X(R),AC | 11/70 FP11 | ldclf @10(r2),ac3 | 177372 000012
+ldclf | @(R),AC | 11/70 FP11 | ldclf @(r3),ac3 | 177373 000000
+ldclf | #n,AC | 11/70 FP11 | ldclf #0123,ac3 | 177327 000123
+ldclf | @#a,AC | 11/70 FP11 | ldclf @#0177560,ac3 | 177337 177560
+ldclf | rel,AC | 11/70 FP11 | ldclf tgt,ac3 / tgt: dw 0 | 177367 000000 000000
+ldclf | @rel,AC | 11/70 FP11 | ldclf @tgt,ac3 / tgt: dw 0 | 177377 000000 000000
+ldcld | R,AC | 11/70 FP11 | ldcld r1,ac3 | 177301
+ldcld | (R),AC | 11/70 FP11 | ldcld (r2),ac3 | 177312
+ldcld | @R,AC | 11/70 FP11 | ldcld @r3,ac3 | 177313
+ldcld | (R)+,AC | 11/70 FP11 | ldcld (r3)+,ac3 | 177323
+ldcld | @(R)+,AC | 11/70 FP11 | ldcld @(r4)+,ac3 | 177334
+ldcld | -(R),AC | 11/70 FP11 | ldcld -(r5),ac3 | 177345
+ldcld | @-(R),AC | 11/70 FP11 | ldcld @-(r0),ac3 | 177350
+ldcld | X(R),AC | 11/70 FP11 | ldcld -6(r1),ac3 | 177361 177772
+ldcld | @X(R),AC | 11/70 FP11 | ldcld @10(r2),ac3 | 177372 000012
+ldcld | @(R),AC | 11/70 FP11 | ldcld @(r3),ac3 | 177373 000000
+ldcld | #n,AC | 11/70 FP11 | ldcld #0123,ac3 | 177327 000123
+ldcld | @#a,AC | 11/70 FP11 | ldcld @#0177560,ac3 | 177337 177560
+ldcld | rel,AC | 11/70 FP11 | ldcld tgt,ac3 / tgt: dw 0 | 177367 000000 000000
+ldcld | @rel,AC | 11/70 FP11 | ldcld @tgt,ac3 / tgt: dw 0 | 177377 000000 000000
+stexp | AC,R | 11/70 FP11 | stexp ac0,r1 | 175001
+stexp | AC,(R) | 11/70 FP11 | stexp ac0,(r2) | 175012
+stexp | AC,@R | 11/70 FP11 | stexp ac0,@r3 | 175013
+stexp | AC,(R)+ | 11/70 FP11 | stexp ac0,(r3)+ | 175023
+stexp | AC,@(R)+ | 11/70 FP11 | stexp ac0,@(r4)+ | 175034
+stexp | AC,-(R) | 11/70 FP11 | stexp ac0,-(r5) | 175045
+stexp | AC,@-(R) | 11/70 FP11 | stexp ac0,@-(r0) | 175050
+stexp | AC,X(R) | 11/70 FP11 | stexp ac0,-6(r1) | 175061 177772
+stexp | AC,@X(R) | 11/70 FP11 | stexp ac0,@10(r2) | 175072 000012
+stexp | AC,@(R) | 11/70 FP11 | stexp ac0,@(r3) | 175073 000000
+stexp | AC,#n | 11/70 FP11 | stexp ac0,#0123 | 175027 000123
+stexp | AC,@#a | 11/70 FP11 | stexp ac0,@#0177560 | 175037 177560
+stexp | AC,rel | 11/70 FP11 | stexp ac0,tgt / tgt: dw 0 | 175067 000000 000000
+stexp | AC,@rel | 11/70 FP11 | stexp ac0,@tgt / tgt: dw 0 | 175077 000000 000000
+stcfi | AC,R | 11/70 FP11 | stcfi ac0,r1 | 175401
+stcfi | AC,(R) | 11/70 FP11 | stcfi ac0,(r2) | 175412
+stcfi | AC,@R | 11/70 FP11 | stcfi ac0,@r3 | 175413
+stcfi | AC,(R)+ | 11/70 FP11 | stcfi ac0,(r3)+ | 175423
+stcfi | AC,@(R)+ | 11/70 FP11 | stcfi ac0,@(r4)+ | 175434
+stcfi | AC,-(R) | 11/70 FP11 | stcfi ac0,-(r5) | 175445
+stcfi | AC,@-(R) | 11/70 FP11 | stcfi ac0,@-(r0) | 175450
+stcfi | AC,X(R) | 11/70 FP11 | stcfi ac0,-6(r1) | 175461 177772
+stcfi | AC,@X(R) | 11/70 FP11 | stcfi ac0,@10(r2) | 175472 000012
+stcfi | AC,@(R) | 11/70 FP11 | stcfi ac0,@(r3) | 175473 000000
+stcfi | AC,#n | 11/70 FP11 | stcfi ac0,#0123 | 175427 000123
+stcfi | AC,@#a | 11/70 FP11 | stcfi ac0,@#0177560 | 175437 177560
+stcfi | AC,rel | 11/70 FP11 | stcfi ac0,tgt / tgt: dw 0 | 175467 000000 000000
+stcfi | AC,@rel | 11/70 FP11 | stcfi ac0,@tgt / tgt: dw 0 | 175477 000000 000000
+stcfl | AC,R | 11/70 FP11 | stcfl ac0,r1 | 175401
+stcfl | AC,(R) | 11/70 FP11 | stcfl ac0,(r2) | 175412
+stcfl | AC,@R | 11/70 FP11 | stcfl ac0,@r3 | 175413
+stcfl | AC,(R)+ | 11/70 FP11 | stcfl ac0,(r3)+ | 175423
+stcfl | AC,@(R)+ | 11/70 FP11 | stcfl ac0,@(r4)+ | 175434
+stcfl | AC,-(R) | 11/70 FP11 | stcfl ac0,-(r5) | 175445
+stcfl | AC,@-(R) | 11/70 FP11 | stcfl ac0,@-(r0) | 175450
+stcfl | AC,X(R) | 11/70 FP11 | stcfl ac0,-6(r1) | 175461 177772
+stcfl | AC,@X(R) | 11/70 FP11 | stcfl ac0,@10(r2) | 175472 000012
+stcfl | AC,@(R) | 11/70 FP11 | stcfl ac0,@(r3) | 175473 000000
+stcfl | AC,#n | 11/70 FP11 | stcfl ac0,#0123 | 175427 000123
+stcfl | AC,@#a | 11/70 FP11 | stcfl ac0,@#0177560 | 175437 177560
+stcfl | AC,rel | 11/70 FP11 | stcfl ac0,tgt / tgt: dw 0 | 175467 000000 000000
+stcfl | AC,@rel | 11/70 FP11 | stcfl ac0,@tgt / tgt: dw 0 | 175477 000000 000000
+stcdi | AC,R | 11/70 FP11 | stcdi ac0,r1 | 175401
+stcdi | AC,(R) | 11/70 FP11 | stcdi ac0,(r2) | 175412
+stcdi | AC,@R | 11/70 FP11 | stcdi ac0,@r3 | 175413
+stcdi | AC,(R)+ | 11/70 FP11 | stcdi ac0,(r3)+ | 175423
+stcdi | AC,@(R)+ | 11/70 FP11 | stcdi ac0,@(r4)+ | 175434
+stcdi | AC,-(R) | 11/70 FP11 | stcdi ac0,-(r5) | 175445
+stcdi | AC,@-(R) | 11/70 FP11 | stcdi ac0,@-(r0) | 175450
+stcdi | AC,X(R) | 11/70 FP11 | stcdi ac0,-6(r1) | 175461 177772
+stcdi | AC,@X(R) | 11/70 FP11 | stcdi ac0,@10(r2) | 175472 000012
+stcdi | AC,@(R) | 11/70 FP11 | stcdi ac0,@(r3) | 175473 000000
+stcdi | AC,#n | 11/70 FP11 | stcdi ac0,#0123 | 175427 000123
+stcdi | AC,@#a | 11/70 FP11 | stcdi ac0,@#0177560 | 175437 177560
+stcdi | AC,rel | 11/70 FP11 | stcdi ac0,tgt / tgt: dw 0 | 175467 000000 000000
+stcdi | AC,@rel | 11/70 FP11 | stcdi ac0,@tgt / tgt: dw 0 | 175477 000000 000000
+stcdl | AC,R | 11/70 FP11 | stcdl ac0,r1 | 175401
+stcdl | AC,(R) | 11/70 FP11 | stcdl ac0,(r2) | 175412
+stcdl | AC,@R | 11/70 FP11 | stcdl ac0,@r3 | 175413
+stcdl | AC,(R)+ | 11/70 FP11 | stcdl ac0,(r3)+ | 175423
+stcdl | AC,@(R)+ | 11/70 FP11 | stcdl ac0,@(r4)+ | 175434
+stcdl | AC,-(R) | 11/70 FP11 | stcdl ac0,-(r5) | 175445
+stcdl | AC,@-(R) | 11/70 FP11 | stcdl ac0,@-(r0) | 175450
+stcdl | AC,X(R) | 11/70 FP11 | stcdl ac0,-6(r1) | 175461 177772
+stcdl | AC,@X(R) | 11/70 FP11 | stcdl ac0,@10(r2) | 175472 000012
+stcdl | AC,@(R) | 11/70 FP11 | stcdl ac0,@(r3) | 175473 000000
+stcdl | AC,#n | 11/70 FP11 | stcdl ac0,#0123 | 175427 000123
+stcdl | AC,@#a | 11/70 FP11 | stcdl ac0,@#0177560 | 175437 177560
+stcdl | AC,rel | 11/70 FP11 | stcdl ac0,tgt / tgt: dw 0 | 175467 000000 000000
+stcdl | AC,@rel | 11/70 FP11 | stcdl ac0,@tgt / tgt: dw 0 | 175477 000000 000000
+ldf | FSRC,AC4 | invalid | ldf (r0),ac4 | REJECT can only use ac0-ac3
+stf | AC5,FDST | invalid | stf ac5,(r1) | REJECT can only use ac0-ac3
+ldf | general register as FSRC | invalid | ldf r1,ac0 | REJECT needs an FP accumulator
+clrf | general register as FDST | invalid | clrf r2 | REJECT needs an FP accumulator
+ldf | AC6 | invalid | ldf ac6,ac0 | REJECT undefined symbol 'ac6'
+ldcif | FP accumulator as integer SRC | invalid | ldcif ac1,ac0 | REJECT can't use FP accumulator
+stexp | general register as AC | invalid | stexp r0,r1 | REJECT needs an FP accumulator
+mov | FP accumulator | invalid | mov ac0,r1 | REJECT can't use FP accumulator
+ldf | @AC | invalid | ldf @ac1,ac0 | REJECT can't be deferred
+
+# --- rcc dialect: numbers, expressions, location counter, directives
+mov | decimal/octal/hex immediate | rcc | mov #10,r0 / mov #010,r1 / mov #0x10,r2 | 012700 000012 012701 000010 012702 000020
+mov | character immediate | rcc | mov #'A',r0 | 012700 000101
+mov | expression immediate | rcc | mov #(3+4)*2-1,r0 | 012700 000015
+mov | negative immediate | rcc | mov #-1,r3 | 012703 177777
+mov | symbol immediate | rcc | mov #lbl,r1 / lbl: dw 0 | 012701 000004 000000
+mov | equate | rcc | n = 0177 / mov #n,r1 | 012701 000177
+br | location counter | rcc | br . | 000777
+jmp | location counter relative | rcc | jmp .+6 / nop | 000167 000002 000240
+mov | relative to absolute number | rcc | mov 0100,r0 | 016700 000074
+dw | values | rcc | dw 1, -1, 0x1234 | 000001 177777 011064
+.word | values | rcc | .word 0177777 | 177777
+db | bytes | rcc | db 1, 2 | 001001
+even | pad | rcc | db 7 / even / nop | 000007 000240
+org | address | rcc | org 01000 / l: br l | 000777
+mov | PC-relative across org | rcc | org 01000 / mov tgt,r0 / tgt: dw 0 | 016700 000000 000000
+mov | case-insensitive | rcc | MOV R1,SP | 010106
+mov | comment | rcc | mov r1,r2 ; copy | 010102
+
+# --- Rejected: invalid operands and values
+mov | missing operand | invalid | mov r1 | REJECT takes 2 operands
+mov | three operands | invalid | mov r1,r2,r3 | REJECT takes 2 operands
+clr | two operands | invalid | clr r1,r2 | REJECT takes 1 operand
+mov | immediate too large | invalid | mov #65536,r0 | REJECT doesn't fit in 16 bits
+mov | immediate too negative | invalid | mov #-32769,r0 | REJECT doesn't fit in 16 bits
+mov | index too large | invalid | mov 70000(r1),r0 | REJECT doesn't fit in 16 bits
+mov | bad register r8 | invalid | mov r8,r0 | REJECT undefined symbol 'r8'
+mov | register in expression | invalid | mov #r1+2,r0 | REJECT can't be used in an expression
+mov | bad octal digit | invalid | mov #08,r0 | REJECT isn't a valid octal number
+mov | undefined symbol | invalid | mov nowhere,r0 | REJECT undefined symbol 'nowhere'
+mov | autoincrement of an expression | invalid | mov (r1+2)+,r0 | REJECT can't be used in an expression
+mov | empty operand | invalid | mov ,r0 | REJECT empty operand
+db | byte too large | invalid | db 256 | REJECT is outside -128..255
+dw | odd address | invalid | db 1 / dw 2 | REJECT odd address
+nop | odd address | invalid | db 1 / nop | REJECT odd address
+label | defined twice | invalid | a: nop / a: nop | REJECT defined more than once
+label | register name | invalid | r1: nop | REJECT can't be a label
+number | as instruction | invalid | 012700 | REJECT isn't an instruction
+spl | register | invalid | spl r1 | REJECT needs a number
+org | after code | invalid | nop / org 01000 | REJECT must come before the first word
+db | address | invalid | l: db l | REJECT
+
+# --- Rejected: PDP-11 instructions the PDP-11/70 doesn't implement (handbook Table 4-1 model notes; PDP-11/40 handbook for FIS; chapter 12 for CIS)
+mfps | - | other model | mfps r0 | REJECT isn't a PDP-11/70 instruction
+mtps | - | other model | mtps #0340 | REJECT isn't a PDP-11/70 instruction
+mfpt | - | other model | mfpt | REJECT isn't a PDP-11/70 instruction
+csm | - | other model | csm (r0) | REJECT isn't a PDP-11/70 instruction
+tstset | - | other model | tstset (r1) | REJECT isn't a PDP-11/70 instruction
+wrtlck | - | other model | wrtlck (r1) | REJECT isn't a PDP-11/70 instruction
+fadd | - | other model | fadd r1 | REJECT isn't a PDP-11/70 instruction
+fsub | - | other model | fsub r1 | REJECT isn't a PDP-11/70 instruction
+fmul | - | other model | fmul r1 | REJECT isn't a PDP-11/70 instruction
+fdiv | - | other model | fdiv r1 | REJECT isn't a PDP-11/70 instruction
+med | - | other model | med | REJECT isn't a PDP-11/70 instruction
+ldub | - | other model | ldub | REJECT isn't a PDP-11/70 instruction
+xfc | - | other model | xfc 0 | REJECT isn't a PDP-11/70 instruction
+movc | - | other model | movc | REJECT isn't a PDP-11/70 instruction
+addn | - | other model | addn | REJECT isn't a PDP-11/70 instruction
+cmpc | - | other model | cmpc | REJECT isn't a PDP-11/70 instruction
+locc | - | other model | locc | REJECT isn't a PDP-11/70 instruction
+cvtpl | - | other model | cvtpl | REJECT isn't a PDP-11/70 instruction
+l2d0 | - | other model | l2d0 | REJECT isn't a PDP-11/70 instruction
+
+# --- Rejected: instructions of other DEC machines and other architectures
+lac | PDP-1/PDP-7 | other architecture | lac 100 | REJECT unknown instruction 'lac'
+dac | PDP-7 | other architecture | dac 100 | REJECT unknown instruction 'dac'
+tad | PDP-8 | other architecture | tad 100 | REJECT unknown instruction 'tad'
+move | PDP-10 | other architecture | move 1,2 | REJECT unknown instruction 'move'
+movei | PDP-10 | other architecture | movei 1,5 | REJECT unknown instruction 'movei'
+movl | VAX | other architecture | movl r0,r1 | REJECT unknown instruction 'movl'
+addl3 | VAX | other architecture | addl3 r0,r1,r2 | REJECT unknown instruction 'addl3'
+jms | PDP-1/7 | other architecture | jms 100 | REJECT unknown instruction 'jms'
+move.w | 68000 | other architecture | move.w d0,d1 | REJECT unknown instruction 'move.w'
+ld | Z8000 | other architecture | ld r0,r1 | REJECT unknown instruction 'ld'
+lda | 6502 | other architecture | lda #1 | REJECT unknown instruction 'lda'
+li | TMS9900 | other architecture | li r1,5 | REJECT unknown instruction 'li'

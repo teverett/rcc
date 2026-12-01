@@ -51,7 +51,7 @@ case "$TARGET" in
     pdp7)        check_pdp7        "$SRC" "$NAME" ;;
     pdp11)       check_pdp11       "$SRC" "$NAME" ;;
     pdp10)       check_pdp10       "$SRC" "$NAME" ;;
-    vax)         check_vax         "$SRC" "$NAME" ;;
+    vax780)      check_vax         "$SRC" "$NAME" ;;
     avr)         check_avr         "$SRC" "$NAME" ;;
     alpha)       check_alpha       "$SRC" "$NAME" ;;
     saturn)      check_saturn      "$SRC" "$NAME" ;;

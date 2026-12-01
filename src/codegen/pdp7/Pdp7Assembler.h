@@ -9,18 +9,13 @@
 
 namespace rcc {
 
-// A from-scratch, in-process two-pass assembler for exactly the
-// narrow pdp7 assembly dialect Pdp7Codegen.cpp emits, not the full
-// as.s/as7 language ../../../../pdp-assembler's Assembler handles.
-// Every label Pdp7Codegen emits is already globally unique, so this
-// needs no local-label scoping or multi-file concatenation - just the
-// core two-pass model and opcode table, and the same
-// `Ptr`/`Rim`/`A7Out`/`List` output-format byte-packing.
+// In-process two-pass assembler for the PDP-7 instruction set of the DEC PDP-7 User Handbook
+// (F-75) and the PDP-7 Symbolic Assembler's permanent symbols, plus PDP-7 Unix's `sys`; used for
+// both Pdp7Codegen.cpp's output and `asm { }` blocks. tests/isa/pdp7.txt lists every accepted
+// form and every rejected one.
 //
-// Throws std::runtime_error on any assembly error (undefined symbol,
-// a location below the relocation base `..`, or malformed input),
-// since the only input this ever sees is Pdp7Codegen's own generated
-// text, so an error here means a bug in that codegen.
+// Throws std::runtime_error on any assembly error; an error inside an `asm { }` block names its C
+// source line.
 enum class Pdp7OutputFormat { A7Out, List, Ptr, Rim, Coff };
 
 // This target's own custom, non-registered COFF machine ID (PDP-7
@@ -52,9 +47,11 @@ constexpr uint32_t kStackReserve = 512;
 constexpr uint32_t kStackSafeLimit = kAddressFieldLimit - kStackReserve;
 
 // Relocation `type` values a pdp7 object's `ObjRelocation` entries
-// use: the syllable combine-op a pending reference used (`+`, `-`, or
-// the default OR). Exported so Pdp7LinkerFactory.cpp applies the same
-// combine semantics when patching a resolved symbol into a word.
+// use, exported so Pdp7LinkerFactory.cpp patches words the same way.
+// The assembler emits Add for a `+` or unsigned (OR) reference, since
+// OR and add agree on a still-zero address field and add keeps a
+// following `+N`, and Sub for a `-` one; Or is still accepted from
+// objects that carry it.
 constexpr uint16_t kPdp7RelocOr = 1;
 constexpr uint16_t kPdp7RelocAdd = 2;
 constexpr uint16_t kPdp7RelocSub = 3;

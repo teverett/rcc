@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -21,6 +22,7 @@
 #include <sstream>
 #include <system_error>
 #include <unordered_map>
+#include <unordered_set>
 
 #ifdef _WIN32
 #include <direct.h>
@@ -30,6 +32,7 @@
 #include <sys/wait.h>
 #endif
 
+#include "ast/BuildAst.h"
 #include "codegen/Codegen.h"
 #include "codegen/i386/I386Assembler.h"
 #include "frontend/basic/BasicFrontend.h"
@@ -325,7 +328,15 @@ const std::vector<std::string> kTargetNames = {
     "pdp1", "pdp7", "8086", "8088", "8086-dos", "i286", "i286-dos", "6502", "65c02", "atari2600", "2a03", "5200", "68000", "mc68328", "pdp11", "pdp10", "8080", "z80", "z80-coleco", "z80-msx", "6809", "6809-vectrex", "8008",
     "stm8", "stm32", "i386", "i486", "i586", "m16c", "m30626fjpfp", "m32c", "r32c", "pic16", "pic18", "r10000", "r4000", "cortex-m3",
     "cortex-m4", "cortex-m7", "8051", "8052", "8031", "8032", "armv7a", "armv8a", "powerpc", "sparc",
-    "vax", "avr", "alpha", "saturn", "tms320c6713", "tms9900", "z8000", "cp1610", "cp1610-intv", "parrotvm", "vex", "moarvm",
+    "vax780", "vax750", "vax730", "vax725", "vax782", "vax784", "vax785",
+    "vax8600", "vax8650", "vax8200", "vax8250", "vax8300", "vax8350",
+    "vax8800", "vax8820", "vax8830", "vax8840",
+    "microvax1", "microvax2", "microvax3300", "microvax3400", "microvax3500",
+    "microvax3600", "microvax3800", "microvax3900",
+    "vaxstation2000", "vaxstation3100", "vaxstation4000",
+    "vax4000", "vax6000", "vax7000", "vax9000",
+    "rtvax300",
+    "avr", "alpha", "saturn", "tms320c6713", "tms9900", "z8000", "cp1610", "cp1610-intv", "parrotvm", "vex", "moarvm",
     "riscv32", "riscv64",
 };
 
@@ -370,9 +381,30 @@ ParsedTarget parseTargetTriple(const std::string &value) {
 // Several --target names below are deliberate, software-identical aliases
 // for another target rather than distinct backends (8088->8086, r4000->
 // r10000, cortex-m4/m7->cortex-m3, 8031/8032/8051/8052 all share one
-// backend): each pair's real hardware differences are invisible to any
-// instruction this compiler emits, so there's nothing for a separate
-// Codegen to do differently.
+// backend, every VAX model name below->vax780): each pair's real hardware
+// differences are invisible to any instruction this compiler emits, so
+// there's nothing for a separate Codegen to do differently.
+//
+// Every VAX implementation DEC ever shipped - the TTL/ECL VAX-11s, the ECL
+// 8000-series, the single-chip CMOS MicroVAX/VAXstation line, the later
+// NVAX/CVAX-based 4000/6000/7000/9000 series, and the embedded rtVAX -
+// shares one instruction set and calling convention, so they all share
+// VaxCodegen/makeVaxLinker; see kVaxTargets' own per-name predefined macro
+// below for the only thing that tells them apart in source.
+bool isVaxTarget(const std::string &target) {
+    static const std::unordered_set<std::string> kVaxTargets = {
+        "vax780", "vax750", "vax730", "vax725", "vax782", "vax784", "vax785",
+        "vax8600", "vax8650", "vax8200", "vax8250", "vax8300", "vax8350",
+        "vax8800", "vax8820", "vax8830", "vax8840",
+        "microvax1", "microvax2", "microvax3300", "microvax3400", "microvax3500",
+        "microvax3600", "microvax3800", "microvax3900",
+        "vaxstation2000", "vaxstation3100", "vaxstation4000",
+        "vax4000", "vax6000", "vax7000", "vax9000",
+        "rtvax300",
+    };
+    return kVaxTargets.count(target) != 0;
+}
+
 std::unique_ptr<rcc::Backend> makeBackend(const std::string &target) {
     if (target == "parrotvm") return std::make_unique<rcc::ParrotVmCodegen>();
     if (target == "moarvm") return std::make_unique<rcc::MoarVmCodegen>();
@@ -422,7 +454,7 @@ std::unique_ptr<rcc::Backend> makeBackend(const std::string &target) {
     if (target == "armv8a") return std::make_unique<rcc::Arm64Codegen>();
     if (target == "powerpc") return std::make_unique<rcc::PowerPCCodegen>();
     if (target == "sparc") return std::make_unique<rcc::SparcCodegen>();
-    if (target == "vax") return std::make_unique<rcc::VaxCodegen>();
+    if (isVaxTarget(target)) return std::make_unique<rcc::VaxCodegen>();
     if (target == "avr") return std::make_unique<rcc::AVRCodegen>();
     if (target == "alpha") return std::make_unique<rcc::AlphaCodegen>();
     if (target == "saturn") return std::make_unique<rcc::SaturnCodegen>();
@@ -489,7 +521,7 @@ std::unique_ptr<rcc::TargetLinker> makeLinker(const std::string &target,
     if (target == "riscv64") return rcc::makeRiscv64Linker();
     if (target == "powerpc") return rcc::makePowerPCLinker();
     if (target == "sparc") return rcc::makeSparcLinker();
-    if (target == "vax") return rcc::makeVaxLinker();
+    if (isVaxTarget(target)) return rcc::makeVaxLinker();
     if (target == "avr") return rcc::makeAVRLinker();
     if (target == "alpha") return rcc::makeAlphaLinker();
     if (target == "saturn") return rcc::makeSaturnLinker();
@@ -627,6 +659,7 @@ std::string compileOneFile(const std::string &srcPath, const std::map<std::strin
                              bool verbose) {
     rcc::Program prog;
     std::unique_ptr<rcc::Frontend> frontend = makeFrontend(srcPath);
+    rcc::setAsmGrammarCheck(!backend.parsesOwnAsmSyntax());
     frontend->parseAndMergeFile(srcPath, predefinedMacros, prog);
 
     rcc::ir::Program irProg = rcc::buildIR(prog, backend.typeWidths(), allowExternal, verbose);
@@ -1093,9 +1126,9 @@ int main(int argc, char **argv) {
     // Each target predefines its own macro (e.g. __PDP7__) for
     // #ifdef-style conditional code. An alias target (8088, 65c02,
     // mc68328, r4000, cortex-m4/m7, 8051/8052/8031/8032's siblings,
-    // atari2600, 2a03) defines both its base target's macro and its own,
-    // so source gated on either the generic or the specific name keeps
-    // working.
+    // atari2600, 2a03, vax750/730/725/782/784/785) defines both its base
+    // target's macro and its own, so source gated on either the generic
+    // or the specific name keeps working.
     std::map<std::string, std::string> predefinedMacros;
     if (target == "pdp1") {
         predefinedMacros["__PDP1__"] = "1";
@@ -1219,9 +1252,13 @@ int main(int argc, char **argv) {
     } else if (target == "sparc") {
         predefinedMacros["__SPARC__"] = "1";
         predefinedMacros["__sparc__"] = "1";
-    } else if (target == "vax") {
+    } else if (isVaxTarget(target)) {
         predefinedMacros["__VAX__"] = "1";
         predefinedMacros["__vax__"] = "1";
+        std::string specific = target;
+        std::transform(specific.begin(), specific.end(), specific.begin(),
+                        [](unsigned char c) { return std::toupper(c); });
+        predefinedMacros["__" + specific + "__"] = "1";
     } else if (target == "avr") {
         predefinedMacros["__AVR__"] = "1";
         predefinedMacros["__AVR_ATmega328P__"] = "1";
@@ -1279,6 +1316,23 @@ int main(int argc, char **argv) {
             return 1;
         }
         return 0;
+    }
+
+    // --dump-asm/--dump-ir write build/<name><ext>/.ir; an --out naming the same file would be
+    // silently overwritten by one or the other.
+    if (!outPath.empty()) {
+        std::vector<std::pair<std::string, std::string>> dumps;
+        if (dumpAsm) dumps.push_back({"--dump-asm", "build/" + baseName(srcPaths[0]) + backend->sourceExtension()});
+        if (dumpIr) dumps.push_back({"--dump-ir", "build/" + baseName(srcPaths[0]) + ".ir"});
+        for (const auto &[flag, dumpPath] : dumps) {
+            std::error_code ec1, ec2;
+            auto a = std::filesystem::weakly_canonical(std::filesystem::absolute(dumpPath, ec1), ec1);
+            auto b = std::filesystem::weakly_canonical(std::filesystem::absolute(outPath, ec2), ec2);
+            if (!ec1 && !ec2 && a == b) {
+                std::cerr << "--out=" << outPath << " is the file " << flag << " writes; choose another output path\n";
+                return 1;
+            }
+        }
     }
 
     // Exactly one input file, any format, defaulting to build/<name>.o

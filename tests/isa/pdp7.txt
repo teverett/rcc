@@ -1,0 +1,319 @@
+# DEC PDP-7 instruction manifest for rcc's pdp7 target.
+#
+# Sources: Digital Equipment Corporation, "PDP-7 User Handbook" (F-75, June 1965): Table 1
+# "Memory Reference Instructions" (pp. 28-30), "Augmented Instructions" and Table 2 "Operate
+# Instructions" (pp. 31-38), "Input/Output Status", "Input/Output Skip Facility", "Input/Output
+# Trap", "Program Interrupt Control" and "Real Time Clock" (pp. 45-50), Tables 4 and 5 "EAE Bit
+# Assignments" / "EAE Instruction List" (pp. 53-61), the Type 148 memory extension, keyboard,
+# teleprinter, tape reader/punch and Type 30D display sections, and Appendix 4 "Instruction
+# Summary" (pp. 188-199); and "PDP-7 Symbolic Assembler Programming Manual" (Digital-7-3-S, 1965),
+# Appendix 2 "Permanent Symbols" (pp. 42-44). Expected words below are taken from those octal
+# tables. Execution was checked against open-simh's `pdp7` simulator (V3.12-3, 32K, EAE), see
+# tests/run_pdp7_asm_tests.sh.
+#
+# Word layout: bits 0-3 operation code, bit 4 the indirect bit `i` (020000), bits 5-17 the 13-bit
+# address field Y (0-017777). The handbook's two-digit memory reference codes cover bits 0-5, so
+# "04" (dac) is 040000. Codes 64 (EAE), 70 (in-out transfer) and 74 (operate; 76 = law) are
+# augmented: bits 4-17 are decoded instead of addressing memory.
+#
+# rcc dialect: one instruction per line; the mnemonic comes first and the remaining syllables are
+# its operand: `i` anywhere sets the indirect bit, the rest is the address expression
+# (symbols/numbers combined with OR, or with `+`/`-` when signed). Numbers are decimal, octal with
+# a leading 0, or hex with 0x. Operate-group members combine by naming several on one line
+# (`cla cma`); EAE setup members combine with each other and with one EAE command (`clq lrs 11`);
+# memory reference, law and in-out transfer instructions take exactly one mnemonic. EAE shifts
+# (lrs lrss lls llss als alss clls) take a step count 0-077 in bits 12-17 (unsigned or `+N`); the
+# commands with a built-in count (mul muls div divs idiv idivs frdiv frdivs norm norms) take an
+# optional signed change to it, the handbook's "MUL -17" (022 - 017 = 3 steps). `opr` takes an
+# optional raw field 0-017777, `eae` and `iot` an optional raw field 0-037777 (bits 4-17), for
+# microprograms and devices without a mnemonic. `lam` alone is law 17777 (-1); `lam -N` loads -N
+# (N = 1-8192), the handbook's "LAM -60 = LAW 17720".
+#
+# Variants: "std" = basic PDP-7 (processor, program interrupt, I/O trap and status, real time
+# clock, tape reader 444B, punch 75D, keyboard and teleprinter); "t177" = Type 177 extended
+# arithmetic element; "t148" = Type 148 memory extension control; "t30d" = Type 30D display and
+# Type 370 light pen; "asm" = a DEC assembler permanent symbol that is not a separate hardware
+# instruction (an alias or a pseudo-instruction); "unix" = a symbol of the PDP-7 Unix assembler
+# (`sys` = `cal i`, its system call numbers, and the EAE microprograms clls/ecla). rcc has one
+# pdp7 target and accepts every variant's mnemonics.
+#
+# In examples, '|' separates assembly lines. Examples assemble at the whole-program base 010000.
+#
+# mnemonic | form | variant | real syntax | example | expected word (octal)
+
+# --- Memory reference (codes 00-60); `i` = bit 4
+cal | (Y ignored) | std | cal | cal | 000000
+cal | Y | std | cal Y (address ignored by the hardware) | cal 0100 | 000100
+cal | i | std | cal i (= jms i 20) | cal i | 020000
+dac | Y | std | dac Y | dac 017777 | 057777
+dac | i Y | std | dac i Y | dac i 010 | 060010
+jms | Y | std | jms Y | jms 01000 | 101000
+jms | i Y | std | jms i Y | jms i 01000 | 121000
+dzm | Y | std | dzm Y | dzm 0400 | 140400
+dzm | i Y | std | dzm i Y | dzm i 0400 | 160400
+lac | Y | std | lac Y | lac 0144 | 200144
+lac | i Y | std | lac i Y | lac i 0144 | 220144
+lac | i Y (i last) | std | rcc accepts i anywhere | lac 0144 i | 220144
+xor | Y | std | xor Y | xor 07777 | 247777
+xor | i Y | std | xor i Y | xor i 1 | 260001
+add | Y | std | add Y (one's complement) | add 0201 | 300201
+add | i Y | std | add i Y | add i 0201 | 320201
+tad | Y | std | tad Y (two's complement) | tad 05137 | 345137
+tad | i Y | std | tad i Y | tad i 05137 | 365137
+xct | Y | std | xct Y | xct 0123 | 400123
+xct | i Y | std | xct i Y | xct i 0123 | 420123
+isz | Y | std | isz Y | isz 0300 | 440300
+isz | i Y | std | isz i Y | isz i 0300 | 460300
+and | Y | std | and Y | and 0100 | 500100
+and | i Y | std | and i Y | and i 0100 | 520100
+sad | Y | std | sad Y | sad 0310 | 540310
+sad | i Y | std | sad i Y | sad i 0310 | 560310
+jmp | Y | std | jmp Y | jmp 0100 | 600100
+jmp | i Y | std | jmp i Y | jmp i 0 | 620000
+jmp | . | std | jmp .+2 (current address) | jmp .+2 | 610002
+lac | label | std | forward label reference | lac x | x: 5 | 210001 000005
+
+# --- Operate group 1 (code 74, bit 4 = 0); members OR together
+opr | (none) | std | opr | opr | 740000
+opr | raw field | std | opr with explicit bits (cla cll) | opr 014000 | 754000
+nop | - | std | nop | nop | 740000
+cma | - | std | cma | cma | 740001
+cml | - | std | cml | cml | 740002
+oas | - | std | oas | oas | 740004
+ral | - | std | ral | ral | 740010
+rar | - | std | rar | rar | 740020
+hlt | - | std | hlt | hlt | 740040
+sma | - | std | sma | sma | 740100
+sza | - | std | sza | sza | 740200
+snl | - | std | snl | snl | 740400
+skp | - | std | skp | skp | 741000
+spa | - | std | spa | spa | 741100
+sna | - | std | sna | sna | 741200
+szl | - | std | szl | szl | 741400
+rtl | - | std | rtl | rtl | 742010
+rtr | - | std | rtr | rtr | 742020
+cll | - | std | cll | cll | 744000
+stl | - | std | stl (cll cml) | stl | 744002
+rcl | - | std | rcl (cll ral) | rcl | 744010
+rcr | - | std | rcr (cll rar) | rcr | 744020
+cla | - | std | cla | cla | 750000
+clc | - | std | clc (cla cma) | clc | 750001
+las | - | std | las (cla oas) | las | 750004
+glk | - | std | glk (cla ral) | glk | 750010
+cml | combined | std | handbook's legal example "CML CMA" | cml cma | 740003
+sza | combined | std | handbook's "SZA SNL = 740600" | sza snl | 740600
+sna | combined | std | handbook's "SNA SZL = 741600" | sna szl | 741600
+sma | combined | std | sma sza snl | sma sza snl | 740700
+cla | combined | std | cla cll cma | cla cll cma | 754001
+hlt | combined | std | hlt with a skip | hlt sza | 740240
+rtl | combined | std | rtl with a skip | rtl sna | 743210
+cll | combined | std | cll ral = rcl | cll ral | 744010
+xx | - | asm | xx (= hlt) | xx | 740040
+sml | - | asm | sml (= snl) | sml | 740400
+spl | - | asm | spl (= szl) | spl | 741400
+ccl | - | asm | ccl (= stl) | ccl | 744002
+lat | - | asm | lat (= las) | lat | 750004
+
+# --- Operate group 2 (code 74, bit 4 = 1): law
+law | N | std | law N (AC = 76N; octal needs a leading 0) | law 01234 | 761234
+law | N | std | law N | law 017777 | 777777
+law | N | std | law 0 | law 0 | 760000
+lam | (none) | asm | lam (= law 17777) | lam | 777777
+lam | -N | asm | handbook's "LAM -60 = LAW 17720" | lam -060 | 777720
+lam | -N | asm | most negative | lam -8192 | 760000
+
+# --- In-out transfer (code 70): program interrupt, trap, status
+iot | (none) | std | iot | iot | 700000
+iot | raw field | std | iot with a device field | iot 0314 | 700314
+iot | raw field | std | iot with subdevice bits 4-5 | iot 034001 | 734001
+iof | - | std | iof | iof | 700002
+ion | - | std | ion | ion | 700042
+iton | - | std | iton (interrupt and trap on) | iton | 700062
+caf | - | std | caf (clear all flags) | caf | 703302
+iors | - | std | iors (read status) | iors | 700314
+skp7 | - | std | skp7 (skip if PDP-7) | skp7 | 703341
+
+# --- In-out transfer: real time clock
+clsf | - | std | clsf | clsf | 700001
+clof | - | std | clof | clof | 700004
+clon | - | std | clon | clon | 700044
+
+# --- In-out transfer: perforated tape reader 444B
+rsf | - | std | rsf | rsf | 700101
+rcf | - | std | rcf | rcf | 700102
+rsa | - | std | rsa | rsa | 700104
+rrb | - | std | rrb | rrb | 700112
+rsb | - | std | rsb | rsb | 700144
+
+# --- In-out transfer: tape punch 75D
+psf | - | std | psf | psf | 700201
+pcf | - | std | pcf | pcf | 700202
+psa | - | std | psa | psa | 700204
+pls | - | std | pls | pls | 700206
+psb | - | std | psb | psb | 700244
+
+# --- In-out transfer: keyboard and teleprinter
+ksf | - | std | ksf | ksf | 700301
+krb | - | std | krb | krb | 700312
+tsf | - | std | tsf | tsf | 700401
+tcf | - | std | tcf | tcf | 700402
+tls | - | std | tls | tls | 700406
+tts | - | std | tts (skip if KSR 33) | tts | 703301
+
+# --- In-out transfer: Type 30D display, Type 370 light pen
+dxc | - | t30d | dxc | dxc | 700502
+dxl | - | t30d | dxl | dxl | 700506
+dxs | - | t30d | dxs | dxs | 700546
+dyc | - | t30d | dyc | dyc | 700602
+dyl | - | t30d | dyl | dyl | 700606
+dys | - | t30d | dys | dys | 700646
+dsf | - | t30d | dsf (handbook display section; the assembler manual lists 700501) | dsf | 700701
+dcf | - | t30d | dcf (handbook display section; the assembler manual lists 700601) | dcf | 700702
+dlb | - | t30d | dlb | dlb | 700706
+
+# --- In-out transfer: Type 148 memory extension control
+sem | - | t148 | sem | sem | 707701
+eem | - | t148 | eem | eem | 707702
+lem | - | t148 | lem | lem | 707704
+emir | - | t148 | emir | emir | 707742
+
+# --- EAE (code 64): setup members, OR together
+eae | (none) | t177 | eae | eae | 640000
+eae | raw field | t177 | eae with explicit setup bits (clear MQ, OR AC into MQ) | eae 012000 | 652000
+osc | - | t177 | osc | osc | 640001
+omq | - | t177 | omq | omq | 640002
+cmq | - | t177 | cmq | cmq | 640004
+lacs | - | t177 | lacs | lacs | 641001
+lacq | - | t177 | lacq | lacq | 641002
+abs | - | t177 | abs | abs | 644000
+clq | - | t177 | clq | clq | 650000
+lmq | - | t177 | lmq | lmq | 652000
+gsm | - | t177 | gsm | gsm | 664000
+ecla | - | unix | ecla (setup, clear AC) | ecla | 641000
+clq | combined | t177 | clq omq | clq omq | 650002
+abs | combined | t177 | abs lmq | abs lmq | 656000
+
+# --- EAE commands
+lrs | n | t177 | lrs n (bits 12-17; decimal 11) | lrs 11 | 640513
+lrs | n | t177 | lrs 0 | lrs 0 | 640500
+lrss | n | t177 | lrss n | lrss 1 | 660501
+lls | n | t177 | lls n | lls 077 | 640677
+llss | n | t177 | llss n | llss 3 | 660603
+als | n | t177 | als n | als 18 | 640722
+alss | n | t177 | alss n | alss 2 | 660702
+clls | n | unix | clls n (lls with clear AC) | clls 6 | 641606
+norm | - | t177 | norm | norm | 640444
+norms | - | t177 | norms | norms | 660444
+mul | - | t177 | mul (multiplier follows) | mul | 653122
+muls | - | t177 | muls | muls | 657122
+div | - | t177 | div (divisor follows) | div | 640323
+divs | - | t177 | divs | divs | 644323
+idiv | - | t177 | idiv | idiv | 653323
+idivs | - | t177 | idivs | idivs | 657323
+frdiv | - | t177 | frdiv | frdiv | 650323
+frdivs | - | t177 | frdivs | frdivs | 654323
+lrs | combined | t177 | handbook's "CLQ V LRS 11" (octal) | clq lrs 011 | 650511
+lls | combined | t177 | ecla lls (= clls) | ecla lls 2 | 641602
+mul | adjust | t177 | handbook EAE example 3 "MUL -17" (3 steps) | mul -017 | 653103
+lls | +n | t177 | handbook EAE example 3 "LLS +3" | lls +3 | 640603
+norm | adjust | t177 | norm with a shorter limit | norm -034 | 640410
+divs | adjust | t177 | divs with one more step | divs +1 | 644324
+
+# --- PDP-7 Unix system calls
+sys | n | unix | sys n (= cal i n) | sys exit | 020016
+sys | n | unix | sys n | sys write | 020005
+
+# --- Optional in-out devices without rcc mnemonics
+# The assembler manual's extended symbols and the handbook's Appendix 4 also name IOTs for optional
+# equipment: Type 57A magnetic tape (mts mtc mcd mnc mrc mrd mtrs mcef meef mief mcwf mewf miwf
+# msef mswf mscr msur mcc mca mwc mrca mdef mdwf), line printer (lpsf lpcf lpld lpse lssf lscf
+# lsls lpb-1 lpb-2 lpb-3 pri pas lpl2), DECtape (mmrd mmwr mmse mmlc mmrs mmdf mmbf mmef), card
+# punch (cpsf cpse cplr cpcf), card reader (crsf crsa crsb crrb), symbol generator 33 (gpl gpr glf
+# gsf gcl gsp), priority interrupt 172 (cac asc dsc epi dpi isc dbr), precision display 340 (idla
+# idse idsi idsp idrs idrd idra idrc idcf idve idhe), serial drum 24 (drlr drlw drss drcs drsf
+# drsn drcf), multiplexer 139 and A-to-D 138B (adsm adim adsc adrb adsf), relay buffer (orc ors),
+# interprocessor buffer (ipsi iprb iplb ipsa ipda ipea), plotter (plsf plcf plpu plpr pldu plod
+# plpl plpd) and data control (stc lwc sec lar cdc lcw rwc). They are reached with `iot` and an
+# explicit field (for example `iot 06501` for lpsf); they are not named mnemonics in rcc.
+
+# --- Undefined / reserved (REJECT)
+# Every 4-bit operation code is defined (00-60 memory reference, 64 EAE, 70 in-out transfer, 74
+# operate), so nothing is undefined at that level. The handbook forbids, in one operate word:
+# ral/rar with oas, cml or cma; rtl/rtr with cla, cll, oas, cma or cml; and skips of the "bit 8
+# set" set (spa sna szl skp) with those of the "bit 8 clear" set (sma sza snl) (assembler manual
+# p. 129). ral with rar rotates both ways in one event time. EAE command 2 (bits 9-11 = 010) is
+# "an unused operation code reserved for possible future expansion"; osc/omq/cmq/lacs/lacq use
+# bits 15-17, which only the setup command decodes, so they don't combine with a stepped command;
+# two stepped commands can't share bits 9-11. `i` (bit 4) on law, operate, EAE or IOT words changes
+# the instruction (operate+i is law, EAE+i is the signed form, IOT+i is a subdevice bit), so it is
+# rejected there. A memory reference address or law N outside 0-017777 does not fit the 13-bit
+# field. An EAE step count is 6 bits (0-077).
+#
+# Rejected forms (last field: REJECT <error text>)
+lda | sibling | pdp1 | PDP-1 mnemonic | lda 0100 | REJECT unknown instruction 'lda'
+idx | sibling | pdp1 | PDP-1 idx (PDP-7 has isz) | idx 0100 | REJECT unknown instruction 'idx'
+jda | sibling | pdp1 | PDP-1 jda | jda 0100 | REJECT unknown instruction 'jda'
+lio | sibling | pdp1 | PDP-1 lio (no IO register) | lio 0100 | REJECT unknown instruction 'lio'
+dap | sibling | pdp1 | PDP-1 dap | dap 0100 | REJECT unknown instruction 'dap'
+szf | sibling | pdp1 | PDP-1 szf | szf 1 | REJECT unknown instruction 'szf'
+iac | sibling | pdp8 | PDP-8 iac | iac | REJECT unknown instruction 'iac'
+dca | sibling | pdp8 | PDP-8 dca | dca 0100 | REJECT unknown instruction 'dca'
+bsw | sibling | pdp8 | PDP-8/e bsw | bsw | REJECT unknown instruction 'bsw'
+move | sibling | pdp10 | PDP-10 move | move 1, 0100 | REJECT comma-separated
+mov | sibling | pdp11 | PDP-11 mov | mov 1, 2 | REJECT comma-separated
+clr | sibling | pdp11 | PDP-11 clr | clr 0100 | REJECT unknown instruction 'clr'
+lac | address range | std | 13-bit address | lac 020000 | REJECT outside the 13-bit address field
+dac | address range | std | 13-bit address | dac -1 | REJECT outside the 13-bit address field
+law | range | std | law N is 0-017777 | law 020000 | REJECT use 'lam -N'
+law | range | std | negative law | law -5 | REJECT use 'lam -N'
+lam | range | asm | lam takes a negative number | lam 5 | REJECT 'lam' loads a negative number
+lam | range | asm | below -8192 | lam -8193 | REJECT 'lam' loads a negative number
+lac | missing address | std | lac Y | lac | REJECT needs an address operand
+jmp | missing address | std | jmp Y | jmp i | REJECT needs an address operand
+law | i | std | law has no indirect bit | law i 5 | REJECT has no indirect form
+cla | i | std | operate bit 4 makes law | cla i | REJECT has no indirect form
+lrs | i | t177 | EAE bit 4 is the signed form | lrs i 3 | REJECT has no indirect form
+ion | i | std | IOT bit 4 is a subdevice bit | ion i | REJECT has no indirect form
+sys | i | unix | sys already has i | sys i 5 | REJECT already has the indirect bit
+lac | i twice | std | one indirect bit | lac i i 0100 | REJECT 'i' appears twice
+lac | combined | std | mref takes one mnemonic | lac dac | REJECT can't combine
+lac | combined | std | mref with an operate | lac cla | REJECT can't combine
+cla | combined | std | operate with an IOT | cla ion | REJECT can't combine
+cla | combined | std | operate with EAE | cla lmq | REJECT can't combine
+ion | combined | std | one IOT | ion clon | REJECT can't combine
+sza | duplicate | std | member once | sza sza | REJECT appears twice
+ral | combined | std | handbook's illegal example "RAL OAS" | ral oas | REJECT can't combine with oas, cml or cma
+rar | combined | std | rar cma | rar cma | REJECT can't combine with oas, cml or cma
+rcl | combined | std | rcl (contains ral) with cml | rcl cml | REJECT can't combine with oas, cml or cma
+rtl | combined | std | rtl cla | rtl cla | REJECT can't combine with cla, cll, oas, cma or cml
+rtr | combined | std | rtr cll | rtr cll | REJECT can't combine with cla, cll, oas, cma or cml
+ral | combined | std | both rotate directions | ral rar | REJECT 'ral' and 'rar' can't combine
+sma | combined | std | opposite skip senses | sma szl | REJECT opposite senses
+sna | combined | std | opposite skip senses | sna sza | REJECT opposite senses
+skp | combined | std | skp with a bit-8-clear skip | skp snl | REJECT opposite senses
+cla | operand | std | no operand | cla 5 | REJECT unexpected operand
+ion | operand | std | no operand | ion 5 | REJECT unexpected operand
+mul | operand | t177 | built-in step count, unsigned | mul 5 | REJECT change it with +N or -N
+mul | adjust | t177 | built-in count 022 minus 023 | mul -023 | REJECT step count -1 is out of range
+div | adjust | t177 | built-in count 023 plus 055 | div +055 | REJECT step count 64 is out of range
+opr | range | std | raw field below bit 4 | opr 020000 | REJECT field 020000 is out of range
+iot | range | std | raw field bits 4-17 | iot 040000 | REJECT field 040000 is out of range
+eae | range | t177 | raw field bits 4-17 | eae 040000 | REJECT field 040000 is out of range
+eae | command 2 | t177 | unused EAE command | eae 0200 | REJECT EAE command 2
+lrs | count | t177 | count required | lrs | REJECT needs a step count
+lrs | count | t177 | 6-bit count | lrs 0100 | REJECT step count 0100 is out of range
+als | count | t177 | negative count | als -1 | REJECT step count can't be negative
+lrs | combined | t177 | two EAE commands | lrs 1 lls 1 | REJECT can't combine
+lacq | combined | t177 | setup-only bits with a command | lacq lrs 1 | REJECT works only with the EAE setup command
+osc | combined | t177 | setup-only bits with a command | osc mul | REJECT works only with the EAE setup command
+i | alone | std | i needs an instruction | i 0100 | REJECT 'i' must follow an instruction
+data | mnemonic | std | mnemonic inside a data word | 5 sza | REJECT can't appear inside a data word
+label | reserved | std | instruction name as label | lac: 0 | REJECT can't be a label
+equate | reserved | std | instruction name as equate | sza = 5 | REJECT can't be redefined
+equate | reserved | std | i as equate | i = 5 | REJECT can't be redefined
+label | duplicate | std | label defined twice | x: 1 | x: 2 | REJECT defined twice
+lac | bracket | std | no bracketed addressing | lac [0100] | REJECT '[...]' addressing
+lac | paren | std | no grouping | lac (0100) | REJECT '(...)' grouping
+lac | undefined | std | undefined symbol | lac nowhere | REJECT undefined symbol 'nowhere'
+number | octal | std | 8 isn't octal | lac 0108 | REJECT isn't a valid octal number
+number | size | std | 18-bit word | 01000000 | REJECT doesn't fit an 18-bit word

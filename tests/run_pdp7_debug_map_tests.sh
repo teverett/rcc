@@ -114,32 +114,32 @@ test_debug_map_written_with_correct_records() {
         cat "$dir/build/t.dbgmap"
         return 1
     fi
-    # Cross-check at least one SYM address against --format=list's own
-    # independent label dump (octal). Only "main" is safe to compare this
-    # way: writeList() (Pdp7Assembler.cpp) truncates every label to 8
-    # characters, so "helper"/"g_counter"'s own longer "FN_"/"G_"-prefixed
-    # labels collide there with their internal per-param/per-local cells'
-    # labels (which legitimately share that same truncated 8-char prefix -
-    # see test_internal_cells_not_listed_as_symbols below for why those
-    # must NOT appear as their own SYM records); "FN_main" is short enough
-    # not to collide with anything.
+    # Cross-check every SYM address against --format=list's own independent label dump (octal),
+    # which prints each label in full.
     (cd "$dir" && "$RCC" --target=pdp7 --format=list --out="$dir/t.lst" "$dir/t.c") >/dev/null 2>&1
+    local name label symAddrDec listAddrOctal listAddrDec
     for name in helper main g_counter; do
         if ! grep -qE "^SYM [0-9]+ $name (FUNC|DATA)\$" "$dir/build/t.dbgmap"; then
             echo "FAIL test_debug_map_written_with_correct_records: no SYM record for $name, got:"
             cat "$dir/build/t.dbgmap"
             return 1
         fi
+        label="FN_$name"
+        [ "$name" = g_counter ] && label="G_$name"
+        symAddrDec="$(grep -E "^SYM [0-9]+ $name (FUNC|DATA)\$" "$dir/build/t.dbgmap" | awk '{print $2}')"
+        listAddrOctal="$(awk -v l="$label" '$1 == l {print $2}' "$dir/t.lst" | tr -d '#')"
+        if [ -z "$listAddrOctal" ] || [ "$(echo "$listAddrOctal" | wc -l)" -ne 1 ]; then
+            echo "FAIL test_debug_map_written_with_correct_records: $label not listed exactly once in:"
+            cat "$dir/t.lst"
+            return 1
+        fi
+        listAddrDec=$((8#$listAddrOctal))
+        if [ "$symAddrDec" -ne "$listAddrDec" ]; then
+            echo "FAIL test_debug_map_written_with_correct_records: $name's SYM address $symAddrDec" \
+                 "doesn't match --format=list's own $listAddrDec (octal $listAddrOctal)"
+            return 1
+        fi
     done
-    local symAddrDec listAddrOctal listAddrDec
-    symAddrDec="$(grep -E '^SYM [0-9]+ main FUNC$' "$dir/build/t.dbgmap" | awk '{print $2}')"
-    listAddrOctal="$(grep '^FN_main ' "$dir/t.lst" | awk '{print $2}' | tr -d '#')"
-    listAddrDec=$((8#$listAddrOctal))
-    if [ "$symAddrDec" -ne "$listAddrDec" ]; then
-        echo "FAIL test_debug_map_written_with_correct_records: main's SYM address $symAddrDec" \
-             "doesn't match --format=list's own $listAddrDec (octal $listAddrOctal)"
-        return 1
-    fi
     if ! grep -qE "^LINE [0-9]+ 1 [0-9]+\$" "$dir/build/t.dbgmap"; then
         echo "FAIL test_debug_map_written_with_correct_records: expected at least one LINE record, got:"
         cat "$dir/build/t.dbgmap"

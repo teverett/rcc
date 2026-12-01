@@ -293,7 +293,13 @@ target-specific by construction (the text has to already be valid
 assembly for whichever `--target` is compiling it), has no return
 value, and it's the caller's own job to leave registers/the
 accumulator in a sane state around it — rcc doesn't track what an
-`asm` block does to them.
+`asm` block does to them. The text is checked against the shared
+assembly grammar (`docs/asm.md`) while the C source is parsed (except on
+`68000`, `pdp11` and the VAX targets, whose assemblers parse their own Motorola,
+MACRO-11 and VAX MACRO syntax and do that check themselves when the block is assembled); a syntax
+error there, like an assembler error from a backend that maps asm lines
+back to C, names the C source line of the offending asm line and quotes
+that line.
 
 ## Preprocessor
 
@@ -353,6 +359,11 @@ with no declaration at all: a call (`f(...)`) can only mean a function,
 a plain variable read/write (`x`, `x = 1`) can only mean data, so the
 first one of either seen in the file silently creates the right kind
 of external placeholder (resolved for real later, at `--link` time).
+Such an undeclared function is assumed to return `int`, and its
+arguments are passed as they are; a prototype (`long f(long a);`, with
+or without `extern`) gives the call the real signature instead, so its
+arguments are converted to the parameter types and its result read back
+at the declared return type.
 
 Taking a bare name's own *address* — `&name`, or naming it directly as
 an array-initializer element (`int t[] = {name};`, the dispatch-table

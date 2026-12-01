@@ -66,6 +66,7 @@ class Z80Codegen : public Backend, protected TextCodegenBase {
     void genLogicalNot(const ir::Expr &rhs);
     void genMul(const ir::Expr &lhs, const ir::Expr &rhs);
     void genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder, bool isUnsigned);
+    void emitDivMod(bool wantRemainder, bool isUnsigned);
     void genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned);
     void genIndex(const ir::Expr &e);
     void genAddrOf(const ir::Expr &operand);
@@ -73,7 +74,12 @@ class Z80Codegen : public Backend, protected TextCodegenBase {
     // CompoundAssign/CompoundDerefAssign's "new = old <op> rhs" step - `old` in
     // HL, `rhs` in DE (both already at `type`'s width/signedness), leaves the
     // raw new value in `ac`. `type` is never wide here (IRBuilder rejects it).
-    void genCompoundOp(const std::string &op, Type type);
+    void genCompoundOp(const std::string &op, Type type, bool rhsUnsigned);
+    // An unsigned operand of width >= int that the IR converted to the left operand's type.
+    bool compoundRhsUnsigned(const ir::Expr &e) const {
+        return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && e.rhs->lhs->type.isUnsigned &&
+               widthOfType(e.rhs->lhs->type) >= 2;
+    }
     // Shared tail for CompoundAssign/CompoundDerefAssign; `ptr` must already hold the resolved address.
     void genCompoundThroughPtr(const ir::Expr &e);
     // Re-sign/zero-extends `ac` from its low byte when `to` is a `char`; a
@@ -98,8 +104,8 @@ class Z80Codegen : public Backend, protected TextCodegenBase {
     // re-narrowing a `char` result.
     void genConvert(const ir::Expr &e);
 
-    // Scratch cell label "wa0".."wa3"/"wb0".."wb3" (i=0 is the
-    // least-significant word). Z80 has no SP-relative addressing, so wide
+    // Scratch cell label "wa0".."wa3"/"wb0".."wb3"/"wr0".."wr3"/"wret0".."wret3" (i=0 is
+    // the least-significant word). Z80 has no SP-relative addressing, so wide
     // helpers pop operands into these fixed cells instead of operating on
     // the stack in place.
     static std::string wideScratch(const char *role, int i) { return std::string("w") + role + std::to_string(i); }
@@ -122,9 +128,15 @@ class Z80Codegen : public Backend, protected TextCodegenBase {
     void genWideLessCompare(const ir::Expr &a, const ir::Expr &b, bool invert, bool isUnsigned, int words);
     void genWideCompare(const std::string &op, const ir::Expr &lhs, const ir::Expr &rhs, bool isUnsigned, int words);
     void genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned, int words);
-    // Deliberately unimplemented; see the .cpp definitions.
     void genWideMul(const ir::Expr &lhs, const ir::Expr &rhs, int words);
-    void genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder, int words);
+    void genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder, bool isUnsigned, int words);
+    void emitWideAddCells(const char *dst, const char *src, int words);
+    void emitWideSubCells(const char *dst, const char *src, int words);
+    void emitWideRotateLeftCells(const char *role, int words);
+    void emitWideShiftRightCells(const char *role, int words);
+    void emitWideNegateCells(const char *role, int words);
+    // Evaluates a shift count into `ac`, dropping the upper words of a wide one.
+    void genShiftCount(const ir::Expr &rhs);
 
     // Sets the real Z flag true/false from the value genExpr(e) just left behind.
     void testTruthy(const ir::Expr &e);

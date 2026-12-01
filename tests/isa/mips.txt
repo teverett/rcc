@@ -1,0 +1,375 @@
+# MIPS instruction manifest for rcc's r10000/r4000 target.
+#
+# Source: MIPS IV Instruction Set, revision 3.2 (MIPS Technologies, 1995), chapter 3 (CPU
+# instruction encodings, with each instruction's ISA level), and the MIPS R4000 Microprocessor
+# User's Manual, 2nd edition, chapter 5 / appendix A (CP0 instructions: MFC0, MTC0, TLBR, TLBWI,
+# TLBWR, TLBP, ERET, CACHE). Every expected word not tagged "rcc" was produced by assembling the
+# example with LLVM's MIPS assembler (llvm-mc -triple=mips -mcpu=mips2, -mcpu=mips3 for the R4000
+# CP0 lines, `.set noreorder`) and extracting the .text bytes; branch offsets are resolved by
+# llvm-mc itself against the local labels shown.
+#
+# Instruction words are big-endian 32-bit. Formats: R = opcode<31:26> rs<25:21> rt<20:16>
+# rd<15:11> sa<10:6> funct<5:0>; I = opcode rs rt imm<15:0>; J = opcode instr_index<25:0>.
+# Branch offsets are in words relative to the delay slot (branch address + 4).
+#
+# ISA column: I = MIPS I; II = MIPS II (branch-likely, trap-on-condition, LL/SC, SYNC);
+# R4000 = R4000 CP0 system instruction; pseudo = assembler macro (expansion as LLVM's);
+# rcc = this assembler's own spelling (hand-derived expected word: label operands resolved
+# against the `org` shown, and the codegen's ldind/stind family `mnemonic base,rt[,disp]`).
+#
+# Scope: the MIPS II 32-bit integer ISA plus R4000 CP0. Not part of this target, and rejected
+# with the reason (see the reject lines at the end): 64-bit MIPS III doubleword instructions
+# (this is a 32-bit backend), MIPS IV additions (MOVN/MOVZ/PREF), MIPS32 additions (MUL, CLZ,
+# MADD, WAIT, ...), floating point (CP1; the target has no float support), CP2/CP3, and the
+# R2000/R3000-only RFE. Branch-likely instructions nullify their delay slot when not taken.
+#
+# In examples, '|' separates assembly lines and 'L:' defines a label at that point.
+#
+# mnemonic | form | isa | example | expected word(s)
+
+add | rd,rs,rt | I | add t0,t1,t2 | 0x012A4020
+add | rd,rs,rt | I | add ra,zero,s7 | 0x0017F820
+add | rd,rs,rt | I | add $3,$31,$16 | 0x03F01820
+addu | rd,rs,rt | I | addu t0,t1,t2 | 0x012A4021
+addu | rd,rs,rt | I | addu ra,zero,s7 | 0x0017F821
+addu | rd,rs,rt | I | addu $3,$31,$16 | 0x03F01821
+sub | rd,rs,rt | I | sub t0,t1,t2 | 0x012A4022
+sub | rd,rs,rt | I | sub ra,zero,s7 | 0x0017F822
+sub | rd,rs,rt | I | sub $3,$31,$16 | 0x03F01822
+subu | rd,rs,rt | I | subu t0,t1,t2 | 0x012A4023
+subu | rd,rs,rt | I | subu ra,zero,s7 | 0x0017F823
+subu | rd,rs,rt | I | subu $3,$31,$16 | 0x03F01823
+and | rd,rs,rt | I | and t0,t1,t2 | 0x012A4024
+and | rd,rs,rt | I | and ra,zero,s7 | 0x0017F824
+and | rd,rs,rt | I | and $3,$31,$16 | 0x03F01824
+or | rd,rs,rt | I | or t0,t1,t2 | 0x012A4025
+or | rd,rs,rt | I | or ra,zero,s7 | 0x0017F825
+or | rd,rs,rt | I | or $3,$31,$16 | 0x03F01825
+xor | rd,rs,rt | I | xor t0,t1,t2 | 0x012A4026
+xor | rd,rs,rt | I | xor ra,zero,s7 | 0x0017F826
+xor | rd,rs,rt | I | xor $3,$31,$16 | 0x03F01826
+nor | rd,rs,rt | I | nor t0,t1,t2 | 0x012A4027
+nor | rd,rs,rt | I | nor ra,zero,s7 | 0x0017F827
+nor | rd,rs,rt | I | nor $3,$31,$16 | 0x03F01827
+slt | rd,rs,rt | I | slt t0,t1,t2 | 0x012A402A
+slt | rd,rs,rt | I | slt ra,zero,s7 | 0x0017F82A
+slt | rd,rs,rt | I | slt $3,$31,$16 | 0x03F0182A
+sltu | rd,rs,rt | I | sltu t0,t1,t2 | 0x012A402B
+sltu | rd,rs,rt | I | sltu ra,zero,s7 | 0x0017F82B
+sltu | rd,rs,rt | I | sltu $3,$31,$16 | 0x03F0182B
+sllv | rd,rt,rs | I | sllv t0,t1,t2 | 0x01494004
+sllv | rd,rt,rs | I | sllv s0,ra,a3 | 0x00FF8004
+srlv | rd,rt,rs | I | srlv t0,t1,t2 | 0x01494006
+srlv | rd,rt,rs | I | srlv s0,ra,a3 | 0x00FF8006
+srav | rd,rt,rs | I | srav t0,t1,t2 | 0x01494007
+srav | rd,rt,rs | I | srav s0,ra,a3 | 0x00FF8007
+sll | rd,rt,sa | I | sll t0,t1,0 | 0x00094000
+sll | rd,rt,sa | I | sll t0,t1,1 | 0x00094040
+sll | rd,rt,sa | I | sll s1,ra,31 | 0x001F8FC0
+srl | rd,rt,sa | I | srl t0,t1,0 | 0x00094002
+srl | rd,rt,sa | I | srl t0,t1,1 | 0x00094042
+srl | rd,rt,sa | I | srl s1,ra,31 | 0x001F8FC2
+sra | rd,rt,sa | I | sra t0,t1,0 | 0x00094003
+sra | rd,rt,sa | I | sra t0,t1,1 | 0x00094043
+sra | rd,rt,sa | I | sra s1,ra,31 | 0x001F8FC3
+mult | rs,rt | I | mult t0,t1 | 0x01090018
+mult | rs,rt | I | mult ra,s0 | 0x03F00018
+multu | rs,rt | I | multu t0,t1 | 0x01090019
+multu | rs,rt | I | multu ra,s0 | 0x03F00019
+div | rs,rt | I | div t0,t1 | 0x0109001A
+div | rs,rt | I | div ra,s0 | 0x03F0001A
+divu | rs,rt | I | divu t0,t1 | 0x0109001B
+divu | rs,rt | I | divu ra,s0 | 0x03F0001B
+mfhi | rd | I | mfhi t0 | 0x00004010
+mfhi | rd | I | mfhi ra | 0x0000F810
+mflo | rd | I | mflo t0 | 0x00004012
+mflo | rd | I | mflo ra | 0x0000F812
+mthi | rs | I | mthi t0 | 0x01000011
+mthi | rs | I | mthi ra | 0x03E00011
+mtlo | rs | I | mtlo t0 | 0x01000013
+mtlo | rs | I | mtlo ra | 0x03E00013
+addi | rt,rs,simm | I | addi t0,t1,0 | 0x21280000
+addi | rt,rs,simm | I | addi t0,t1,32767 | 0x21287FFF
+addi | rt,rs,simm | I | addi t0,t1,-32768 | 0x21288000
+addi | rt,rs,simm | I | addi sp,sp,-8 | 0x23BDFFF8
+addiu | rt,rs,simm | I | addiu t0,t1,0 | 0x25280000
+addiu | rt,rs,simm | I | addiu t0,t1,32767 | 0x25287FFF
+addiu | rt,rs,simm | I | addiu t0,t1,-32768 | 0x25288000
+addiu | rt,rs,simm | I | addiu sp,sp,-8 | 0x27BDFFF8
+slti | rt,rs,simm | I | slti t0,t1,0 | 0x29280000
+slti | rt,rs,simm | I | slti t0,t1,32767 | 0x29287FFF
+slti | rt,rs,simm | I | slti t0,t1,-32768 | 0x29288000
+slti | rt,rs,simm | I | slti sp,sp,-8 | 0x2BBDFFF8
+sltiu | rt,rs,simm | I | sltiu t0,t1,0 | 0x2D280000
+sltiu | rt,rs,simm | I | sltiu t0,t1,32767 | 0x2D287FFF
+sltiu | rt,rs,simm | I | sltiu t0,t1,-32768 | 0x2D288000
+sltiu | rt,rs,simm | I | sltiu sp,sp,-8 | 0x2FBDFFF8
+andi | rt,rs,uimm | I | andi t0,t1,0 | 0x31280000
+andi | rt,rs,uimm | I | andi t0,t1,65535 | 0x3128FFFF
+andi | rt,rs,uimm | I | andi s0,ra,0x1234 | 0x33F01234
+ori | rt,rs,uimm | I | ori t0,t1,0 | 0x35280000
+ori | rt,rs,uimm | I | ori t0,t1,65535 | 0x3528FFFF
+ori | rt,rs,uimm | I | ori s0,ra,0x1234 | 0x37F01234
+xori | rt,rs,uimm | I | xori t0,t1,0 | 0x39280000
+xori | rt,rs,uimm | I | xori t0,t1,65535 | 0x3928FFFF
+xori | rt,rs,uimm | I | xori s0,ra,0x1234 | 0x3BF01234
+lui | rt,uimm | I | lui t0,0 | 0x3C080000
+lui | rt,uimm | I | lui t0,65535 | 0x3C08FFFF
+lui | rt,uimm | I | lui sp,0x8010 | 0x3C1D8010
+lb | rt,disp(base) | I | lb t0,8(t1) | 0x81280008
+lb | rt,disp(base) | I | lb t0,-8(sp) | 0x83A8FFF8
+lb | rt,(base) | I | lb t0,(t1) | 0x81280000
+lb | rt,disp(base) | I | lb ra,32767(s0) | 0x821F7FFF
+lb | rt,disp(base) | I | lb ra,-32768(s0) | 0x821F8000
+lbu | rt,disp(base) | I | lbu t0,8(t1) | 0x91280008
+lbu | rt,disp(base) | I | lbu t0,-8(sp) | 0x93A8FFF8
+lbu | rt,(base) | I | lbu t0,(t1) | 0x91280000
+lbu | rt,disp(base) | I | lbu ra,32767(s0) | 0x921F7FFF
+lbu | rt,disp(base) | I | lbu ra,-32768(s0) | 0x921F8000
+lh | rt,disp(base) | I | lh t0,8(t1) | 0x85280008
+lh | rt,disp(base) | I | lh t0,-8(sp) | 0x87A8FFF8
+lh | rt,(base) | I | lh t0,(t1) | 0x85280000
+lh | rt,disp(base) | I | lh ra,32767(s0) | 0x861F7FFF
+lh | rt,disp(base) | I | lh ra,-32768(s0) | 0x861F8000
+lhu | rt,disp(base) | I | lhu t0,8(t1) | 0x95280008
+lhu | rt,disp(base) | I | lhu t0,-8(sp) | 0x97A8FFF8
+lhu | rt,(base) | I | lhu t0,(t1) | 0x95280000
+lhu | rt,disp(base) | I | lhu ra,32767(s0) | 0x961F7FFF
+lhu | rt,disp(base) | I | lhu ra,-32768(s0) | 0x961F8000
+lw | rt,disp(base) | I | lw t0,8(t1) | 0x8D280008
+lw | rt,disp(base) | I | lw t0,-8(sp) | 0x8FA8FFF8
+lw | rt,(base) | I | lw t0,(t1) | 0x8D280000
+lw | rt,disp(base) | I | lw ra,32767(s0) | 0x8E1F7FFF
+lw | rt,disp(base) | I | lw ra,-32768(s0) | 0x8E1F8000
+lwl | rt,disp(base) | I | lwl t0,8(t1) | 0x89280008
+lwl | rt,disp(base) | I | lwl t0,-8(sp) | 0x8BA8FFF8
+lwl | rt,(base) | I | lwl t0,(t1) | 0x89280000
+lwl | rt,disp(base) | I | lwl ra,32767(s0) | 0x8A1F7FFF
+lwl | rt,disp(base) | I | lwl ra,-32768(s0) | 0x8A1F8000
+lwr | rt,disp(base) | I | lwr t0,8(t1) | 0x99280008
+lwr | rt,disp(base) | I | lwr t0,-8(sp) | 0x9BA8FFF8
+lwr | rt,(base) | I | lwr t0,(t1) | 0x99280000
+lwr | rt,disp(base) | I | lwr ra,32767(s0) | 0x9A1F7FFF
+lwr | rt,disp(base) | I | lwr ra,-32768(s0) | 0x9A1F8000
+sb | rt,disp(base) | I | sb t0,8(t1) | 0xA1280008
+sb | rt,disp(base) | I | sb t0,-8(sp) | 0xA3A8FFF8
+sb | rt,(base) | I | sb t0,(t1) | 0xA1280000
+sb | rt,disp(base) | I | sb ra,32767(s0) | 0xA21F7FFF
+sb | rt,disp(base) | I | sb ra,-32768(s0) | 0xA21F8000
+sh | rt,disp(base) | I | sh t0,8(t1) | 0xA5280008
+sh | rt,disp(base) | I | sh t0,-8(sp) | 0xA7A8FFF8
+sh | rt,(base) | I | sh t0,(t1) | 0xA5280000
+sh | rt,disp(base) | I | sh ra,32767(s0) | 0xA61F7FFF
+sh | rt,disp(base) | I | sh ra,-32768(s0) | 0xA61F8000
+sw | rt,disp(base) | I | sw t0,8(t1) | 0xAD280008
+sw | rt,disp(base) | I | sw t0,-8(sp) | 0xAFA8FFF8
+sw | rt,(base) | I | sw t0,(t1) | 0xAD280000
+sw | rt,disp(base) | I | sw ra,32767(s0) | 0xAE1F7FFF
+sw | rt,disp(base) | I | sw ra,-32768(s0) | 0xAE1F8000
+swl | rt,disp(base) | I | swl t0,8(t1) | 0xA9280008
+swl | rt,disp(base) | I | swl t0,-8(sp) | 0xABA8FFF8
+swl | rt,(base) | I | swl t0,(t1) | 0xA9280000
+swl | rt,disp(base) | I | swl ra,32767(s0) | 0xAA1F7FFF
+swl | rt,disp(base) | I | swl ra,-32768(s0) | 0xAA1F8000
+swr | rt,disp(base) | I | swr t0,8(t1) | 0xB9280008
+swr | rt,disp(base) | I | swr t0,-8(sp) | 0xBBA8FFF8
+swr | rt,(base) | I | swr t0,(t1) | 0xB9280000
+swr | rt,disp(base) | I | swr ra,32767(s0) | 0xBA1F7FFF
+swr | rt,disp(base) | I | swr ra,-32768(s0) | 0xBA1F8000
+ll | rt,disp(base) | II | ll t0,8(t1) | 0xC1280008
+ll | rt,disp(base) | II | ll t0,-8(sp) | 0xC3A8FFF8
+ll | rt,(base) | II | ll t0,(t1) | 0xC1280000
+sc | rt,disp(base) | II | sc t0,8(t1) | 0xE1280008
+sc | rt,disp(base) | II | sc t0,-8(sp) | 0xE3A8FFF8
+sc | rt,(base) | II | sc t0,(t1) | 0xE1280000
+beq | rs,rt,label (forward) | I | beq t0,t1,L | nop | L: | 0x11090001 0x00000000
+beq | rs,rt,label (backward) | I | L: | nop | beq t0,t1,L | nop | 0x00000000 0x1109FFFE 0x00000000
+beq | rs,rt,label (self) | I | L: beq zero,zero,L | nop | 0x1000FFFF 0x00000000
+bne | rs,rt,label (forward) | I | bne t0,t1,L | nop | L: | 0x15090001 0x00000000
+bne | rs,rt,label (backward) | I | L: | nop | bne t0,t1,L | nop | 0x00000000 0x1509FFFE 0x00000000
+bne | rs,rt,label (self) | I | L: bne zero,zero,L | nop | 0x1400FFFF 0x00000000
+beql | rs,rt,label (forward) | II | beql t0,t1,L | nop | L: | 0x51090001 0x00000000
+beql | rs,rt,label (backward) | II | L: | nop | beql t0,t1,L | nop | 0x00000000 0x5109FFFE 0x00000000
+bnel | rs,rt,label (forward) | II | bnel t0,t1,L | nop | L: | 0x55090001 0x00000000
+bnel | rs,rt,label (backward) | II | L: | nop | bnel t0,t1,L | nop | 0x00000000 0x5509FFFE 0x00000000
+blez | rs,label (forward) | I | blez t0,L | nop | L: | 0x19000001 0x00000000
+blez | rs,label (backward) | I | L: | nop | blez ra,L | nop | 0x00000000 0x1BE0FFFE 0x00000000
+bgtz | rs,label (forward) | I | bgtz t0,L | nop | L: | 0x1D000001 0x00000000
+bgtz | rs,label (backward) | I | L: | nop | bgtz ra,L | nop | 0x00000000 0x1FE0FFFE 0x00000000
+bltz | rs,label (forward) | I | bltz t0,L | nop | L: | 0x05000001 0x00000000
+bltz | rs,label (backward) | I | L: | nop | bltz ra,L | nop | 0x00000000 0x07E0FFFE 0x00000000
+bgez | rs,label (forward) | I | bgez t0,L | nop | L: | 0x05010001 0x00000000
+bgez | rs,label (backward) | I | L: | nop | bgez ra,L | nop | 0x00000000 0x07E1FFFE 0x00000000
+bltzal | rs,label (forward) | I | bltzal t0,L | nop | L: | 0x05100001 0x00000000
+bltzal | rs,label (backward) | I | L: | nop | bltzal ra,L | nop | 0x00000000 0x07F0FFFE 0x00000000
+bgezal | rs,label (forward) | I | bgezal t0,L | nop | L: | 0x05110001 0x00000000
+bgezal | rs,label (backward) | I | L: | nop | bgezal ra,L | nop | 0x00000000 0x07F1FFFE 0x00000000
+blezl | rs,label (forward) | II | blezl t0,L | nop | L: | 0x59000001 0x00000000
+blezl | rs,label (backward) | II | L: | nop | blezl ra,L | nop | 0x00000000 0x5BE0FFFE 0x00000000
+bgtzl | rs,label (forward) | II | bgtzl t0,L | nop | L: | 0x5D000001 0x00000000
+bgtzl | rs,label (backward) | II | L: | nop | bgtzl ra,L | nop | 0x00000000 0x5FE0FFFE 0x00000000
+bltzl | rs,label (forward) | II | bltzl t0,L | nop | L: | 0x05020001 0x00000000
+bltzl | rs,label (backward) | II | L: | nop | bltzl ra,L | nop | 0x00000000 0x07E2FFFE 0x00000000
+bgezl | rs,label (forward) | II | bgezl t0,L | nop | L: | 0x05030001 0x00000000
+bgezl | rs,label (backward) | II | L: | nop | bgezl ra,L | nop | 0x00000000 0x07E3FFFE 0x00000000
+bltzall | rs,label (forward) | II | bltzall t0,L | nop | L: | 0x05120001 0x00000000
+bltzall | rs,label (backward) | II | L: | nop | bltzall ra,L | nop | 0x00000000 0x07F2FFFE 0x00000000
+bgezall | rs,label (forward) | II | bgezall t0,L | nop | L: | 0x05130001 0x00000000
+bgezall | rs,label (backward) | II | L: | nop | bgezall ra,L | nop | 0x00000000 0x07F3FFFE 0x00000000
+j | target | I | j 0x100 | nop | 0x08000040 0x00000000
+j | target | I | j 0x0FFFFFFC | nop | 0x0BFFFFFF 0x00000000
+jal | target | I | jal 0x100 | nop | 0x0C000040 0x00000000
+jal | target | I | jal 0x0FFFFFFC | nop | 0x0FFFFFFF 0x00000000
+jr | rs | I | jr ra | nop | 0x03E00008 0x00000000
+jr | rs | I | jr t9 | nop | 0x03200008 0x00000000
+jalr | rs (rd = ra) | I | jalr t9 | nop | 0x0320F809 0x00000000
+jalr | rd,rs | I | jalr ra,t2 | nop | 0x0140F809 0x00000000
+jalr | rd,rs | I | jalr s0,t1 | nop | 0x01208009 0x00000000
+syscall |  | I | syscall | 0x0000000C
+syscall | code | I | syscall 5 | 0x0000014C
+syscall | code | I | syscall 0xFFFFF | 0x03FFFFCC
+break |  | I | break | 0x0000000D
+break | code | I | break 7 | 0x0007000D
+break | code | I | break 1023 | 0x03FF000D
+break | code,code2 | I | break 1,2 | 0x0001008D
+sync |  | II | sync | 0x0000000F
+tge | rs,rt | II | tge t0,t1 | 0x01090030
+tge | rs,rt,code | II | tge t0,t1,3 | 0x010900F0
+tge | rs,rt,code | II | tge ra,s0,1023 | 0x03F0FFF0
+tgeu | rs,rt | II | tgeu t0,t1 | 0x01090031
+tgeu | rs,rt,code | II | tgeu t0,t1,3 | 0x010900F1
+tgeu | rs,rt,code | II | tgeu ra,s0,1023 | 0x03F0FFF1
+tlt | rs,rt | II | tlt t0,t1 | 0x01090032
+tlt | rs,rt,code | II | tlt t0,t1,3 | 0x010900F2
+tlt | rs,rt,code | II | tlt ra,s0,1023 | 0x03F0FFF2
+tltu | rs,rt | II | tltu t0,t1 | 0x01090033
+tltu | rs,rt,code | II | tltu t0,t1,3 | 0x010900F3
+tltu | rs,rt,code | II | tltu ra,s0,1023 | 0x03F0FFF3
+teq | rs,rt | II | teq t0,t1 | 0x01090034
+teq | rs,rt,code | II | teq t0,t1,3 | 0x010900F4
+teq | rs,rt,code | II | teq ra,s0,1023 | 0x03F0FFF4
+tne | rs,rt | II | tne t0,t1 | 0x01090036
+tne | rs,rt,code | II | tne t0,t1,3 | 0x010900F6
+tne | rs,rt,code | II | tne ra,s0,1023 | 0x03F0FFF6
+tgei | rs,simm | II | tgei t0,5 | 0x05080005
+tgei | rs,simm | II | tgei t0,-32768 | 0x05088000
+tgei | rs,simm | II | tgei ra,32767 | 0x07E87FFF
+tgeiu | rs,simm | II | tgeiu t0,5 | 0x05090005
+tgeiu | rs,simm | II | tgeiu t0,-32768 | 0x05098000
+tgeiu | rs,simm | II | tgeiu ra,32767 | 0x07E97FFF
+tlti | rs,simm | II | tlti t0,5 | 0x050A0005
+tlti | rs,simm | II | tlti t0,-32768 | 0x050A8000
+tlti | rs,simm | II | tlti ra,32767 | 0x07EA7FFF
+tltiu | rs,simm | II | tltiu t0,5 | 0x050B0005
+tltiu | rs,simm | II | tltiu t0,-32768 | 0x050B8000
+tltiu | rs,simm | II | tltiu ra,32767 | 0x07EB7FFF
+teqi | rs,simm | II | teqi t0,5 | 0x050C0005
+teqi | rs,simm | II | teqi t0,-32768 | 0x050C8000
+teqi | rs,simm | II | teqi ra,32767 | 0x07EC7FFF
+tnei | rs,simm | II | tnei t0,5 | 0x050E0005
+tnei | rs,simm | II | tnei t0,-32768 | 0x050E8000
+tnei | rs,simm | II | tnei ra,32767 | 0x07EE7FFF
+mfc0 | rt,cp0reg | R4000 | mfc0 t0,$12 | 0x40086000
+mfc0 | rt,cp0reg | R4000 | mfc0 k0,$14 | 0x401A7000
+mtc0 | rt,cp0reg | R4000 | mtc0 t0,$12 | 0x40886000
+mtc0 | rt,cp0reg | R4000 | mtc0 zero,$9 | 0x40804800
+tlbr |  | R4000 | tlbr | 0x42000001
+tlbwi |  | R4000 | tlbwi | 0x42000002
+tlbwr |  | R4000 | tlbwr | 0x42000006
+tlbp |  | R4000 | tlbp | 0x42000008
+eret |  | R4000 | eret | 0x42000018
+cache | op,disp(base) | R4000 | cache 1,8(t1) | 0xBD210008
+cache | op,disp(base) | R4000 | cache 31,-4(sp) | 0xBFBFFFFC
+nop |  | pseudo | nop | 0x00000000
+move | rd,rs | pseudo | move t0,t1 | 0x01204025
+not | rd,rs | pseudo | not t0,t1 | 0x01204027
+neg | rd,rs | pseudo | neg t0,t1 | 0x00094022
+negu | rd,rs | pseudo | negu t0,t1 | 0x00094023
+li | rt,simm16 | pseudo | li t0,-5 | 0x2408FFFB
+li | rt,uimm16 | pseudo | li t0,0x8000 | 0x34088000
+li | rt,imm32 (low half zero) | pseudo | li t0,0x10000 | 0x3C080001
+li | rt,imm32 | pseudo | li t0,0x12345678 | 0x3C081234 0x35085678
+li | rt,imm32 negative | pseudo | li t0,-65537 | 0x3C08FFFE 0x3508FFFF
+b | label | pseudo | b L | nop | L: | 0x10000001 0x00000000
+bal | label | pseudo | bal L | nop | L: | 0x04110001 0x00000000
+beqz | rs,label | pseudo | beqz t0,L | nop | L: | 0x11000001 0x00000000
+bnez | rs,label | pseudo | bnez t0,L | nop | L: | 0x15000001 0x00000000
+la | rt,label | rcc | org 0x80012340 | la t0,X | X: | 0x3C088001 0x35082348
+lui/ori | rt,label | rcc | org 0x80012340 | lui t0,X | ori t0,t0,X | X: | 0x3C088001 0x35082348
+j | label | rcc | org 0x80010000 | j X | nop | X: | 0x08004002 0x00000000
+jal | label | rcc | org 0x80010000 | jal X | nop | X: | 0x0C004002 0x00000000
+ldind | base,rt | rcc | ldind t2,t0 | 0x8D480000
+ldind | base,rt,disp | rcc | ldind sp,t1,-4 | 0x8FA9FFFC
+ldindb | base,rt | rcc | ldindb t2,t0 | 0x81480000
+ldindb | base,rt,disp | rcc | ldindb sp,t1,-4 | 0x83A9FFFC
+ldindbu | base,rt | rcc | ldindbu t2,t0 | 0x91480000
+ldindbu | base,rt,disp | rcc | ldindbu sp,t1,-4 | 0x93A9FFFC
+ldindh | base,rt | rcc | ldindh t2,t0 | 0x85480000
+ldindh | base,rt,disp | rcc | ldindh sp,t1,-4 | 0x87A9FFFC
+ldindhu | base,rt | rcc | ldindhu t2,t0 | 0x95480000
+ldindhu | base,rt,disp | rcc | ldindhu sp,t1,-4 | 0x97A9FFFC
+stind | base,rt | rcc | stind t2,t0 | 0xAD480000
+stind | base,rt,disp | rcc | stind sp,t1,-4 | 0xAFA9FFFC
+stindb | base,rt | rcc | stindb t2,t0 | 0xA1480000
+stindb | base,rt,disp | rcc | stindb sp,t1,-4 | 0xA3A9FFFC
+stindh | base,rt | rcc | stindh t2,t0 | 0xA5480000
+stindh | base,rt,disp | rcc | stindh sp,t1,-4 | 0xA7A9FFFC
+
+# --- Rejected: real MIPS instructions outside this target, and invalid forms. The last column
+# is REJECT followed by text the error message must contain.
+mul | MIPS32 | reject | mul t0,t1,t2 | REJECT is a MIPS32 instruction
+clz | MIPS32 | reject | clz t0,t1 | REJECT is a MIPS32 instruction
+madd | MIPS32 | reject | madd t0,t1 | REJECT is a MIPS32 instruction
+wait | MIPS32 | reject | wait | REJECT is a MIPS32 instruction
+seb | MIPS32 | reject | seb t0,t1 | REJECT is a MIPS32 instruction
+movn | MIPS IV | reject | movn t0,t1,t2 | REJECT is a MIPS IV instruction
+movz | MIPS IV | reject | movz t0,t1,t2 | REJECT is a MIPS IV instruction
+pref | MIPS IV | reject | pref 0,0(t1) | REJECT is a MIPS IV instruction
+daddu | MIPS III 64-bit | reject | daddu t0,t1,t2 | REJECT is a 64-bit MIPS III instruction
+ld | MIPS III 64-bit | reject | ld t0,0(t1) | REJECT is a 64-bit MIPS III instruction
+sd | MIPS III 64-bit | reject | sd t0,0(t1) | REJECT is a 64-bit MIPS III instruction
+dsll32 | MIPS III 64-bit | reject | dsll32 t0,t1,1 | REJECT is a 64-bit MIPS III instruction
+lwu | MIPS III 64-bit | reject | lwu t0,0(t1) | REJECT is a 64-bit MIPS III instruction
+dmfc0 | MIPS III 64-bit | reject | dmfc0 t0,$12 | REJECT is a 64-bit MIPS III instruction
+lwc1 | FPU | reject | lwc1 $f0,0(t1) | REJECT is a floating-point (CP1) instruction
+add.s | FPU | reject | add.s $f0,$f1,$f2 | REJECT is a floating-point (CP1) instruction
+mtc1 | FPU | reject | mtc1 t0,$f0 | REJECT is a floating-point (CP1) instruction
+bc1t | FPU | reject | bc1t L | L: | REJECT is a floating-point (CP1) instruction
+lwc2 | CP2 | reject | lwc2 $0,0(t1) | REJECT is a CP2/CP3 coprocessor instruction
+rfe | R3000-only | reject | rfe | REJECT R2000/R3000-only
+addiu | illegal | reject | addiu t0,t1,32768 | REJECT out of -32768..32767
+addiu | illegal | reject | addiu t0,t1,-32769 | REJECT out of -32768..32767
+addiu | illegal | reject | addiu t0,t1,X | X: | REJECT must be a constant, not an address
+ori | illegal | reject | ori t0,t1,65536 | REJECT out of 0..65535
+andi | illegal | reject | andi t0,t1,-1 | REJECT out of 0..65535
+lui | illegal | reject | lui t0,65536 | REJECT out of 0..65535
+sll | illegal | reject | sll t0,t1,32 | REJECT shift amount 32 out of 0..31
+sll | illegal | reject | sll t0,t1,t2 | REJECT must be a constant, not a register
+lw | illegal | reject | lw t0,32768(t1) | REJECT displacement 32768 out of -32768..32767
+lw | illegal | reject | lw t0,t1 | REJECT needs a memory operand
+lw | illegal | reject | lw t0,[t1] | REJECT bracketed operands
+sw | illegal | reject | sw 5,0(t1) | REJECT operand must be a register
+addu | illegal | reject | addu t0,t1 | REJECT takes 3 operands
+addu | illegal | reject | addu t0,t1,t2,t3 | REJECT takes 3 operands
+addu | illegal | reject | addu t0,t1,5 | REJECT operand must be a register
+addu | illegal | reject | addu t0,t1,$32 | REJECT unknown register '$32'
+addu | illegal | reject | addu t0,t1,r5 | REJECT operand must be a register
+mult | illegal | reject | mult t0,t1,t2 | REJECT takes 2 operands
+beq | illegal | reject | beq t0,t1,8 | REJECT target must be a label
+beq | illegal | reject | beq t0,t1,nowhere | REJECT undefined symbol 'nowhere'
+bne | illegal | reject | bne t0,t1,L | org 0x40000 | L: | REJECT out of 16-bit branch range
+j | illegal | reject | j 0x102 | REJECT must be a word address
+jalr | illegal | reject | jalr t0,t0 | REJECT rd == rs
+break | illegal | reject | break 1024 | REJECT code 1024 out of 0..1023
+syscall | illegal | reject | syscall 0x100000 | REJECT out of 0..1048575
+teq | illegal | reject | teq t0,t1,1024 | REJECT code 1024 out of 0..1023
+tgei | illegal | reject | tgei t0,32768 | REJECT out of -32768..32767
+mfc0 | illegal | reject | mfc0 t0,32 | REJECT CP0 register 32 out of 0..31
+cache | illegal | reject | cache 32,0(t1) | REJECT cache operation 32 out of 0..31
+j | delay slot | reject | j L | b L | L: | REJECT in the delay slot of 'j'
+beq | delay slot | reject | beq t0,t1,L | jr ra | L: | REJECT in the delay slot of 'beq'
+li | illegal | reject | li t0,X | X: | REJECT needs a numeric constant
+nop | illegal | reject | nop t0 | REJECT takes 0 operands
+frob | unknown | reject | frob t0 | REJECT unknown instruction 'frob'
+mov | unknown (x86/ARM) | reject | mov t0,t1 | REJECT unknown instruction 'mov'
+ldq | unknown (Alpha) | reject | ldq t0,0(t1) | REJECT unknown instruction 'ldq'

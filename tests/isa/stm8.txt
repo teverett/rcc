@@ -1,0 +1,968 @@
+# STM8 instruction manifest for rcc's stm8 target.
+#
+# Source: STMicroelectronics PM0044 "STM8 CPU programming manual", Doc ID 13590 Rev 3 (September
+# 2011), chapter 6 (addressing modes, pp.30-60) and chapter 7.4 (per-instruction "Detailed
+# description" opcode tables, pp.75-160; JRxx condition table p.113). Every entry below was taken
+# from those tables: the addressing mode is the manual's dst/src column and the expected bytes are
+# its Op-code(s) column with the XX/MS/LS/ExtB placeholders filled in from the example's operand
+# values (short address/offset $10, long $1234, extended $35AA00, pointer $10/$1234 (.w) or $5678
+# (.e), byte immediate #$55, word immediate #$1234). Every expected byte sequence was also checked
+# against SDCC's independent STM8 assembler (sdasstm8, ASxxxx V05.50 from sdcc 4.6.0), which agrees
+# on every one except `div x,y`: that is how the DIVW table on p.102 writes DIVW (opcode 65, as the
+# summary table on p.66 also lists it), but sdasstm8 assembles it as DIV X,A (62).
+#
+# PM0044 p.117 prints LDW (shortoff,SP),X's opcode column as `1F` with length 2; the entry below
+# includes the offset byte the length column calls for (sdasstm8 emits it too).
+#
+# The STM8 has one instruction set shared by every STM8 core (STM8S/STM8L/STM8AF/STM8AL/STM8TL); the
+# manual defines no per-device variants, so every entry's variant is "core". CALLF/JPF/RETF/INT/LDF
+# and the .e pointer modes exist on every core even though only devices with more than 64KB of
+# flash have anything above $FFFF to reach.
+#
+# rcc spelling (ST syntax, see src/codegen/stm8/STM8Assembler.h): lower-case mnemonics and
+# registers, `$` hex, `#` immediates, `(off,x)`, `[ptr.w]`, `([ptr.w],x)`. A numeric address or
+# offset that fits in a byte selects the short form; the long-form examples use $1234. Relative
+# branch examples branch to a label `L` (`L: jreq L` is a branch to itself, displacement -2).
+#
+# In examples, '|' separates assembly lines and 'L:' defines a label at that point.
+#
+# mnemonic | addressing mode | variant | example | expected bytes (hex)
+
+# --- adc ---
+adc | A #byte | core | adc a,#$55 | A9 55
+adc | A shortmem | core | adc a,$10 | B9 10
+adc | A longmem | core | adc a,$1234 | C9 12 34
+adc | A (X) | core | adc a,(x) | F9
+adc | A (shortoff,X) | core | adc a,($10,x) | E9 10
+adc | A (longoff,X) | core | adc a,($1234,x) | D9 12 34
+adc | A (Y) | core | adc a,(y) | 90 F9
+adc | A (shortoff,Y) | core | adc a,($10,y) | 90 E9 10
+adc | A (longoff,Y) | core | adc a,($1234,y) | 90 D9 12 34
+adc | A (shortoff,SP) | core | adc a,($10,sp) | 19 10
+adc | A [shortptr.w] | core | adc a,[$10.w] | 92 C9 10
+adc | A [longptr.w] | core | adc a,[$1234.w] | 72 C9 12 34
+adc | A ([shortptr.w],X) | core | adc a,([$10.w],x) | 92 D9 10
+adc | A ([longptr.w],X) | core | adc a,([$1234.w],x) | 72 D9 12 34
+adc | A ([shortptr.w],Y) | core | adc a,([$10.w],y) | 91 D9 10
+
+# --- add ---
+add | A #byte | core | add a,#$55 | AB 55
+add | A shortmem | core | add a,$10 | BB 10
+add | A longmem | core | add a,$1234 | CB 12 34
+add | A (X) | core | add a,(x) | FB
+add | A (shortoff,X) | core | add a,($10,x) | EB 10
+add | A (longoff,X) | core | add a,($1234,x) | DB 12 34
+add | A (Y) | core | add a,(y) | 90 FB
+add | A (shortoff,Y) | core | add a,($10,y) | 90 EB 10
+add | A (longoff,Y) | core | add a,($1234,y) | 90 DB 12 34
+add | A (shortoff,SP) | core | add a,($10,sp) | 1B 10
+add | A [shortptr.w] | core | add a,[$10.w] | 92 CB 10
+add | A [longptr.w] | core | add a,[$1234.w] | 72 CB 12 34
+add | A ([shortptr.w],X) | core | add a,([$10.w],x) | 92 DB 10
+add | A ([longptr.w],X) | core | add a,([$1234.w],x) | 72 DB 12 34
+add | A ([shortptr.w],Y) | core | add a,([$10.w],y) | 91 DB 10
+
+# --- addw ---
+addw | X #word | core | addw x,#$1234 | 1C 12 34
+addw | X longmem | core | addw x,$1234 | 72 BB 12 34
+addw | X (shortoff,SP) | core | addw x,($10,sp) | 72 FB 10
+addw | Y #word | core | addw y,#$1234 | 72 A9 12 34
+addw | Y longmem | core | addw y,$1234 | 72 B9 12 34
+addw | Y (shortoff,SP) | core | addw y,($10,sp) | 72 F9 10
+addw | SP #byte | core | addw sp,#$55 | 5B 55
+
+# --- and ---
+and | A #byte | core | and a,#$55 | A4 55
+and | A shortmem | core | and a,$10 | B4 10
+and | A longmem | core | and a,$1234 | C4 12 34
+and | A (X) | core | and a,(x) | F4
+and | A (shortoff,X) | core | and a,($10,x) | E4 10
+and | A (longoff,X) | core | and a,($1234,x) | D4 12 34
+and | A (Y) | core | and a,(y) | 90 F4
+and | A (shortoff,Y) | core | and a,($10,y) | 90 E4 10
+and | A (longoff,Y) | core | and a,($1234,y) | 90 D4 12 34
+and | A (shortoff,SP) | core | and a,($10,sp) | 14 10
+and | A [shortptr.w] | core | and a,[$10.w] | 92 C4 10
+and | A [longptr.w] | core | and a,[$1234.w] | 72 C4 12 34
+and | A ([shortptr.w],X) | core | and a,([$10.w],x) | 92 D4 10
+and | A ([longptr.w],X) | core | and a,([$1234.w],x) | 72 D4 12 34
+and | A ([shortptr.w],Y) | core | and a,([$10.w],y) | 91 D4 10
+
+# --- bcp ---
+bcp | A #byte | core | bcp a,#$55 | A5 55
+bcp | A shortmem | core | bcp a,$10 | B5 10
+bcp | A longmem | core | bcp a,$1234 | C5 12 34
+bcp | A (X) | core | bcp a,(x) | F5
+bcp | A (shortoff,X) | core | bcp a,($10,x) | E5 10
+bcp | A (longoff,X) | core | bcp a,($1234,x) | D5 12 34
+bcp | A (Y) | core | bcp a,(y) | 90 F5
+bcp | A (shortoff,Y) | core | bcp a,($10,y) | 90 E5 10
+bcp | A (longoff,Y) | core | bcp a,($1234,y) | 90 D5 12 34
+bcp | A (shortoff,SP) | core | bcp a,($10,sp) | 15 10
+bcp | A [shortptr.w] | core | bcp a,[$10.w] | 92 C5 10
+bcp | A [longptr.w] | core | bcp a,[$1234.w] | 72 C5 12 34
+bcp | A ([shortptr.w],X) | core | bcp a,([$10.w],x) | 92 D5 10
+bcp | A ([longptr.w],X) | core | bcp a,([$1234.w],x) | 72 D5 12 34
+bcp | A ([shortptr.w],Y) | core | bcp a,([$10.w],y) | 91 D5 10
+
+# --- break ---
+break | inherent | core | break | 8B
+
+# --- call ---
+call | longmem | core | call $1234 | CD 12 34
+call | (X) | core | call (x) | FD
+call | (shortoff,X) | core | call ($10,x) | ED 10
+call | (longoff,X) | core | call ($1234,x) | DD 12 34
+call | (Y) | core | call (y) | 90 FD
+call | (shortoff,Y) | core | call ($10,y) | 90 ED 10
+call | (longoff,Y) | core | call ($1234,y) | 90 DD 12 34
+call | [shortptr.w] | core | call [$10.w] | 92 CD 10
+call | [longptr.w] | core | call [$1234.w] | 72 CD 12 34
+call | ([shortptr.w],X) | core | call ([$10.w],x) | 92 DD 10
+call | ([longptr.w],X) | core | call ([$1234.w],x) | 72 DD 12 34
+call | ([shortptr.w],Y) | core | call ([$10.w],y) | 91 DD 10
+
+# --- callf ---
+callf | extmem | core | callf $35AA00 | 8D 35 AA 00
+callf | [longptr.e] | core | callf [$5678.e] | 92 8D 56 78
+
+# --- ccf ---
+ccf | inherent | core | ccf | 8C
+
+# --- clr ---
+clr | A | core | clr a | 4F
+clr | shortmem | core | clr $10 | 3F 10
+clr | longmem | core | clr $1234 | 72 5F 12 34
+clr | (X) | core | clr (x) | 7F
+clr | (shortoff,X) | core | clr ($10,x) | 6F 10
+clr | (longoff,X) | core | clr ($1234,x) | 72 4F 12 34
+clr | (Y) | core | clr (y) | 90 7F
+clr | (shortoff,Y) | core | clr ($10,y) | 90 6F 10
+clr | (longoff,Y) | core | clr ($1234,y) | 90 4F 12 34
+clr | (shortoff,SP) | core | clr ($10,sp) | 0F 10
+clr | [shortptr.w] | core | clr [$10.w] | 92 3F 10
+clr | [longptr.w] | core | clr [$1234.w] | 72 3F 12 34
+clr | ([shortptr.w],X) | core | clr ([$10.w],x) | 92 6F 10
+clr | ([longptr.w],X) | core | clr ([$1234.w],x) | 72 6F 12 34
+clr | ([shortptr.w],Y) | core | clr ([$10.w],y) | 91 6F 10
+
+# --- clrw ---
+clrw | X | core | clrw x | 5F
+clrw | Y | core | clrw y | 90 5F
+
+# --- cp ---
+cp | A #byte | core | cp a,#$55 | A1 55
+cp | A shortmem | core | cp a,$10 | B1 10
+cp | A longmem | core | cp a,$1234 | C1 12 34
+cp | A (X) | core | cp a,(x) | F1
+cp | A (shortoff,X) | core | cp a,($10,x) | E1 10
+cp | A (longoff,X) | core | cp a,($1234,x) | D1 12 34
+cp | A (Y) | core | cp a,(y) | 90 F1
+cp | A (shortoff,Y) | core | cp a,($10,y) | 90 E1 10
+cp | A (longoff,Y) | core | cp a,($1234,y) | 90 D1 12 34
+cp | A (shortoff,SP) | core | cp a,($10,sp) | 11 10
+cp | A [shortptr.w] | core | cp a,[$10.w] | 92 C1 10
+cp | A [longptr.w] | core | cp a,[$1234.w] | 72 C1 12 34
+cp | A ([shortptr.w],X) | core | cp a,([$10.w],x) | 92 D1 10
+cp | A ([longptr.w],X) | core | cp a,([$1234.w],x) | 72 D1 12 34
+cp | A ([shortptr.w],Y) | core | cp a,([$10.w],y) | 91 D1 10
+
+# --- cpw ---
+cpw | X #word | core | cpw x,#$1234 | A3 12 34
+cpw | X shortmem | core | cpw x,$10 | B3 10
+cpw | X longmem | core | cpw x,$1234 | C3 12 34
+cpw | X (Y) | core | cpw x,(y) | 90 F3
+cpw | X (shortoff,Y) | core | cpw x,($10,y) | 90 E3 10
+cpw | X (longoff,Y) | core | cpw x,($1234,y) | 90 D3 12 34
+cpw | X (shortoff,SP) | core | cpw x,($10,sp) | 13 10
+cpw | X [shortptr.w] | core | cpw x,[$10.w] | 92 C3 10
+cpw | X [longptr.w] | core | cpw x,[$1234.w] | 72 C3 12 34
+cpw | X ([shortptr.w],Y) | core | cpw x,([$10.w],y) | 91 D3 10
+cpw | Y #word | core | cpw y,#$1234 | 90 A3 12 34
+cpw | Y shortmem | core | cpw y,$10 | 90 B3 10
+cpw | Y longmem | core | cpw y,$1234 | 90 C3 12 34
+cpw | Y (X) | core | cpw y,(x) | F3
+cpw | Y (shortoff,X) | core | cpw y,($10,x) | E3 10
+cpw | Y (longoff,X) | core | cpw y,($1234,x) | D3 12 34
+cpw | Y [shortptr.w] | core | cpw y,[$10.w] | 91 C3 10
+cpw | Y ([shortptr.w],X) | core | cpw y,([$10.w],x) | 92 D3 10
+cpw | Y ([longptr.w],X) | core | cpw y,([$1234.w],x) | 72 D3 12 34
+
+# --- cpl ---
+cpl | A | core | cpl a | 43
+cpl | shortmem | core | cpl $10 | 33 10
+cpl | longmem | core | cpl $1234 | 72 53 12 34
+cpl | (X) | core | cpl (x) | 73
+cpl | (shortoff,X) | core | cpl ($10,x) | 63 10
+cpl | (longoff,X) | core | cpl ($1234,x) | 72 43 12 34
+cpl | (Y) | core | cpl (y) | 90 73
+cpl | (shortoff,Y) | core | cpl ($10,y) | 90 63 10
+cpl | (longoff,Y) | core | cpl ($1234,y) | 90 43 12 34
+cpl | (shortoff,SP) | core | cpl ($10,sp) | 03 10
+cpl | [shortptr.w] | core | cpl [$10.w] | 92 33 10
+cpl | [longptr.w] | core | cpl [$1234.w] | 72 33 12 34
+cpl | ([shortptr.w],X) | core | cpl ([$10.w],x) | 92 63 10
+cpl | ([longptr.w],X) | core | cpl ([$1234.w],x) | 72 63 12 34
+cpl | ([shortptr.w],Y) | core | cpl ([$10.w],y) | 91 63 10
+
+# --- cplw ---
+cplw | X | core | cplw x | 53
+cplw | Y | core | cplw y | 90 53
+
+# --- dec ---
+dec | A | core | dec a | 4A
+dec | shortmem | core | dec $10 | 3A 10
+dec | longmem | core | dec $1234 | 72 5A 12 34
+dec | (X) | core | dec (x) | 7A
+dec | (shortoff,X) | core | dec ($10,x) | 6A 10
+dec | (longoff,X) | core | dec ($1234,x) | 72 4A 12 34
+dec | (Y) | core | dec (y) | 90 7A
+dec | (shortoff,Y) | core | dec ($10,y) | 90 6A 10
+dec | (longoff,Y) | core | dec ($1234,y) | 90 4A 12 34
+dec | (shortoff,SP) | core | dec ($10,sp) | 0A 10
+dec | [shortptr.w] | core | dec [$10.w] | 92 3A 10
+dec | [longptr.w] | core | dec [$1234.w] | 72 3A 12 34
+dec | ([shortptr.w],X) | core | dec ([$10.w],x) | 92 6A 10
+dec | ([longptr.w],X) | core | dec ([$1234.w],x) | 72 6A 12 34
+dec | ([shortptr.w],Y) | core | dec ([$10.w],y) | 91 6A 10
+
+# --- decw ---
+decw | X | core | decw x | 5A
+decw | Y | core | decw y | 90 5A
+
+# --- div ---
+div | X A | core | div x,a | 62
+div | Y A | core | div y,a | 90 62
+
+# --- divw ---
+divw | X Y | core | divw x,y | 65
+
+# --- exg ---
+exg | A XL | core | exg a,xl | 41
+exg | A YL | core | exg a,yl | 61
+exg | A longmem | core | exg a,$1234 | 31 12 34
+
+# --- exgw ---
+exgw | X Y | core | exgw x,y | 51
+
+# --- halt ---
+halt | inherent | core | halt | 8E
+
+# --- inc ---
+inc | A | core | inc a | 4C
+inc | shortmem | core | inc $10 | 3C 10
+inc | longmem | core | inc $1234 | 72 5C 12 34
+inc | (X) | core | inc (x) | 7C
+inc | (shortoff,X) | core | inc ($10,x) | 6C 10
+inc | (longoff,X) | core | inc ($1234,x) | 72 4C 12 34
+inc | (Y) | core | inc (y) | 90 7C
+inc | (shortoff,Y) | core | inc ($10,y) | 90 6C 10
+inc | (longoff,Y) | core | inc ($1234,y) | 90 4C 12 34
+inc | (shortoff,SP) | core | inc ($10,sp) | 0C 10
+inc | [shortptr.w] | core | inc [$10.w] | 92 3C 10
+inc | [longptr.w] | core | inc [$1234.w] | 72 3C 12 34
+inc | ([shortptr.w],X) | core | inc ([$10.w],x) | 92 6C 10
+inc | ([longptr.w],X) | core | inc ([$1234.w],x) | 72 6C 12 34
+inc | ([shortptr.w],Y) | core | inc ([$10.w],y) | 91 6C 10
+
+# --- incw ---
+incw | X | core | incw x | 5C
+incw | Y | core | incw y | 90 5C
+
+# --- int ---
+int | extmem | core | int $35AA00 | 82 35 AA 00
+
+# --- iret ---
+iret | inherent | core | iret | 80
+
+# --- jp ---
+jp | longmem | core | jp $1234 | CC 12 34
+jp | (X) | core | jp (x) | FC
+jp | (shortoff,X) | core | jp ($10,x) | EC 10
+jp | (longoff,X) | core | jp ($1234,x) | DC 12 34
+jp | (Y) | core | jp (y) | 90 FC
+jp | (shortoff,Y) | core | jp ($10,y) | 90 EC 10
+jp | (longoff,Y) | core | jp ($1234,y) | 90 DC 12 34
+jp | [shortptr.w] | core | jp [$10.w] | 92 CC 10
+jp | [longptr.w] | core | jp [$1234.w] | 72 CC 12 34
+jp | ([shortptr.w],X) | core | jp ([$10.w],x) | 92 DC 10
+jp | ([longptr.w],X) | core | jp ([$1234.w],x) | 72 DC 12 34
+jp | ([shortptr.w],Y) | core | jp ([$10.w],y) | 91 DC 10
+
+# --- jpf ---
+jpf | extmem | core | jpf $35AA00 | AC 35 AA 00
+jpf | [longptr.e] | core | jpf [$5678.e] | 92 AC 56 78
+
+# --- ld ---
+ld | A #byte | core | ld a,#$55 | A6 55
+ld | A shortmem | core | ld a,$10 | B6 10
+ld | A longmem | core | ld a,$1234 | C6 12 34
+ld | A (X) | core | ld a,(x) | F6
+ld | A (shortoff,X) | core | ld a,($10,x) | E6 10
+ld | A (longoff,X) | core | ld a,($1234,x) | D6 12 34
+ld | A (Y) | core | ld a,(y) | 90 F6
+ld | A (shortoff,Y) | core | ld a,($10,y) | 90 E6 10
+ld | A (longoff,Y) | core | ld a,($1234,y) | 90 D6 12 34
+ld | A (shortoff,SP) | core | ld a,($10,sp) | 7B 10
+ld | A [shortptr.w] | core | ld a,[$10.w] | 92 C6 10
+ld | A [longptr.w] | core | ld a,[$1234.w] | 72 C6 12 34
+ld | A ([shortptr.w],X) | core | ld a,([$10.w],x) | 92 D6 10
+ld | A ([longptr.w],X) | core | ld a,([$1234.w],x) | 72 D6 12 34
+ld | A ([shortptr.w],Y) | core | ld a,([$10.w],y) | 91 D6 10
+ld | shortmem A | core | ld $10,a | B7 10
+ld | longmem A | core | ld $1234,a | C7 12 34
+ld | (X) A | core | ld (x),a | F7
+ld | (shortoff,X) A | core | ld ($10,x),a | E7 10
+ld | (longoff,X) A | core | ld ($1234,x),a | D7 12 34
+ld | (Y) A | core | ld (y),a | 90 F7
+ld | (shortoff,Y) A | core | ld ($10,y),a | 90 E7 10
+ld | (longoff,Y) A | core | ld ($1234,y),a | 90 D7 12 34
+ld | (shortoff,SP) A | core | ld ($10,sp),a | 6B 10
+ld | [shortptr.w] A | core | ld [$10.w],a | 92 C7 10
+ld | [longptr.w] A | core | ld [$1234.w],a | 72 C7 12 34
+ld | ([shortptr.w],X) A | core | ld ([$10.w],x),a | 92 D7 10
+ld | ([longptr.w],X) A | core | ld ([$1234.w],x),a | 72 D7 12 34
+ld | ([shortptr.w],Y) A | core | ld ([$10.w],y),a | 91 D7 10
+ld | XL A | core | ld xl,a | 97
+ld | A XL | core | ld a,xl | 9F
+ld | YL A | core | ld yl,a | 90 97
+ld | A YL | core | ld a,yl | 90 9F
+ld | XH A | core | ld xh,a | 95
+ld | A XH | core | ld a,xh | 9E
+ld | YH A | core | ld yh,a | 90 95
+ld | A YH | core | ld a,yh | 90 9E
+
+# --- ldf ---
+ldf | A extmem | core | ldf a,$35AA00 | BC 35 AA 00
+ldf | A (extoff,X) | core | ldf a,($35AA00,x) | AF 35 AA 00
+ldf | A (extoff,Y) | core | ldf a,($35AA00,y) | 90 AF 35 AA 00
+ldf | A ([longptr.e],X) | core | ldf a,([$5678.e],x) | 92 AF 56 78
+ldf | A ([longptr.e],Y) | core | ldf a,([$5678.e],y) | 91 AF 56 78
+ldf | A [longptr.e] | core | ldf a,[$5678.e] | 92 BC 56 78
+ldf | extmem A | core | ldf $35AA00,a | BD 35 AA 00
+ldf | (extoff,X) A | core | ldf ($35AA00,x),a | A7 35 AA 00
+ldf | (extoff,Y) A | core | ldf ($35AA00,y),a | 90 A7 35 AA 00
+ldf | ([longptr.e],X) A | core | ldf ([$5678.e],x),a | 92 A7 56 78
+ldf | ([longptr.e],Y) A | core | ldf ([$5678.e],y),a | 91 A7 56 78
+ldf | [longptr.e] A | core | ldf [$5678.e],a | 92 BD 56 78
+
+# --- ldw ---
+ldw | X #word | core | ldw x,#$1234 | AE 12 34
+ldw | X shortmem | core | ldw x,$10 | BE 10
+ldw | X longmem | core | ldw x,$1234 | CE 12 34
+ldw | X (X) | core | ldw x,(x) | FE
+ldw | X (shortoff,X) | core | ldw x,($10,x) | EE 10
+ldw | X (longoff,X) | core | ldw x,($1234,x) | DE 12 34
+ldw | X (shortoff,SP) | core | ldw x,($10,sp) | 1E 10
+ldw | X [shortptr.w] | core | ldw x,[$10.w] | 92 CE 10
+ldw | X [longptr.w] | core | ldw x,[$1234.w] | 72 CE 12 34
+ldw | X ([shortptr.w],X) | core | ldw x,([$10.w],x) | 92 DE 10
+ldw | X ([longptr.w],X) | core | ldw x,([$1234.w],x) | 72 DE 12 34
+ldw | shortmem X | core | ldw $10,x | BF 10
+ldw | longmem X | core | ldw $1234,x | CF 12 34
+ldw | (X) Y | core | ldw (x),y | FF
+ldw | (shortoff,X) Y | core | ldw ($10,x),y | EF 10
+ldw | (longoff,X) Y | core | ldw ($1234,x),y | DF 12 34
+ldw | (shortoff,SP) X | core | ldw ($10,sp),x | 1F 10
+ldw | [shortptr.w] X | core | ldw [$10.w],x | 92 CF 10
+ldw | [longptr.w] X | core | ldw [$1234.w],x | 72 CF 12 34
+ldw | ([shortptr.w],X) Y | core | ldw ([$10.w],x),y | 92 DF 10
+ldw | ([longptr.w],X) Y | core | ldw ([$1234.w],x),y | 72 DF 12 34
+ldw | Y #word | core | ldw y,#$1234 | 90 AE 12 34
+ldw | Y shortmem | core | ldw y,$10 | 90 BE 10
+ldw | Y longmem | core | ldw y,$1234 | 90 CE 12 34
+ldw | Y (Y) | core | ldw y,(y) | 90 FE
+ldw | Y (shortoff,Y) | core | ldw y,($10,y) | 90 EE 10
+ldw | Y (longoff,Y) | core | ldw y,($1234,y) | 90 DE 12 34
+ldw | Y (shortoff,SP) | core | ldw y,($10,sp) | 16 10
+ldw | Y [shortptr.w] | core | ldw y,[$10.w] | 91 CE 10
+ldw | Y ([shortptr.w],Y) | core | ldw y,([$10.w],y) | 91 DE 10
+ldw | shortmem Y | core | ldw $10,y | 90 BF 10
+ldw | longmem Y | core | ldw $1234,y | 90 CF 12 34
+ldw | (Y) X | core | ldw (y),x | 90 FF
+ldw | (shortoff,Y) X | core | ldw ($10,y),x | 90 EF 10
+ldw | (longoff,Y) X | core | ldw ($1234,y),x | 90 DF 12 34
+ldw | (shortoff,SP) Y | core | ldw ($10,sp),y | 17 10
+ldw | [shortptr.w] Y | core | ldw [$10.w],y | 91 CF 10
+ldw | ([shortptr.w],Y) X | core | ldw ([$10.w],y),x | 91 DF 10
+ldw | Y X | core | ldw y,x | 90 93
+ldw | X Y | core | ldw x,y | 93
+ldw | X SP | core | ldw x,sp | 96
+ldw | SP X | core | ldw sp,x | 94
+ldw | Y SP | core | ldw y,sp | 90 96
+ldw | SP Y | core | ldw sp,y | 90 94
+
+# --- mul ---
+mul | X A | core | mul x,a | 42
+mul | Y A | core | mul y,a | 90 42
+
+# --- neg ---
+neg | A | core | neg a | 40
+neg | shortmem | core | neg $10 | 30 10
+neg | longmem | core | neg $1234 | 72 50 12 34
+neg | (X) | core | neg (x) | 70
+neg | (shortoff,X) | core | neg ($10,x) | 60 10
+neg | (longoff,X) | core | neg ($1234,x) | 72 40 12 34
+neg | (Y) | core | neg (y) | 90 70
+neg | (shortoff,Y) | core | neg ($10,y) | 90 60 10
+neg | (longoff,Y) | core | neg ($1234,y) | 90 40 12 34
+neg | (shortoff,SP) | core | neg ($10,sp) | 00 10
+neg | [shortptr.w] | core | neg [$10.w] | 92 30 10
+neg | [longptr.w] | core | neg [$1234.w] | 72 30 12 34
+neg | ([shortptr.w],X) | core | neg ([$10.w],x) | 92 60 10
+neg | ([longptr.w],X) | core | neg ([$1234.w],x) | 72 60 12 34
+neg | ([shortptr.w],Y) | core | neg ([$10.w],y) | 91 60 10
+
+# --- negw ---
+negw | X | core | negw x | 50
+negw | Y | core | negw y | 90 50
+
+# --- nop ---
+nop | inherent | core | nop | 9D
+
+# --- or ---
+or | A #byte | core | or a,#$55 | AA 55
+or | A shortmem | core | or a,$10 | BA 10
+or | A longmem | core | or a,$1234 | CA 12 34
+or | A (X) | core | or a,(x) | FA
+or | A (shortoff,X) | core | or a,($10,x) | EA 10
+or | A (longoff,X) | core | or a,($1234,x) | DA 12 34
+or | A (Y) | core | or a,(y) | 90 FA
+or | A (shortoff,Y) | core | or a,($10,y) | 90 EA 10
+or | A (longoff,Y) | core | or a,($1234,y) | 90 DA 12 34
+or | A (shortoff,SP) | core | or a,($10,sp) | 1A 10
+or | A [shortptr.w] | core | or a,[$10.w] | 92 CA 10
+or | A [longptr.w] | core | or a,[$1234.w] | 72 CA 12 34
+or | A ([shortptr.w],X) | core | or a,([$10.w],x) | 92 DA 10
+or | A ([longptr.w],X) | core | or a,([$1234.w],x) | 72 DA 12 34
+or | A ([shortptr.w],Y) | core | or a,([$10.w],y) | 91 DA 10
+
+# --- pop ---
+pop | A | core | pop a | 84
+pop | CC | core | pop cc | 86
+pop | longmem | core | pop $1234 | 32 12 34
+
+# --- popw ---
+popw | X | core | popw x | 85
+popw | Y | core | popw y | 90 85
+
+# --- push ---
+push | A | core | push a | 88
+push | CC | core | push cc | 8A
+push | #byte | core | push #$55 | 4B 55
+push | longmem | core | push $1234 | 3B 12 34
+
+# --- pushw ---
+pushw | X | core | pushw x | 89
+pushw | Y | core | pushw y | 90 89
+
+# --- rcf ---
+rcf | inherent | core | rcf | 98
+
+# --- ret ---
+ret | inherent | core | ret | 81
+
+# --- retf ---
+retf | inherent | core | retf | 87
+
+# --- rim ---
+rim | inherent | core | rim | 9A
+
+# --- rlc ---
+rlc | A | core | rlc a | 49
+rlc | shortmem | core | rlc $10 | 39 10
+rlc | longmem | core | rlc $1234 | 72 59 12 34
+rlc | (X) | core | rlc (x) | 79
+rlc | (shortoff,X) | core | rlc ($10,x) | 69 10
+rlc | (longoff,X) | core | rlc ($1234,x) | 72 49 12 34
+rlc | (Y) | core | rlc (y) | 90 79
+rlc | (shortoff,Y) | core | rlc ($10,y) | 90 69 10
+rlc | (longoff,Y) | core | rlc ($1234,y) | 90 49 12 34
+rlc | (shortoff,SP) | core | rlc ($10,sp) | 09 10
+rlc | [shortptr.w] | core | rlc [$10.w] | 92 39 10
+rlc | [longptr.w] | core | rlc [$1234.w] | 72 39 12 34
+rlc | ([shortptr.w],X) | core | rlc ([$10.w],x) | 92 69 10
+rlc | ([longptr.w],X) | core | rlc ([$1234.w],x) | 72 69 12 34
+rlc | ([shortptr.w],Y) | core | rlc ([$10.w],y) | 91 69 10
+
+# --- rlcw ---
+rlcw | X | core | rlcw x | 59
+rlcw | Y | core | rlcw y | 90 59
+
+# --- rlwa ---
+rlwa | X A | core | rlwa x | 02
+rlwa | Y A | core | rlwa y | 90 02
+
+# --- rrc ---
+rrc | A | core | rrc a | 46
+rrc | shortmem | core | rrc $10 | 36 10
+rrc | longmem | core | rrc $1234 | 72 56 12 34
+rrc | (X) | core | rrc (x) | 76
+rrc | (shortoff,X) | core | rrc ($10,x) | 66 10
+rrc | (longoff,X) | core | rrc ($1234,x) | 72 46 12 34
+rrc | (Y) | core | rrc (y) | 90 76
+rrc | (shortoff,Y) | core | rrc ($10,y) | 90 66 10
+rrc | (longoff,Y) | core | rrc ($1234,y) | 90 46 12 34
+rrc | (shortoff,SP) | core | rrc ($10,sp) | 06 10
+rrc | [shortptr.w] | core | rrc [$10.w] | 92 36 10
+rrc | [longptr.w] | core | rrc [$1234.w] | 72 36 12 34
+rrc | ([shortptr.w],X) | core | rrc ([$10.w],x) | 92 66 10
+rrc | ([longptr.w],X) | core | rrc ([$1234.w],x) | 72 66 12 34
+rrc | ([shortptr.w],Y) | core | rrc ([$10.w],y) | 91 66 10
+
+# --- rrcw ---
+rrcw | X | core | rrcw x | 56
+rrcw | Y | core | rrcw y | 90 56
+
+# --- rrwa ---
+rrwa | X A | core | rrwa x | 01
+rrwa | Y A | core | rrwa y | 90 01
+
+# --- rvf ---
+rvf | inherent | core | rvf | 9C
+
+# --- sbc ---
+sbc | A #byte | core | sbc a,#$55 | A2 55
+sbc | A shortmem | core | sbc a,$10 | B2 10
+sbc | A longmem | core | sbc a,$1234 | C2 12 34
+sbc | A (X) | core | sbc a,(x) | F2
+sbc | A (shortoff,X) | core | sbc a,($10,x) | E2 10
+sbc | A (longoff,X) | core | sbc a,($1234,x) | D2 12 34
+sbc | A (Y) | core | sbc a,(y) | 90 F2
+sbc | A (shortoff,Y) | core | sbc a,($10,y) | 90 E2 10
+sbc | A (longoff,Y) | core | sbc a,($1234,y) | 90 D2 12 34
+sbc | A (shortoff,SP) | core | sbc a,($10,sp) | 12 10
+sbc | A [shortptr.w] | core | sbc a,[$10.w] | 92 C2 10
+sbc | A [longptr.w] | core | sbc a,[$1234.w] | 72 C2 12 34
+sbc | A ([shortptr.w],X) | core | sbc a,([$10.w],x) | 92 D2 10
+sbc | A ([longptr.w],X) | core | sbc a,([$1234.w],x) | 72 D2 12 34
+sbc | A ([shortptr.w],Y) | core | sbc a,([$10.w],y) | 91 D2 10
+
+# --- scf ---
+scf | inherent | core | scf | 99
+
+# --- sim ---
+sim | inherent | core | sim | 9B
+
+# --- sll ---
+sll | A | core | sll a | 48
+sll | shortmem | core | sll $10 | 38 10
+sll | longmem | core | sll $1234 | 72 58 12 34
+sll | (X) | core | sll (x) | 78
+sll | (shortoff,X) | core | sll ($10,x) | 68 10
+sll | (longoff,X) | core | sll ($1234,x) | 72 48 12 34
+sll | (Y) | core | sll (y) | 90 78
+sll | (shortoff,Y) | core | sll ($10,y) | 90 68 10
+sll | (longoff,Y) | core | sll ($1234,y) | 90 48 12 34
+sll | (shortoff,SP) | core | sll ($10,sp) | 08 10
+sll | [shortptr.w] | core | sll [$10.w] | 92 38 10
+sll | [longptr.w] | core | sll [$1234.w] | 72 38 12 34
+sll | ([shortptr.w],X) | core | sll ([$10.w],x) | 92 68 10
+
+# --- sllw ---
+sllw | X | core | sllw x | 58
+sllw | Y | core | sllw y | 90 58
+
+# --- sra ---
+sra | A | core | sra a | 47
+sra | shortmem | core | sra $10 | 37 10
+sra | longmem | core | sra $1234 | 72 57 12 34
+sra | (X) | core | sra (x) | 77
+sra | (shortoff,X) | core | sra ($10,x) | 67 10
+sra | (longoff,X) | core | sra ($1234,x) | 72 47 12 34
+sra | (Y) | core | sra (y) | 90 77
+sra | (shortoff,Y) | core | sra ($10,y) | 90 67 10
+sra | (longoff,Y) | core | sra ($1234,y) | 90 47 12 34
+sra | (shortoff,SP) | core | sra ($10,sp) | 07 10
+sra | [shortptr.w] | core | sra [$10.w] | 92 37 10
+sra | [longptr.w] | core | sra [$1234.w] | 72 37 12 34
+sra | ([shortptr.w],X) | core | sra ([$10.w],x) | 92 67 10
+sra | ([longptr.w],X) | core | sra ([$1234.w],x) | 72 67 12 34
+sra | ([shortptr.w],Y) | core | sra ([$10.w],y) | 91 67 10
+
+# --- sraw ---
+sraw | X | core | sraw x | 57
+sraw | Y | core | sraw y | 90 57
+
+# --- srl ---
+srl | A | core | srl a | 44
+srl | shortmem | core | srl $10 | 34 10
+srl | longmem | core | srl $1234 | 72 54 12 34
+srl | (X) | core | srl (x) | 74
+srl | (shortoff,X) | core | srl ($10,x) | 64 10
+srl | (longoff,X) | core | srl ($1234,x) | 72 44 12 34
+srl | (Y) | core | srl (y) | 90 74
+srl | (shortoff,Y) | core | srl ($10,y) | 90 64 10
+srl | (longoff,Y) | core | srl ($1234,y) | 90 44 12 34
+srl | (shortoff,SP) | core | srl ($10,sp) | 04 10
+srl | [shortptr.w] | core | srl [$10.w] | 92 34 10
+srl | [longptr.w] | core | srl [$1234.w] | 72 34 12 34
+srl | ([shortptr.w],X) | core | srl ([$10.w],x) | 92 64 10
+srl | ([longptr.w],X) | core | srl ([$1234.w],x) | 72 64 12 34
+srl | ([shortptr.w],Y) | core | srl ([$10.w],y) | 91 64 10
+
+# --- srlw ---
+srlw | X | core | srlw x | 54
+srlw | Y | core | srlw y | 90 54
+
+# --- sub ---
+sub | A #byte | core | sub a,#$55 | A0 55
+sub | A shortmem | core | sub a,$10 | B0 10
+sub | A longmem | core | sub a,$1234 | C0 12 34
+sub | A (X) | core | sub a,(x) | F0
+sub | A (shortoff,X) | core | sub a,($10,x) | E0 10
+sub | A (longoff,X) | core | sub a,($1234,x) | D0 12 34
+sub | A (Y) | core | sub a,(y) | 90 F0
+sub | A (shortoff,Y) | core | sub a,($10,y) | 90 E0 10
+sub | A (longoff,Y) | core | sub a,($1234,y) | 90 D0 12 34
+sub | A (shortoff,SP) | core | sub a,($10,sp) | 10 10
+sub | A [shortptr.w] | core | sub a,[$10.w] | 92 C0 10
+sub | A [longptr.w] | core | sub a,[$1234.w] | 72 C0 12 34
+sub | A ([shortptr.w],X) | core | sub a,([$10.w],x) | 92 D0 10
+sub | A ([longptr.w],X) | core | sub a,([$1234.w],x) | 72 D0 12 34
+sub | A ([shortptr.w],Y) | core | sub a,([$10.w],y) | 91 D0 10
+sub | SP #byte | core | sub sp,#$55 | 52 55
+
+# --- subw ---
+subw | X #word | core | subw x,#$1234 | 1D 12 34
+subw | X longmem | core | subw x,$1234 | 72 B0 12 34
+subw | X (shortoff,SP) | core | subw x,($10,sp) | 72 F0 10
+subw | Y #word | core | subw y,#$1234 | 72 A2 12 34
+subw | Y longmem | core | subw y,$1234 | 72 B2 12 34
+subw | Y (shortoff,SP) | core | subw y,($10,sp) | 72 F2 10
+
+# --- swap ---
+swap | A | core | swap a | 4E
+swap | shortmem | core | swap $10 | 3E 10
+swap | longmem | core | swap $1234 | 72 5E 12 34
+swap | (X) | core | swap (x) | 7E
+swap | (shortoff,X) | core | swap ($10,x) | 6E 10
+swap | (longoff,X) | core | swap ($1234,x) | 72 4E 12 34
+swap | (Y) | core | swap (y) | 90 7E
+swap | (shortoff,Y) | core | swap ($10,y) | 90 6E 10
+swap | (longoff,Y) | core | swap ($1234,y) | 90 4E 12 34
+swap | (shortoff,SP) | core | swap ($10,sp) | 0E 10
+swap | [shortptr.w] | core | swap [$10.w] | 92 3E 10
+swap | [longptr.w] | core | swap [$1234.w] | 72 3E 12 34
+swap | ([shortptr.w],X) | core | swap ([$10.w],x) | 92 6E 10
+swap | ([longptr.w],X) | core | swap ([$1234.w],x) | 72 6E 12 34
+swap | ([shortptr.w],Y) | core | swap ([$10.w],y) | 91 6E 10
+
+# --- swapw ---
+swapw | X | core | swapw x | 5E
+swapw | Y | core | swapw y | 90 5E
+
+# --- tnz ---
+tnz | A | core | tnz a | 4D
+tnz | shortmem | core | tnz $10 | 3D 10
+tnz | longmem | core | tnz $1234 | 72 5D 12 34
+tnz | (X) | core | tnz (x) | 7D
+tnz | (shortoff,X) | core | tnz ($10,x) | 6D 10
+tnz | (longoff,X) | core | tnz ($1234,x) | 72 4D 12 34
+tnz | (Y) | core | tnz (y) | 90 7D
+tnz | (shortoff,Y) | core | tnz ($10,y) | 90 6D 10
+tnz | (longoff,Y) | core | tnz ($1234,y) | 90 4D 12 34
+tnz | (shortoff,SP) | core | tnz ($10,sp) | 0D 10
+tnz | [shortptr.w] | core | tnz [$10.w] | 92 3D 10
+tnz | [longptr.w] | core | tnz [$1234.w] | 72 3D 12 34
+tnz | ([shortptr.w],X) | core | tnz ([$10.w],x) | 92 6D 10
+tnz | ([longptr.w],X) | core | tnz ([$1234.w],x) | 72 6D 12 34
+tnz | ([shortptr.w],Y) | core | tnz ([$10.w],y) | 91 6D 10
+
+# --- tnzw ---
+tnzw | X | core | tnzw x | 5D
+tnzw | Y | core | tnzw y | 90 5D
+
+# --- trap ---
+trap | inherent | core | trap | 83
+
+# --- wfe ---
+wfe | inherent | core | wfe | 72 8F
+
+# --- wfi ---
+wfi | inherent | core | wfi | 8F
+
+# --- xor ---
+xor | A #byte | core | xor a,#$55 | A8 55
+xor | A shortmem | core | xor a,$10 | B8 10
+xor | A longmem | core | xor a,$1234 | C8 12 34
+xor | A (X) | core | xor a,(x) | F8
+xor | A (shortoff,X) | core | xor a,($10,x) | E8 10
+xor | A (longoff,X) | core | xor a,($1234,x) | D8 12 34
+xor | A (Y) | core | xor a,(y) | 90 F8
+xor | A (shortoff,Y) | core | xor a,($10,y) | 90 E8 10
+xor | A (longoff,Y) | core | xor a,($1234,y) | 90 D8 12 34
+xor | A (shortoff,SP) | core | xor a,($10,sp) | 18 10
+xor | A [shortptr.w] | core | xor a,[$10.w] | 92 C8 10
+xor | A [longptr.w] | core | xor a,[$1234.w] | 72 C8 12 34
+xor | A ([shortptr.w],X) | core | xor a,([$10.w],x) | 92 D8 10
+xor | A ([longptr.w],X) | core | xor a,([$1234.w],x) | 72 D8 12 34
+xor | A ([shortptr.w],Y) | core | xor a,([$10.w],y) | 91 D8 10
+
+# --- sll ---
+sll | ([longptr.w],X) | core | sll ([$1234.w],x) | 72 68 12 34
+sll | ([shortptr.w],Y) | core | sll ([$10.w],y) | 91 68 10
+
+# --- div ---
+div | X Y | core | div x,y | 65
+
+# --- sla ---
+sla | A | core | sla a | 48
+sla | shortmem | core | sla $10 | 38 10
+sla | longmem | core | sla $1234 | 72 58 12 34
+sla | (X) | core | sla (x) | 78
+sla | (shortoff,X) | core | sla ($10,x) | 68 10
+sla | (longoff,X) | core | sla ($1234,x) | 72 48 12 34
+sla | (Y) | core | sla (y) | 90 78
+sla | (shortoff,Y) | core | sla ($10,y) | 90 68 10
+sla | (longoff,Y) | core | sla ($1234,y) | 90 48 12 34
+sla | (shortoff,SP) | core | sla ($10,sp) | 08 10
+sla | [shortptr.w] | core | sla [$10.w] | 92 38 10
+sla | [longptr.w] | core | sla [$1234.w] | 72 38 12 34
+sla | ([shortptr.w],X) | core | sla ([$10.w],x) | 92 68 10
+
+# --- slaw ---
+slaw | X | core | slaw x | 58
+slaw | Y | core | slaw y | 90 58
+
+# --- sla ---
+sla | ([longptr.w],X) | core | sla ([$1234.w],x) | 72 68 12 34
+sla | ([shortptr.w],Y) | core | sla ([$10.w],y) | 91 68 10
+
+# --- bset ---
+bset | longmem,#pos | core | bset $1234,#0 | 72 10 12 34
+bset | longmem,#pos | core | bset $1234,#1 | 72 12 12 34
+bset | longmem,#pos | core | bset $1234,#2 | 72 14 12 34
+bset | longmem,#pos | core | bset $1234,#3 | 72 16 12 34
+bset | longmem,#pos | core | bset $1234,#4 | 72 18 12 34
+bset | longmem,#pos | core | bset $1234,#5 | 72 1A 12 34
+bset | longmem,#pos | core | bset $1234,#6 | 72 1C 12 34
+bset | longmem,#pos | core | bset $1234,#7 | 72 1E 12 34
+
+# --- bres ---
+bres | longmem,#pos | core | bres $1234,#0 | 72 11 12 34
+bres | longmem,#pos | core | bres $1234,#1 | 72 13 12 34
+bres | longmem,#pos | core | bres $1234,#2 | 72 15 12 34
+bres | longmem,#pos | core | bres $1234,#3 | 72 17 12 34
+bres | longmem,#pos | core | bres $1234,#4 | 72 19 12 34
+bres | longmem,#pos | core | bres $1234,#5 | 72 1B 12 34
+bres | longmem,#pos | core | bres $1234,#6 | 72 1D 12 34
+bres | longmem,#pos | core | bres $1234,#7 | 72 1F 12 34
+
+# --- bcpl ---
+bcpl | longmem,#pos | core | bcpl $1234,#0 | 90 10 12 34
+bcpl | longmem,#pos | core | bcpl $1234,#1 | 90 12 12 34
+bcpl | longmem,#pos | core | bcpl $1234,#2 | 90 14 12 34
+bcpl | longmem,#pos | core | bcpl $1234,#3 | 90 16 12 34
+bcpl | longmem,#pos | core | bcpl $1234,#4 | 90 18 12 34
+bcpl | longmem,#pos | core | bcpl $1234,#5 | 90 1A 12 34
+bcpl | longmem,#pos | core | bcpl $1234,#6 | 90 1C 12 34
+bcpl | longmem,#pos | core | bcpl $1234,#7 | 90 1E 12 34
+
+# --- bccm ---
+bccm | longmem,#pos | core | bccm $1234,#0 | 90 11 12 34
+bccm | longmem,#pos | core | bccm $1234,#1 | 90 13 12 34
+bccm | longmem,#pos | core | bccm $1234,#2 | 90 15 12 34
+bccm | longmem,#pos | core | bccm $1234,#3 | 90 17 12 34
+bccm | longmem,#pos | core | bccm $1234,#4 | 90 19 12 34
+bccm | longmem,#pos | core | bccm $1234,#5 | 90 1B 12 34
+bccm | longmem,#pos | core | bccm $1234,#6 | 90 1D 12 34
+bccm | longmem,#pos | core | bccm $1234,#7 | 90 1F 12 34
+
+# --- btjt ---
+btjt | longmem,#pos,shortoff | core | L: btjt $1234,#0,L | 72 00 12 34 FB
+btjt | longmem,#pos,shortoff | core | L: btjt $1234,#1,L | 72 02 12 34 FB
+btjt | longmem,#pos,shortoff | core | L: btjt $1234,#2,L | 72 04 12 34 FB
+btjt | longmem,#pos,shortoff | core | L: btjt $1234,#3,L | 72 06 12 34 FB
+btjt | longmem,#pos,shortoff | core | L: btjt $1234,#4,L | 72 08 12 34 FB
+btjt | longmem,#pos,shortoff | core | L: btjt $1234,#5,L | 72 0A 12 34 FB
+btjt | longmem,#pos,shortoff | core | L: btjt $1234,#6,L | 72 0C 12 34 FB
+btjt | longmem,#pos,shortoff | core | L: btjt $1234,#7,L | 72 0E 12 34 FB
+btjt | longmem,#pos,shortoff (forward) | core | btjt $1234,#7,L | nop | L: nop | 72 0E 12 34 01 9D 9D
+
+# --- btjf ---
+btjf | longmem,#pos,shortoff | core | L: btjf $1234,#0,L | 72 01 12 34 FB
+btjf | longmem,#pos,shortoff | core | L: btjf $1234,#1,L | 72 03 12 34 FB
+btjf | longmem,#pos,shortoff | core | L: btjf $1234,#2,L | 72 05 12 34 FB
+btjf | longmem,#pos,shortoff | core | L: btjf $1234,#3,L | 72 07 12 34 FB
+btjf | longmem,#pos,shortoff | core | L: btjf $1234,#4,L | 72 09 12 34 FB
+btjf | longmem,#pos,shortoff | core | L: btjf $1234,#5,L | 72 0B 12 34 FB
+btjf | longmem,#pos,shortoff | core | L: btjf $1234,#6,L | 72 0D 12 34 FB
+btjf | longmem,#pos,shortoff | core | L: btjf $1234,#7,L | 72 0F 12 34 FB
+btjf | longmem,#pos,shortoff (forward) | core | btjf $1234,#7,L | nop | L: nop | 72 0F 12 34 01 9D 9D
+
+# --- mov ---
+mov | longmem,#byte | core | mov $1234,#$AA | 35 AA 12 34
+mov | shortmem,shortmem | core | mov $80,$10 | 45 10 80
+mov | longmem,longmem | core | mov $8000,$1234 | 55 12 34 80 00
+
+# --- jra ---
+jra | shortoff (backward) | core | L: jra L | 20 FE
+jra | shortoff (forward) | core | jra L | nop | L: nop | 20 01 9D 9D
+
+# --- jrt ---
+jrt | shortoff (backward) | core | L: jrt L | 20 FE
+jrt | shortoff (forward) | core | jrt L | nop | L: nop | 20 01 9D 9D
+
+# --- jrf ---
+jrf | shortoff (backward) | core | L: jrf L | 21 FE
+jrf | shortoff (forward) | core | jrf L | nop | L: nop | 21 01 9D 9D
+
+# --- jrugt ---
+jrugt | shortoff (backward) | core | L: jrugt L | 22 FE
+jrugt | shortoff (forward) | core | jrugt L | nop | L: nop | 22 01 9D 9D
+
+# --- jrule ---
+jrule | shortoff (backward) | core | L: jrule L | 23 FE
+jrule | shortoff (forward) | core | jrule L | nop | L: nop | 23 01 9D 9D
+
+# --- jrnc ---
+jrnc | shortoff (backward) | core | L: jrnc L | 24 FE
+jrnc | shortoff (forward) | core | jrnc L | nop | L: nop | 24 01 9D 9D
+
+# --- jruge ---
+jruge | shortoff (backward) | core | L: jruge L | 24 FE
+jruge | shortoff (forward) | core | jruge L | nop | L: nop | 24 01 9D 9D
+
+# --- jrc ---
+jrc | shortoff (backward) | core | L: jrc L | 25 FE
+jrc | shortoff (forward) | core | jrc L | nop | L: nop | 25 01 9D 9D
+
+# --- jrult ---
+jrult | shortoff (backward) | core | L: jrult L | 25 FE
+jrult | shortoff (forward) | core | jrult L | nop | L: nop | 25 01 9D 9D
+
+# --- jrne ---
+jrne | shortoff (backward) | core | L: jrne L | 26 FE
+jrne | shortoff (forward) | core | jrne L | nop | L: nop | 26 01 9D 9D
+
+# --- jreq ---
+jreq | shortoff (backward) | core | L: jreq L | 27 FE
+jreq | shortoff (forward) | core | jreq L | nop | L: nop | 27 01 9D 9D
+
+# --- jrnv ---
+jrnv | shortoff (backward) | core | L: jrnv L | 28 FE
+jrnv | shortoff (forward) | core | jrnv L | nop | L: nop | 28 01 9D 9D
+
+# --- jrv ---
+jrv | shortoff (backward) | core | L: jrv L | 29 FE
+jrv | shortoff (forward) | core | jrv L | nop | L: nop | 29 01 9D 9D
+
+# --- jrpl ---
+jrpl | shortoff (backward) | core | L: jrpl L | 2A FE
+jrpl | shortoff (forward) | core | jrpl L | nop | L: nop | 2A 01 9D 9D
+
+# --- jrmi ---
+jrmi | shortoff (backward) | core | L: jrmi L | 2B FE
+jrmi | shortoff (forward) | core | jrmi L | nop | L: nop | 2B 01 9D 9D
+
+# --- jrsgt ---
+jrsgt | shortoff (backward) | core | L: jrsgt L | 2C FE
+jrsgt | shortoff (forward) | core | jrsgt L | nop | L: nop | 2C 01 9D 9D
+
+# --- jrsle ---
+jrsle | shortoff (backward) | core | L: jrsle L | 2D FE
+jrsle | shortoff (forward) | core | jrsle L | nop | L: nop | 2D 01 9D 9D
+
+# --- jrsge ---
+jrsge | shortoff (backward) | core | L: jrsge L | 2E FE
+jrsge | shortoff (forward) | core | jrsge L | nop | L: nop | 2E 01 9D 9D
+
+# --- jrslt ---
+jrslt | shortoff (backward) | core | L: jrslt L | 2F FE
+jrslt | shortoff (forward) | core | jrslt L | nop | L: nop | 2F 01 9D 9D
+
+# --- jrnh ---
+jrnh | shortoff (backward) | core | L: jrnh L | 90 28 FD
+jrnh | shortoff (forward) | core | jrnh L | nop | L: nop | 90 28 01 9D 9D
+
+# --- jrh ---
+jrh | shortoff (backward) | core | L: jrh L | 90 29 FD
+jrh | shortoff (forward) | core | jrh L | nop | L: nop | 90 29 01 9D 9D
+
+# --- jrnm ---
+jrnm | shortoff (backward) | core | L: jrnm L | 90 2C FD
+jrnm | shortoff (forward) | core | jrnm L | nop | L: nop | 90 2C 01 9D 9D
+
+# --- jrm ---
+jrm | shortoff (backward) | core | L: jrm L | 90 2D FD
+jrm | shortoff (forward) | core | jrm L | nop | L: nop | 90 2D 01 9D 9D
+
+# --- jril ---
+jril | shortoff (backward) | core | L: jril L | 90 2E FD
+jril | shortoff (forward) | core | jril L | nop | L: nop | 90 2E 01 9D 9D
+
+# --- jrih ---
+jrih | shortoff (backward) | core | L: jrih L | 90 2F FD
+jrih | shortoff (forward) | core | jrih L | nop | L: nop | 90 2F 01 9D 9D
+
+# --- callr ---
+callr | shortoff (backward) | core | L: callr L | AD FE
+callr | shortoff (forward) | core | callr L | nop | L: nop | AD 01 9D 9D
+
+# --- jra ---
+jra | shortoff (+127) | core | jra L | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | L: nop | 20 7F 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D
+jra | shortoff (-128) | core | L: nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | jra L | 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 9D 20 80
+
+# --- symbol operands always take the long form (rcc's own size rule; see the header comment) ---
+ld | longmem (symbol below $100) | core | org 0 | ld a,v | v: db 7 | C6 00 03 07
+ldw | longmem (symbol below $100) | core | org 0 | ldw x,v | v: db 7 | CE 00 03 07
+call | longmem (symbol) | core | org 0 | call L | L: ret | CD 00 03 81
+
+# --- forms the manual says don't exist, and operands outside each field's range ---
+# PM0044 p.96 note: "CPW Y,(shortoff,SP) is not implemented".
+cpw | Y,(shortoff,SP) | undefined | cpw y,($10,sp) | REJECT has no such addressing mode
+# PM0044 p.118 note: "LDW Y,[longptr.w] and LDW [longptr.w],Y are not implemented".
+ldw | Y,[longptr.w] | undefined | ldw y,[$1234.w] | REJECT has no such addressing mode
+ldw | [longptr.w],Y | undefined | ldw [$1234.w],y | REJECT has no such addressing mode
+# Y-indexed indirect only exists with a short pointer ([shortptr.w],Y).
+ld | A,([longptr.w],Y) | undefined | ld a,([$1234.w],y) | REJECT has no such addressing mode
+call | ([longptr.w],Y) | undefined | call ([$1234.w],y) | REJECT has no such addressing mode
+# No (longoff,SP): SP-indexed offsets are 8-bit only.
+ld | A,(longoff,SP) | undefined | ld a,($100,sp) | REJECT out of range 0-255
+# No immediate destination, no immediate MOV source wider than a byte.
+ld | #byte,A | undefined | ld #$10,a | REJECT has no such addressing mode
+mov | longmem,#word | undefined | mov $1234,#$1234 | REJECT out of range -128..255
+# LDW X,(Y) / LDW Y,(X): an index register only loads through itself.
+ldw | X,(Y) | undefined | ldw x,(y) | REJECT has no such addressing mode
+ldw | Y,(X) | undefined | ldw y,(x) | REJECT has no such addressing mode
+# ADDW/SUBW have no short-direct or indexed forms other than (shortoff,SP).
+addw | X,(X) | undefined | addw x,(x) | REJECT has no such addressing mode
+addw | X,Y | undefined | addw x,y | REJECT has no such addressing mode
+# No CPW X,(X) (X compares against Y-indexed memory only).
+cpw | X,(X) | undefined | cpw x,(x) | REJECT has no such addressing mode
+# INT only takes an extended address, never a pointer.
+int | [longptr.e] | undefined | int [$1234.e] | REJECT has no such addressing mode
+# EXG only exchanges A with XL, YL or a long address.
+exg | A,XH | undefined | exg a,xh | REJECT has no such addressing mode
+exg | X,Y | undefined | exg x,y | REJECT has no such addressing mode
+# MUL/DIV only take A as the second operand (DIVW X,Y aside).
+mul | X,Y | undefined | mul x,y | REJECT has no such addressing mode
+# Pointer size suffix: .e only with LDF/CALLF/JPF, .w never with them.
+ld | A,[longptr.e] | undefined | ld a,[$1234.e] | REJECT needs a .w pointer
+callf | [longptr.w] | undefined | callf [$1234.w] | REJECT needs a .e pointer
+# Field ranges.
+ld | A,#byte out of range | range | ld a,#256 | REJECT out of range -128..255
+ldw | X,#word out of range | range | ldw x,#65536 | REJECT out of range -32768..65535
+ld | longmem out of range | range | ld a,$10000 | REJECT out of range 0-0xFFFF
+callf | extmem out of range | range | callf $1000000 | REJECT out of range 0-0xFFFFFF
+addw | SP,#byte out of range | range | addw sp,#256 | REJECT out of range 0-255
+sub | SP,#byte negative | range | sub sp,#-1 | REJECT out of range 0-255
+bset | bit number out of range | range | bset $1234,#8 | REJECT out of range #0..#7
+btjt | bit number not immediate | range | L: btjt $1234,3,L | REJECT must be an immediate
+jra | shortoff +128 | range | jra L | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | L: nop | REJECT outside the -128..127 range
+jra | shortoff -129 | range | L: nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | nop | jra L | REJECT outside the -128..127 range
+jreq | undefined target | range | jreq nowhere | REJECT undefined symbol 'nowhere'
+# Operand count and register names.
+nop | extra operand | operands | nop a | REJECT needs 0 operands
+ld | missing operand | operands | ld a | REJECT needs 2 operands
+inc | register that has no form | operands | inc x | REJECT has no such addressing mode
+incw | byte register | operands | incw a | REJECT has no such addressing mode
+ld | index register z | operands | ld a,($10,z) | REJECT index register must be x, y or sp
+ld | (sp) without offset | operands | ld a,(sp) | REJECT only x and y can index without an offset
+# Not STM8 instructions (unknown mnemonics, including other architectures' instructions).
+ldir | Z80 | other-architecture | ldir | REJECT unknown instruction 'ldir'
+lda | 6502 | other-architecture | lda #$10 | REJECT unknown instruction 'lda'
+movx | 8051 | other-architecture | movx a,@dptr | REJECT unknown instruction 'movx'
+bl | ARM/STM32 | other-architecture | bl L | L: nop | REJECT unknown instruction 'bl'
+ldd | AVR | other-architecture | ldd r16,y | REJECT unknown instruction 'ldd'

@@ -7,14 +7,12 @@
 
 namespace rcc {
 
-// A from-scratch, in-process two-pass assembler for exactly the narrow
-// pdp1 assembly dialect Pdp1Codegen.cpp emits - see Pdp7Assembler.h's own
-// comment for the shared design this follows. This target has no separate-
-// compilation/linking support (see Pdp1Codegen.h's class comment), so
-// there's no COFF/relocation machinery here at all, unlike Pdp7Assembler.
+// In-process two-pass assembler for the PDP-1 instruction set of the DEC PDP-1 Handbook (F-15D),
+// used for both Pdp1Codegen.cpp's output and `asm { }` blocks; tests/isa/pdp1.txt lists every
+// accepted form. This target has no separate compilation, so there is no object/relocation output.
 //
-// Throws std::runtime_error on any assembly error, since the only input
-// this ever sees is Pdp1Codegen's own generated text.
+// Throws std::runtime_error on any assembly error; an error inside an `asm { }` block names its C
+// source line.
 enum class Pdp1OutputFormat { List, Rim };
 
 // The relocation base (word address) a pdp1 whole-program compile starts

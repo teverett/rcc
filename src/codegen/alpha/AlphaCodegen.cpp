@@ -63,13 +63,13 @@ void AlphaCodegen::declareArray(const std::string &lbl, const std::vector<ir::Ar
 }
 
 void AlphaCodegen::loadAddress(const std::string &reg, const std::string &lbl) {
-    emit("ldah", cat(reg, ",zero,", lbl));
-    emit("lda", cat(reg, ",", reg, ",", lbl));
+    emit("ldah", cat(reg, ",", lbl, "(zero)"));
+    emit("lda", cat(reg, ",", lbl, "(", reg, ")"));
 }
 
 void AlphaCodegen::loadImm32(const std::string &reg, int32_t v) {
     if (v >= -32768 && v <= 32767) {
-        emit("lda", cat(reg, ",zero,", v));
+        emit("lda", cat(reg, ",", v, "(zero)"));
         return;
     }
     auto [hi, lo] = splitHiLo(v);
@@ -79,12 +79,12 @@ void AlphaCodegen::loadImm32(const std::string &reg, int32_t v) {
     // top of `ldah`'s 16-bit signed field (`32768`, not representable there at all) - split
     // that one extra `0x10000` across two `ldah`s instead, each safely in range.
     if (hi > 32767) {
-        emit("ldah", cat(reg, ",zero,16384"));
-        emit("ldah", cat(reg, ",", reg, ",16384"));
+        emit("ldah", cat(reg, ",16384(zero)"));
+        emit("ldah", cat(reg, ",16384(", reg, ")"));
     } else {
-        emit("ldah", cat(reg, ",zero,", hi));
+        emit("ldah", cat(reg, ",", hi, "(zero)"));
     }
-    emit("lda", cat(reg, ",", reg, ",", lo));
+    emit("lda", cat(reg, ",", lo, "(", reg, ")"));
 }
 
 // Builds the low 32 bits (cleaned to a genuine zero-extended quantity) and the high 32 bits
@@ -97,11 +97,11 @@ void AlphaCodegen::loadImm64(const std::string &reg, uint64_t v) {
         return;
     }
     loadImm32(reg, static_cast<int32_t>(static_cast<uint32_t>(v & 0xFFFFFFFFu)));
-    emit("sll", cat(reg, ",", reg, ",32"));
-    emit("srl", cat(reg, ",", reg, ",32"));
+    emit("sll", cat(reg, ",32,", reg));
+    emit("srl", cat(reg, ",32,", reg));
     loadImm32("at", static_cast<int32_t>(static_cast<uint32_t>((v >> 32) & 0xFFFFFFFFu)));
-    emit("sll", "at,at,32");
-    emit("bis", cat(reg, ",", reg, ",at"));
+    emit("sll", "at,32,at");
+    emit("bis", cat(reg, ",at,", reg));
 }
 
 // A Param lives at `fp+frameOffset` (the caller's pushed argument space, see genFunction()'s
@@ -116,10 +116,10 @@ void AlphaCodegen::loadSlotAddr(const std::string &reg, const ir::Slot *slot) {
         return;
     }
     if (slot->kind == ir::SlotKind::Param) {
-        emit("lda", cat(reg, ",fp,", slot->frameOffset));
+        emit("lda", cat(reg, ",", slot->frameOffset, "(fp)"));
         return;
     }
-    emit("lda", cat(reg, ",fp,-", ir::localLowOffset(*slot, typeWidths())));
+    emit("lda", cat(reg, ",-", ir::localLowOffset(*slot, typeWidths()), "(fp)"));
 }
 
 std::string AlphaCodegen::generate(const ir::Program &prog, bool objectMode) {
@@ -135,8 +135,8 @@ std::string AlphaCodegen::generate(const ir::Program &prog, bool objectMode) {
     if (!objectMode) {
         auto [spHi, spLo] = splitHiLo(static_cast<int32_t>(kInitialSP));
         emitLabel("_start");
-        emit("ldah", cat("sp,zero,", spHi));
-        emit("lda", cat("sp,sp,", spLo));
+        emit("ldah", cat("sp,", spHi, "(zero)"));
+        emit("lda", cat("sp,", spLo, "(sp)"));
         loadAddress("t12", label(mainFn));
         emit("jsr", "ra,(t12)");
         // main's result sits in t0 once execution reaches halt; there is no way to stop the
@@ -159,7 +159,7 @@ std::string AlphaCodegen::generate(const ir::Program &prog, bool objectMode) {
         codeRanges.push_back({fb.func->sourceFile, fCodeStart, static_cast<size_t>(code_.tellp())});
     }
 
-    // A `ldindq`/`stindq` faults on a misaligned address, so a global wider than one byte
+    // An `ldq`/`stq` faults on a misaligned address, so a global wider than one byte
     // needs padding ahead of it to reach its own natural alignment (capped at 8, the widest
     // transfer this backend ever makes).
     size_t dataOffset = 0;
@@ -180,7 +180,7 @@ std::string AlphaCodegen::generate(const ir::Program &prog, bool objectMode) {
         dataOffset += totalBytes;
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (slot->type.base == BaseType::Struct) {
+        } else if (isStructValue(slot->type)) {
             // No struct initializer exists in this subset, so this is
             // always zero-filled; reuses declareArray's own element-list
             // emission (one zero "db" per byte) rather than a new
@@ -218,7 +218,7 @@ std::string AlphaCodegen::generate(const ir::Program &prog, bool objectMode) {
 
 std::map<std::string, std::string> AlphaCodegen::perFileAsm() const { return perFileAsm_; }
 
-// `fp`/`ra` are saved/restored as plain 32-bit values (`stindl`/`ldindl`, sign-extending back
+// `fp`/`ra` are saved/restored as plain 32-bit values (`stl`/`ldl`, sign-extending back
 // out on reload) rather than full 64-bit quadwords: every address in this backend's universe
 // fits in 32 bits (kAlphaBaseAddress plus whatever this program's own code+data+stack need),
 // so the low 32 bits already reconstruct the exact original value - and it keeps this
@@ -230,11 +230,11 @@ void AlphaCodegen::genFunction(const ir::FunctionBody &fn) {
     lastDebugLine_ = 0;
     if (debugMapEnabled_) debugSymbols_.push_back({label(fn.func), /*isFunc=*/true});
     emitLabel(label(fn.func));
-    emit("lda", "sp,sp,-8");
-    emit("stindl", "sp,fp,0");
-    emit("stindl", "sp,ra,4");
-    emit("bis", "fp,sp,zero");
-    if (fn.func->frameSize > 0) emit("lda", cat("sp,sp,-", fn.func->frameSize));
+    emit("lda", "sp,-8(sp)");
+    emit("stl", "fp,0(sp)");
+    emit("stl", "ra,4(sp)");
+    emit("bis", "sp,zero,fp");
+    if (fn.func->frameSize > 0) emit("lda", cat("sp,-", fn.func->frameSize, "(sp)"));
 
     genStmt(*fn.body);
 
@@ -243,11 +243,11 @@ void AlphaCodegen::genFunction(const ir::FunctionBody &fn) {
 }
 
 void AlphaCodegen::genEpilogue() {
-    emit("bis", "sp,fp,zero");
-    emit("ldindl", "sp,at,0");
-    emit("ldindl", "sp,ra,4");
-    emit("lda", "sp,sp,8");
-    emit("bis", "fp,at,zero");
+    emit("bis", "fp,zero,sp");
+    emit("ldl", "at,0(sp)");
+    emit("ldl", "ra,4(sp)");
+    emit("lda", "sp,8(sp)");
+    emit("bis", "at,zero,fp");
     emit("ret", "zero,(ra)");
 }
 
@@ -320,7 +320,11 @@ void AlphaCodegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            // `__asmline` lets AlphaAssembler.cpp report an error inside the block against its
+            // C source line (the block's first text line is on s.line).
+            emit("__asmline", s.line);
             emitVerbatim(s.asmText);
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {
@@ -363,11 +367,11 @@ void AlphaCodegen::genExpr(const ir::Expr &e) {
         case ir::ExprKind::Assign: {
             if (e.lhs) {  // slot[idx] = rhs
                 genIndexAddr(e.slot, *e.lhs);  // t2 = target address
-                emit("lda", "sp,sp,-8");
-                emit("stindq", "sp,t2,0");
+                emit("lda", "sp,-8(sp)");
+                emit("stq", "t2,0(sp)");
                 genExpr(*e.rhs);
-                emit("ldindq", "sp,t2,0");
-                emit("lda", "sp,sp,8");
+                emit("ldq", "t2,0(sp)");
+                emit("lda", "sp,8(sp)");
                 storeOperand("t2", e.slot->type);
                 return;
             }
@@ -388,7 +392,7 @@ void AlphaCodegen::genExpr(const ir::Expr &e) {
         }
         case ir::ExprKind::CompoundDerefAssign: {
             genExpr(*e.lhs);  // t0 = pointer value
-            emit("bis", "t2,t0,zero");
+            emit("bis", "t0,zero,t2");
             genCompoundThroughT2(e);
             return;
         }
@@ -406,28 +410,28 @@ void AlphaCodegen::genExpr(const ir::Expr &e) {
         }
         case ir::ExprKind::DerefAssign: {
             genExpr(*e.lhs);  // t0 = pointer value
-            emit("lda", "sp,sp,-8");
-            emit("stindq", "sp,t0,0");
+            emit("lda", "sp,-8(sp)");
+            emit("stq", "t0,0(sp)");
             genExpr(*e.rhs);
-            emit("ldindq", "sp,t2,0");
-            emit("lda", "sp,sp,8");
+            emit("ldq", "t2,0(sp)");
+            emit("lda", "sp,8(sp)");
             storeOperand("t2", e.type);
             return;
         }
         case ir::ExprKind::Unary: {
             if (e.op == "-") {
                 genExpr(*e.rhs);
-                emit("subq", "t0,zero,t0");
+                emit("subq", "zero,t0,t0");
                 narrowT0To(e.rhs->type);
             } else if (e.op == "!") {
                 genLogicalNot(*e.rhs);
             } else if (e.op == "*") {
                 genExpr(*e.rhs);  // t0 = pointer value
-                emit("bis", "t2,t0,zero");
+                emit("bis", "t0,zero,t2");
                 loadOperand("t2", e.type);
             } else if (e.op == "~") {
                 genExpr(*e.rhs);
-                emit("ornot", "t0,zero,t0");
+                emit("ornot", "zero,t0,t0");
                 narrowT0To(e.rhs->type);
             } else {  // "&"
                 genAddrOf(*e.rhs);
@@ -449,23 +453,23 @@ void AlphaCodegen::genExpr(const ir::Expr &e) {
             for (size_t i = e.args.size(); i-- > 0;) {
                 genExpr(*e.args[i]);
                 if (isWide(e.args[i]->type)) {
-                    emit("lda", "sp,sp,-8");
-                    emit("stindq", "sp,t0,0");
+                    emit("lda", "sp,-8(sp)");
+                    emit("stq", "t0,0(sp)");
                     totalBytes += 8;
                 } else {
-                    emit("lda", "sp,sp,-4");
-                    emit("stindl", "sp,t0,0");
+                    emit("lda", "sp,-4(sp)");
+                    emit("stl", "t0,0(sp)");
                     totalBytes += 4;
                 }
             }
             loadAddress("t12", label(e.func));
             emit("jsr", "ra,(t12)");
-            if (totalBytes > 0) emit("lda", cat("sp,sp,", totalBytes));
+            if (totalBytes > 0) emit("lda", cat("sp,", totalBytes, "(sp)"));
             return;
         }
         case ir::ExprKind::CallPtr: {
             genExpr(*e.lhs);  // t0 = the callee's own entry address
-            emit("bis", "t12,t0,zero");
+            emit("bis", "t0,zero,t12");
             emit("jsr", "ra,(t12)");
             return;
         }
@@ -490,19 +494,19 @@ void AlphaCodegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr) {
     genExpr(idxExpr);  // t0 = index
     int shift = elemShift(slot->type);
     if (shift > 0) {
-        emit("sll", cat("t0,t0,", shift));
+        emit("sll", cat("t0,", shift, ",t0"));
     } else if (shift < 0) {
         // Non-power-of-two element width (a struct's): scale by a real multiply instead.
         loadImm32("t3", widthOfType(slot->type));
-        emit("mulq", "t0,t3,t0");
+        emit("mulq", "t3,t0,t0");
     }
     if (slot->arraySize > 0) {
         loadSlotAddr("t2", slot);
-        emit("addq", "t2,t2,t0");
+        emit("addq", "t2,t0,t2");
     } else {
         loadSlotAddr("t1", slot);
-        emit("ldindl", "t1,t1,0");  // t1 = the pointer variable's own stored value
-        emit("addq", "t2,t1,t0");
+        emit("ldl", "t1,0(t1)");  // t1 = the pointer variable's own stored value
+        emit("addq", "t1,t0,t2");
     }
 }
 
@@ -518,8 +522,8 @@ void AlphaCodegen::genLocalArrayInit(const ir::Slot *slot) {
         int offset = -ir::localLowOffset(*slot, typeWidths()) + w * static_cast<int>(i);
         if (elem.isSymbol) {
             loadAddress("t0", elem.slot ? label(elem.slot) : label(elem.func));
-            emit("lda", cat("t2,fp,", offset));
-            emit("stindl", "t2,t0,0");
+            emit("lda", cat("t2,", offset, "(fp)"));
+            emit("stl", "t0,0(t2)");
             continue;
         }
         if (w == 8) {
@@ -527,15 +531,15 @@ void AlphaCodegen::genLocalArrayInit(const ir::Slot *slot) {
         } else {
             loadImm32("t0", static_cast<int32_t>(static_cast<uint32_t>(elem.value)));
         }
-        emit("lda", cat("t2,fp,", offset));
+        emit("lda", cat("t2,", offset, "(fp)"));
         if (w == 1) {
-            emit("stindb", "t2,t0,0");
+            emit("stb", "t0,0(t2)");
         } else if (w == 2) {
-            emit("stindh", "t2,t0,0");
+            emit("stw", "t0,0(t2)");
         } else if (w == 4) {
-            emit("stindl", "t2,t0,0");
+            emit("stl", "t0,0(t2)");
         } else {
-            emit("stindq", "t2,t0,0");
+            emit("stq", "t0,0(t2)");
         }
     }
 }
@@ -543,17 +547,17 @@ void AlphaCodegen::genLocalArrayInit(const ir::Slot *slot) {
 void AlphaCodegen::genAddrOf(const ir::Expr &operand) {
     if (operand.kind == ir::ExprKind::Var) {
         loadSlotAddr("t2", operand.slot);
-        emit("bis", "t0,t2,zero");
+        emit("bis", "t2,zero,t0");
         return;
     }
     if (operand.kind == ir::ExprKind::Index) {
         genIndexAddr(operand.slot, *operand.lhs);
-        emit("bis", "t0,t2,zero");
+        emit("bis", "t2,zero,t0");
         return;
     }
     if (operand.kind == ir::ExprKind::Func) {
         loadAddress("t2", label(operand.func));
-        emit("bis", "t0,t2,zero");
+        emit("bis", "t2,zero,t0");
         return;
     }
     err(operand.line, "internal: unhandled addressable-operand kind");
@@ -562,13 +566,13 @@ void AlphaCodegen::genAddrOf(const ir::Expr &operand) {
 void AlphaCodegen::loadOperand(const std::string &addrReg, Type type) {
     int w = widthOfType(type);
     if (w == 1) {
-        emit("ldindbu", cat(addrReg, ",t0,0"));
+        emit("ldbu", cat("t0,0(", addrReg, ")"));
     } else if (w == 2) {
-        emit("ldindhu", cat(addrReg, ",t0,0"));
+        emit("ldwu", cat("t0,0(", addrReg, ")"));
     } else if (w == 4) {
-        emit("ldindl", cat(addrReg, ",t0,0"));
+        emit("ldl", cat("t0,0(", addrReg, ")"));
     } else {
-        emit("ldindq", cat(addrReg, ",t0,0"));
+        emit("ldq", cat("t0,0(", addrReg, ")"));
         return;
     }
     narrowT0To(type);
@@ -577,13 +581,13 @@ void AlphaCodegen::loadOperand(const std::string &addrReg, Type type) {
 void AlphaCodegen::storeOperand(const std::string &addrReg, Type type) {
     int w = widthOfType(type);
     if (w == 1) {
-        emit("stindb", cat(addrReg, ",t0,0"));
+        emit("stb", cat("t0,0(", addrReg, ")"));
     } else if (w == 2) {
-        emit("stindh", cat(addrReg, ",t0,0"));
+        emit("stw", cat("t0,0(", addrReg, ")"));
     } else if (w == 4) {
-        emit("stindl", cat(addrReg, ",t0,0"));
+        emit("stl", cat("t0,0(", addrReg, ")"));
     } else {
-        emit("stindq", cat(addrReg, ",t0,0"));
+        emit("stq", cat("t0,0(", addrReg, ")"));
     }
 }
 
@@ -591,8 +595,8 @@ void AlphaCodegen::narrowT0To(Type to) {
     int w = widthOfType(to);
     if (w == 8) return;
     int shiftAmt = 64 - 8 * w;
-    emit("sll", cat("t0,t0,", shiftAmt));
-    emit(to.isUnsigned ? "srl" : "sra", cat("t0,t0,", shiftAmt));
+    emit("sll", cat("t0,", shiftAmt, ",t0"));
+    emit(to.isUnsigned ? "srl" : "sra", cat("t0,", shiftAmt, ",t0"));
 }
 
 // Crosses the native-`int`/`long` boundary (sign/zero-extending t0's low 32 bits across the
@@ -609,8 +613,8 @@ void AlphaCodegen::genConvert(const ir::Expr &e) {
     if (fromWide && !toWide) {
         narrowT0To(to);
     } else if (!fromWide && toWide) {
-        emit("sll", "t0,t0,32");
-        emit(from.isUnsigned ? "srl" : "sra", "t0,t0,32");
+        emit("sll", "t0,32,t0");
+        emit(from.isUnsigned ? "srl" : "sra", "t0,32,t0");
     } else if (!fromWide && !toWide) {
         narrowT0To(to);
     }
@@ -624,12 +628,12 @@ void AlphaCodegen::genBinary(const ir::Expr &e) {
     bool isUnsigned = operandType.isUnsigned;
     if (op == "+" || op == "-") {
         genExpr(*e.lhs);
-        emit("lda", "sp,sp,-8");
-        emit("stindq", "sp,t0,0");
+        emit("lda", "sp,-8(sp)");
+        emit("stq", "t0,0(sp)");
         genExpr(*e.rhs);
-        emit("ldindq", "sp,t1,0");
-        emit("lda", "sp,sp,8");  // t1 = lhs, t0 = rhs
-        emit(op == "+" ? "addq" : "subq", "t0,t1,t0");
+        emit("ldq", "t1,0(sp)");
+        emit("lda", "sp,8(sp)");  // t1 = lhs, t0 = rhs
+        emit(op == "+" ? "addq" : "subq", "t1,t0,t0");
         narrowT0To(operandType);
         return;
     }
@@ -645,25 +649,25 @@ void AlphaCodegen::genBinary(const ir::Expr &e) {
     if (op == "&" || op == "|" || op == "^") {
         const char *insn = op == "&" ? "and" : op == "|" ? "bis" : "xor";
         genExpr(*e.lhs);
-        emit("lda", "sp,sp,-8");
-        emit("stindq", "sp,t0,0");
+        emit("lda", "sp,-8(sp)");
+        emit("stq", "t0,0(sp)");
         genExpr(*e.rhs);
-        emit("ldindq", "sp,t1,0");
-        emit("lda", "sp,sp,8");
-        emit(insn, "t0,t1,t0");
+        emit("ldq", "t1,0(sp)");
+        emit("lda", "sp,8(sp)");
+        emit(insn, "t1,t0,t0");
         narrowT0To(operandType);
         return;
     }
     if (op == "<<" || op == ">>") {
         genExpr(*e.lhs);
-        emit("lda", "sp,sp,-8");
-        emit("stindq", "sp,t0,0");
+        emit("lda", "sp,-8(sp)");
+        emit("stq", "t0,0(sp)");
         genExpr(*e.rhs);  // t0 = shift count
-        emit("bis", "t1,t0,zero");
-        emit("ldindq", "sp,t0,0");
-        emit("lda", "sp,sp,8");  // t0 = value to shift
+        emit("bis", "t0,zero,t1");
+        emit("ldq", "t0,0(sp)");
+        emit("lda", "sp,8(sp)");  // t0 = value to shift
         const char *insn = op == "<<" ? "sll" : (isUnsigned ? "srl" : "sra");
-        emit(insn, "t0,t0,t1");
+        emit(insn, "t0,t1,t0");
         narrowT0To(operandType);
         return;
     }
@@ -685,23 +689,23 @@ void AlphaCodegen::genBinary(const ir::Expr &e) {
 // genBinary()) just re-trims it.
 void AlphaCodegen::genMul(const ir::Expr &lhs, const ir::Expr &rhs) {
     genExpr(lhs);
-    emit("lda", "sp,sp,-8");
-    emit("stindq", "sp,t0,0");
+    emit("lda", "sp,-8(sp)");
+    emit("stq", "t0,0(sp)");
     genExpr(rhs);
-    emit("ldindq", "sp,t1,0");
-    emit("lda", "sp,sp,8");  // t1 = lhs, t0 = rhs
-    emit("mulq", "t0,t1,t0");
+    emit("ldq", "t1,0(sp)");
+    emit("lda", "sp,8(sp)");  // t1 = lhs, t0 = rhs
+    emit("mulq", "t1,t0,t0");
 }
 
 void AlphaCodegen::genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder, bool isUnsigned,
                              int bits) {
     genExpr(lhs);
-    emit("lda", "sp,sp,-8");
-    emit("stindq", "sp,t0,0");
+    emit("lda", "sp,-8(sp)");
+    emit("stq", "t0,0(sp)");
     genExpr(rhs);
-    emit("bis", "t1,t0,zero");  // t1 = divisor
-    emit("ldindq", "sp,t0,0");
-    emit("lda", "sp,sp,8");  // t0 = dividend
+    emit("bis", "t0,zero,t1");  // t1 = divisor
+    emit("ldq", "t0,0(sp)");
+    emit("lda", "sp,8(sp)");  // t0 = dividend
     genDivModCore(wantRemainder, isUnsigned, bits);
 }
 
@@ -716,63 +720,63 @@ void AlphaCodegen::genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool want
 void AlphaCodegen::genDivModCore(bool wantRemainder, bool isUnsigned, int bits) {
     std::string LskipNegN = newLabel(), LskipNegD = newLabel();
     if (!isUnsigned) {
-        emit("srl", cat("t6,t0,", (bits - 1)));
-        emit("and", "t6,t6,1");  // t6 = dividend's sign
-        emit("srl", cat("t7,t1,", (bits - 1)));
-        emit("and", "t7,t7,1");  // t7 = divisor's sign
+        emit("srl", cat("t0,", (bits - 1), ",t6"));
+        emit("and", "t6,1,t6");  // t6 = dividend's sign
+        emit("srl", cat("t1,", (bits - 1), ",t7"));
+        emit("and", "t7,1,t7");  // t7 = divisor's sign
         emit("beq", cat("t6,", LskipNegN));
-        emit("subq", "t0,zero,t0");
-        if (bits == 32) { emit("sll", "t0,t0,32"); emit("srl", "t0,t0,32"); }
+        emit("subq", "zero,t0,t0");
+        if (bits == 32) { emit("sll", "t0,32,t0"); emit("srl", "t0,32,t0"); }
         emitLabel(LskipNegN);
         emit("beq", cat("t7,", LskipNegD));
-        emit("subq", "t1,zero,t1");
-        if (bits == 32) { emit("sll", "t1,t1,32"); emit("srl", "t1,t1,32"); }
+        emit("subq", "zero,t1,t1");
+        if (bits == 32) { emit("sll", "t1,32,t1"); emit("srl", "t1,32,t1"); }
         emitLabel(LskipNegD);
     }
 
-    emit("bis", "t3,zero,zero");  // t3 = remainder
-    emit("bis", "t4,zero,zero");  // t4 = quotient
-    emit("lda", cat("t5,zero,", bits));
+    emit("bis", "zero,zero,t3");  // t3 = remainder
+    emit("bis", "zero,zero,t4");  // t4 = quotient
+    emit("lda", cat("t5,", bits, "(zero)"));
 
     std::string Lloop = newLabel(), Ldone = newLabel(), LsubYes = newLabel(), LsubNo = newLabel(), Lcont = newLabel();
     emitLabel(Lloop);
     emit("beq", cat("t5,", Ldone));
-    emit("subq", "t5,t5,1");
-    emit("srl", cat("t8,t0,", (bits - 1)));
-    emit("and", "t8,t8,1");  // t8 = dividend's own top bit
-    emit("sll", "t0,t0,1");
-    emit("srl", cat("t9,t3,", (bits - 1)));
-    emit("and", "t9,t9,1");  // t9 = remainder's own top bit (overflow)
-    emit("sll", "t3,t3,1");
-    emit("bis", "t3,t3,t8");  // remainder = (remainder<<1)|dividendBit
+    emit("subq", "t5,1,t5");
+    emit("srl", cat("t0,", (bits - 1), ",t8"));
+    emit("and", "t8,1,t8");  // t8 = dividend's own top bit
+    emit("sll", "t0,1,t0");
+    emit("srl", cat("t3,", (bits - 1), ",t9"));
+    emit("and", "t9,1,t9");  // t9 = remainder's own top bit (overflow)
+    emit("sll", "t3,1,t3");
+    emit("bis", "t3,t8,t3");  // remainder = (remainder<<1)|dividendBit
     emit("bne", cat("t9,", LsubYes));
-    emit("cmpult", "at,t3,t1");
+    emit("cmpult", "t3,t1,at");
     emit("bne", cat("at,", LsubNo));
     emitLabel(LsubYes);
-    emit("subq", "t3,t3,t1");
-    emit("sll", "t4,t4,1");
-    emit("bis", "t4,t4,1");
+    emit("subq", "t3,t1,t3");
+    emit("sll", "t4,1,t4");
+    emit("bis", "t4,1,t4");
     emit("br", Lcont);
     emitLabel(LsubNo);
-    emit("sll", "t4,t4,1");
+    emit("sll", "t4,1,t4");
     emitLabel(Lcont);
     emit("br", Lloop);
     emitLabel(Ldone);
 
     if (!isUnsigned) {
         std::string LnoNegQ = newLabel(), LnoNegR = newLabel();
-        emit("xor", "at,t6,t7");
+        emit("xor", "t6,t7,at");
         emit("beq", cat("at,", LnoNegQ));
-        emit("subq", "t4,zero,t4");
+        emit("subq", "zero,t4,t4");
         emitLabel(LnoNegQ);
         emit("beq", cat("t6,", LnoNegR));  // remainder's sign follows the dividend's
-        emit("subq", "t3,zero,t3");
+        emit("subq", "zero,t3,t3");
         emitLabel(LnoNegR);
     }
-    emit("bis", cat("t0,", (wantRemainder ? "t3" : "t4"), ",zero"));
+    emit("bis", cat((wantRemainder ? "t3" : "t4"), ",zero,t0"));
     if (bits == 32) {
-        emit("sll", "t0,t0,32");
-        emit(isUnsigned ? "srl" : "sra", "t0,t0,32");
+        emit("sll", "t0,32,t0");
+        emit(isUnsigned ? "srl" : "sra", "t0,32,t0");
     }
 }
 
@@ -781,32 +785,32 @@ void AlphaCodegen::genDivModCore(bool wantRemainder, bool isUnsigned, int bits) 
 void AlphaCodegen::genCompoundOp(const std::string &op, Type type) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") {
-        emit("addq", "t0,t0,t1");
+        emit("addq", "t0,t1,t0");
         return;
     }
     if (op == "-") {
-        emit("subq", "t0,t0,t1");
+        emit("subq", "t0,t1,t0");
         return;
     }
     if (op == "*") {
-        emit("mulq", "t0,t0,t1");
+        emit("mulq", "t0,t1,t0");
         return;
     }
     if (op == "&") {
-        emit("and", "t0,t0,t1");
+        emit("and", "t0,t1,t0");
         return;
     }
     if (op == "|") {
-        emit("bis", "t0,t0,t1");
+        emit("bis", "t0,t1,t0");
         return;
     }
     if (op == "^") {
-        emit("xor", "t0,t0,t1");
+        emit("xor", "t0,t1,t0");
         return;
     }
     if (op == "<<" || op == ">>") {
         const char *insn = op == "<<" ? "sll" : (isUnsigned ? "srl" : "sra");
-        emit(insn, "t0,t0,t1");
+        emit(insn, "t0,t1,t0");
         return;
     }
     // "/" or "%"
@@ -817,27 +821,27 @@ void AlphaCodegen::genCompoundOp(const std::string &op, Type type) {
 // evaluating e.rhs (which may clobber t0-t9) and never recomputed, so the target's address
 // sub-expression runs exactly once.
 void AlphaCodegen::genCompoundThroughT2(const ir::Expr &e) {
-    emit("lda", "sp,sp,-8");
-    emit("stindq", "sp,t2,0");  // stash address
+    emit("lda", "sp,-8(sp)");
+    emit("stq", "t2,0(sp)");  // stash address
     genExpr(*e.rhs);                                      // t0 = rhs
-    emit("bis", "t1,t0,zero");  // t1 = rhs
-    emit("ldindq", "sp,t2,0");
-    emit("lda", "sp,sp,8");  // t2 = address (restored)
+    emit("bis", "t0,zero,t1");  // t1 = rhs
+    emit("ldq", "t2,0(sp)");
+    emit("lda", "sp,8(sp)");  // t2 = address (restored)
     loadOperand("t2", e.type);                                   // t0 = old
     if (e.yieldOld) {
-        emit("lda", "sp,sp,-8");
-        emit("stindq", "sp,t0,0");  // stash old
+        emit("lda", "sp,-8(sp)");
+        emit("stq", "t0,0(sp)");  // stash old
     }
     genCompoundOp(e.op, e.type);                                   // t0 = new (raw)
     narrowT0To(e.type);
     if (e.yieldOld) {
-        emit("bis", "t1,t0,zero");  // t1 = new
-        emit("ldindq", "sp,t0,0");
-        emit("lda", "sp,sp,8");  // t0 = old
-        emit("bis", "t3,t0,zero");  // t3 = old, preserved across the store
-        emit("bis", "t0,t1,zero");  // t0 = new - storeOperand stores from t0
+        emit("bis", "t0,zero,t1");  // t1 = new
+        emit("ldq", "t0,0(sp)");
+        emit("lda", "sp,8(sp)");  // t0 = old
+        emit("bis", "t0,zero,t3");  // t3 = old, preserved across the store
+        emit("bis", "t1,zero,t0");  // t0 = new - storeOperand stores from t0
         storeOperand("t2", e.type);
-        emit("bis", "t0,t3,zero");  // t0 = old (final result)
+        emit("bis", "t3,zero,t0");  // t0 = old (final result)
     } else {
         storeOperand("t2", e.type);  // t0 already = new
     }
@@ -852,36 +856,36 @@ void AlphaCodegen::genCompare(const std::string &op, const ir::Expr &lhs, const 
     bool isUnsigned = lhs.type.isUnsigned;
     const char *ltInsn = isUnsigned ? "cmpult" : "cmplt";
     genExpr(lhs);
-    emit("lda", "sp,sp,-8");
-    emit("stindq", "sp,t0,0");
+    emit("lda", "sp,-8(sp)");
+    emit("stq", "t0,0(sp)");
     genExpr(rhs);
-    emit("ldindq", "sp,t1,0");
-    emit("lda", "sp,sp,8");  // t1 = lhs, t0 = rhs
+    emit("ldq", "t1,0(sp)");
+    emit("lda", "sp,8(sp)");  // t1 = lhs, t0 = rhs
     if (op == "<") {
-        emit(ltInsn, "t0,t1,t0");  // t0 = (lhs < rhs)
+        emit(ltInsn, "t1,t0,t0");  // t0 = (lhs < rhs)
         return;
     }
     if (op == ">") {
-        emit(ltInsn, "t0,t0,t1");  // t0 = (rhs < lhs) = (lhs > rhs)
+        emit(ltInsn, "t0,t1,t0");  // t0 = (rhs < lhs) = (lhs > rhs)
         return;
     }
     if (op == "<=") {
-        emit(ltInsn, "at,t0,t1");  // at = (rhs < lhs)
-        emit("xor", "t0,at,1");  // t0 = !(rhs<lhs) = (lhs<=rhs)
+        emit(ltInsn, "t0,t1,at");  // at = (rhs < lhs)
+        emit("xor", "at,1,t0");  // t0 = !(rhs<lhs) = (lhs<=rhs)
         return;
     }
     if (op == ">=") {
-        emit(ltInsn, "at,t1,t0");  // at = (lhs < rhs)
-        emit("xor", "t0,at,1");  // t0 = !(lhs<rhs) = (lhs>=rhs)
+        emit(ltInsn, "t1,t0,at");  // at = (lhs < rhs)
+        emit("xor", "at,1,t0");  // t0 = !(lhs<rhs) = (lhs>=rhs)
         return;
     }
     if (op == "==") {
-        emit("cmpeq", "t0,t1,t0");
+        emit("cmpeq", "t1,t0,t0");
         return;
     }
     if (op == "!=") {
-        emit("cmpeq", "at,t1,t0");
-        emit("xor", "t0,at,1");
+        emit("cmpeq", "t1,t0,at");
+        emit("xor", "at,1,t0");
         return;
     }
     err(lhs.line, "internal: unhandled comparison operator '" + op + "'");
@@ -895,10 +899,10 @@ void AlphaCodegen::genLogicalAnd(const ir::Expr &lhs, const ir::Expr &rhs) {
     emit("beq", cat("t0,", Lfalse));
     emit("br", Ltrue);
     emitLabel(Lfalse);
-    emit("lda", "t0,zero,0");
+    emit("lda", "t0,0(zero)");
     emit("br", Ldone);
     emitLabel(Ltrue);
-    emit("lda", "t0,zero,1");
+    emit("lda", "t0,1(zero)");
     emitLabel(Ldone);
 }
 
@@ -910,10 +914,10 @@ void AlphaCodegen::genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs) {
     emit("bne", cat("t0,", Ltrue));
     emit("br", Lfalse);
     emitLabel(Ltrue);
-    emit("lda", "t0,zero,1");
+    emit("lda", "t0,1(zero)");
     emit("br", Ldone);
     emitLabel(Lfalse);
-    emit("lda", "t0,zero,0");
+    emit("lda", "t0,0(zero)");
     emitLabel(Ldone);
 }
 
@@ -921,7 +925,7 @@ void AlphaCodegen::genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs) {
 // `zero` is an ordinary operand register here (real register 31), not special syntax.
 void AlphaCodegen::genLogicalNot(const ir::Expr &rhs) {
     genExpr(rhs);
-    emit("cmpeq", "t0,t0,zero");
+    emit("cmpeq", "t0,zero,t0");
 }
 
 std::optional<std::string> AlphaCodegen::assembleInProcess(const std::string &asmText,

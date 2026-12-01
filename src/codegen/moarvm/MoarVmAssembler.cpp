@@ -4,44 +4,106 @@
 
 namespace rcc {
 
-// Opcode numbers below are MoarVM 2026.11 / bytecode version 7's real numeric op codes, read
-// from that release's own code generator (share/nqp/lib/MAST/Ops.nqp's %codes table) - see
-// docs/platforms.md's moarvm section for how these were obtained and verified against a real
-// `moar` interpreter. They are not derivable from MoarVM's own public docs/bytecode.md, which
-// only describes operand shapes, not op numbers (those come from src/core/oplist's file order,
-// which this port does not re-derive at build time).
+// Op numbers and operand shapes are MoarVM 2026.11's (bytecode version 7), as generated from
+// that release's src/core/oplist into include/moar/core/ops.h and share/nqp/lib/MAST/Ops.nqp -
+// see tests/isa/moarvm.txt, which tests/moarvm_ops_manifest_test.py checks against an installed
+// Ops.nqp.
 namespace {
-constexpr uint16_t kOpConstI64 = 4;
-constexpr uint16_t kOpConstI6416 = 597;
-constexpr uint16_t kOpConstI6432 = 598;
-constexpr uint16_t kOpConstS = 7;
-constexpr uint16_t kOpSet = 8;
-constexpr uint16_t kOpGoto = 23;
-constexpr uint16_t kOpIfI = 24;
-constexpr uint16_t kOpUnlessI = 25;
-constexpr uint16_t kOpCoerceIs = 121;
-constexpr uint16_t kOpCheckarity = 140;
-constexpr uint16_t kOpParamRpI = 141;
-constexpr uint16_t kOpParamRpO = 144;
-constexpr uint16_t kOpGetcode = 159;
-constexpr uint16_t kOpNull = 247;
-constexpr uint16_t kOpCreate = 254;
-constexpr uint16_t kOpBootarray = 342;
-constexpr uint16_t kOpBootintarray = 343;
-constexpr uint16_t kOpAtposI = 290;
-constexpr uint16_t kOpBindposI = 294;
-constexpr uint16_t kOpAtposO = 293;
-constexpr uint16_t kOpBindposO = 297;
-constexpr uint16_t kOpReturnI = 51;
-constexpr uint16_t kOpReturnO = 54;
-constexpr uint16_t kOpReturn = 55;
-constexpr uint16_t kOpSay = 495;
-constexpr uint16_t kOpDispatchV = 826;
-constexpr uint16_t kOpDispatchI = 827;
+using O = MoarVmAssembler::Operand;
 
 constexpr uint32_t kHeaderSize = 96;
 constexpr uint32_t kBytecodeVersion = 7;
+
+const char *typeName(MoarVmAssembler::LocalType t) {
+    switch (t) {
+        case MoarVmAssembler::LocalType::Int64:
+            return "int64";
+        case MoarVmAssembler::LocalType::UInt64:
+            return "uint64";
+        case MoarVmAssembler::LocalType::Str:
+            return "str";
+        case MoarVmAssembler::LocalType::Obj:
+            return "obj";
+    }
+    return "?";
+}
+
+bool isWriteReg(O o) { return o == O::WInt || o == O::WUInt || o == O::WStr || o == O::WObj || o == O::WAny; }
+bool isReadReg(O o) { return o == O::RInt || o == O::RUInt || o == O::RStr || o == O::RObj || o == O::RAny; }
 }  // namespace
+
+const std::vector<MoarVmAssembler::OpInfo> &MoarVmAssembler::ops() {
+    static const std::vector<OpInfo> table = {
+        {"const_i64", 4, {O::WInt, O::Lit64}},
+        {"const_s", 7, {O::WStr, O::StrIdx}},
+        {"set", 8, {O::WAny, O::RAny}},
+        {"goto", 23, {O::Ins}},
+        {"if_i", 24, {O::RInt, O::Ins}},
+        {"unless_i", 25, {O::RInt, O::Ins}},
+        {"return_i", 51, {O::RInt}},
+        {"return", 55, {}},
+        {"eq_i", 56, {O::WInt, O::RInt, O::RInt}},
+        {"ne_i", 57, {O::WInt, O::RInt, O::RInt}},
+        {"lt_i", 58, {O::WInt, O::RInt, O::RInt}},
+        {"le_i", 59, {O::WInt, O::RInt, O::RInt}},
+        {"gt_i", 60, {O::WInt, O::RInt, O::RInt}},
+        {"ge_i", 61, {O::WInt, O::RInt, O::RInt}},
+        {"add_i", 63, {O::WInt, O::RInt, O::RInt}},
+        {"sub_i", 64, {O::WInt, O::RInt, O::RInt}},
+        {"mul_i", 65, {O::WInt, O::RInt, O::RInt}},
+        {"div_i", 66, {O::WInt, O::RInt, O::RInt}},
+        {"div_u", 67, {O::WUInt, O::RUInt, O::RUInt}},
+        {"mod_i", 68, {O::WInt, O::RInt, O::RInt}},
+        {"mod_u", 69, {O::WUInt, O::RUInt, O::RUInt}},
+        {"neg_i", 70, {O::WInt, O::RInt}},
+        {"band_i", 76, {O::WInt, O::RInt, O::RInt}},
+        {"bor_i", 77, {O::WInt, O::RInt, O::RInt}},
+        {"bxor_i", 78, {O::WInt, O::RInt, O::RInt}},
+        {"bnot_i", 79, {O::WInt, O::RInt}},
+        {"blshift_i", 80, {O::WInt, O::RInt, O::RInt}},
+        {"brshift_i", 81, {O::WInt, O::RInt, O::RInt}},
+        {"not_i", 83, {O::WInt, O::RInt}},
+        {"le_u", 110, {O::WInt, O::RUInt, O::RUInt}},
+        {"lt_u", 111, {O::WInt, O::RUInt, O::RUInt}},
+        {"ge_u", 115, {O::WInt, O::RUInt, O::RUInt}},
+        {"gt_u", 125, {O::WInt, O::RUInt, O::RUInt}},
+        {"checkarity", 140, {O::Lit16, O::Lit16}},
+        {"param_rp_i", 141, {O::WInt, O::Lit16}},
+        {"param_rp_o", 144, {O::WObj, O::Lit16}},
+        {"getcode", 159, {O::WObj, O::Coderef}},
+        {"concat_s", 208, {O::WStr, O::RStr, O::RStr}},
+        {"chr", 229, {O::WStr, O::RInt}},
+        {"create", 254, {O::WObj, O::RObj}},
+        {"atpos_i", 290, {O::WInt, O::RObj, O::RInt}},
+        {"atpos_o", 293, {O::WObj, O::RObj, O::RInt}},
+        {"bindpos_i", 294, {O::RObj, O::RInt, O::RInt}},
+        {"bindpos_o", 297, {O::RObj, O::RInt, O::RObj}},
+        {"bootarray", 342, {O::WObj}},
+        {"bootintarray", 343, {O::WObj}},
+        {"say", 495, {O::RStr}},
+        {"exit", 510, {O::RInt}},
+        {"const_i64_16", 597, {O::WInt, O::Lit16}},
+        {"const_i64_32", 598, {O::WInt, O::Lit32}},
+        {"coerce_iu", 717, {O::WUInt, O::RInt}},
+        {"coerce_ui", 718, {O::WInt, O::RUInt}},
+        {"dispatch_i", 827, {O::WInt, O::StrIdx, O::Callsite}},
+    };
+    return table;
+}
+
+const MoarVmAssembler::OpInfo *MoarVmAssembler::findOp(const std::string &name) {
+    for (const OpInfo &op : ops()) {
+        if (name == op.name) return &op;
+    }
+    return nullptr;
+}
+
+const MoarVmAssembler::OpInfo *MoarVmAssembler::findOp(uint16_t code) {
+    for (const OpInfo &op : ops()) {
+        if (op.code == code) return &op;
+    }
+    return nullptr;
+}
 
 void MoarVmAssembler::write16(std::string &buf, uint16_t v) {
     buf.push_back(static_cast<char>(v & 0xFF));
@@ -60,8 +122,6 @@ MoarVmAssembler::Frame &MoarVmAssembler::cur() {
     return frames_[static_cast<size_t>(currentFrame_)];
 }
 
-void MoarVmAssembler::writeOp(uint16_t opcode) { write16(cur().bytecode, opcode); }
-
 int MoarVmAssembler::internString(const std::string &s) {
     auto it = stringIndex_.find(s);
     if (it != stringIndex_.end()) return it->second;
@@ -72,6 +132,9 @@ int MoarVmAssembler::internString(const std::string &s) {
 }
 
 int MoarVmAssembler::internCallsite(const std::vector<uint8_t> &argFlags) {
+    for (uint8_t f : argFlags) {
+        if (f != kArgObj && f != kArgInt) throw std::runtime_error("MoarVmAssembler: unsupported callsite flag");
+    }
     for (size_t i = 0; i < callsites_.size(); i++) {
         if (callsites_[i] == argFlags) return static_cast<int>(i);
     }
@@ -80,8 +143,10 @@ int MoarVmAssembler::internCallsite(const std::vector<uint8_t> &argFlags) {
 }
 
 int MoarVmAssembler::beginFrame(const std::string &name) {
+    if (currentFrame_ != -1) throw std::runtime_error("MoarVmAssembler: frame begun while another is open");
     currentFrame_ = static_cast<int>(frames_.size());
-    frames_.push_back(Frame{name, {}, {}, {}, {}});
+    frames_.push_back(Frame{name, {}, {}, {}, {}, {}});
+    frames_.back().listing = "; frame " + std::to_string(currentFrame_) + " '" + name + "'\n";
     return currentFrame_;
 }
 
@@ -92,7 +157,12 @@ int MoarVmAssembler::addLocal(LocalType type) {
 
 int MoarVmAssembler::newLabel() { return nextLabelId_++; }
 
-void MoarVmAssembler::placeLabel(int labelId) { cur().labelOffsets[labelId] = cur().bytecode.size(); }
+void MoarVmAssembler::placeLabel(int labelId) {
+    Frame &f = cur();
+    if (f.labelOffsets.count(labelId)) throw std::runtime_error("MoarVmAssembler: label placed twice");
+    f.labelOffsets[labelId] = f.bytecode.size();
+    f.listing += "L" + std::to_string(labelId) + ":\n";
+}
 
 void MoarVmAssembler::endFrame() {
     Frame &f = cur();
@@ -105,187 +175,250 @@ void MoarVmAssembler::endFrame() {
         f.bytecode[byteOffset + 2] = static_cast<char>((target >> 16) & 0xFF);
         f.bytecode[byteOffset + 3] = static_cast<char>((target >> 24) & 0xFF);
     }
+    std::string locals = ";   locals:";
+    for (size_t i = 0; i < f.locals.size(); i++) locals += " r" + std::to_string(i) + ":" + typeName(f.locals[i]);
+    f.listing += locals + "\n";
     currentFrame_ = -1;
 }
 
-void MoarVmAssembler::emitCheckarity(int16_t minArgs, int16_t maxArgs) {
-    writeOp(kOpCheckarity);
-    write16(cur().bytecode, static_cast<uint16_t>(minArgs));
-    write16(cur().bytecode, static_cast<uint16_t>(maxArgs));
-}
-
-void MoarVmAssembler::emitConstI64(int dst, int64_t value) {
-    if (value > -32767 && value < 32768) {
-        writeOp(kOpConstI6416);
-        write16(cur().bytecode, static_cast<uint16_t>(dst));
-        write16(cur().bytecode, static_cast<uint16_t>(static_cast<int16_t>(value)));
-    } else if (value > -2147483647LL && value < 2147483647LL) {
-        writeOp(kOpConstI6432);
-        write16(cur().bytecode, static_cast<uint16_t>(dst));
-        write32(cur().bytecode, static_cast<uint32_t>(static_cast<int32_t>(value)));
-    } else {
-        writeOp(kOpConstI64);
-        write16(cur().bytecode, static_cast<uint16_t>(dst));
-        write32(cur().bytecode, static_cast<uint32_t>(value & 0xFFFFFFFFu));
-        write32(cur().bytecode, static_cast<uint32_t>((static_cast<uint64_t>(value) >> 32) & 0xFFFFFFFFu));
+void MoarVmAssembler::checkReg(const OpInfo &op, int64_t reg, LocalType want) {
+    const Frame &f = cur();
+    if (reg < 0 || static_cast<size_t>(reg) >= f.locals.size()) {
+        throw std::runtime_error(std::string("MoarVmAssembler: ") + op.name + ": register r" + std::to_string(reg) +
+                                 " is not a local of this frame");
+    }
+    LocalType got = f.locals[static_cast<size_t>(reg)];
+    if (got != want) {
+        throw std::runtime_error(std::string("MoarVmAssembler: ") + op.name + ": register r" + std::to_string(reg) +
+                                 " is " + typeName(got) + ", operand needs " + typeName(want));
     }
 }
 
-void MoarVmAssembler::emitConstStr(int dst, int strIdx) {
-    writeOp(kOpConstS);
-    write16(cur().bytecode, static_cast<uint16_t>(dst));
-    write32(cur().bytecode, static_cast<uint32_t>(strIdx));
+void MoarVmAssembler::emit(const std::string &opName, const std::vector<int64_t> &operands) {
+    const OpInfo *op = findOp(opName);
+    if (!op) throw std::runtime_error("MoarVmAssembler: unknown or unsupported op '" + opName + "'");
+    if (opName == "dispatch_i") {
+        throw std::runtime_error("MoarVmAssembler: dispatch_i takes argument registers - use emitDispatchI");
+    }
+    if (operands.size() != op->operands.size()) {
+        throw std::runtime_error("MoarVmAssembler: " + opName + " takes " + std::to_string(op->operands.size()) +
+                                 " operand(s), got " + std::to_string(operands.size()));
+    }
+    Frame &f = cur();
+    bool haveAny = false;
+    LocalType anyType = LocalType::Int64;
+    for (size_t i = 0; i < operands.size(); i++) {
+        if (op->operands[i] == O::WAny || op->operands[i] == O::RAny) {
+            int64_t r = operands[i];
+            if (r < 0 || static_cast<size_t>(r) >= f.locals.size()) {
+                throw std::runtime_error("MoarVmAssembler: " + opName + ": register r" + std::to_string(r) +
+                                         " is not a local of this frame");
+            }
+            LocalType t = f.locals[static_cast<size_t>(r)];
+            if (haveAny && t != anyType) {
+                throw std::runtime_error("MoarVmAssembler: " + opName + ": operands have different types (" +
+                                         typeName(anyType) + " vs " + typeName(t) + ")");
+            }
+            haveAny = true;
+            anyType = t;
+        }
+    }
+
+    write16(f.bytecode, op->code);
+    std::string text = std::string("    ") + op->name;
+    for (size_t i = 0; i < operands.size(); i++) {
+        int64_t v = operands[i];
+        std::string shown;
+        switch (op->operands[i]) {
+            case O::WInt:
+            case O::RInt:
+                checkReg(*op, v, LocalType::Int64);
+                break;
+            case O::WUInt:
+            case O::RUInt:
+                checkReg(*op, v, LocalType::UInt64);
+                break;
+            case O::WStr:
+            case O::RStr:
+                checkReg(*op, v, LocalType::Str);
+                break;
+            case O::WObj:
+            case O::RObj:
+                checkReg(*op, v, LocalType::Obj);
+                break;
+            default:
+                break;
+        }
+        switch (op->operands[i]) {
+            case O::WInt:
+            case O::RInt:
+            case O::WUInt:
+            case O::RUInt:
+            case O::WStr:
+            case O::RStr:
+            case O::WObj:
+            case O::RObj:
+            case O::WAny:
+            case O::RAny:
+                write16(f.bytecode, static_cast<uint16_t>(v));
+                shown = "r" + std::to_string(v);
+                break;
+            case O::Lit16:
+                if (v < -32768 || v > 32767) {
+                    throw std::runtime_error("MoarVmAssembler: " + opName + ": " + std::to_string(v) +
+                                             " doesn't fit a 16-bit immediate");
+                }
+                write16(f.bytecode, static_cast<uint16_t>(static_cast<int16_t>(v)));
+                shown = std::to_string(v);
+                break;
+            case O::Lit32:
+                if (v < INT32_MIN || v > INT32_MAX) {
+                    throw std::runtime_error("MoarVmAssembler: " + opName + ": " + std::to_string(v) +
+                                             " doesn't fit a 32-bit immediate");
+                }
+                write32(f.bytecode, static_cast<uint32_t>(static_cast<int32_t>(v)));
+                shown = std::to_string(v);
+                break;
+            case O::Lit64:
+                write32(f.bytecode, static_cast<uint32_t>(static_cast<uint64_t>(v) & 0xFFFFFFFFu));
+                write32(f.bytecode, static_cast<uint32_t>(static_cast<uint64_t>(v) >> 32));
+                shown = std::to_string(v);
+                break;
+            case O::StrIdx:
+                if (v < 0 || static_cast<size_t>(v) >= strings_.size()) {
+                    throw std::runtime_error("MoarVmAssembler: " + opName + ": string index " + std::to_string(v) +
+                                             " was never interned");
+                }
+                write32(f.bytecode, static_cast<uint32_t>(v));
+                shown = "\"" + strings_[static_cast<size_t>(v)] + "\"";
+                break;
+            case O::Ins:
+                if (v < 0 || v >= nextLabelId_) {
+                    throw std::runtime_error("MoarVmAssembler: " + opName + ": label " + std::to_string(v) +
+                                             " was never created");
+                }
+                f.labelFixups.push_back({f.bytecode.size(), static_cast<int>(v)});
+                write32(f.bytecode, 0);
+                shown = "L" + std::to_string(v);
+                break;
+            case O::Coderef:
+                if (v < 0 || v > 0xFFFF) throw std::runtime_error("MoarVmAssembler: " + opName + ": bad frame index");
+                write16(f.bytecode, static_cast<uint16_t>(v));
+                shown = "frame" + std::to_string(v);
+                break;
+            case O::Callsite:
+                write16(f.bytecode, static_cast<uint16_t>(v));
+                shown = "cs" + std::to_string(v);
+                break;
+        }
+        text += (i == 0 ? " " : ", ") + shown;
+    }
+    f.listing += text + "\n";
 }
 
-void MoarVmAssembler::emitSet(int dst, int src) {
-    writeOp(kOpSet);
-    write16(cur().bytecode, static_cast<uint16_t>(dst));
-    write16(cur().bytecode, static_cast<uint16_t>(src));
+void MoarVmAssembler::emitCheckarity(int16_t minArgs, int16_t maxArgs) { emit("checkarity", {minArgs, maxArgs}); }
+
+void MoarVmAssembler::emitConstI64(int dst, int64_t value) {
+    if (value >= INT16_MIN && value <= INT16_MAX) {
+        emit("const_i64_16", {dst, value});
+    } else if (value >= INT32_MIN && value <= INT32_MAX) {
+        emit("const_i64_32", {dst, value});
+    } else {
+        emit("const_i64", {dst, value});
+    }
 }
 
-void MoarVmAssembler::emitGoto(int labelId) {
-    writeOp(kOpGoto);
-    cur().labelFixups.push_back({cur().bytecode.size(), labelId});
-    write32(cur().bytecode, 0);
-}
-
-void MoarVmAssembler::emitIfI(int cond, int labelId) {
-    writeOp(kOpIfI);
-    write16(cur().bytecode, static_cast<uint16_t>(cond));
-    cur().labelFixups.push_back({cur().bytecode.size(), labelId});
-    write32(cur().bytecode, 0);
-}
-
-void MoarVmAssembler::emitUnlessI(int cond, int labelId) {
-    writeOp(kOpUnlessI);
-    write16(cur().bytecode, static_cast<uint16_t>(cond));
-    cur().labelFixups.push_back({cur().bytecode.size(), labelId});
-    write32(cur().bytecode, 0);
-}
+void MoarVmAssembler::emitConstStr(int dst, int strIdx) { emit("const_s", {dst, strIdx}); }
+void MoarVmAssembler::emitSet(int dst, int src) { emit("set", {dst, src}); }
+void MoarVmAssembler::emitGoto(int labelId) { emit("goto", {labelId}); }
+void MoarVmAssembler::emitIfI(int cond, int labelId) { emit("if_i", {cond, labelId}); }
+void MoarVmAssembler::emitUnlessI(int cond, int labelId) { emit("unless_i", {cond, labelId}); }
 
 void MoarVmAssembler::emitBinOp(int opcode, int dst, int a, int b) {
-    writeOp(static_cast<uint16_t>(opcode));
-    write16(cur().bytecode, static_cast<uint16_t>(dst));
-    write16(cur().bytecode, static_cast<uint16_t>(a));
-    write16(cur().bytecode, static_cast<uint16_t>(b));
+    const OpInfo *op = findOp(static_cast<uint16_t>(opcode));
+    if (!op || op->operands.size() != 3 || !isWriteReg(op->operands[0]) || !isReadReg(op->operands[1]) ||
+        !isReadReg(op->operands[2])) {
+        throw std::runtime_error("MoarVmAssembler: op " + std::to_string(opcode) + " is not a three-register op");
+    }
+    emit(op->name, {dst, a, b});
 }
 
 void MoarVmAssembler::emitUnOp(int opcode, int dst, int src) {
-    writeOp(static_cast<uint16_t>(opcode));
-    write16(cur().bytecode, static_cast<uint16_t>(dst));
-    write16(cur().bytecode, static_cast<uint16_t>(src));
+    const OpInfo *op = findOp(static_cast<uint16_t>(opcode));
+    if (!op || op->operands.size() != 2 || !isWriteReg(op->operands[0]) || !isReadReg(op->operands[1]) ||
+        op->operands[0] == O::WAny) {
+        throw std::runtime_error("MoarVmAssembler: op " + std::to_string(opcode) + " is not a two-register op");
+    }
+    emit(op->name, {dst, src});
 }
 
-void MoarVmAssembler::emitCoerceIS(int dst, int src) { emitUnOp(kOpCoerceIs, dst, src); }
-
-void MoarVmAssembler::emitParamRpI(int dst, int16_t paramIndex) {
-    writeOp(kOpParamRpI);
-    write16(cur().bytecode, static_cast<uint16_t>(dst));
-    write16(cur().bytecode, static_cast<uint16_t>(paramIndex));
-}
-
-void MoarVmAssembler::emitParamRpO(int dst, int16_t paramIndex) {
-    writeOp(kOpParamRpO);
-    write16(cur().bytecode, static_cast<uint16_t>(dst));
-    write16(cur().bytecode, static_cast<uint16_t>(paramIndex));
-}
-
-void MoarVmAssembler::emitGetCode(int dst, int calleeFrameIdx) {
-    writeOp(kOpGetcode);
-    write16(cur().bytecode, static_cast<uint16_t>(dst));
-    write16(cur().bytecode, static_cast<uint16_t>(calleeFrameIdx));
-}
-
-void MoarVmAssembler::emitReturnI(int src) {
-    writeOp(kOpReturnI);
-    write16(cur().bytecode, static_cast<uint16_t>(src));
-}
-
-void MoarVmAssembler::emitReturnO(int src) {
-    writeOp(kOpReturnO);
-    write16(cur().bytecode, static_cast<uint16_t>(src));
-}
-
-void MoarVmAssembler::emitReturnVoid() { writeOp(kOpReturn); }
-
-void MoarVmAssembler::emitSay(int strReg) {
-    writeOp(kOpSay);
-    write16(cur().bytecode, static_cast<uint16_t>(strReg));
-}
-
-void MoarVmAssembler::emitDispatchV(const std::string &dispatcherName, int callsiteIdx,
-                                     const std::vector<int> &argRegs) {
-    writeOp(kOpDispatchV);
-    write32(cur().bytecode, static_cast<uint32_t>(internString(dispatcherName)));
-    write16(cur().bytecode, static_cast<uint16_t>(callsiteIdx));
-    for (int r : argRegs) write16(cur().bytecode, static_cast<uint16_t>(r));
-}
+void MoarVmAssembler::emitParamRpI(int dst, int16_t paramIndex) { emit("param_rp_i", {dst, paramIndex}); }
+void MoarVmAssembler::emitParamRpO(int dst, int16_t paramIndex) { emit("param_rp_o", {dst, paramIndex}); }
+void MoarVmAssembler::emitGetCode(int dst, int calleeFrameIdx) { emit("getcode", {dst, calleeFrameIdx}); }
+void MoarVmAssembler::emitReturnI(int src) { emit("return_i", {src}); }
+void MoarVmAssembler::emitReturnVoid() { emit("return", {}); }
+void MoarVmAssembler::emitSay(int strReg) { emit("say", {strReg}); }
+void MoarVmAssembler::emitExit(int codeReg) { emit("exit", {codeReg}); }
 
 void MoarVmAssembler::emitDispatchI(int dst, const std::string &dispatcherName, int callsiteIdx,
-                                     const std::vector<int> &argRegs) {
-    writeOp(kOpDispatchI);
-    write16(cur().bytecode, static_cast<uint16_t>(dst));
-    write32(cur().bytecode, static_cast<uint32_t>(internString(dispatcherName)));
-    write16(cur().bytecode, static_cast<uint16_t>(callsiteIdx));
-    for (int r : argRegs) write16(cur().bytecode, static_cast<uint16_t>(r));
+                                    const std::vector<int> &argRegs) {
+    const std::string opName = "dispatch_i";
+    if (callsiteIdx < 0 || static_cast<size_t>(callsiteIdx) >= callsites_.size()) {
+        throw std::runtime_error("MoarVmAssembler: " + opName + ": callsite " + std::to_string(callsiteIdx) +
+                                 " was never interned");
+    }
+    const std::vector<uint8_t> &flags = callsites_[static_cast<size_t>(callsiteIdx)];
+    if (flags.size() != argRegs.size()) {
+        throw std::runtime_error("MoarVmAssembler: " + opName + ": callsite has " + std::to_string(flags.size()) +
+                                 " argument(s), got " + std::to_string(argRegs.size()) + " register(s)");
+    }
+    const OpInfo &op = *findOp(opName);
+    checkReg(op, dst, LocalType::Int64);
+    for (size_t i = 0; i < argRegs.size(); i++) {
+        checkReg(op, argRegs[i], flags[i] == kArgObj ? LocalType::Obj : LocalType::Int64);
+    }
+    int nameIdx = internString(dispatcherName);
+    Frame &f = cur();
+    write16(f.bytecode, op.code);
+    std::string text = std::string("    ") + op.name + " r" + std::to_string(dst) + ", ";
+    write16(f.bytecode, static_cast<uint16_t>(dst));
+    write32(f.bytecode, static_cast<uint32_t>(nameIdx));
+    write16(f.bytecode, static_cast<uint16_t>(callsiteIdx));
+    text += "\"" + dispatcherName + "\", cs" + std::to_string(callsiteIdx);
+    for (int r : argRegs) {
+        write16(f.bytecode, static_cast<uint16_t>(r));
+        text += ", r" + std::to_string(r);
+    }
+    f.listing += text + "\n";
 }
 
-void MoarVmAssembler::emitAtposI(int dst, int arrayReg, int indexReg) {
-    writeOp(kOpAtposI);
-    write16(cur().bytecode, static_cast<uint16_t>(dst));
-    write16(cur().bytecode, static_cast<uint16_t>(arrayReg));
-    write16(cur().bytecode, static_cast<uint16_t>(indexReg));
-}
-
+void MoarVmAssembler::emitAtposI(int dst, int arrayReg, int indexReg) { emit("atpos_i", {dst, arrayReg, indexReg}); }
 void MoarVmAssembler::emitBindposI(int arrayReg, int indexReg, int valueReg) {
-    writeOp(kOpBindposI);
-    write16(cur().bytecode, static_cast<uint16_t>(arrayReg));
-    write16(cur().bytecode, static_cast<uint16_t>(indexReg));
-    write16(cur().bytecode, static_cast<uint16_t>(valueReg));
+    emit("bindpos_i", {arrayReg, indexReg, valueReg});
 }
-
-void MoarVmAssembler::emitAtposO(int dst, int arrayReg, int indexReg) {
-    writeOp(kOpAtposO);
-    write16(cur().bytecode, static_cast<uint16_t>(dst));
-    write16(cur().bytecode, static_cast<uint16_t>(arrayReg));
-    write16(cur().bytecode, static_cast<uint16_t>(indexReg));
-}
-
+void MoarVmAssembler::emitAtposO(int dst, int arrayReg, int indexReg) { emit("atpos_o", {dst, arrayReg, indexReg}); }
 void MoarVmAssembler::emitBindposO(int arrayReg, int indexReg, int valueReg) {
-    writeOp(kOpBindposO);
-    write16(cur().bytecode, static_cast<uint16_t>(arrayReg));
-    write16(cur().bytecode, static_cast<uint16_t>(indexReg));
-    write16(cur().bytecode, static_cast<uint16_t>(valueReg));
+    emit("bindpos_o", {arrayReg, indexReg, valueReg});
 }
-
-void MoarVmAssembler::emitCreate(int dst, int typeReg) {
-    writeOp(kOpCreate);
-    write16(cur().bytecode, static_cast<uint16_t>(dst));
-    write16(cur().bytecode, static_cast<uint16_t>(typeReg));
-}
-
-void MoarVmAssembler::emitBootIntArray(int dst) {
-    writeOp(kOpBootintarray);
-    write16(cur().bytecode, static_cast<uint16_t>(dst));
-}
-
-void MoarVmAssembler::emitBootArray(int dst) {
-    writeOp(kOpBootarray);
-    write16(cur().bytecode, static_cast<uint16_t>(dst));
-}
-
-void MoarVmAssembler::emitNull(int dst) {
-    writeOp(kOpNull);
-    write16(cur().bytecode, static_cast<uint16_t>(dst));
-}
+void MoarVmAssembler::emitCreate(int dst, int typeReg) { emit("create", {dst, typeReg}); }
+void MoarVmAssembler::emitBootIntArray(int dst) { emit("bootintarray", {dst}); }
+void MoarVmAssembler::emitBootArray(int dst) { emit("bootarray", {dst}); }
 
 void MoarVmAssembler::setMainFrame(int frameIdx) { mainFrame_ = frameIdx; }
 
 std::string MoarVmAssembler::finish() {
     if (currentFrame_ != -1) throw std::runtime_error("MoarVmAssembler: a frame was never ended");
-    if (mainFrame_ < 0) throw std::runtime_error("MoarVmAssembler: no main frame set");
+    if (mainFrame_ < 0 || static_cast<size_t>(mainFrame_) >= frames_.size()) {
+        throw std::runtime_error("MoarVmAssembler: no main frame set");
+    }
     if (strings_.empty() || strings_[0] != "") {
         throw std::runtime_error("MoarVmAssembler: string heap entry 0 must be the empty string");
+    }
+
+    std::vector<std::pair<int, int>> frameStrings;  // {cuuid, name}
+    for (size_t i = 0; i < frames_.size(); i++) {
+        int cuuid = internString("rcc-frame-" + std::to_string(i));
+        frameStrings.push_back({cuuid, internString(frames_[i].name)});
     }
 
     std::string stringsHeap;
@@ -297,7 +430,8 @@ std::string MoarVmAssembler::finish() {
 
     std::string framesData;
     std::string bytecodeSeg;
-    for (const auto &f : frames_) {
+    for (size_t i = 0; i < frames_.size(); i++) {
+        const Frame &f = frames_[i];
         uint32_t bcOffset = static_cast<uint32_t>(bytecodeSeg.size());
         bytecodeSeg += f.bytecode;
 
@@ -305,18 +439,17 @@ std::string MoarVmAssembler::finish() {
         write32(framesData, static_cast<uint32_t>(f.bytecode.size()));
         write32(framesData, static_cast<uint32_t>(f.locals.size()));
         write32(framesData, 0);  // num lexicals
-        write32(framesData, 0);  // cuuid str idx
-        write32(framesData, 0);  // name str idx
-        size_t selfIdx = &f - &frames_[0];
-        write16(framesData, static_cast<uint16_t>(selfIdx));  // outer = self (no closures)
-        write32(framesData, 0);                               // annotation offset
-        write32(framesData, 0);                               // num annotations
-        write32(framesData, 0);                               // num handlers
-        write16(framesData, 0);                               // frame flag bits
-        write16(framesData, 0);                               // num static lex entries
-        write32(framesData, 0);                               // code obj SC dep idx+1
-        write32(framesData, 0);                               // SC object idx
-        write32(framesData, 0);                               // num local debug name mappings
+        write32(framesData, static_cast<uint32_t>(frameStrings[i].first));
+        write32(framesData, static_cast<uint32_t>(frameStrings[i].second));
+        write16(framesData, static_cast<uint16_t>(i));  // outer = self (no closures)
+        write32(framesData, 0);                         // annotation offset
+        write32(framesData, 0);                         // num annotations
+        write32(framesData, 0);                         // num handlers
+        write16(framesData, 0);                         // frame flag bits
+        write16(framesData, 0);                         // num static lex entries
+        write32(framesData, 0);                         // code obj SC dep idx+1
+        write32(framesData, 0);                         // SC object idx
+        write32(framesData, 0);                         // num local debug name mappings
         for (LocalType t : f.locals) write16(framesData, static_cast<uint16_t>(t));
     }
 

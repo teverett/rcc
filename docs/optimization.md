@@ -31,7 +31,13 @@ exception (see below).
   `20`). Leaves an op unfolded when evaluating it on the host would
   require undefined behavior the real target's own instruction
   handles fine instead — division/modulo by a constant zero, or a
-  shift by an out-of-range amount.
+  shift by an out-of-range amount. It runs without the target's type
+  widths, so it also leaves an op unfolded unless every operand and
+  the result fit the range its type has on every target (the narrowest
+  width ISO C allows: `char` 8, `short`/`int` 16, `long` 32, `long long`
+  64 bits; unsigned values nonnegative) — outside it the value wraps
+  differently per target (`0u - 1u` is 65535 on a 16-bit-`int` target
+  and 4294967295 on a 32-bit one), so the backend computes it instead.
 
 - **`ConstantConditionElimination`**
   (`src/optimizers/constant_condition_elimination/ConstantConditionElimination.cpp`)

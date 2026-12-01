@@ -47,7 +47,7 @@ namespace rcc {
 // saved/restored as a 32-bit value - see genFunction()'s own comment on why that's safe), a
 // Param's frameOffset`-relative address is `fp+frameOffset` (caller-pushed, right-to-left,
 // caller cleanup, each argument w=widthOfType(type) bytes wide); a Local's is
-// `fp-localLowOffset(...)`, in space the prologue reserves with one `lda sp,sp,-frameSize`.
+// `fp-localLowOffset(...)`, in space the prologue reserves with one `lda sp,-frameSize(sp)`.
 //
 // Alpha has no absolute-addressing memory operand: a Global's address is always built via an
 // `ldah`+`lda` pair (see loadAddress()); a Local/Param's is a single `lda` off `fp`.

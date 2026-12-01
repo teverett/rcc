@@ -48,7 +48,8 @@ void patchAbs16(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value
     put16(image, siteOffset, static_cast<uint16_t>(get16(image, siteOffset) + value));
 }
 void patchRel16(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t siteFinalAddr) {
-    int32_t rel = static_cast<int32_t>(value) - static_cast<int32_t>(siteFinalAddr + 2);
+    int32_t rel = static_cast<int32_t>(value) + static_cast<int16_t>(get16(image, siteOffset)) -
+                  static_cast<int32_t>(siteFinalAddr + 2);
     put16(image, siteOffset, static_cast<uint16_t>(rel));
 }
 void patchAbs16BE(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t) {
@@ -164,11 +165,16 @@ ObjectFile GenericLinker::merge(const std::vector<ObjectFile> &userObjects, bool
     // itself a section boundary. Built even when !gcSections: cheap, and the patch loop below
     // uses it for named relocations either way.
     std::unordered_map<std::string, std::pair<size_t, size_t>> defSection;
+    // An object's own non-global (not `isGlobalName`) symbols: a relocation naming one of them
+    // resolves to that object's own definition, even when another object defines the same name.
+    std::vector<std::unordered_map<std::string, size_t>> ownSection(objects.size());
     for (size_t i = 0; i < objects.size(); i++) {
         for (const auto &sym : objects[i].symbols) {
             if (!sym.isDefined || sym.isData) continue;
             size_t s = sectionContaining(sections[i], sym.value);
-            if (s < sections[i].size()) defSection[sym.name] = {i, s};  // last definition wins
+            if (s >= sections[i].size()) continue;
+            defSection[sym.name] = {i, s};  // last definition wins
+            if (!isGlobalName(sym.name)) ownSection[i][sym.name] = s;
         }
     }
 
@@ -184,6 +190,9 @@ ObjectFile GenericLinker::merge(const std::vector<ObjectFile> &userObjects, bool
             size_t tSec = sectionContaining(sections[obj], embedded);
             if (tSec >= sections[obj].size()) return std::nullopt;
             return std::make_pair(obj, tSec);
+        }
+        if (auto own = ownSection[obj].find(r.symbolName); own != ownSection[obj].end()) {
+            return std::make_pair(obj, own->second);
         }
         auto it = defSection.find(r.symbolName);
         if (it == defSection.end()) return std::nullopt;
@@ -264,11 +273,13 @@ ObjectFile GenericLinker::merge(const std::vector<ObjectFile> &userObjects, bool
     std::unordered_map<std::string, uint32_t> globalSymbols;
     std::unordered_map<std::string, bool> globalSymbolIsData;
     std::unordered_map<std::string, size_t> definedBy;
+    std::vector<std::unordered_map<std::string, uint32_t>> ownSymbols(objects.size());
     for (size_t i = 0; i < objects.size(); i++) {
         for (const auto &sym : objects[i].symbols) {
             if (!sym.isDefined) continue;
             std::optional<uint32_t> addr = resolvedAddr(i, sym);
             if (!addr) continue;  // this symbol's own section was dropped
+            if (!isGlobalName(sym.name)) ownSymbols[i][sym.name] = *addr;
             auto it = definedBy.find(sym.name);
             if (it != definedBy.end() && it->second != i && isGlobalName(sym.name)) {
                 fail("duplicate symbol '" + sym.name + "' defined in more than one object");
@@ -307,6 +318,8 @@ ObjectFile GenericLinker::merge(const std::vector<ObjectFile> &userObjects, bool
                 value = sectionNewBase[tObj][tSec] - sections[tObj][tSec].start;
             } else if (r.symbolName == "..d") {
                 value = dataBase[i];
+            } else if (auto own = ownSymbols[i].find(r.symbolName); own != ownSymbols[i].end()) {
+                value = own->second;
             } else {
                 auto it = globalSymbols.find(r.symbolName);
                 if (it == globalSymbols.end()) fail("undefined symbol '" + r.symbolName + "'");

@@ -35,18 +35,15 @@ namespace rcc {
 //        Local/Param address is relative to it, giving real per-call
 //        recursion (each nested activation gets its own r7/frame on the
 //        hardware stack)
-//   sp - real hardware stack pointer; PUSH/POP one register at a time (no
-//        {reglist} syntax here - see ArmMAssembler.h); used to save an
-//        operand across evaluating the other side of a binary expression,
-//        pass arguments, reserve Local storage, and (via pushlr/poppc) for
-//        every call/return
-//   lr  - real link register; every function pushlr's it on entry and
-//        poppc's (POP {pc}) to return - required since ARM has one link
-//        register and a nested call would clobber it otherwise. Because
-//        pushlr/poppc are ordinary sp-relative push/pop, nested calls stay
-//        reentrant with no frame-pointer involvement.
+//   sp - real hardware stack pointer; PUSH/POP one register at a time; used
+//        to save an operand across evaluating the other side of a binary
+//        expression, pass arguments, reserve Local storage, and (via
+//        `push lr`/`pop pc`) for every call/return
+//   lr  - real link register; every function pushes it on entry and pops
+//        it into pc to return - required since ARM has one link register
+//        and a nested call would clobber it otherwise.
 //
-// Stack frame (genFunction()): pushlr, push r7, mov r7,sp, then one dummy
+// Stack frame (genFunction()): push lr, push r7, mov r7,sp, then one dummy
 // push per word of Function::frameSize to reserve Local storage (only the sp
 // displacement matters). emitEpilogue() undoes this in reverse. A Param's
 // address is r7+8+4*paramIndex (past saved r7 and return address); a Local's
@@ -54,12 +51,11 @@ namespace rcc {
 // is at base-plus-4*i - see genIndexAddr().
 //
 // ARM has no absolute-addressing memory operand: every load/store needs a
-// base register plus displacement. A Global/array-literal access first loads
-// its fixed address into r2 via MOVW+MOVT, then uses ldind/stind r2,r0 (this
-// dialect's dedicated LDR/STR-with-zero-displacement mnemonics, since the
-// assembler has no [Rn,#imm] syntax at all). A Local/Param's frame-relative
-// address is instead computed directly into a register via mov/adds/subs
-// (loadFrameAddr()), then read/written the same ldind/stind way.
+// base register. A Global/array-literal access first loads its fixed address
+// into r2 via MOVW+MOVT, then uses `ldr r0,[r2]`/`str r0,[r2]` (or the
+// ldrb/ldrsb/ldrh/ldrsh/strb/strh forms for narrower types). A Local/Param's
+// frame-relative address is instead computed directly into a register via
+// mov/adds/subs (loadFrameAddr()), then read/written the same way.
 //
 // `*` uses hardware MULS (Thumb-1 2-operand form, available on every
 // M-profile core): a full 32x32->32 product.
@@ -69,19 +65,16 @@ namespace rcc {
 // subtraction loop on absolute values with the sign reapplied afterward -
 // correct but slow, acceptable since test-program operands stay small.
 //
-// `<<`/`>>` use hardware register-form shifts (LSLS/LSRS Rdn,Rm); `>>` is
-// logical (LSRS), never arithmetic. A fixed index*4 scale instead uses the
-// immediate form (lsli ...,2).
+// `<<`/`>>` use hardware register-form shifts (LSLS/LSRS/ASRS Rdn,Rm). A
+// fixed index scale instead uses the immediate form (lsls ...,n). Two-operand
+// ALU operations use their flag-setting spellings (ands, orrs, adcs, ...),
+// which are the ones with 16-bit encodings outside an IT block.
 //
 // Comparisons use CMP plus a materializing branch (ARM's condition codes
 // already encode signed compares correctly in hardware).
 //
-// Each conditional branch mnemonic (beq/bne/blt/ble/bgt/bge) expands to two
-// real Thumb instructions: a short inverted-condition Bcc (fixed tiny
-// displacement, just past the next instruction) followed by a wide
-// unconditional B with full +-16MB range - see encodeConditionalBranch().
-// This avoids the trickier 32-bit wide conditional-branch encoding, at the
-// cost of 2 extra bytes per conditional branch.
+// Branches (b, beq, bne, ...) are plain UAL; the assembler picks the 16-bit
+// or 32-bit encoding from the target distance.
 class ArmMCodegen : public Backend, protected TextCodegenBase {
    public:
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
@@ -180,7 +173,7 @@ class ArmMCodegen : public Backend, protected TextCodegenBase {
     void genNegate64();
 
     // Epilogue for every `return` and the fall-off-the-end default: pops the
-    // reserved Local words (into scratch r1, discarded), restores r7, poppc.
+    // reserved Local words (into scratch r1, discarded), restores r7, pops pc.
     void emitEpilogue();
 
     void loadAddress(const std::string &reg, const std::string &lbl);

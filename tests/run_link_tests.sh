@@ -11,7 +11,7 @@
 # declarations": extern only means anything under real separate
 # compilation).
 #
-# Usage: tests/run_link_tests.sh [path/to/rcc] [--target=pdp7|8086|8088|i286|i286-dos|i386|i486|vax|avr|alpha]
+# Usage: tests/run_link_tests.sh [path/to/rcc] [--target=pdp7|8086|8088|8086-dos|i286|i286-dos|i386|i486|vax780|avr|alpha|saturn|68000]
 
 set -u
 
@@ -39,7 +39,7 @@ case "$TARGET" in
             exit 1
         fi
         ;;
-    8086|8088|i286|i286-dos|i386|i486)
+    8086|8088|8086-dos|i286|i286-dos|i386|i486)
         if ! command -v qemu-system-i386 >/dev/null 2>&1; then
             echo "qemu-system-i386 not found on PATH - install it (e.g. 'brew install qemu')" >&2
             exit 1
@@ -49,7 +49,7 @@ case "$TARGET" in
             exit 1
         fi
         ;;
-    vax)
+    vax780)
         if ! command -v vax780 >/dev/null 2>&1; then
             echo "vax780 (open-simh) not found on PATH - install it (e.g. 'brew install open-simh' or 'apt install simh')" >&2
             exit 1
@@ -68,8 +68,17 @@ case "$TARGET" in
     alpha)
         # No external tool needed - see check_alpha()'s own comment.
         ;;
+    saturn)
+        # No external tool needed - see check_saturn()'s own comment.
+        ;;
+    68000)
+        if ! command -v qemu-system-m68k >/dev/null 2>&1; then
+            echo "qemu-system-m68k not found on PATH - install it (e.g. 'brew install qemu')" >&2
+            exit 1
+        fi
+        ;;
     *)
-        echo "unknown --target '$TARGET' for run_link_tests.sh (known: pdp7, 8086, 8088, i286, i286-dos, i386, i486, vax, avr, alpha - the targets this harness's own link flow is wired up for so far)" >&2
+        echo "unknown --target '$TARGET' for run_link_tests.sh (known: pdp7, 8086, 8088, 8086-dos, i286, i286-dos, i386, i486, vax780, avr, alpha, saturn, 68000 - the targets this harness's own link flow is wired up for so far)" >&2
         exit 1
         ;;
 esac
@@ -150,37 +159,54 @@ SIMH
     return 1
 }
 
-# Shared by 8086/8088 (--format=raw bootable floppy image) and i386
-# (--link --format=raw, still a real Multiboot image here - see
-# docs/using.md's own "raw" row) - both read back the same way
-# run_tests.sh's own check_8086/check_i386 do.
+# The 8086 family runs its linked flat binary under tests/qemu_8086_run.py, the way
+# run_tests.sh's own check_8086() does (a DOS target's result is its 8-bit exit status); i386
+# and i486 boot theirs as a Multiboot kernel the way check_i386() does.
 check_x86() {
     local a="$1" b="$2" name="$3" fmt="$4" linkfmt="$5" loadkernel="$6"
     local binfile="$tmpdir/$name.bin"
     link_case "$a" "$b" "$name" "$fmt" "$linkfmt" "$binfile" || return 1
 
+    local outfile="$tmpdir/$name.out"
+    if [ "$loadkernel" != "1" ]; then
+        local mode=bare
+        case "$TARGET" in *-dos) mode=dos ;; esac
+        if ! python3 -I "$SCRIPT_DIR/qemu_8086_run.py" --mode "$mode" "$binfile" >"$outfile" 2>&1; then
+            echo "FAIL $name: qemu execution failed"
+            sed 's/^/    /' "$outfile"
+            return 1
+        fi
+        local got
+        if [ "$mode" = dos ]; then
+            got="$(grep -oE 'EXIT=[0-9]+' "$outfile" | cut -d= -f2)"
+            if [ "$got" = "$((expect & 0xFF))" ]; then
+                echo "PASS $name (exit status $got)"
+                return 0
+            fi
+            echo "FAIL $name: expected exit status $((expect & 0xFF)), got ${got:-none}"
+            return 1
+        fi
+        local eax_hex
+        eax_hex="$(grep -oE 'EAX=[0-9a-fA-F]+' "$outfile" | cut -d= -f2)"
+        got="$(to_signed "$((16#$eax_hex & 0xFFFF))" 16)"
+        if [ "$got" -eq "$expect" ]; then
+            echo "PASS $name (AX=$got)"
+            return 0
+        fi
+        echo "FAIL $name: expected $expect, got $got (EAX hex: $eax_hex)"
+        return 1
+    fi
+
     qemu_count=$((qemu_count + 1))
     local monitor="$sockdir/$qemu_count"
-    local outfile="$tmpdir/$name.out"
-
-    if [ "$loadkernel" = "1" ]; then
-        qemu-system-i386 -kernel "$binfile" -monitor "unix:$monitor,server,nowait" \
-            -display none -no-reboot >/dev/null 2>&1 &
-    else
-        qemu-system-i386 -fda "$binfile" -monitor "unix:$monitor,server,nowait" \
-            -display none -no-reboot >/dev/null 2>&1 &
-    fi
+    qemu-system-i386 -kernel "$binfile" -monitor "unix:$monitor,server,nowait" \
+        -display none -no-reboot >/dev/null 2>&1 &
     local qemu_pid=$!
     ( sleep 45; kill -9 "$qemu_pid" 2>/dev/null ) &
     local watcher=$!
 
-    # Returns once the program reaches its final spin loop (see qemu_wait.py);
-    # an 8086 boot image's program runs in code segment 0, not the BIOS's.
-    if [ "$loadkernel" = "1" ]; then
-        python3 -I "$SCRIPT_DIR/qemu_wait.py" "$monitor" 40 >"$outfile"
-    else
-        python3 -I "$SCRIPT_DIR/qemu_wait.py" "$monitor" 40 'CS =0000 ' >"$outfile"
-    fi
+    # Returns once the program reaches its final spin loop (see qemu_wait.py).
+    python3 -I "$SCRIPT_DIR/qemu_wait.py" "$monitor" 40 >"$outfile"
 
     kill "$qemu_pid" 2>/dev/null
     wait "$qemu_pid" 2>/dev/null
@@ -195,11 +221,7 @@ check_x86() {
     fi
 
     local val_dec
-    if [ "$loadkernel" = "1" ]; then
-        val_dec="$(to_signed "$((16#$eax_hex))" 32)"
-    else
-        val_dec="$(to_signed "$((16#$eax_hex & 0xFFFF))" 16)"
-    fi
+    val_dec="$(to_signed "$((16#$eax_hex))" 32)"
     if [ "$val_dec" -eq "$expect" ]; then
         echo "PASS $name (EAX=$val_dec)"
         return 0
@@ -286,6 +308,41 @@ check_avr() {
         return 0
     fi
     echo "FAIL $name: expected $expect, got $dec (r16=$r16_hex r17=$r17_hex)"
+    return 1
+}
+
+# 68000: the linked flat image loads at 0x1000 and is run on qemu-system-m68k -cpu m68000 by
+# tests/m68k_qemu.py, which reads D0 back once the program settles into its halt loop.
+check_68000() {
+    local a="$1" b="$2" name="$3"
+    local binfile="$tmpdir/$name.bin"
+    link_case "$a" "$b" "$name" coff raw "$binfile" || return 1
+    local got
+    got="$(python3 -I "$SCRIPT_DIR/m68k_qemu.py" "$binfile" 2>&1)"
+    if [ "$got" = "$expect" ]; then
+        echo "PASS $name (D0=$got)"
+        return 0
+    fi
+    echo "FAIL $name: expected $expect, got $got"
+    return 1
+}
+
+# saturn: the linked flat image loads at SaturnAssembler.h's kSaturnBaseAddress and stops at the
+# entry object's `halt`; tests/saturn_sim.py (the same interpreter run_tests.sh's own
+# check_saturn() uses) prints register `a`, which holds main's return value.
+check_saturn() {
+    local a="$1" b="$2" name="$3"
+    local binfile="$tmpdir/$name.bin"
+    link_case "$a" "$b" "$name" coff raw "$binfile" || return 1
+
+    local got expect
+    got="$(python3 -I "$SCRIPT_DIR/saturn_sim.py" "$binfile")"
+    expect="$(grep -m1 -oE 'EXPECT: *-?[0-9]+' "$a" | grep -oE '\-?[0-9]+$')"
+    if [ "$got" = "$expect" ]; then
+        echo "PASS $name (a=$got)"
+        return 0
+    fi
+    echo "FAIL $name: expected $expect, got $got"
     return 1
 }
 
@@ -469,23 +526,10 @@ PY
     return 1
 }
 
-# A handful of (target, case) pairs are architecturally incapable, not
-# broken, the same situation run_tests.sh's own is_known_unsupported()
-# covers for the single-file suite: 8086/8088's --format=raw output is
-# always exactly one 512-byte boot sector (see RawFormat.cpp's
-# kSectorSize), with no multi-sector loader, so any case whose linked
-# code+data crosses that line fails this way on those two targets
-# regardless of how compact rcc's own codegen is. stack_safety_headroom
-# is sized against pdp7's own 8192-word address space, to exercise
-# Pdp7LinkerFactory.cpp's pdp7-only kStackReserve margin - a concept
-# with no 8086/8088 counterpart - and that sizing is what crosses the
-# unrelated 512-byte sector line on those two targets. It is skipped
-# there; tests/run_stack_safety_tests.sh is what actually exercises
-# kStackReserve, on pdp7.
+# A handful of (target, case) pairs are architecturally incapable, not broken, the same
+# situation run_tests.sh's own is_known_unsupported() covers for the single-file suite.
 is_known_unsupported() {
     case "$TARGET:$1" in
-        8086:stack_safety_headroom) return 0 ;;
-        8088:stack_safety_headroom) return 0 ;;
         avr:stack_safety_headroom) return 0 ;;  # filler[1000] alone (2000 bytes) doesn't fit
                                                   # the ATmega328P's 2 KB of SRAM - see
                                                   # AVRCodegen.h's own header comment.
@@ -495,8 +539,8 @@ is_known_unsupported() {
                                           # own header comment) - an initializer defined in a
                                           # *different* linked object, read before any of that
                                           # object's own functions are ever called, never runs.
-                                          # No Harvard-data target here (mcs51/pic16/pic18) is
-                                          # wired into this harness at all, for the same reason.
+                                          # mcs51 and pic16 cover separate compilation in
+                                          # their own tests/<cpu>_link_test.py instead.
         avr:extern_basic) return 0 ;;   # same as extern_array above.
         *) return 1 ;;
     esac
@@ -523,11 +567,14 @@ for a in "$LINK_DIR"/*_a.c; do
         8088) check_x86 "$a" "$b" "$base" coff raw 0 || fail=1 ;;
         i286) check_x86 "$a" "$b" "$base" coff raw 0 || fail=1 ;;
         i286-dos) check_x86 "$a" "$b" "$base" coff raw 0 || fail=1 ;;
+        8086-dos) check_x86 "$a" "$b" "$base" coff raw 0 || fail=1 ;;
         i386) check_x86 "$a" "$b" "$base" coff raw 1 || fail=1 ;;
         i486) check_x86 "$a" "$b" "$base" coff raw 1 || fail=1 ;;
-        vax) check_vax "$a" "$b" "$base" || fail=1 ;;
+        vax780) check_vax "$a" "$b" "$base" || fail=1 ;;
         avr) check_avr "$a" "$b" "$base" || fail=1 ;;
         alpha) check_alpha "$a" "$b" "$base" || fail=1 ;;
+        saturn) check_saturn "$a" "$b" "$base" || fail=1 ;;
+        68000) check_68000 "$a" "$b" "$base" || fail=1 ;;
     esac
 done
 

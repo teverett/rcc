@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstdlib>
 #include <sstream>
 #include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -20,7 +22,14 @@ namespace rcc {
 
 namespace {
 
-[[noreturn]] void fail(const std::string &msg) { throw std::runtime_error("SaturnAssembler: " + msg); }
+// `msg` without the "SaturnAssembler: " prefix, so an error inside an asm block can be re-thrown
+// with its C source line in front.
+struct AsmError : std::runtime_error {
+    explicit AsmError(const std::string &m) : std::runtime_error("SaturnAssembler: " + m), msg(m) {}
+    std::string msg;
+};
+
+[[noreturn]] void fail(const std::string &msg) { throw AsmError(msg); }
 
 // --- Parsing, via the shared grammar/rccasm/RccAsm.g4 ---------------------------
 enum class SylKind { Number, Symbol, Group };
@@ -85,6 +94,30 @@ int bareReg(const Syllable &s) {
     return regNumber(toLower(s.text));
 }
 
+// Register names of the real HP Saturn that this backend doesn't model (the `d` working
+// register, the `p` pointer, the r0-r4 scratch registers, status/hardware-status bits, the
+// return stack and the I/O registers). They are reserved rather than treated as symbols, so
+// real Saturn syntax such as `P=5` is an error instead of an equate.
+bool isUnmodeledSaturnRegister(const std::string &lower) {
+    static const std::unordered_set<std::string> names = {"d",  "p",  "st", "hst", "r0",   "r1", "r2",
+                                                           "r3", "r4", "pc", "in",  "rstk", "out"};
+    return names.count(lower) != 0;
+}
+
+// A register name is never a symbol, so one inside a value or displacement expression is a
+// mistake (`mov a, c+4`), not a reference to a label called `c`.
+void rejectRegisters(const std::vector<Syllable> &syls) {
+    for (const auto &s : syls) {
+        if (s.kind == SylKind::Group) {
+            rejectRegisters(s.group);
+        } else if (s.kind == SylKind::Symbol && regNumber(toLower(s.text)) >= 0) {
+            fail("register '" + s.text + "' can't be used inside an expression");
+        } else if (s.kind == SylKind::Symbol && isUnmodeledSaturnRegister(toLower(s.text))) {
+            fail("'" + s.text + "' is a real HP Saturn register this backend doesn't model (registers are a, b, c, d0, d1)");
+        }
+    }
+}
+
 Operand buildOperand(RccAsmParser::OperandContext *ctx) {
     Operand op;
     if (ctx->LBRACKET()) {
@@ -95,14 +128,16 @@ Operand buildOperand(RccAsmParser::OperandContext *ctx) {
         std::vector<Syllable> disp;
         bool sawBase = false;
         for (const auto &s : syls) {
-            int r = bareReg(s);
-            if (r >= 0 && !sawBase) {
+            int r = s.kind == SylKind::Symbol && s.sign != '-' ? regNumber(toLower(s.text)) : -1;
+            if (r >= 0 && sawBase) fail("a memory operand takes at most one base register");
+            if (r >= 0) {
                 op.baseReg = r;
                 sawBase = true;
             } else {
                 disp.push_back(s);
             }
         }
+        rejectRegisters(disp);
         op.disp = std::move(disp);
         return op;
     }
@@ -114,17 +149,50 @@ Operand buildOperand(RccAsmParser::OperandContext *ctx) {
             return op;
         }
     }
+    rejectRegisters(syls);
     op.kind = Operand::Value;
     op.expr = std::move(syls);
     return op;
 }
 
+std::string withSourceLine(int srcLine, const std::string &text, const std::string &msg) {
+    if (srcLine <= 0) return msg;
+    return "line " + std::to_string(srcLine) + ": asm { ... }: " + msg + (text.empty() ? "" : " in '" + text + "'");
+}
+
+// Maps each physical line of the assembly text to its C source line: `__asmline N` makes the
+// following lines N, N+1, ...; `__asmline 0` ends the mapping.
+std::vector<int> sourceLineMap(const std::string &text) {
+    std::vector<int> map{0};
+    std::istringstream in(text);
+    std::string raw;
+    int mapped = 0;
+    while (std::getline(in, raw)) {
+        size_t b = raw.find_first_not_of(" \t");
+        if (b != std::string::npos && raw.compare(b, 9, "__asmline") == 0) {
+            map.push_back(0);
+            mapped = std::atoi(raw.c_str() + b + 9);
+            continue;
+        }
+        map.push_back(mapped);
+        if (mapped > 0) mapped++;
+    }
+    map.push_back(0);
+    return map;
+}
+
 class ThrowingErrorListener : public antlr4::BaseErrorListener {
    public:
+    explicit ThrowingErrorListener(const std::vector<int> &srcLines) : srcLines_(srcLines) {}
     void syntaxError(antlr4::Recognizer *, antlr4::Token *, size_t line, size_t col, const std::string &msg,
                       std::exception_ptr) override {
+        int src = line < srcLines_.size() ? srcLines_[line] : 0;
+        if (src > 0) fail(withSourceLine(src, "", "syntax error: " + msg));
         fail(std::to_string(line) + ":" + std::to_string(col) + ": " + msg);
     }
+
+   private:
+    const std::vector<int> &srcLines_;
 };
 
 struct Line {
@@ -132,14 +200,48 @@ struct Line {
     enum Kind { None, Equate, Org, Dw, Dh, Db, Instr, DebugLine } kind = None;
     int debugLine = 0;  // DebugLine
     std::string equateName;
-    std::vector<std::vector<Syllable>> exprList;  // Equate (1)/Org (1)/Dw (N)
+    std::vector<std::vector<Syllable>> exprList;  // Equate (1)/Org (1)/Dw/Dh/Db (N)
     std::string mnemonic;                           // Instr
     std::vector<Operand> operands;                  // Instr
+    int srcLine = 0;                                // C source line inside an asm block, else 0
+    std::string text;                               // the statement's own text, for error messages
 };
+
+void checkDefinable(const std::string &name) {
+    std::string lower = toLower(name);
+    if (regNumber(lower) >= 0 || isUnmodeledSaturnRegister(lower)) {
+        fail("'" + name + "' is a register name and can't be defined as a symbol");
+    }
+}
+
+// Plain-word mnemonics of the real HP Saturn instruction set (SASM reference, see
+// tests/isa/saturn.txt) that this backend's dialect doesn't have, so their error can say why.
+bool isRealSaturnOnly(const std::string &lower) {
+    static const char *const names[] = {
+        "abex",   "cdex",   "ar0ex",  "cr1ex",  "asl",    "asr",    "asrb",   "asrc",   "bsl",
+        "bsrc",   "csr",    "dsrb",   "goc",    "gonc",   "gosub",  "gosubl", "govlng", "golong",
+        "goyes",  "rtnyes", "rtncc",  "rtnsxm", "lchex",  "lcasc",  "clrhst", "clrst",  "config",
+        "inton",  "intoff", "reset",  "sethex", "setdec", "shutdn",
+    };
+    for (const char *n : names) {
+        if (lower == n) return true;
+    }
+    return false;
+}
+
+void requireOperands(RccAsmParser::InstrStmtContext *instr, const std::string &mnemonic, size_t min, size_t max) {
+    size_t n = instr->operand().size();
+    if (n >= min && n <= max) return;
+    std::string want = min == max ? std::to_string(min) + (min == 1 ? " operand" : " operands") : "at least one operand";
+    fail("'" + mnemonic + "' takes " + want + ", got " + std::to_string(n));
+}
 
 Line buildLine(RccAsmParser::LineContext *ctx) {
     Line line;
-    for (auto *lbl : ctx->label()) line.labels.push_back(lbl->IDENT()->getText());
+    for (auto *lbl : ctx->label()) {
+        checkDefinable(lbl->IDENT()->getText());
+        line.labels.push_back(lbl->IDENT()->getText());
+    }
 
     auto *stmt = ctx->statement();
     if (stmt == nullptr) {
@@ -149,7 +251,9 @@ Line buildLine(RccAsmParser::LineContext *ctx) {
     if (auto *assign = dynamic_cast<RccAsmParser::AssignStmtContext *>(stmt)) {
         line.kind = Line::Equate;
         line.equateName = assign->lhs->getText();
+        checkDefinable(line.equateName);
         line.exprList.push_back(exprToSyllables(assign->rhs));
+        rejectRegisters(line.exprList.back());
         return line;
     }
     if (dynamic_cast<RccAsmParser::TimesStmtContext *>(stmt)) fail("'times' isn't part of this target's dialect");
@@ -159,15 +263,19 @@ Line buildLine(RccAsmParser::LineContext *ctx) {
     std::string mnemonic = toLower(instr->mnemonic->getText());
     if (mnemonic == "org") {
         line.kind = Line::Org;
-        if (instr->operand().empty() || instr->operand(0)->LBRACKET()) fail("'org' needs a plain address operand");
+        requireOperands(instr, mnemonic, 1, 1);
+        if (instr->operand(0)->LBRACKET()) fail("'org' needs a plain address operand");
         line.exprList.push_back(exprToSyllables(instr->operand(0)->expr()));
+        rejectRegisters(line.exprList.back());
         return line;
     }
     if (mnemonic == "dw" || mnemonic == "db" || mnemonic == "dh") {
         line.kind = mnemonic == "dw" ? Line::Dw : mnemonic == "dh" ? Line::Dh : Line::Db;
+        requireOperands(instr, mnemonic, 1, SIZE_MAX);
         for (auto *op : instr->operand()) {
             if (op->LBRACKET()) fail("'" + mnemonic + "' operand can't be bracketed");
             line.exprList.push_back(exprToSyllables(op->expr()));
+            rejectRegisters(line.exprList.back());
         }
         return line;
     }
@@ -177,7 +285,7 @@ Line buildLine(RccAsmParser::LineContext *ctx) {
     // Assembler::processLine() just records (current address, N) into debugLines_ when it sees
     // one.
     if (mnemonic == "__line") {
-        if (instr->operand().empty() || instr->operand(0)->LBRACKET()) {
+        if (instr->operand().size() != 1 || instr->operand(0)->LBRACKET()) {
             fail("__line takes exactly one bare non-negative number");
         }
         std::vector<Syllable> syls = exprToSyllables(instr->operand(0)->expr());
@@ -196,9 +304,11 @@ Line buildLine(RccAsmParser::LineContext *ctx) {
 }
 
 std::vector<Line> parseProgram(const std::string &text) {
+    std::vector<int> srcLines = sourceLineMap(text);
+
     antlr4::ANTLRInputStream input(text);
     RccAsmLexer lexer(&input);
-    ThrowingErrorListener errors;
+    ThrowingErrorListener errors(srcLines);
     lexer.removeErrorListeners();
     lexer.addErrorListener(&errors);
 
@@ -210,7 +320,28 @@ std::vector<Line> parseProgram(const std::string &text) {
     RccAsmParser::ProgramContext *prog = parser.program();
 
     std::vector<Line> lines;
-    for (auto *lineCtx : prog->line()) lines.push_back(buildLine(lineCtx));
+    for (auto *lineCtx : prog->line()) {
+        size_t phys = lineCtx->getStart()->getLine();
+        int srcLine = phys < srcLines.size() ? srcLines[phys] : 0;
+        auto *stmt = lineCtx->statement();
+        if (stmt != nullptr) {
+            auto *instr = dynamic_cast<RccAsmParser::InstrStmtContext *>(stmt);
+            if (instr && toLower(instr->mnemonic->getText()) == "__asmline") continue;
+        }
+        antlr4::Token *last = stmt ? stmt->getStop() : lineCtx->label().empty() ? nullptr : lineCtx->label().back()->getStop();
+        std::string t = last ? input.getText(antlr4::misc::Interval(lineCtx->getStart()->getStartIndex(),
+                                                                     last->getStopIndex()))
+                             : std::string();
+        Line line;
+        try {
+            line = buildLine(lineCtx);
+        } catch (const AsmError &e) {
+            fail(withSourceLine(srcLine, t, e.msg));
+        }
+        line.srcLine = srcLine;
+        line.text = t;
+        lines.push_back(std::move(line));
+    }
     return lines;
 }
 
@@ -296,6 +427,7 @@ class Assembler {
     const std::vector<uint8_t> &bytes() const { return bytes_; }
     uint32_t orgBase() const { return orgBase_; }
     const std::unordered_map<std::string, uint32_t> &labels() const { return labels_; }
+    bool isEquate(const std::string &name) const { return equates_.count(name) != 0; }
     const std::vector<Relocation> &relocations() const { return relocations_; }
     // (address, source line) pairs recorded from every "__line N" pseudo-op (see
     // Line::DebugLine), in program order - which is also address order.
@@ -306,31 +438,49 @@ class Assembler {
         bytes_.clear();
         relocations_.clear();
         debugLines_.clear();
+        defined_.clear();
         offset_ = 0;
         orgBase_ = 0;
-        for (const auto &line : lines) processLine(line);
+        for (const auto &line : lines) {
+            try {
+                processLine(line);
+            } catch (const AsmError &e) {
+                if (line.srcLine <= 0) throw;
+                fail(withSourceLine(line.srcLine, line.text, e.msg));
+            }
+        }
+    }
+
+    void define(const std::string &name, uint32_t value) {
+        if (!defined_.insert(name).second) fail("symbol '" + name + "' is defined more than once");
+        labels_[name] = value;
     }
 
     void processLine(const Line &line) {
-        for (const auto &lbl : line.labels) labels_[lbl] = orgBase_ + offset_;
+        for (const auto &lbl : line.labels) define(lbl, orgBase_ + offset_);
         switch (line.kind) {
             case Line::None:
                 return;
-            case Line::Equate:
-                labels_[line.equateName] = evalExpr(line.exprList.at(0));
+            case Line::Equate: {
+                std::string externalName;
+                uint32_t v = evalExpr(line.exprList.at(0), &externalName);
+                if (!externalName.empty()) fail("equate '" + line.equateName + "' can't use external symbol '" + externalName + "'");
+                equates_.insert(line.equateName);
+                define(line.equateName, v);
                 return;
+            }
             case Line::Org:
                 orgBase_ = evalExpr(line.exprList.at(0));
                 offset_ = 0;
                 return;
             case Line::Dw:
-                for (const auto &e : line.exprList) emitWord(e);
+                for (const auto &e : line.exprList) emitReloc(e);
                 return;
             case Line::Dh:
-                for (const auto &e : line.exprList) emit16(static_cast<uint16_t>(evalExpr(e)));
+                for (const auto &e : line.exprList) emit16(static_cast<uint16_t>(evalPlain(e, "dh", -32768, 65535)));
                 return;
             case Line::Db:
-                for (const auto &e : line.exprList) emit8(static_cast<uint8_t>(evalExpr(e)));
+                for (const auto &e : line.exprList) emit8(static_cast<uint8_t>(evalPlain(e, "db", -128, 255)));
                 return;
             case Line::Instr:
                 encodeInstr(line.mnemonic, line.operands);
@@ -349,9 +499,21 @@ class Assembler {
         uint32_t total = 0;
         for (const auto &syl : syls) {
             bool wasExternal = false, wasLocalAddress = false;
-            uint32_t v = resolveSyllable(syl, &wasExternal, &wasLocalAddress);
-            if (wasExternal && externalName) *externalName = syl.text;
-            if (wasLocalAddress && needsBaseShift) *needsBaseShift = true;
+            uint32_t v = resolveSyllable(syl, &wasExternal, &wasLocalAddress, externalName);
+            if (wasExternal && externalName) {
+                if (!externalName->empty() && *externalName != syl.text) {
+                    fail("an expression can refer to at most one external symbol");
+                }
+                if (syl.sign == '-') fail("external symbol '" + syl.text + "' can't be subtracted");
+                *externalName = syl.text;
+            }
+            if (wasLocalAddress && needsBaseShift) {
+                if (syl.sign == '-') {
+                    fail("a label address can't be subtracted in a relocatable object");
+                }
+                if (*needsBaseShift) fail("an expression can add at most one label address in a relocatable object");
+                *needsBaseShift = true;
+            }
             if (syl.sign == '-') {
                 total -= v;
             } else {
@@ -361,28 +523,65 @@ class Assembler {
         return total;
     }
 
-    uint32_t resolveSyllable(const Syllable &syl, bool *wasExternal, bool *wasLocalAddress) {
-        if (syl.kind == SylKind::Group) return evalExpr(syl.group);
-        if (syl.kind == SylKind::Number) {
-            const std::string &t = syl.text;
-            if (t.size() > 2 && t[0] == '0' && (t[1] == 'x' || t[1] == 'X')) {
-                return static_cast<uint32_t>(std::stoul(t.substr(2), nullptr, 16));
-            }
-            return static_cast<uint32_t>(std::stoul(t));
+    // A value that holds no address (a `db`/`dh` datum or a shift count): every symbol in it must
+    // be an equate, and the result must fit `[lo, hi]`.
+    long evalPlain(const std::vector<Syllable> &syls, const std::string &what, long lo, long hi) {
+        std::string externalName;
+        bool needsBaseShift = false;
+        uint32_t raw = evalExpr(syls, &externalName, &needsBaseShift);
+        if (stage_ == 2 && !externalName.empty()) fail("'" + what + "' can't hold external symbol '" + externalName + "'");
+        if (stage_ == 2) requireNoLabels(syls, what);
+        long v = raw > 0x7FFFFFFFu ? static_cast<long>(static_cast<int32_t>(raw)) : static_cast<long>(raw);
+        if (stage_ == 2 && (v < lo || v > hi)) {
+            fail("'" + what + "' value " + std::to_string(v) + " is out of range (" + std::to_string(lo) + " to " +
+                 std::to_string(hi) + ")");
         }
+        return v;
+    }
+
+    void requireNoLabels(const std::vector<Syllable> &syls, const std::string &what) {
+        for (const auto &s : syls) {
+            if (s.kind == SylKind::Group) requireNoLabels(s.group, what);
+            if (s.kind == SylKind::Symbol && labels_.count(s.text) && !equates_.count(s.text)) {
+                fail("'" + what + "' can't hold the address of '" + s.text + "'");
+            }
+        }
+    }
+
+    uint32_t resolveSyllable(const Syllable &syl, bool *wasExternal, bool *wasLocalAddress, std::string *externalSlot) {
+        if (syl.kind == SylKind::Group) {
+            std::string inner;
+            bool innerShift = false;
+            uint32_t v = evalExpr(syl.group, externalSlot ? &inner : nullptr, externalSlot ? &innerShift : nullptr);
+            if (!inner.empty() || innerShift) fail("a symbol address can't be used inside parentheses");
+            return v;
+        }
+        if (syl.kind == SylKind::Number) return parseNumber(syl.text);
         auto it = labels_.find(syl.text);
         if (it != labels_.end()) {
-            if (allowExternal_ && wasLocalAddress) *wasLocalAddress = true;
+            if (allowExternal_ && !equates_.count(syl.text)) *wasLocalAddress = true;
             return it->second;
         }
         if (stage_ == 2) {
             if (allowExternal_) {
-                if (wasExternal) *wasExternal = true;
+                *wasExternal = true;
                 return 0;
             }
             fail("undefined symbol '" + syl.text + "'");
         }
         return 0;
+    }
+
+    static uint32_t parseNumber(const std::string &t) {
+        bool hex = t.size() > 2 && t[0] == '0' && (t[1] == 'x' || t[1] == 'X');
+        unsigned long long v = 0;
+        try {
+            v = std::stoull(hex ? t.substr(2) : t, nullptr, hex ? 16 : 10);
+        } catch (const std::out_of_range &) {
+            v = ~0ULL;
+        }
+        if (v > 0xFFFFFFFFULL) fail("number '" + t + "' doesn't fit in 32 bits");
+        return static_cast<uint32_t>(v);
     }
 
     // --- byte emission (little-endian) -----------------------------------
@@ -408,19 +607,25 @@ class Assembler {
         }
         emit32(v);
     }
-    void emitWord(const std::vector<Syllable> &expr) { emitReloc(expr); }
+
+    static void requireCount(const std::vector<Operand> &ops, size_t n, const std::string &mnemonic) {
+        if (ops.size() != n) {
+            fail("'" + mnemonic + "' takes " + std::to_string(n) + (n == 1 ? " operand" : " operands") + ", got " +
+                 std::to_string(ops.size()));
+        }
+    }
 
     static uint8_t regOf(const Operand &op, const std::string &mnemonic) {
+        if (op.kind == Operand::Value && op.expr.size() == 1 && op.expr[0].kind == SylKind::Symbol) {
+            fail("'" + mnemonic + "' needs a register operand (a, b, c, d0 or d1), not '" + op.expr[0].text + "'");
+        }
         if (op.kind != Operand::Reg) fail("'" + mnemonic + "' needs a register operand");
         return static_cast<uint8_t>(op.reg);
     }
-    static const Operand &operandAt(const std::vector<Operand> &ops, size_t i, const std::string &mnemonic) {
-        if (ops.size() <= i) fail("'" + mnemonic + "': missing operand");
-        return ops[i];
-    }
 
-    // SRC operand: tag byte (0 = register, 1 = value) + payload.
-    void emitSrc(const Operand &op, const std::string &mnemonic) {
+    // SRC operand: tag byte (0 = register, 1 = value) + payload. A shift's value operand is a
+    // count, 0-31.
+    void emitSrc(const Operand &op, const std::string &mnemonic, bool isShift = false) {
         if (op.kind == Operand::Reg) {
             emit8(0);
             emit8(static_cast<uint8_t>(op.reg));
@@ -428,28 +633,18 @@ class Assembler {
         }
         if (op.kind != Operand::Value) fail("'" + mnemonic + "': operand can't be a memory reference here");
         emit8(1);
+        if (isShift) {
+            emit32(static_cast<uint32_t>(evalPlain(op.expr, mnemonic + " count", 0, 31)));
+            return;
+        }
         emitReloc(op.expr);
-    }
-
-    void emitRegAndSrc(const std::vector<Operand> &ops, const std::string &mnemonic) {
-        emit8(regOf(operandAt(ops, 0, mnemonic), mnemonic));
-        emitSrc(operandAt(ops, 1, mnemonic), mnemonic);
-    }
-
-    void emitReg(const std::vector<Operand> &ops, const std::string &mnemonic) {
-        emit8(regOf(operandAt(ops, 0, mnemonic), mnemonic));
-    }
-
-    void emitBranchTarget(const std::vector<Operand> &ops, const std::string &mnemonic) {
-        const Operand &target = operandAt(ops, 0, mnemonic);
-        if (target.kind != Operand::Value) fail("'" + mnemonic + "' needs a plain address operand");
-        emitReloc(target.expr);
     }
 
     void encodeMemOperand(const Operand &mem, const std::string &mnemonic) {
         if (mem.kind != Operand::Bracket) fail("'" + mnemonic + "' needs a '[...]' memory operand");
         emit8(mem.baseReg < 0 ? kNoBase : static_cast<uint8_t>(mem.baseReg));
         if (mem.disp.empty()) {
+            if (mem.baseReg < 0) fail("'" + mnemonic + "': empty memory operand");
             emit32(0);
         } else {
             emitReloc(mem.disp);
@@ -457,12 +652,9 @@ class Assembler {
     }
 
     void encodeInstr(const std::string &mnemonic, const std::vector<Operand> &ops) {
-        if (mnemonic == "halt") {
-            emit8(OpHalt);
-            return;
-        }
-        if (mnemonic == "rtn") {
-            emit8(OpRtn);
+        if (mnemonic == "halt" || mnemonic == "rtn") {
+            requireCount(ops, 0, mnemonic);
+            emit8(mnemonic == "halt" ? OpHalt : OpRtn);
             return;
         }
         static const std::unordered_map<std::string, uint8_t> regOnly = {
@@ -470,8 +662,9 @@ class Assembler {
             {"not", OpNot}, {"pop", OpPop},    {"jmpr", OpJmpr},     {"gosbvlr", OpGosbvlr},
         };
         if (auto it = regOnly.find(mnemonic); it != regOnly.end()) {
+            requireCount(ops, 1, mnemonic);
             emit8(it->second);
-            emitReg(ops, mnemonic);
+            emit8(regOf(ops[0], mnemonic));
             return;
         }
         static const std::unordered_map<std::string, uint8_t> regAndSrc = {
@@ -479,8 +672,11 @@ class Assembler {
             {"xor", OpXor}, {"shl", OpShl}, {"shr", OpShr}, {"sar", OpSar}, {"cmp", OpCmp},
         };
         if (auto it = regAndSrc.find(mnemonic); it != regAndSrc.end()) {
+            requireCount(ops, 2, mnemonic);
             emit8(it->second);
-            emitRegAndSrc(ops, mnemonic);
+            emit8(regOf(ops[0], mnemonic));
+            bool isShift = it->second == OpShl || it->second == OpShr || it->second == OpSar;
+            emitSrc(ops[1], mnemonic, isShift);
             return;
         }
         static const std::unordered_map<std::string, uint8_t> branches = {
@@ -489,38 +685,52 @@ class Assembler {
             {"ja", OpJa},     {"jae", OpJae},
         };
         if (auto it = branches.find(mnemonic); it != branches.end()) {
+            requireCount(ops, 1, mnemonic);
+            if (ops[0].kind != Operand::Value) {
+                fail("'" + mnemonic + "' needs a plain address operand" +
+                     (ops[0].kind == Operand::Reg ? " (use 'jmpr'/'gosbvlr' to go through a register)" : ""));
+            }
             emit8(it->second);
-            emitBranchTarget(ops, mnemonic);
+            emitReloc(ops[0].expr);
             return;
         }
         if (mnemonic == "push") {
+            requireCount(ops, 1, mnemonic);
             emit8(OpPush);
-            emitSrc(operandAt(ops, 0, mnemonic), mnemonic);
+            emitSrc(ops[0], mnemonic);
             return;
         }
         static const std::unordered_map<std::string, uint8_t> loads = {
             {"ld", OpLd}, {"ldb", OpLdb}, {"ldh", OpLdh},
         };
         if (auto it = loads.find(mnemonic); it != loads.end()) {
+            requireCount(ops, 2, mnemonic);
             emit8(it->second);
-            emit8(regOf(operandAt(ops, 0, mnemonic), mnemonic));
-            encodeMemOperand(operandAt(ops, 1, mnemonic), mnemonic);
+            emit8(regOf(ops[0], mnemonic));
+            encodeMemOperand(ops[1], mnemonic);
             return;
         }
         static const std::unordered_map<std::string, uint8_t> stores = {
             {"st", OpSt}, {"stb", OpStb}, {"sth", OpSth},
         };
         if (auto it = stores.find(mnemonic); it != stores.end()) {
+            requireCount(ops, 2, mnemonic);
             emit8(it->second);
-            encodeMemOperand(operandAt(ops, 0, mnemonic), mnemonic);
-            emitSrc(operandAt(ops, 1, mnemonic), mnemonic);
+            encodeMemOperand(ops[0], mnemonic);
+            emitSrc(ops[1], mnemonic);
             return;
         }
-        fail("unsupported instruction '" + mnemonic + "'");
+        if (isRealSaturnOnly(mnemonic)) {
+            fail("'" + mnemonic + "' is a real HP Saturn instruction, but this backend's dialect is a simplified "
+                 "word-level model that doesn't encode real Saturn nibble code (see docs/platforms.md)");
+        }
+        fail("unknown instruction '" + mnemonic + "'");
     }
 
     std::vector<uint8_t> bytes_;
     std::unordered_map<std::string, uint32_t> labels_;
+    std::unordered_set<std::string> equates_;
+    std::unordered_set<std::string> defined_;
     std::vector<Relocation> relocations_;
     std::vector<std::pair<uint32_t, int>> debugLines_;
     uint32_t offset_ = 0;
@@ -536,6 +746,7 @@ ObjectFile buildObjectFile(const Assembler &a) {
     obj.textBytes.assign(bytesVec.begin(), bytesVec.end());
 
     for (const auto &kv : a.labels()) {
+        if (a.isEquate(kv.first)) continue;
         obj.symbols.push_back({kv.first, kv.second - a.orgBase(), /*isDefined=*/true});
     }
     std::sort(obj.symbols.begin(), obj.symbols.end(),

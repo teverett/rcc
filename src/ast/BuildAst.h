@@ -10,4 +10,7 @@ namespace rcc {
 // generated Visitor interface.
 Program buildProgram(CParser::ProgramContext *ctx);
 
+// Whether buildProgram() checks `asm { }` text against the shared rccasm grammar (the default).
+void setAsmGrammarCheck(bool enabled);
+
 }  // namespace rcc

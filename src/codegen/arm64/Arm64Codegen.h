@@ -63,11 +63,8 @@ namespace rcc {
 // backend has no shift-by-immediate mnemonic.
 //
 // Comparisons use `cmp` (`subs` with a discarded result) plus
-// `cset<cc>` (spelled as one of six dedicated mnemonics -
-// `csetlt`/`csetgt`/`csetle`/`csetge`/`cseteq`/`csetne` - since this
-// grammar's `expr` has no way to spell a bare condition mnemonic that
-// isn't itself a register name or a label) - each directly produces the
-// boolean this language needs (1 or 0), no branch needed.
+// `cset w0,<cc>` - each directly produces the boolean this language
+// needs (1 or 0), no branch needed.
 //
 // `if`/`while` conditions use `cbz`/`cbnz` directly against `w0` - no
 // flags and no `cmp` needed for control flow.
@@ -168,7 +165,7 @@ class Arm64Codegen : public Backend, protected TextCodegenBase {
     // signedness - every Convert between two types no wider than int.
     void narrowW0To(Type to);
     // Loads a 64-bit immediate into `reg` (an "x" register) - movz (hw=0)
-    // + up to three movk/movk2/movk3 (hw=1/2/3), skipping any all-zero
+    // + up to three `movk` with `lsl 16/32/48`, skipping any all-zero
     // chunk beyond the first.
     void loadImm64(const std::string &reg, uint64_t uv);
 

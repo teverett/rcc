@@ -19,17 +19,18 @@ constexpr uint16_t kM68kCoffMachine = 0x6800;
 constexpr uint32_t kM68kBaseAddress = 0x1000;
 
 // The only relocation kind needed: a big-endian 32-bit absolute patch (68000 is
-// big-endian). Branches never cross files, so no relative-branch kind is needed.
+// big-endian). A branch or pc-relative reference must stay within one object file.
 constexpr uint16_t kM68kRelocAbs32 = 1;
 
-// Two-pass assembler for the narrow 68000 dialect M68kCodegen.cpp emits, not a
-// general-purpose 68000 assembler. The grammar has no `#imm`/`(An)` syntax, so
-// addressing modes other than the bracketed "[aN+disp]" frame-relative form get
-// their own dedicated mnemonics instead (`ldind`/`stind` for (An), `pushl`/`popl`
-// for -(A7)/(A7)+, `linkl`/`unlkl` for LINK/UNLK). The bracketed form is always
-// relative to a6, the frame pointer. Only 32-bit (.L) forms are implemented, plus
-// 16-bit MULS.W/DIVS.W since multiply/divide are 16-bit-only on this CPU.
-// Throws std::runtime_error on any assembly error.
+// Two-pass assembler for the full MC68000 instruction set in Motorola syntax: `move.l #5,d0`,
+// `(a0)`, `(a0)+`, `-(sp)`, `8(a6)`, `4(a0,d1.w)`, `label(pc)`, `label.w`, `#imm`, register
+// lists such as `d0-d3/a2`. A bare expression operand is an absolute long address. A Bcc/BRA/BSR
+// without a size suffix is the 16-bit-displacement form; `.s` selects the 8-bit one. An immediate
+// source to ADD/SUB/AND/OR/EOR/CMP becomes the matching ADDI/SUBI/... form (ADDA/SUBA/CMPA for an
+// address-register destination). Directives: `org`, `dc.b/.w/.l` (also `db`/`dw`/`dl`), `ds.b/.w/.l`,
+// `even`, `name = expr`/`name equ expr`. Every instruction must start at an even address.
+// Instructions of later 680x0 parts and coprocessors are rejected. Throws std::runtime_error on
+// any assembly error; an error inside an `asm { }` block names its C source line.
 std::string assembleM68k(const std::string &asmText);
 
 // Separate-compilation entry point: assembles `asmText` (emitted with org 0) like

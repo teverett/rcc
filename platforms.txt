@@ -156,6 +156,38 @@ mc68328-aout    Motorola MC68328 "DragonBall" - a.out relocatable object
 mc68328-coff    Motorola MC68328 "DragonBall" - COFF relocatable object
 mc68328-elf    Motorola MC68328 "DragonBall" - ELF relocatable object
 mc68328-raw    Motorola MC68328 "DragonBall" - flat binary image, no container
+microvax1-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+microvax1-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+microvax1-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+microvax1-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+microvax2-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+microvax2-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+microvax2-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+microvax2-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+microvax3300-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+microvax3300-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+microvax3300-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+microvax3300-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+microvax3400-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+microvax3400-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+microvax3400-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+microvax3400-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+microvax3500-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+microvax3500-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+microvax3500-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+microvax3500-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+microvax3600-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+microvax3600-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+microvax3600-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+microvax3600-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+microvax3800-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+microvax3800-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+microvax3800-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+microvax3800-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+microvax3900-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+microvax3900-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+microvax3900-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+microvax3900-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
 moarvm-raw    MoarVM - flat binary image, no container
 parrotvm-raw    Parrot VM - flat binary image, no container
 pdp1-list    DEC PDP-1 - human-readable debug listing
@@ -206,6 +238,10 @@ riscv64-aout    RISC-V RV64I+M - a.out relocatable object
 riscv64-coff    RISC-V RV64I+M - COFF relocatable object
 riscv64-elf    RISC-V RV64I+M - ELF relocatable object
 riscv64-raw    RISC-V RV64I+M - flat binary image, no container
+rtvax300-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+rtvax300-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+rtvax300-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+rtvax300-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
 saturn-coff    HP Saturn - COFF relocatable object
 saturn-raw    HP Saturn - flat binary image, no container
 sparc-aout    SPARC V8 (32-bit) - a.out relocatable object
@@ -225,10 +261,102 @@ tms9900-aout    Texas Instruments TMS9900 - a.out relocatable object
 tms9900-coff    Texas Instruments TMS9900 - COFF relocatable object
 tms9900-elf    Texas Instruments TMS9900 - ELF relocatable object
 tms9900-raw    Texas Instruments TMS9900 - flat binary image, no container
-vax-aout    DEC VAX-11/780 - a.out relocatable object
-vax-coff    DEC VAX-11/780 - COFF relocatable object
-vax-elf    DEC VAX-11/780 - ELF relocatable object
-vax-raw    DEC VAX-11/780 - flat binary image, no container
+vax4000-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax4000-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax4000-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax4000-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax6000-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax6000-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax6000-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax6000-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax7000-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax7000-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax7000-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax7000-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax725-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax725-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax725-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax725-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax730-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax730-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax730-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax730-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax750-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax750-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax750-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax750-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax780-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax780-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax780-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax780-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax782-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax782-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax782-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax782-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax784-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax784-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax784-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax784-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax785-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax785-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax785-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax785-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax8200-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax8200-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax8200-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax8200-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax8250-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax8250-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax8250-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax8250-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax8300-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax8300-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax8300-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax8300-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax8350-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax8350-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax8350-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax8350-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax8600-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax8600-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax8600-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax8600-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax8650-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax8650-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax8650-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax8650-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax8800-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax8800-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax8800-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax8800-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax8820-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax8820-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax8820-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax8820-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax8830-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax8830-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax8830-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax8830-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax8840-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax8840-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax8840-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax8840-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vax9000-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax9000-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax9000-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax9000-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vaxstation2000-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vaxstation2000-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vaxstation2000-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vaxstation2000-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vaxstation3100-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vaxstation3100-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vaxstation3100-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vaxstation3100-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
+vaxstation4000-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vaxstation4000-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vaxstation4000-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vaxstation4000-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
 vex-coff    Vex virtual machine - COFF relocatable object
 vex-raw    Vex virtual machine - flat binary image, no container
 z80-amsdos    Zilog Z80 - Amstrad CPC file header plus data

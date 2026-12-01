@@ -1,0 +1,1159 @@
+# Zilog Z80 instruction manifest for rcc's z80 target.
+#
+# Source: Zilog, "Z80 CPU User Manual", UM008011-0816 (2016), chapter "Z80 Instruction Description"
+# (one page per instruction, each giving the opcode bit fields) and its 8-bit load, 16-bit load,
+# exchange/block transfer, arithmetic/logic, rotate/shift, bit, jump, call/return and input/output
+# group tables. Undocumented instructions: Sean Young, "The Undocumented Z80 Documented", version
+# 0.91 (2005), sections 3.1-3.3 and its opcode tables.
+#
+# Every expected byte below was generated from those bit fields by a script independent of
+# Z80Assembler.cpp, then cross-checked two ways: SDCC's `sdasz80` (ASxxxx V05.50, with
+# `.allow_undocumented`) assembled each entry's Zilog syntax to the same bytes, and z80-python's
+# disassembler (`z80_python.disasm`) decoded each byte sequence back to the same instruction,
+# consuming exactly those bytes. `sdasz80` doesn't accept IN F,(C) or OUT (C),0; those two were
+# checked against z80-python and Young's table only.
+#
+# Bit fields: r = B C D E H L (HL) A = 000..111; dd/ss = BC DE HL SP = 00..11; qq = BC DE HL AF
+# (PUSH/POP); pp = BC DE IX SP (ADD IX); rr = BC DE IY SP (ADD IY); cc = NZ Z NC C PO PE P M =
+# 000..111 (JR takes only NZ Z NC C); b = bit 0..7; p = restart address 00H..38H. (IX+d) and
+# (IY+d) put the DD/FD prefix first and the signed displacement d after the opcode, or between CB
+# and the opcode in the DD CB / FD CB bit and rotate group. Addresses and 16-bit data are two
+# bytes, low byte first; JR/DJNZ store e-2, the distance from the next instruction.
+#
+# Dialect ("extension" column): "z80" is a documented Zilog instruction; "undoc" an undocumented
+# one rcc accepts; "rcc" this dialect's own spelling. Memory operands are written in brackets -
+# Zilog's (HL), (IX+d), (nn), (C), (n) are [hl], [ix+d], [nn], [c], [n] - and `m` is a synonym for
+# [hl]. Mnemonics and register names are case-insensitive. In examples, '|' separates assembly
+# lines and 'lab:' defines a label.
+#
+# Undocumented instructions accepted (scope decision): the index-register halves IXH IXL IYH IYL
+# (DD/FD prefix on an H/L instruction: LD, INC, DEC and the 8-bit ALU group), SLL (CB 30-37, and
+# DD/FD CB d 36), IN F,(C) (ED 70) and OUT (C),0 (ED 71). These are real, well-characterized
+# instructions that run identically on every NMOS Z80 and on z80-python. Not accepted, and so
+# unreachable from any mnemonic: the DD CB / FD CB forms that also copy the result into a register
+# (e.g. "RLC (IX+d),B", DD CB d 00), the ED-prefixed duplicates of NEG/RETN/IM (ED 4C, ED 55, ED 4E
+# ...), the duplicate LD HL,(nn)/LD (nn),HL encodings ED 6B/ED 63 (rcc always emits 2A/22), the
+# undefined ED opcodes that execute as two NOPs, and DD/FD in front of an instruction that doesn't
+# use HL. OUT (C),0 outputs 0 on NMOS parts but 0xFF on CMOS ones (Young, section 3.4).
+#
+# mnemonic | form | extension | real syntax | example | expected bytes (or REJECT <error text>)
+
+# --- 8-bit load: LD r,r' / LD r,(HL) / LD (HL),r = 01 rrr r'r'r'; 01 110 110 is HALT
+ld | r,r' | z80 | LD B,B | ld b, b | 0x40
+ld | r,r' | z80 | LD B,C | ld b, c | 0x41
+ld | r,r' | z80 | LD B,D | ld b, d | 0x42
+ld | r,r' | z80 | LD B,E | ld b, e | 0x43
+ld | r,r' | z80 | LD B,H | ld b, h | 0x44
+ld | r,r' | z80 | LD B,L | ld b, l | 0x45
+ld | r,(HL) | z80 | LD B,(HL) | ld b, m | 0x46
+ld | r,r' | z80 | LD B,A | ld b, a | 0x47
+ld | r,r' | z80 | LD C,B | ld c, b | 0x48
+ld | r,r' | z80 | LD C,C | ld c, c | 0x49
+ld | r,r' | z80 | LD C,D | ld c, d | 0x4A
+ld | r,r' | z80 | LD C,E | ld c, e | 0x4B
+ld | r,r' | z80 | LD C,H | ld c, h | 0x4C
+ld | r,r' | z80 | LD C,L | ld c, l | 0x4D
+ld | r,(HL) | z80 | LD C,(HL) | ld c, m | 0x4E
+ld | r,r' | z80 | LD C,A | ld c, a | 0x4F
+ld | r,r' | z80 | LD D,B | ld d, b | 0x50
+ld | r,r' | z80 | LD D,C | ld d, c | 0x51
+ld | r,r' | z80 | LD D,D | ld d, d | 0x52
+ld | r,r' | z80 | LD D,E | ld d, e | 0x53
+ld | r,r' | z80 | LD D,H | ld d, h | 0x54
+ld | r,r' | z80 | LD D,L | ld d, l | 0x55
+ld | r,(HL) | z80 | LD D,(HL) | ld d, m | 0x56
+ld | r,r' | z80 | LD D,A | ld d, a | 0x57
+ld | r,r' | z80 | LD E,B | ld e, b | 0x58
+ld | r,r' | z80 | LD E,C | ld e, c | 0x59
+ld | r,r' | z80 | LD E,D | ld e, d | 0x5A
+ld | r,r' | z80 | LD E,E | ld e, e | 0x5B
+ld | r,r' | z80 | LD E,H | ld e, h | 0x5C
+ld | r,r' | z80 | LD E,L | ld e, l | 0x5D
+ld | r,(HL) | z80 | LD E,(HL) | ld e, m | 0x5E
+ld | r,r' | z80 | LD E,A | ld e, a | 0x5F
+ld | r,r' | z80 | LD H,B | ld h, b | 0x60
+ld | r,r' | z80 | LD H,C | ld h, c | 0x61
+ld | r,r' | z80 | LD H,D | ld h, d | 0x62
+ld | r,r' | z80 | LD H,E | ld h, e | 0x63
+ld | r,r' | z80 | LD H,H | ld h, h | 0x64
+ld | r,r' | z80 | LD H,L | ld h, l | 0x65
+ld | r,(HL) | z80 | LD H,(HL) | ld h, m | 0x66
+ld | r,r' | z80 | LD H,A | ld h, a | 0x67
+ld | r,r' | z80 | LD L,B | ld l, b | 0x68
+ld | r,r' | z80 | LD L,C | ld l, c | 0x69
+ld | r,r' | z80 | LD L,D | ld l, d | 0x6A
+ld | r,r' | z80 | LD L,E | ld l, e | 0x6B
+ld | r,r' | z80 | LD L,H | ld l, h | 0x6C
+ld | r,r' | z80 | LD L,L | ld l, l | 0x6D
+ld | r,(HL) | z80 | LD L,(HL) | ld l, m | 0x6E
+ld | r,r' | z80 | LD L,A | ld l, a | 0x6F
+ld | (HL),r | z80 | LD (HL),B | ld m, b | 0x70
+ld | (HL),r | z80 | LD (HL),C | ld m, c | 0x71
+ld | (HL),r | z80 | LD (HL),D | ld m, d | 0x72
+ld | (HL),r | z80 | LD (HL),E | ld m, e | 0x73
+ld | (HL),r | z80 | LD (HL),H | ld m, h | 0x74
+ld | (HL),r | z80 | LD (HL),L | ld m, l | 0x75
+ld | (HL),r | z80 | LD (HL),A | ld m, a | 0x77
+ld | r,r' | z80 | LD A,B | ld a, b | 0x78
+ld | r,r' | z80 | LD A,C | ld a, c | 0x79
+ld | r,r' | z80 | LD A,D | ld a, d | 0x7A
+ld | r,r' | z80 | LD A,E | ld a, e | 0x7B
+ld | r,r' | z80 | LD A,H | ld a, h | 0x7C
+ld | r,r' | z80 | LD A,L | ld a, l | 0x7D
+ld | r,(HL) | z80 | LD A,(HL) | ld a, m | 0x7E
+ld | r,r' | z80 | LD A,A | ld a, a | 0x7F
+ld | r,(HL) | rcc | LD A,(HL) | ld a, [hl] | 0x7E
+ld | (HL),r | rcc | LD (HL),B | ld [hl], b | 0x70
+
+# --- 8-bit load: LD r,n / LD (HL),n = 00 rrr 110, n
+ld | r,n | z80 | LD B,20 | ld b, 20 | 0x06 0x14
+ld | r,n | z80 | LD C,21 | ld c, 21 | 0x0E 0x15
+ld | r,n | z80 | LD D,22 | ld d, 22 | 0x16 0x16
+ld | r,n | z80 | LD E,23 | ld e, 23 | 0x1E 0x17
+ld | r,n | z80 | LD H,24 | ld h, 24 | 0x26 0x18
+ld | r,n | z80 | LD L,25 | ld l, 25 | 0x2E 0x19
+ld | (HL),n | z80 | LD (HL),26 | ld m, 26 | 0x36 0x1A
+ld | r,n | z80 | LD A,27 | ld a, 27 | 0x3E 0x1B
+ld | (HL),n | rcc | LD (HL),255 | ld [hl], 255 | 0x36 0xFF
+ld | r,n | z80 | LD A,-1 | ld a, -1 | 0x3E 0xFF
+ld | r,n | z80 | LD B,-128 | ld b, -128 | 0x06 0x80
+ld | r,n | z80 | LD C,0FFH | ld c, 0xFF | 0x0E 0xFF
+
+# --- 8-bit load: LD r,(IX+d) = DD 01 rrr 110 d; LD r,(IY+d) = FD ...; LD (IX+d),r = DD 01 110 rrr d
+ld | r,(IX+d) | z80 | LD B,(IX+5) | ld b, [ix+5] | 0xDD 0x46 0x05
+ld | (IX+d),r | z80 | LD (IX+5),B | ld [ix+5], b | 0xDD 0x70 0x05
+ld | r,(IX+d) | z80 | LD C,(IX-3) | ld c, [ix-3] | 0xDD 0x4E 0xFD
+ld | (IX+d),r | z80 | LD (IX-3),C | ld [ix-3], c | 0xDD 0x71 0xFD
+ld | r,(IX+d) | z80 | LD D,(IX+0) | ld d, [ix+0] | 0xDD 0x56 0x00
+ld | (IX+d),r | z80 | LD (IX+0),D | ld [ix+0], d | 0xDD 0x72 0x00
+ld | r,(IX+d) | z80 | LD E,(IX+127) | ld e, [ix+127] | 0xDD 0x5E 0x7F
+ld | (IX+d),r | z80 | LD (IX+127),E | ld [ix+127], e | 0xDD 0x73 0x7F
+ld | r,(IX+d) | z80 | LD H,(IX-128) | ld h, [ix-128] | 0xDD 0x66 0x80
+ld | (IX+d),r | z80 | LD (IX-128),H | ld [ix-128], h | 0xDD 0x74 0x80
+ld | r,(IX+d) | z80 | LD L,(IX+1) | ld l, [ix+1] | 0xDD 0x6E 0x01
+ld | (IX+d),r | z80 | LD (IX+1),L | ld [ix+1], l | 0xDD 0x75 0x01
+ld | r,(IX+d) | z80 | LD A,(IX+64) | ld a, [ix+64] | 0xDD 0x7E 0x40
+ld | (IX+d),r | z80 | LD (IX+64),A | ld [ix+64], a | 0xDD 0x77 0x40
+ld | (IX+d),n | z80 | LD (IX+6),99 | ld [ix+6], 99 | 0xDD 0x36 0x06 0x63
+ld | (IX+d),n | z80 | LD (IX-2),-1 | ld [ix-2], -1 | 0xDD 0x36 0xFE 0xFF
+ld | r,(IX) | rcc | LD A,(IX+0) | ld a, [ix] | 0xDD 0x7E 0x00
+ld | r,(IY+d) | z80 | LD B,(IY+5) | ld b, [iy+5] | 0xFD 0x46 0x05
+ld | (IY+d),r | z80 | LD (IY+5),B | ld [iy+5], b | 0xFD 0x70 0x05
+ld | r,(IY+d) | z80 | LD C,(IY-3) | ld c, [iy-3] | 0xFD 0x4E 0xFD
+ld | (IY+d),r | z80 | LD (IY-3),C | ld [iy-3], c | 0xFD 0x71 0xFD
+ld | r,(IY+d) | z80 | LD D,(IY+0) | ld d, [iy+0] | 0xFD 0x56 0x00
+ld | (IY+d),r | z80 | LD (IY+0),D | ld [iy+0], d | 0xFD 0x72 0x00
+ld | r,(IY+d) | z80 | LD E,(IY+127) | ld e, [iy+127] | 0xFD 0x5E 0x7F
+ld | (IY+d),r | z80 | LD (IY+127),E | ld [iy+127], e | 0xFD 0x73 0x7F
+ld | r,(IY+d) | z80 | LD H,(IY-128) | ld h, [iy-128] | 0xFD 0x66 0x80
+ld | (IY+d),r | z80 | LD (IY-128),H | ld [iy-128], h | 0xFD 0x74 0x80
+ld | r,(IY+d) | z80 | LD L,(IY+1) | ld l, [iy+1] | 0xFD 0x6E 0x01
+ld | (IY+d),r | z80 | LD (IY+1),L | ld [iy+1], l | 0xFD 0x75 0x01
+ld | r,(IY+d) | z80 | LD A,(IY+64) | ld a, [iy+64] | 0xFD 0x7E 0x40
+ld | (IY+d),r | z80 | LD (IY+64),A | ld [iy+64], a | 0xFD 0x77 0x40
+ld | (IY+d),n | z80 | LD (IY+6),99 | ld [iy+6], 99 | 0xFD 0x36 0x06 0x63
+ld | (IY+d),n | z80 | LD (IY-2),-1 | ld [iy-2], -1 | 0xFD 0x36 0xFE 0xFF
+ld | r,(IY) | rcc | LD A,(IY+0) | ld a, [iy] | 0xFD 0x7E 0x00
+
+# --- 8-bit load: accumulator through BC/DE/(nn), and I/R
+ld | A,(BC) | z80 | LD A,(BC) | ld a, [bc] | 0x0A
+ld | A,(DE) | z80 | LD A,(DE) | ld a, [de] | 0x1A
+ld | A,(nn) | z80 | LD A,(1234H) | ld a, [0x1234] | 0x3A 0x34 0x12
+ld | (BC),A | z80 | LD (BC),A | ld [bc], a | 0x02
+ld | (DE),A | z80 | LD (DE),A | ld [de], a | 0x12
+ld | (nn),A | z80 | LD (8000H),A | ld [0x8000], a | 0x32 0x00 0x80
+ld | A,(nn) | z80 | LD A,(label) | ld a, [lab] | lab: nop | 0x3A 0x03 0x00 0x00
+ld | A,I | z80 | LD A,I | ld a, i | 0xED 0x57
+ld | A,R | z80 | LD A,R | ld a, r | 0xED 0x5F
+ld | I,A | z80 | LD I,A | ld i, a | 0xED 0x47
+ld | R,A | z80 | LD R,A | ld r, a | 0xED 0x4F
+
+# --- 16-bit load: LD dd,nn = 00 dd0 001; LD IX/IY,nn = DD/FD 21
+ld | dd,nn | z80 | LD BC,1000 | ld bc, 1000 | 0x01 0xE8 0x03
+ld | dd,nn | z80 | LD DE,1001 | ld de, 1001 | 0x11 0xE9 0x03
+ld | dd,nn | z80 | LD HL,1002 | ld hl, 1002 | 0x21 0xEA 0x03
+ld | dd,nn | z80 | LD SP,1003 | ld sp, 1003 | 0x31 0xEB 0x03
+ld | dd,nn | z80 | LD HL,-1 | ld hl, -1 | 0x21 0xFF 0xFF
+ld | dd,nn | z80 | LD DE,-32768 | ld de, -32768 | 0x11 0x00 0x80
+ld | dd,nn | z80 | LD BC,label | ld bc, lab | lab: nop | 0x01 0x03 0x00 0x00
+ld | IX,nn | z80 | LD IX,1234H | ld ix, 0x1234 | 0xDD 0x21 0x34 0x12
+ld | IY,nn | z80 | LD IY,0ABCDH | ld iy, 0xABCD | 0xFD 0x21 0xCD 0xAB
+
+# --- 16-bit load: through (nn) - LD HL,(nn) 2A, LD dd,(nn) ED 01dd1011, LD IX/IY,(nn) DD/FD 2A; stores 22 / ED 01dd0011 / DD/FD 22
+ld | HL,(nn) | z80 | LD HL,(4000H) | ld hl, [0x4000] | 0x2A 0x00 0x40
+ld | dd,(nn) | z80 | LD BC,(4002H) | ld bc, [0x4002] | 0xED 0x4B 0x02 0x40
+ld | (nn),dd | z80 | LD (4004H),BC | ld [0x4004], bc | 0xED 0x43 0x04 0x40
+ld | dd,(nn) | z80 | LD DE,(4002H) | ld de, [0x4002] | 0xED 0x5B 0x02 0x40
+ld | (nn),dd | z80 | LD (4004H),DE | ld [0x4004], de | 0xED 0x53 0x04 0x40
+ld | dd,(nn) | z80 | LD SP,(4002H) | ld sp, [0x4002] | 0xED 0x7B 0x02 0x40
+ld | (nn),dd | z80 | LD (4004H),SP | ld [0x4004], sp | 0xED 0x73 0x04 0x40
+ld | (nn),HL | z80 | LD (4006H),HL | ld [0x4006], hl | 0x22 0x06 0x40
+ld | IX,(nn) | z80 | LD IX,(4008H) | ld ix, [0x4008] | 0xDD 0x2A 0x08 0x40
+ld | IY,(nn) | z80 | LD IY,(400AH) | ld iy, [0x400A] | 0xFD 0x2A 0x0A 0x40
+ld | (nn),IX | z80 | LD (400CH),IX | ld [0x400C], ix | 0xDD 0x22 0x0C 0x40
+ld | (nn),IY | z80 | LD (400EH),IY | ld [0x400E], iy | 0xFD 0x22 0x0E 0x40
+ld | HL,(nn) | z80 | LD HL,(label+1) | ld hl, [lab+1] | lab: nop | 0x2A 0x04 0x00 0x00
+
+# --- 16-bit load: LD SP,HL F9 / LD SP,IX DD F9 / LD SP,IY FD F9
+ld | SP,HL | z80 | LD SP,HL | ld sp, hl | 0xF9
+ld | SP,IX | z80 | LD SP,IX | ld sp, ix | 0xDD 0xF9
+ld | SP,IY | z80 | LD SP,IY | ld sp, iy | 0xFD 0xF9
+
+# --- 16-bit load: PUSH qq = 11 qq0 101, POP qq = 11 qq0 001; PUSH/POP IX/IY = DD/FD E5/E1
+push | qq | z80 | PUSH BC | push bc | 0xC5
+pop | qq | z80 | POP BC | pop bc | 0xC1
+push | qq | z80 | PUSH DE | push de | 0xD5
+pop | qq | z80 | POP DE | pop de | 0xD1
+push | qq | z80 | PUSH HL | push hl | 0xE5
+pop | qq | z80 | POP HL | pop hl | 0xE1
+push | qq | z80 | PUSH AF | push af | 0xF5
+pop | qq | z80 | POP AF | pop af | 0xF1
+push | IX | z80 | PUSH IX | push ix | 0xDD 0xE5
+pop | IX | z80 | POP IX | pop ix | 0xDD 0xE1
+push | IY | z80 | PUSH IY | push iy | 0xFD 0xE5
+pop | IY | z80 | POP IY | pop iy | 0xFD 0xE1
+
+# --- Exchange: EX DE,HL / EX AF,AF' / EXX / EX (SP),HL/IX/IY
+ex | DE,HL | z80 | EX DE,HL | ex de, hl | 0xEB
+ex | AF,AF' | z80 | EX AF,AF' | ex af, af' | 0x08
+exx | - | z80 | EXX | exx | 0xD9
+ex | (SP),HL | z80 | EX (SP),HL | ex [sp], hl | 0xE3
+ex | (SP),IX | z80 | EX (SP),IX | ex [sp], ix | 0xDD 0xE3
+ex | (SP),IY | z80 | EX (SP),IY | ex [sp], iy | 0xFD 0xE3
+
+# --- Block transfer and search: ED 101 x y 0zz
+ldi | - | z80 | LDI | ldi | 0xED 0xA0
+ldir | - | z80 | LDIR | ldir | 0xED 0xB0
+ldd | - | z80 | LDD | ldd | 0xED 0xA8
+lddr | - | z80 | LDDR | lddr | 0xED 0xB8
+cpi | - | z80 | CPI | cpi | 0xED 0xA1
+cpir | - | z80 | CPIR | cpir | 0xED 0xB1
+cpd | - | z80 | CPD | cpd | 0xED 0xA9
+cpdr | - | z80 | CPDR | cpdr | 0xED 0xB9
+
+# --- 8-bit ALU: op r / (HL) = 10 ooo rrr; op n = 11 ooo 110, n; op (IX+d)/(IY+d) = DD/FD 10 ooo 110 d
+add | r | z80 | ADD A,B | add a, b | 0x80
+add | r | z80 | ADD A,C | add a, c | 0x81
+add | r | z80 | ADD A,D | add a, d | 0x82
+add | r | z80 | ADD A,E | add a, e | 0x83
+add | r | z80 | ADD A,H | add a, h | 0x84
+add | r | z80 | ADD A,L | add a, l | 0x85
+add | (HL) | z80 | ADD A,(HL) | add a, m | 0x86
+add | r | z80 | ADD A,A | add a, a | 0x87
+add | (HL) | rcc | ADD A,(HL) | add a, [hl] | 0x86
+add | n | z80 | ADD A,64 | add a, 64 | 0xC6 0x40
+add | n | z80 | ADD A,-2 | add a, -2 | 0xC6 0xFE
+add | (IX+d) | z80 | ADD A,(IX+0) | add a, [ix+0] | 0xDD 0x86 0x00
+add | (IY+d) | z80 | ADD A,(IY-1) | add a, [iy-1] | 0xFD 0x86 0xFF
+adc | r | z80 | ADC A,B | adc a, b | 0x88
+adc | r | z80 | ADC A,C | adc a, c | 0x89
+adc | r | z80 | ADC A,D | adc a, d | 0x8A
+adc | r | z80 | ADC A,E | adc a, e | 0x8B
+adc | r | z80 | ADC A,H | adc a, h | 0x8C
+adc | r | z80 | ADC A,L | adc a, l | 0x8D
+adc | (HL) | z80 | ADC A,(HL) | adc a, m | 0x8E
+adc | r | z80 | ADC A,A | adc a, a | 0x8F
+adc | (HL) | rcc | ADC A,(HL) | adc a, [hl] | 0x8E
+adc | n | z80 | ADC A,65 | adc a, 65 | 0xCE 0x41
+adc | n | z80 | ADC A,-2 | adc a, -2 | 0xCE 0xFE
+adc | (IX+d) | z80 | ADC A,(IX+1) | adc a, [ix+1] | 0xDD 0x8E 0x01
+adc | (IY+d) | z80 | ADC A,(IY-2) | adc a, [iy-2] | 0xFD 0x8E 0xFE
+sub | r | z80 | SUB B | sub b | 0x90
+sub | r | z80 | SUB C | sub c | 0x91
+sub | r | z80 | SUB D | sub d | 0x92
+sub | r | z80 | SUB E | sub e | 0x93
+sub | r | z80 | SUB H | sub h | 0x94
+sub | r | z80 | SUB L | sub l | 0x95
+sub | (HL) | z80 | SUB (HL) | sub m | 0x96
+sub | r | z80 | SUB A | sub a | 0x97
+sub | (HL) | rcc | SUB (HL) | sub [hl] | 0x96
+sub | n | z80 | SUB 66 | sub 66 | 0xD6 0x42
+sub | n | z80 | SUB -2 | sub -2 | 0xD6 0xFE
+sub | (IX+d) | z80 | SUB (IX+2) | sub [ix+2] | 0xDD 0x96 0x02
+sub | (IY+d) | z80 | SUB (IY-3) | sub [iy-3] | 0xFD 0x96 0xFD
+sbc | r | z80 | SBC A,B | sbc a, b | 0x98
+sbc | r | z80 | SBC A,C | sbc a, c | 0x99
+sbc | r | z80 | SBC A,D | sbc a, d | 0x9A
+sbc | r | z80 | SBC A,E | sbc a, e | 0x9B
+sbc | r | z80 | SBC A,H | sbc a, h | 0x9C
+sbc | r | z80 | SBC A,L | sbc a, l | 0x9D
+sbc | (HL) | z80 | SBC A,(HL) | sbc a, m | 0x9E
+sbc | r | z80 | SBC A,A | sbc a, a | 0x9F
+sbc | (HL) | rcc | SBC A,(HL) | sbc a, [hl] | 0x9E
+sbc | n | z80 | SBC A,67 | sbc a, 67 | 0xDE 0x43
+sbc | n | z80 | SBC A,-2 | sbc a, -2 | 0xDE 0xFE
+sbc | (IX+d) | z80 | SBC A,(IX+3) | sbc a, [ix+3] | 0xDD 0x9E 0x03
+sbc | (IY+d) | z80 | SBC A,(IY-4) | sbc a, [iy-4] | 0xFD 0x9E 0xFC
+and | r | z80 | AND B | and b | 0xA0
+and | r | z80 | AND C | and c | 0xA1
+and | r | z80 | AND D | and d | 0xA2
+and | r | z80 | AND E | and e | 0xA3
+and | r | z80 | AND H | and h | 0xA4
+and | r | z80 | AND L | and l | 0xA5
+and | (HL) | z80 | AND (HL) | and m | 0xA6
+and | r | z80 | AND A | and a | 0xA7
+and | (HL) | rcc | AND (HL) | and [hl] | 0xA6
+and | n | z80 | AND 68 | and 68 | 0xE6 0x44
+and | n | z80 | AND -2 | and -2 | 0xE6 0xFE
+and | (IX+d) | z80 | AND (IX+4) | and [ix+4] | 0xDD 0xA6 0x04
+and | (IY+d) | z80 | AND (IY-5) | and [iy-5] | 0xFD 0xA6 0xFB
+xor | r | z80 | XOR B | xor b | 0xA8
+xor | r | z80 | XOR C | xor c | 0xA9
+xor | r | z80 | XOR D | xor d | 0xAA
+xor | r | z80 | XOR E | xor e | 0xAB
+xor | r | z80 | XOR H | xor h | 0xAC
+xor | r | z80 | XOR L | xor l | 0xAD
+xor | (HL) | z80 | XOR (HL) | xor m | 0xAE
+xor | r | z80 | XOR A | xor a | 0xAF
+xor | (HL) | rcc | XOR (HL) | xor [hl] | 0xAE
+xor | n | z80 | XOR 69 | xor 69 | 0xEE 0x45
+xor | n | z80 | XOR -2 | xor -2 | 0xEE 0xFE
+xor | (IX+d) | z80 | XOR (IX+5) | xor [ix+5] | 0xDD 0xAE 0x05
+xor | (IY+d) | z80 | XOR (IY-6) | xor [iy-6] | 0xFD 0xAE 0xFA
+or | r | z80 | OR B | or b | 0xB0
+or | r | z80 | OR C | or c | 0xB1
+or | r | z80 | OR D | or d | 0xB2
+or | r | z80 | OR E | or e | 0xB3
+or | r | z80 | OR H | or h | 0xB4
+or | r | z80 | OR L | or l | 0xB5
+or | (HL) | z80 | OR (HL) | or m | 0xB6
+or | r | z80 | OR A | or a | 0xB7
+or | (HL) | rcc | OR (HL) | or [hl] | 0xB6
+or | n | z80 | OR 70 | or 70 | 0xF6 0x46
+or | n | z80 | OR -2 | or -2 | 0xF6 0xFE
+or | (IX+d) | z80 | OR (IX+6) | or [ix+6] | 0xDD 0xB6 0x06
+or | (IY+d) | z80 | OR (IY-7) | or [iy-7] | 0xFD 0xB6 0xF9
+cp | r | z80 | CP B | cp b | 0xB8
+cp | r | z80 | CP C | cp c | 0xB9
+cp | r | z80 | CP D | cp d | 0xBA
+cp | r | z80 | CP E | cp e | 0xBB
+cp | r | z80 | CP H | cp h | 0xBC
+cp | r | z80 | CP L | cp l | 0xBD
+cp | (HL) | z80 | CP (HL) | cp m | 0xBE
+cp | r | z80 | CP A | cp a | 0xBF
+cp | (HL) | rcc | CP (HL) | cp [hl] | 0xBE
+cp | n | z80 | CP 71 | cp 71 | 0xFE 0x47
+cp | n | z80 | CP -2 | cp -2 | 0xFE 0xFE
+cp | (IX+d) | z80 | CP (IX+7) | cp [ix+7] | 0xDD 0xBE 0x07
+cp | (IY+d) | z80 | CP (IY-8) | cp [iy-8] | 0xFD 0xBE 0xF8
+
+# --- 8-bit INC/DEC: INC r = 00 rrr 100, DEC r = 00 rrr 101; (IX+d)/(IY+d) = DD/FD 34/35 d
+inc | r | z80 | INC B | inc b | 0x04
+inc | r | z80 | INC C | inc c | 0x0C
+inc | r | z80 | INC D | inc d | 0x14
+inc | r | z80 | INC E | inc e | 0x1C
+inc | r | z80 | INC H | inc h | 0x24
+inc | r | z80 | INC L | inc l | 0x2C
+inc | (HL) | z80 | INC (HL) | inc m | 0x34
+inc | r | z80 | INC A | inc a | 0x3C
+inc | (HL) | rcc | INC (HL) | inc [hl] | 0x34
+inc | (IX+d) | z80 | INC (IX+7) | inc [ix+7] | 0xDD 0x34 0x07
+inc | (IY+d) | z80 | INC (IY-7) | inc [iy-7] | 0xFD 0x34 0xF9
+dec | r | z80 | DEC B | dec b | 0x05
+dec | r | z80 | DEC C | dec c | 0x0D
+dec | r | z80 | DEC D | dec d | 0x15
+dec | r | z80 | DEC E | dec e | 0x1D
+dec | r | z80 | DEC H | dec h | 0x25
+dec | r | z80 | DEC L | dec l | 0x2D
+dec | (HL) | z80 | DEC (HL) | dec m | 0x35
+dec | r | z80 | DEC A | dec a | 0x3D
+dec | (HL) | rcc | DEC (HL) | dec [hl] | 0x35
+dec | (IX+d) | z80 | DEC (IX+7) | dec [ix+7] | 0xDD 0x35 0x07
+dec | (IY+d) | z80 | DEC (IY-7) | dec [iy-7] | 0xFD 0x35 0xF9
+
+# --- General-purpose arithmetic and CPU control
+daa | - | z80 | DAA | daa | 0x27
+cpl | - | z80 | CPL | cpl | 0x2F
+neg | - | z80 | NEG | neg | 0xED 0x44
+ccf | - | z80 | CCF | ccf | 0x3F
+scf | - | z80 | SCF | scf | 0x37
+nop | - | z80 | NOP | nop | 0x00
+halt | - | z80 | HALT | halt | 0x76
+di | - | z80 | DI | di | 0xF3
+ei | - | z80 | EI | ei | 0xFB
+im | 0 | z80 | IM 0 | im 0 | 0xED 0x46
+im | 1 | z80 | IM 1 | im 1 | 0xED 0x56
+im | 2 | z80 | IM 2 | im 2 | 0xED 0x5E
+
+# --- 16-bit arithmetic: ADD HL,ss = 00 ss1 001; ADC HL,ss = ED 01 ss1 010; SBC HL,ss = ED 01 ss0 010
+add | HL,ss | z80 | ADD HL,BC | add hl, bc | 0x09
+adc | HL,ss | z80 | ADC HL,BC | adc hl, bc | 0xED 0x4A
+sbc | HL,ss | z80 | SBC HL,BC | sbc hl, bc | 0xED 0x42
+add | HL,ss | z80 | ADD HL,DE | add hl, de | 0x19
+adc | HL,ss | z80 | ADC HL,DE | adc hl, de | 0xED 0x5A
+sbc | HL,ss | z80 | SBC HL,DE | sbc hl, de | 0xED 0x52
+add | HL,ss | z80 | ADD HL,HL | add hl, hl | 0x29
+adc | HL,ss | z80 | ADC HL,HL | adc hl, hl | 0xED 0x6A
+sbc | HL,ss | z80 | SBC HL,HL | sbc hl, hl | 0xED 0x62
+add | HL,ss | z80 | ADD HL,SP | add hl, sp | 0x39
+adc | HL,ss | z80 | ADC HL,SP | adc hl, sp | 0xED 0x7A
+sbc | HL,ss | z80 | SBC HL,SP | sbc hl, sp | 0xED 0x72
+
+# --- 16-bit arithmetic: ADD IX,pp = DD 00 pp1 001 (pp = BC DE IX SP); ADD IY,rr = FD ...
+add | IX,pp | z80 | ADD IX,BC | add ix, bc | 0xDD 0x09
+add | IX,pp | z80 | ADD IX,DE | add ix, de | 0xDD 0x19
+add | IX,pp | z80 | ADD IX,IX | add ix, ix | 0xDD 0x29
+add | IX,pp | z80 | ADD IX,SP | add ix, sp | 0xDD 0x39
+add | IY,pp | z80 | ADD IY,BC | add iy, bc | 0xFD 0x09
+add | IY,pp | z80 | ADD IY,DE | add iy, de | 0xFD 0x19
+add | IY,pp | z80 | ADD IY,IY | add iy, iy | 0xFD 0x29
+add | IY,pp | z80 | ADD IY,SP | add iy, sp | 0xFD 0x39
+
+# --- 16-bit INC/DEC: INC ss = 00 ss0 011, DEC ss = 00 ss1 011; INC/DEC IX/IY = DD/FD 23/2B
+inc | ss | z80 | INC BC | inc bc | 0x03
+dec | ss | z80 | DEC BC | dec bc | 0x0B
+inc | ss | z80 | INC DE | inc de | 0x13
+dec | ss | z80 | DEC DE | dec de | 0x1B
+inc | ss | z80 | INC HL | inc hl | 0x23
+dec | ss | z80 | DEC HL | dec hl | 0x2B
+inc | ss | z80 | INC SP | inc sp | 0x33
+dec | ss | z80 | DEC SP | dec sp | 0x3B
+inc | IX | z80 | INC IX | inc ix | 0xDD 0x23
+dec | IX | z80 | DEC IX | dec ix | 0xDD 0x2B
+inc | IY | z80 | INC IY | inc iy | 0xFD 0x23
+dec | IY | z80 | DEC IY | dec iy | 0xFD 0x2B
+
+# --- Rotate accumulator: RLCA 07, RLA 17, RRCA 0F, RRA 1F; RLD ED 6F, RRD ED 67
+rlca | - | z80 | RLCA | rlca | 0x07
+rla | - | z80 | RLA | rla | 0x17
+rrca | - | z80 | RRCA | rrca | 0x0F
+rra | - | z80 | RRA | rra | 0x1F
+rld | - | z80 | RLD | rld | 0xED 0x6F
+rrd | - | z80 | RRD | rrd | 0xED 0x67
+
+# --- Rotate/shift: CB 00 ooo rrr; (IX+d)/(IY+d) = DD/FD CB d 00 ooo 110 (ooo 110 is undocumented SLL)
+rlc | r | z80 | RLC B | rlc b | 0xCB 0x00
+rlc | r | z80 | RLC C | rlc c | 0xCB 0x01
+rlc | r | z80 | RLC D | rlc d | 0xCB 0x02
+rlc | r | z80 | RLC E | rlc e | 0xCB 0x03
+rlc | r | z80 | RLC H | rlc h | 0xCB 0x04
+rlc | r | z80 | RLC L | rlc l | 0xCB 0x05
+rlc | (HL) | z80 | RLC (HL) | rlc m | 0xCB 0x06
+rlc | r | z80 | RLC A | rlc a | 0xCB 0x07
+rlc | (HL) | rcc | RLC (HL) | rlc [hl] | 0xCB 0x06
+rlc | (IX+d) | z80 | RLC (IX+2) | rlc [ix+2] | 0xDD 0xCB 0x02 0x06
+rlc | (IY+d) | z80 | RLC (IY-2) | rlc [iy-2] | 0xFD 0xCB 0xFE 0x06
+rrc | r | z80 | RRC B | rrc b | 0xCB 0x08
+rrc | r | z80 | RRC C | rrc c | 0xCB 0x09
+rrc | r | z80 | RRC D | rrc d | 0xCB 0x0A
+rrc | r | z80 | RRC E | rrc e | 0xCB 0x0B
+rrc | r | z80 | RRC H | rrc h | 0xCB 0x0C
+rrc | r | z80 | RRC L | rrc l | 0xCB 0x0D
+rrc | (HL) | z80 | RRC (HL) | rrc m | 0xCB 0x0E
+rrc | r | z80 | RRC A | rrc a | 0xCB 0x0F
+rrc | (HL) | rcc | RRC (HL) | rrc [hl] | 0xCB 0x0E
+rrc | (IX+d) | z80 | RRC (IX+3) | rrc [ix+3] | 0xDD 0xCB 0x03 0x0E
+rrc | (IY+d) | z80 | RRC (IY-3) | rrc [iy-3] | 0xFD 0xCB 0xFD 0x0E
+rl | r | z80 | RL B | rl b | 0xCB 0x10
+rl | r | z80 | RL C | rl c | 0xCB 0x11
+rl | r | z80 | RL D | rl d | 0xCB 0x12
+rl | r | z80 | RL E | rl e | 0xCB 0x13
+rl | r | z80 | RL H | rl h | 0xCB 0x14
+rl | r | z80 | RL L | rl l | 0xCB 0x15
+rl | (HL) | z80 | RL (HL) | rl m | 0xCB 0x16
+rl | r | z80 | RL A | rl a | 0xCB 0x17
+rl | (HL) | rcc | RL (HL) | rl [hl] | 0xCB 0x16
+rl | (IX+d) | z80 | RL (IX+4) | rl [ix+4] | 0xDD 0xCB 0x04 0x16
+rl | (IY+d) | z80 | RL (IY-4) | rl [iy-4] | 0xFD 0xCB 0xFC 0x16
+rr | r | z80 | RR B | rr b | 0xCB 0x18
+rr | r | z80 | RR C | rr c | 0xCB 0x19
+rr | r | z80 | RR D | rr d | 0xCB 0x1A
+rr | r | z80 | RR E | rr e | 0xCB 0x1B
+rr | r | z80 | RR H | rr h | 0xCB 0x1C
+rr | r | z80 | RR L | rr l | 0xCB 0x1D
+rr | (HL) | z80 | RR (HL) | rr m | 0xCB 0x1E
+rr | r | z80 | RR A | rr a | 0xCB 0x1F
+rr | (HL) | rcc | RR (HL) | rr [hl] | 0xCB 0x1E
+rr | (IX+d) | z80 | RR (IX+5) | rr [ix+5] | 0xDD 0xCB 0x05 0x1E
+rr | (IY+d) | z80 | RR (IY-5) | rr [iy-5] | 0xFD 0xCB 0xFB 0x1E
+sla | r | z80 | SLA B | sla b | 0xCB 0x20
+sla | r | z80 | SLA C | sla c | 0xCB 0x21
+sla | r | z80 | SLA D | sla d | 0xCB 0x22
+sla | r | z80 | SLA E | sla e | 0xCB 0x23
+sla | r | z80 | SLA H | sla h | 0xCB 0x24
+sla | r | z80 | SLA L | sla l | 0xCB 0x25
+sla | (HL) | z80 | SLA (HL) | sla m | 0xCB 0x26
+sla | r | z80 | SLA A | sla a | 0xCB 0x27
+sla | (HL) | rcc | SLA (HL) | sla [hl] | 0xCB 0x26
+sla | (IX+d) | z80 | SLA (IX+6) | sla [ix+6] | 0xDD 0xCB 0x06 0x26
+sla | (IY+d) | z80 | SLA (IY-6) | sla [iy-6] | 0xFD 0xCB 0xFA 0x26
+sra | r | z80 | SRA B | sra b | 0xCB 0x28
+sra | r | z80 | SRA C | sra c | 0xCB 0x29
+sra | r | z80 | SRA D | sra d | 0xCB 0x2A
+sra | r | z80 | SRA E | sra e | 0xCB 0x2B
+sra | r | z80 | SRA H | sra h | 0xCB 0x2C
+sra | r | z80 | SRA L | sra l | 0xCB 0x2D
+sra | (HL) | z80 | SRA (HL) | sra m | 0xCB 0x2E
+sra | r | z80 | SRA A | sra a | 0xCB 0x2F
+sra | (HL) | rcc | SRA (HL) | sra [hl] | 0xCB 0x2E
+sra | (IX+d) | z80 | SRA (IX+7) | sra [ix+7] | 0xDD 0xCB 0x07 0x2E
+sra | (IY+d) | z80 | SRA (IY-7) | sra [iy-7] | 0xFD 0xCB 0xF9 0x2E
+sll | r | undoc | SLL B | sll b | 0xCB 0x30
+sll | r | undoc | SLL C | sll c | 0xCB 0x31
+sll | r | undoc | SLL D | sll d | 0xCB 0x32
+sll | r | undoc | SLL E | sll e | 0xCB 0x33
+sll | r | undoc | SLL H | sll h | 0xCB 0x34
+sll | r | undoc | SLL L | sll l | 0xCB 0x35
+sll | (HL) | undoc | SLL (HL) | sll m | 0xCB 0x36
+sll | r | undoc | SLL A | sll a | 0xCB 0x37
+sll | (HL) | undoc | SLL (HL) | sll [hl] | 0xCB 0x36
+sll | (IX+d) | undoc | SLL (IX+8) | sll [ix+8] | 0xDD 0xCB 0x08 0x36
+sll | (IY+d) | undoc | SLL (IY-8) | sll [iy-8] | 0xFD 0xCB 0xF8 0x36
+srl | r | z80 | SRL B | srl b | 0xCB 0x38
+srl | r | z80 | SRL C | srl c | 0xCB 0x39
+srl | r | z80 | SRL D | srl d | 0xCB 0x3A
+srl | r | z80 | SRL E | srl e | 0xCB 0x3B
+srl | r | z80 | SRL H | srl h | 0xCB 0x3C
+srl | r | z80 | SRL L | srl l | 0xCB 0x3D
+srl | (HL) | z80 | SRL (HL) | srl m | 0xCB 0x3E
+srl | r | z80 | SRL A | srl a | 0xCB 0x3F
+srl | (HL) | rcc | SRL (HL) | srl [hl] | 0xCB 0x3E
+srl | (IX+d) | z80 | SRL (IX+9) | srl [ix+9] | 0xDD 0xCB 0x09 0x3E
+srl | (IY+d) | z80 | SRL (IY-9) | srl [iy-9] | 0xFD 0xCB 0xF7 0x3E
+
+# --- Bit test/set/reset: BIT b,r = CB 01 bbb rrr, RES = CB 10 bbb rrr, SET = CB 11 bbb rrr; (IX+d)/(IY+d) = DD/FD CB d op
+bit | b,r | z80 | BIT 0,B | bit 0, b | 0xCB 0x40
+bit | b,r | z80 | BIT 0,C | bit 0, c | 0xCB 0x41
+bit | b,r | z80 | BIT 0,D | bit 0, d | 0xCB 0x42
+bit | b,r | z80 | BIT 0,E | bit 0, e | 0xCB 0x43
+bit | b,r | z80 | BIT 0,H | bit 0, h | 0xCB 0x44
+bit | b,r | z80 | BIT 0,L | bit 0, l | 0xCB 0x45
+bit | b,(HL) | z80 | BIT 0,(HL) | bit 0, m | 0xCB 0x46
+bit | b,r | z80 | BIT 0,A | bit 0, a | 0xCB 0x47
+bit | b,(IX+d) | z80 | BIT 0,(IX+0) | bit 0, [ix+0] | 0xDD 0xCB 0x00 0x46
+bit | b,(IY+d) | z80 | BIT 0,(IY-1) | bit 0, [iy-1] | 0xFD 0xCB 0xFF 0x46
+bit | b,r | z80 | BIT 1,B | bit 1, b | 0xCB 0x48
+bit | b,r | z80 | BIT 1,C | bit 1, c | 0xCB 0x49
+bit | b,r | z80 | BIT 1,D | bit 1, d | 0xCB 0x4A
+bit | b,r | z80 | BIT 1,E | bit 1, e | 0xCB 0x4B
+bit | b,r | z80 | BIT 1,H | bit 1, h | 0xCB 0x4C
+bit | b,r | z80 | BIT 1,L | bit 1, l | 0xCB 0x4D
+bit | b,(HL) | z80 | BIT 1,(HL) | bit 1, m | 0xCB 0x4E
+bit | b,r | z80 | BIT 1,A | bit 1, a | 0xCB 0x4F
+bit | b,(IX+d) | z80 | BIT 1,(IX+3) | bit 1, [ix+3] | 0xDD 0xCB 0x03 0x4E
+bit | b,(IY+d) | z80 | BIT 1,(IY-2) | bit 1, [iy-2] | 0xFD 0xCB 0xFE 0x4E
+bit | b,r | z80 | BIT 2,B | bit 2, b | 0xCB 0x50
+bit | b,r | z80 | BIT 2,C | bit 2, c | 0xCB 0x51
+bit | b,r | z80 | BIT 2,D | bit 2, d | 0xCB 0x52
+bit | b,r | z80 | BIT 2,E | bit 2, e | 0xCB 0x53
+bit | b,r | z80 | BIT 2,H | bit 2, h | 0xCB 0x54
+bit | b,r | z80 | BIT 2,L | bit 2, l | 0xCB 0x55
+bit | b,(HL) | z80 | BIT 2,(HL) | bit 2, m | 0xCB 0x56
+bit | b,r | z80 | BIT 2,A | bit 2, a | 0xCB 0x57
+bit | b,(IX+d) | z80 | BIT 2,(IX+6) | bit 2, [ix+6] | 0xDD 0xCB 0x06 0x56
+bit | b,(IY+d) | z80 | BIT 2,(IY-3) | bit 2, [iy-3] | 0xFD 0xCB 0xFD 0x56
+bit | b,r | z80 | BIT 3,B | bit 3, b | 0xCB 0x58
+bit | b,r | z80 | BIT 3,C | bit 3, c | 0xCB 0x59
+bit | b,r | z80 | BIT 3,D | bit 3, d | 0xCB 0x5A
+bit | b,r | z80 | BIT 3,E | bit 3, e | 0xCB 0x5B
+bit | b,r | z80 | BIT 3,H | bit 3, h | 0xCB 0x5C
+bit | b,r | z80 | BIT 3,L | bit 3, l | 0xCB 0x5D
+bit | b,(HL) | z80 | BIT 3,(HL) | bit 3, m | 0xCB 0x5E
+bit | b,r | z80 | BIT 3,A | bit 3, a | 0xCB 0x5F
+bit | b,(IX+d) | z80 | BIT 3,(IX+9) | bit 3, [ix+9] | 0xDD 0xCB 0x09 0x5E
+bit | b,(IY+d) | z80 | BIT 3,(IY-4) | bit 3, [iy-4] | 0xFD 0xCB 0xFC 0x5E
+bit | b,r | z80 | BIT 4,B | bit 4, b | 0xCB 0x60
+bit | b,r | z80 | BIT 4,C | bit 4, c | 0xCB 0x61
+bit | b,r | z80 | BIT 4,D | bit 4, d | 0xCB 0x62
+bit | b,r | z80 | BIT 4,E | bit 4, e | 0xCB 0x63
+bit | b,r | z80 | BIT 4,H | bit 4, h | 0xCB 0x64
+bit | b,r | z80 | BIT 4,L | bit 4, l | 0xCB 0x65
+bit | b,(HL) | z80 | BIT 4,(HL) | bit 4, m | 0xCB 0x66
+bit | b,r | z80 | BIT 4,A | bit 4, a | 0xCB 0x67
+bit | b,(IX+d) | z80 | BIT 4,(IX+12) | bit 4, [ix+12] | 0xDD 0xCB 0x0C 0x66
+bit | b,(IY+d) | z80 | BIT 4,(IY-5) | bit 4, [iy-5] | 0xFD 0xCB 0xFB 0x66
+bit | b,r | z80 | BIT 5,B | bit 5, b | 0xCB 0x68
+bit | b,r | z80 | BIT 5,C | bit 5, c | 0xCB 0x69
+bit | b,r | z80 | BIT 5,D | bit 5, d | 0xCB 0x6A
+bit | b,r | z80 | BIT 5,E | bit 5, e | 0xCB 0x6B
+bit | b,r | z80 | BIT 5,H | bit 5, h | 0xCB 0x6C
+bit | b,r | z80 | BIT 5,L | bit 5, l | 0xCB 0x6D
+bit | b,(HL) | z80 | BIT 5,(HL) | bit 5, m | 0xCB 0x6E
+bit | b,r | z80 | BIT 5,A | bit 5, a | 0xCB 0x6F
+bit | b,(IX+d) | z80 | BIT 5,(IX+15) | bit 5, [ix+15] | 0xDD 0xCB 0x0F 0x6E
+bit | b,(IY+d) | z80 | BIT 5,(IY-6) | bit 5, [iy-6] | 0xFD 0xCB 0xFA 0x6E
+bit | b,r | z80 | BIT 6,B | bit 6, b | 0xCB 0x70
+bit | b,r | z80 | BIT 6,C | bit 6, c | 0xCB 0x71
+bit | b,r | z80 | BIT 6,D | bit 6, d | 0xCB 0x72
+bit | b,r | z80 | BIT 6,E | bit 6, e | 0xCB 0x73
+bit | b,r | z80 | BIT 6,H | bit 6, h | 0xCB 0x74
+bit | b,r | z80 | BIT 6,L | bit 6, l | 0xCB 0x75
+bit | b,(HL) | z80 | BIT 6,(HL) | bit 6, m | 0xCB 0x76
+bit | b,r | z80 | BIT 6,A | bit 6, a | 0xCB 0x77
+bit | b,(IX+d) | z80 | BIT 6,(IX+18) | bit 6, [ix+18] | 0xDD 0xCB 0x12 0x76
+bit | b,(IY+d) | z80 | BIT 6,(IY-7) | bit 6, [iy-7] | 0xFD 0xCB 0xF9 0x76
+bit | b,r | z80 | BIT 7,B | bit 7, b | 0xCB 0x78
+bit | b,r | z80 | BIT 7,C | bit 7, c | 0xCB 0x79
+bit | b,r | z80 | BIT 7,D | bit 7, d | 0xCB 0x7A
+bit | b,r | z80 | BIT 7,E | bit 7, e | 0xCB 0x7B
+bit | b,r | z80 | BIT 7,H | bit 7, h | 0xCB 0x7C
+bit | b,r | z80 | BIT 7,L | bit 7, l | 0xCB 0x7D
+bit | b,(HL) | z80 | BIT 7,(HL) | bit 7, m | 0xCB 0x7E
+bit | b,r | z80 | BIT 7,A | bit 7, a | 0xCB 0x7F
+bit | b,(IX+d) | z80 | BIT 7,(IX+21) | bit 7, [ix+21] | 0xDD 0xCB 0x15 0x7E
+bit | b,(IY+d) | z80 | BIT 7,(IY-8) | bit 7, [iy-8] | 0xFD 0xCB 0xF8 0x7E
+bit | b,(HL) | rcc | BIT 7,(HL) | bit 7, [hl] | 0xCB 0x7E
+res | b,r | z80 | RES 0,B | res 0, b | 0xCB 0x80
+res | b,r | z80 | RES 0,C | res 0, c | 0xCB 0x81
+res | b,r | z80 | RES 0,D | res 0, d | 0xCB 0x82
+res | b,r | z80 | RES 0,E | res 0, e | 0xCB 0x83
+res | b,r | z80 | RES 0,H | res 0, h | 0xCB 0x84
+res | b,r | z80 | RES 0,L | res 0, l | 0xCB 0x85
+res | b,(HL) | z80 | RES 0,(HL) | res 0, m | 0xCB 0x86
+res | b,r | z80 | RES 0,A | res 0, a | 0xCB 0x87
+res | b,(IX+d) | z80 | RES 0,(IX+0) | res 0, [ix+0] | 0xDD 0xCB 0x00 0x86
+res | b,(IY+d) | z80 | RES 0,(IY-1) | res 0, [iy-1] | 0xFD 0xCB 0xFF 0x86
+res | b,r | z80 | RES 1,B | res 1, b | 0xCB 0x88
+res | b,r | z80 | RES 1,C | res 1, c | 0xCB 0x89
+res | b,r | z80 | RES 1,D | res 1, d | 0xCB 0x8A
+res | b,r | z80 | RES 1,E | res 1, e | 0xCB 0x8B
+res | b,r | z80 | RES 1,H | res 1, h | 0xCB 0x8C
+res | b,r | z80 | RES 1,L | res 1, l | 0xCB 0x8D
+res | b,(HL) | z80 | RES 1,(HL) | res 1, m | 0xCB 0x8E
+res | b,r | z80 | RES 1,A | res 1, a | 0xCB 0x8F
+res | b,(IX+d) | z80 | RES 1,(IX+3) | res 1, [ix+3] | 0xDD 0xCB 0x03 0x8E
+res | b,(IY+d) | z80 | RES 1,(IY-2) | res 1, [iy-2] | 0xFD 0xCB 0xFE 0x8E
+res | b,r | z80 | RES 2,B | res 2, b | 0xCB 0x90
+res | b,r | z80 | RES 2,C | res 2, c | 0xCB 0x91
+res | b,r | z80 | RES 2,D | res 2, d | 0xCB 0x92
+res | b,r | z80 | RES 2,E | res 2, e | 0xCB 0x93
+res | b,r | z80 | RES 2,H | res 2, h | 0xCB 0x94
+res | b,r | z80 | RES 2,L | res 2, l | 0xCB 0x95
+res | b,(HL) | z80 | RES 2,(HL) | res 2, m | 0xCB 0x96
+res | b,r | z80 | RES 2,A | res 2, a | 0xCB 0x97
+res | b,(IX+d) | z80 | RES 2,(IX+6) | res 2, [ix+6] | 0xDD 0xCB 0x06 0x96
+res | b,(IY+d) | z80 | RES 2,(IY-3) | res 2, [iy-3] | 0xFD 0xCB 0xFD 0x96
+res | b,r | z80 | RES 3,B | res 3, b | 0xCB 0x98
+res | b,r | z80 | RES 3,C | res 3, c | 0xCB 0x99
+res | b,r | z80 | RES 3,D | res 3, d | 0xCB 0x9A
+res | b,r | z80 | RES 3,E | res 3, e | 0xCB 0x9B
+res | b,r | z80 | RES 3,H | res 3, h | 0xCB 0x9C
+res | b,r | z80 | RES 3,L | res 3, l | 0xCB 0x9D
+res | b,(HL) | z80 | RES 3,(HL) | res 3, m | 0xCB 0x9E
+res | b,r | z80 | RES 3,A | res 3, a | 0xCB 0x9F
+res | b,(IX+d) | z80 | RES 3,(IX+9) | res 3, [ix+9] | 0xDD 0xCB 0x09 0x9E
+res | b,(IY+d) | z80 | RES 3,(IY-4) | res 3, [iy-4] | 0xFD 0xCB 0xFC 0x9E
+res | b,r | z80 | RES 4,B | res 4, b | 0xCB 0xA0
+res | b,r | z80 | RES 4,C | res 4, c | 0xCB 0xA1
+res | b,r | z80 | RES 4,D | res 4, d | 0xCB 0xA2
+res | b,r | z80 | RES 4,E | res 4, e | 0xCB 0xA3
+res | b,r | z80 | RES 4,H | res 4, h | 0xCB 0xA4
+res | b,r | z80 | RES 4,L | res 4, l | 0xCB 0xA5
+res | b,(HL) | z80 | RES 4,(HL) | res 4, m | 0xCB 0xA6
+res | b,r | z80 | RES 4,A | res 4, a | 0xCB 0xA7
+res | b,(IX+d) | z80 | RES 4,(IX+12) | res 4, [ix+12] | 0xDD 0xCB 0x0C 0xA6
+res | b,(IY+d) | z80 | RES 4,(IY-5) | res 4, [iy-5] | 0xFD 0xCB 0xFB 0xA6
+res | b,r | z80 | RES 5,B | res 5, b | 0xCB 0xA8
+res | b,r | z80 | RES 5,C | res 5, c | 0xCB 0xA9
+res | b,r | z80 | RES 5,D | res 5, d | 0xCB 0xAA
+res | b,r | z80 | RES 5,E | res 5, e | 0xCB 0xAB
+res | b,r | z80 | RES 5,H | res 5, h | 0xCB 0xAC
+res | b,r | z80 | RES 5,L | res 5, l | 0xCB 0xAD
+res | b,(HL) | z80 | RES 5,(HL) | res 5, m | 0xCB 0xAE
+res | b,r | z80 | RES 5,A | res 5, a | 0xCB 0xAF
+res | b,(IX+d) | z80 | RES 5,(IX+15) | res 5, [ix+15] | 0xDD 0xCB 0x0F 0xAE
+res | b,(IY+d) | z80 | RES 5,(IY-6) | res 5, [iy-6] | 0xFD 0xCB 0xFA 0xAE
+res | b,r | z80 | RES 6,B | res 6, b | 0xCB 0xB0
+res | b,r | z80 | RES 6,C | res 6, c | 0xCB 0xB1
+res | b,r | z80 | RES 6,D | res 6, d | 0xCB 0xB2
+res | b,r | z80 | RES 6,E | res 6, e | 0xCB 0xB3
+res | b,r | z80 | RES 6,H | res 6, h | 0xCB 0xB4
+res | b,r | z80 | RES 6,L | res 6, l | 0xCB 0xB5
+res | b,(HL) | z80 | RES 6,(HL) | res 6, m | 0xCB 0xB6
+res | b,r | z80 | RES 6,A | res 6, a | 0xCB 0xB7
+res | b,(IX+d) | z80 | RES 6,(IX+18) | res 6, [ix+18] | 0xDD 0xCB 0x12 0xB6
+res | b,(IY+d) | z80 | RES 6,(IY-7) | res 6, [iy-7] | 0xFD 0xCB 0xF9 0xB6
+res | b,r | z80 | RES 7,B | res 7, b | 0xCB 0xB8
+res | b,r | z80 | RES 7,C | res 7, c | 0xCB 0xB9
+res | b,r | z80 | RES 7,D | res 7, d | 0xCB 0xBA
+res | b,r | z80 | RES 7,E | res 7, e | 0xCB 0xBB
+res | b,r | z80 | RES 7,H | res 7, h | 0xCB 0xBC
+res | b,r | z80 | RES 7,L | res 7, l | 0xCB 0xBD
+res | b,(HL) | z80 | RES 7,(HL) | res 7, m | 0xCB 0xBE
+res | b,r | z80 | RES 7,A | res 7, a | 0xCB 0xBF
+res | b,(IX+d) | z80 | RES 7,(IX+21) | res 7, [ix+21] | 0xDD 0xCB 0x15 0xBE
+res | b,(IY+d) | z80 | RES 7,(IY-8) | res 7, [iy-8] | 0xFD 0xCB 0xF8 0xBE
+res | b,(HL) | rcc | RES 7,(HL) | res 7, [hl] | 0xCB 0xBE
+set | b,r | z80 | SET 0,B | set 0, b | 0xCB 0xC0
+set | b,r | z80 | SET 0,C | set 0, c | 0xCB 0xC1
+set | b,r | z80 | SET 0,D | set 0, d | 0xCB 0xC2
+set | b,r | z80 | SET 0,E | set 0, e | 0xCB 0xC3
+set | b,r | z80 | SET 0,H | set 0, h | 0xCB 0xC4
+set | b,r | z80 | SET 0,L | set 0, l | 0xCB 0xC5
+set | b,(HL) | z80 | SET 0,(HL) | set 0, m | 0xCB 0xC6
+set | b,r | z80 | SET 0,A | set 0, a | 0xCB 0xC7
+set | b,(IX+d) | z80 | SET 0,(IX+0) | set 0, [ix+0] | 0xDD 0xCB 0x00 0xC6
+set | b,(IY+d) | z80 | SET 0,(IY-1) | set 0, [iy-1] | 0xFD 0xCB 0xFF 0xC6
+set | b,r | z80 | SET 1,B | set 1, b | 0xCB 0xC8
+set | b,r | z80 | SET 1,C | set 1, c | 0xCB 0xC9
+set | b,r | z80 | SET 1,D | set 1, d | 0xCB 0xCA
+set | b,r | z80 | SET 1,E | set 1, e | 0xCB 0xCB
+set | b,r | z80 | SET 1,H | set 1, h | 0xCB 0xCC
+set | b,r | z80 | SET 1,L | set 1, l | 0xCB 0xCD
+set | b,(HL) | z80 | SET 1,(HL) | set 1, m | 0xCB 0xCE
+set | b,r | z80 | SET 1,A | set 1, a | 0xCB 0xCF
+set | b,(IX+d) | z80 | SET 1,(IX+3) | set 1, [ix+3] | 0xDD 0xCB 0x03 0xCE
+set | b,(IY+d) | z80 | SET 1,(IY-2) | set 1, [iy-2] | 0xFD 0xCB 0xFE 0xCE
+set | b,r | z80 | SET 2,B | set 2, b | 0xCB 0xD0
+set | b,r | z80 | SET 2,C | set 2, c | 0xCB 0xD1
+set | b,r | z80 | SET 2,D | set 2, d | 0xCB 0xD2
+set | b,r | z80 | SET 2,E | set 2, e | 0xCB 0xD3
+set | b,r | z80 | SET 2,H | set 2, h | 0xCB 0xD4
+set | b,r | z80 | SET 2,L | set 2, l | 0xCB 0xD5
+set | b,(HL) | z80 | SET 2,(HL) | set 2, m | 0xCB 0xD6
+set | b,r | z80 | SET 2,A | set 2, a | 0xCB 0xD7
+set | b,(IX+d) | z80 | SET 2,(IX+6) | set 2, [ix+6] | 0xDD 0xCB 0x06 0xD6
+set | b,(IY+d) | z80 | SET 2,(IY-3) | set 2, [iy-3] | 0xFD 0xCB 0xFD 0xD6
+set | b,r | z80 | SET 3,B | set 3, b | 0xCB 0xD8
+set | b,r | z80 | SET 3,C | set 3, c | 0xCB 0xD9
+set | b,r | z80 | SET 3,D | set 3, d | 0xCB 0xDA
+set | b,r | z80 | SET 3,E | set 3, e | 0xCB 0xDB
+set | b,r | z80 | SET 3,H | set 3, h | 0xCB 0xDC
+set | b,r | z80 | SET 3,L | set 3, l | 0xCB 0xDD
+set | b,(HL) | z80 | SET 3,(HL) | set 3, m | 0xCB 0xDE
+set | b,r | z80 | SET 3,A | set 3, a | 0xCB 0xDF
+set | b,(IX+d) | z80 | SET 3,(IX+9) | set 3, [ix+9] | 0xDD 0xCB 0x09 0xDE
+set | b,(IY+d) | z80 | SET 3,(IY-4) | set 3, [iy-4] | 0xFD 0xCB 0xFC 0xDE
+set | b,r | z80 | SET 4,B | set 4, b | 0xCB 0xE0
+set | b,r | z80 | SET 4,C | set 4, c | 0xCB 0xE1
+set | b,r | z80 | SET 4,D | set 4, d | 0xCB 0xE2
+set | b,r | z80 | SET 4,E | set 4, e | 0xCB 0xE3
+set | b,r | z80 | SET 4,H | set 4, h | 0xCB 0xE4
+set | b,r | z80 | SET 4,L | set 4, l | 0xCB 0xE5
+set | b,(HL) | z80 | SET 4,(HL) | set 4, m | 0xCB 0xE6
+set | b,r | z80 | SET 4,A | set 4, a | 0xCB 0xE7
+set | b,(IX+d) | z80 | SET 4,(IX+12) | set 4, [ix+12] | 0xDD 0xCB 0x0C 0xE6
+set | b,(IY+d) | z80 | SET 4,(IY-5) | set 4, [iy-5] | 0xFD 0xCB 0xFB 0xE6
+set | b,r | z80 | SET 5,B | set 5, b | 0xCB 0xE8
+set | b,r | z80 | SET 5,C | set 5, c | 0xCB 0xE9
+set | b,r | z80 | SET 5,D | set 5, d | 0xCB 0xEA
+set | b,r | z80 | SET 5,E | set 5, e | 0xCB 0xEB
+set | b,r | z80 | SET 5,H | set 5, h | 0xCB 0xEC
+set | b,r | z80 | SET 5,L | set 5, l | 0xCB 0xED
+set | b,(HL) | z80 | SET 5,(HL) | set 5, m | 0xCB 0xEE
+set | b,r | z80 | SET 5,A | set 5, a | 0xCB 0xEF
+set | b,(IX+d) | z80 | SET 5,(IX+15) | set 5, [ix+15] | 0xDD 0xCB 0x0F 0xEE
+set | b,(IY+d) | z80 | SET 5,(IY-6) | set 5, [iy-6] | 0xFD 0xCB 0xFA 0xEE
+set | b,r | z80 | SET 6,B | set 6, b | 0xCB 0xF0
+set | b,r | z80 | SET 6,C | set 6, c | 0xCB 0xF1
+set | b,r | z80 | SET 6,D | set 6, d | 0xCB 0xF2
+set | b,r | z80 | SET 6,E | set 6, e | 0xCB 0xF3
+set | b,r | z80 | SET 6,H | set 6, h | 0xCB 0xF4
+set | b,r | z80 | SET 6,L | set 6, l | 0xCB 0xF5
+set | b,(HL) | z80 | SET 6,(HL) | set 6, m | 0xCB 0xF6
+set | b,r | z80 | SET 6,A | set 6, a | 0xCB 0xF7
+set | b,(IX+d) | z80 | SET 6,(IX+18) | set 6, [ix+18] | 0xDD 0xCB 0x12 0xF6
+set | b,(IY+d) | z80 | SET 6,(IY-7) | set 6, [iy-7] | 0xFD 0xCB 0xF9 0xF6
+set | b,r | z80 | SET 7,B | set 7, b | 0xCB 0xF8
+set | b,r | z80 | SET 7,C | set 7, c | 0xCB 0xF9
+set | b,r | z80 | SET 7,D | set 7, d | 0xCB 0xFA
+set | b,r | z80 | SET 7,E | set 7, e | 0xCB 0xFB
+set | b,r | z80 | SET 7,H | set 7, h | 0xCB 0xFC
+set | b,r | z80 | SET 7,L | set 7, l | 0xCB 0xFD
+set | b,(HL) | z80 | SET 7,(HL) | set 7, m | 0xCB 0xFE
+set | b,r | z80 | SET 7,A | set 7, a | 0xCB 0xFF
+set | b,(IX+d) | z80 | SET 7,(IX+21) | set 7, [ix+21] | 0xDD 0xCB 0x15 0xFE
+set | b,(IY+d) | z80 | SET 7,(IY-8) | set 7, [iy-8] | 0xFD 0xCB 0xF8 0xFE
+set | b,(HL) | rcc | SET 7,(HL) | set 7, [hl] | 0xCB 0xFE
+
+# --- Jump: JP nn C3; JP cc,nn = 11 ccc 010; JP (HL) E9; JP (IX)/(IY) DD/FD E9
+jp | nn | z80 | JP 1234H | jp 0x1234 | 0xC3 0x34 0x12
+jp | nn | z80 | JP label | lab: jp lab | 0xC3 0x00 0x00
+jp | cc,nn | z80 | JP NZ,256 | jp nz, 256 | 0xC2 0x00 0x01
+jp | cc,nn | z80 | JP Z,512 | jp z, 512 | 0xCA 0x00 0x02
+jp | cc,nn | z80 | JP NC,768 | jp nc, 768 | 0xD2 0x00 0x03
+jp | cc,nn | z80 | JP C,1024 | jp c, 1024 | 0xDA 0x00 0x04
+jp | cc,nn | z80 | JP PO,1280 | jp po, 1280 | 0xE2 0x00 0x05
+jp | cc,nn | z80 | JP PE,1536 | jp pe, 1536 | 0xEA 0x00 0x06
+jp | cc,nn | z80 | JP P,1792 | jp p, 1792 | 0xF2 0x00 0x07
+jp | cc,nn | z80 | JP M,2048 | jp m, 2048 | 0xFA 0x00 0x08
+jp | (HL) | z80 | JP (HL) | jp [hl] | 0xE9
+jp | (IX) | z80 | JP (IX) | jp [ix] | 0xDD 0xE9
+jp | (IY) | z80 | JP (IY) | jp [iy] | 0xFD 0xE9
+
+# --- Relative jump: JR e 18; JR C/NC/Z/NZ 38/30/28/20; DJNZ 10; operand byte is e-2
+jr | e | z80 | JR $+2 | jr lab | lab: nop | 0x18 0x00 0x00
+jr | e | z80 | JR $ | lab: jr lab | 0x18 0xFE
+jr | e | z80 | JR $+129 | jr lab | db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | lab: nop | 0x18 0x7F 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00
+jr | e | z80 | JR $-126 | lab: db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | jr lab | 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x18 0x80
+jr | cc,e | z80 | JR NZ,$+2 | jr nz, lab | lab: nop | 0x20 0x00 0x00
+jr | cc,e | z80 | JR Z,$+3 | jr z, lab | nop | lab: nop | 0x28 0x01 0x00 0x00
+jr | cc,e | z80 | JR NC,$+4 | jr nc, lab | nop | nop | lab: nop | 0x30 0x02 0x00 0x00 0x00
+jr | cc,e | z80 | JR C,$+5 | jr c, lab | nop | nop | nop | lab: nop | 0x38 0x03 0x00 0x00 0x00 0x00
+jr | cc,e | z80 | JR NZ,$-1 | lab: nop | jr nz, lab | 0x00 0x20 0xFD
+djnz | e | z80 | DJNZ $ | lab: djnz lab | 0x10 0xFE
+djnz | e | z80 | DJNZ $+3 | djnz lab | nop | lab: nop | 0x10 0x01 0x00 0x00
+jp | nn | z80 | JP (forward label) | jp lab | nop | lab: halt | 0xC3 0x04 0x00 0x00 0x76
+
+# --- Call/return: CALL nn CD; CALL cc,nn = 11 ccc 100; RET C9; RET cc = 11 ccc 000; RETI ED 4D; RETN ED 45; RST p = 11 ttt 111
+call | nn | z80 | CALL 1234H | call 0x1234 | 0xCD 0x34 0x12
+call | cc,nn | z80 | CALL NZ,512 | call nz, 512 | 0xC4 0x00 0x02
+ret | cc | z80 | RET NZ | ret nz | 0xC0
+call | cc,nn | z80 | CALL Z,513 | call z, 513 | 0xCC 0x01 0x02
+ret | cc | z80 | RET Z | ret z | 0xC8
+call | cc,nn | z80 | CALL NC,514 | call nc, 514 | 0xD4 0x02 0x02
+ret | cc | z80 | RET NC | ret nc | 0xD0
+call | cc,nn | z80 | CALL C,515 | call c, 515 | 0xDC 0x03 0x02
+ret | cc | z80 | RET C | ret c | 0xD8
+call | cc,nn | z80 | CALL PO,516 | call po, 516 | 0xE4 0x04 0x02
+ret | cc | z80 | RET PO | ret po | 0xE0
+call | cc,nn | z80 | CALL PE,517 | call pe, 517 | 0xEC 0x05 0x02
+ret | cc | z80 | RET PE | ret pe | 0xE8
+call | cc,nn | z80 | CALL P,518 | call p, 518 | 0xF4 0x06 0x02
+ret | cc | z80 | RET P | ret p | 0xF0
+call | cc,nn | z80 | CALL M,519 | call m, 519 | 0xFC 0x07 0x02
+ret | cc | z80 | RET M | ret m | 0xF8
+ret | - | z80 | RET | ret | 0xC9
+reti | - | z80 | RETI | reti | 0xED 0x4D
+retn | - | z80 | RETN | retn | 0xED 0x45
+rst | p | z80 | RST 00H | rst 0 | 0xC7
+rst | p | z80 | RST 08H | rst 8 | 0xCF
+rst | p | z80 | RST 10H | rst 16 | 0xD7
+rst | p | z80 | RST 18H | rst 24 | 0xDF
+rst | p | z80 | RST 20H | rst 32 | 0xE7
+rst | p | z80 | RST 28H | rst 40 | 0xEF
+rst | p | z80 | RST 30H | rst 48 | 0xF7
+rst | p | z80 | RST 38H | rst 56 | 0xFF
+rst | p | z80 | RST 38H | rst 0x38 | 0xFF
+
+# --- Input/output: IN A,(n) DB n; IN r,(C) = ED 01 rrr 000; OUT (n),A D3 n; OUT (C),r = ED 01 rrr 001
+in | A,(n) | z80 | IN A,(0FEH) | in a, [254] | 0xDB 0xFE
+in | A,(n) | z80 | IN A,(0) | in a, [0] | 0xDB 0x00
+out | (n),A | z80 | OUT (0FEH),A | out [254], a | 0xD3 0xFE
+out | (n),A | z80 | OUT (255),A | out [255], a | 0xD3 0xFF
+in | r,(C) | z80 | IN B,(C) | in b, [c] | 0xED 0x40
+out | (C),r | z80 | OUT (C),B | out [c], b | 0xED 0x41
+in | r,(C) | z80 | IN C,(C) | in c, [c] | 0xED 0x48
+out | (C),r | z80 | OUT (C),C | out [c], c | 0xED 0x49
+in | r,(C) | z80 | IN D,(C) | in d, [c] | 0xED 0x50
+out | (C),r | z80 | OUT (C),D | out [c], d | 0xED 0x51
+in | r,(C) | z80 | IN E,(C) | in e, [c] | 0xED 0x58
+out | (C),r | z80 | OUT (C),E | out [c], e | 0xED 0x59
+in | r,(C) | z80 | IN H,(C) | in h, [c] | 0xED 0x60
+out | (C),r | z80 | OUT (C),H | out [c], h | 0xED 0x61
+in | r,(C) | z80 | IN L,(C) | in l, [c] | 0xED 0x68
+out | (C),r | z80 | OUT (C),L | out [c], l | 0xED 0x69
+in | r,(C) | z80 | IN A,(C) | in a, [c] | 0xED 0x78
+out | (C),r | z80 | OUT (C),A | out [c], a | 0xED 0x79
+ini | - | z80 | INI | ini | 0xED 0xA2
+inir | - | z80 | INIR | inir | 0xED 0xB2
+ind | - | z80 | IND | ind | 0xED 0xAA
+indr | - | z80 | INDR | indr | 0xED 0xBA
+outi | - | z80 | OUTI | outi | 0xED 0xA3
+otir | - | z80 | OTIR | otir | 0xED 0xB3
+outd | - | z80 | OUTD | outd | 0xED 0xAB
+otdr | - | z80 | OTDR | otdr | 0xED 0xBB
+
+# --- Undocumented: IXH/IXL/IYH/IYL - DD/FD in front of an instruction naming H or L (Young 3.1)
+ld | r,IXh | undoc | LD B,IXH | ld b, ixh | 0xDD 0x44
+ld | IXh,r | undoc | LD IXH,B | ld ixh, b | 0xDD 0x60
+ld | r,IXh | undoc | LD C,IXH | ld c, ixh | 0xDD 0x4C
+ld | IXh,r | undoc | LD IXH,C | ld ixh, c | 0xDD 0x61
+ld | r,IXh | undoc | LD D,IXH | ld d, ixh | 0xDD 0x54
+ld | IXh,r | undoc | LD IXH,D | ld ixh, d | 0xDD 0x62
+ld | r,IXh | undoc | LD E,IXH | ld e, ixh | 0xDD 0x5C
+ld | IXh,r | undoc | LD IXH,E | ld ixh, e | 0xDD 0x63
+ld | r,IXh | undoc | LD A,IXH | ld a, ixh | 0xDD 0x7C
+ld | IXh,r | undoc | LD IXH,A | ld ixh, a | 0xDD 0x67
+ld | IXh,IXl | undoc | LD IXH,IXH | ld ixh, ixh | 0xDD 0x64
+ld | IXh,IXl | undoc | LD IXH,IXL | ld ixh, ixl | 0xDD 0x65
+ld | IXh,n | undoc | LD IXH,33 | ld ixh, 33 | 0xDD 0x26 0x21
+inc | IXh | undoc | INC IXH | inc ixh | 0xDD 0x24
+dec | IXh | undoc | DEC IXH | dec ixh | 0xDD 0x25
+add | IXh | undoc | ADD A,IXH | add a, ixh | 0xDD 0x84
+adc | IXh | undoc | ADC A,IXH | adc a, ixh | 0xDD 0x8C
+sub | IXh | undoc | SUB IXH | sub ixh | 0xDD 0x94
+sbc | IXh | undoc | SBC A,IXH | sbc a, ixh | 0xDD 0x9C
+and | IXh | undoc | AND IXH | and ixh | 0xDD 0xA4
+xor | IXh | undoc | XOR IXH | xor ixh | 0xDD 0xAC
+or | IXh | undoc | OR IXH | or ixh | 0xDD 0xB4
+cp | IXh | undoc | CP IXH | cp ixh | 0xDD 0xBC
+ld | r,IXh | undoc | LD B,IXL | ld b, ixl | 0xDD 0x45
+ld | IXh,r | undoc | LD IXL,B | ld ixl, b | 0xDD 0x68
+ld | r,IXh | undoc | LD C,IXL | ld c, ixl | 0xDD 0x4D
+ld | IXh,r | undoc | LD IXL,C | ld ixl, c | 0xDD 0x69
+ld | r,IXh | undoc | LD D,IXL | ld d, ixl | 0xDD 0x55
+ld | IXh,r | undoc | LD IXL,D | ld ixl, d | 0xDD 0x6A
+ld | r,IXh | undoc | LD E,IXL | ld e, ixl | 0xDD 0x5D
+ld | IXh,r | undoc | LD IXL,E | ld ixl, e | 0xDD 0x6B
+ld | r,IXh | undoc | LD A,IXL | ld a, ixl | 0xDD 0x7D
+ld | IXh,r | undoc | LD IXL,A | ld ixl, a | 0xDD 0x6F
+ld | IXh,IXl | undoc | LD IXL,IXH | ld ixl, ixh | 0xDD 0x6C
+ld | IXh,IXl | undoc | LD IXL,IXL | ld ixl, ixl | 0xDD 0x6D
+ld | IXh,n | undoc | LD IXL,34 | ld ixl, 34 | 0xDD 0x2E 0x22
+inc | IXh | undoc | INC IXL | inc ixl | 0xDD 0x2C
+dec | IXh | undoc | DEC IXL | dec ixl | 0xDD 0x2D
+add | IXh | undoc | ADD A,IXL | add a, ixl | 0xDD 0x85
+adc | IXh | undoc | ADC A,IXL | adc a, ixl | 0xDD 0x8D
+sub | IXh | undoc | SUB IXL | sub ixl | 0xDD 0x95
+sbc | IXh | undoc | SBC A,IXL | sbc a, ixl | 0xDD 0x9D
+and | IXh | undoc | AND IXL | and ixl | 0xDD 0xA5
+xor | IXh | undoc | XOR IXL | xor ixl | 0xDD 0xAD
+or | IXh | undoc | OR IXL | or ixl | 0xDD 0xB5
+cp | IXh | undoc | CP IXL | cp ixl | 0xDD 0xBD
+ld | r,IXh | undoc | LD B,IYH | ld b, iyh | 0xFD 0x44
+ld | IXh,r | undoc | LD IYH,B | ld iyh, b | 0xFD 0x60
+ld | r,IXh | undoc | LD C,IYH | ld c, iyh | 0xFD 0x4C
+ld | IXh,r | undoc | LD IYH,C | ld iyh, c | 0xFD 0x61
+ld | r,IXh | undoc | LD D,IYH | ld d, iyh | 0xFD 0x54
+ld | IXh,r | undoc | LD IYH,D | ld iyh, d | 0xFD 0x62
+ld | r,IXh | undoc | LD E,IYH | ld e, iyh | 0xFD 0x5C
+ld | IXh,r | undoc | LD IYH,E | ld iyh, e | 0xFD 0x63
+ld | r,IXh | undoc | LD A,IYH | ld a, iyh | 0xFD 0x7C
+ld | IXh,r | undoc | LD IYH,A | ld iyh, a | 0xFD 0x67
+ld | IXh,IXl | undoc | LD IYH,IYH | ld iyh, iyh | 0xFD 0x64
+ld | IXh,IXl | undoc | LD IYH,IYL | ld iyh, iyl | 0xFD 0x65
+ld | IXh,n | undoc | LD IYH,33 | ld iyh, 33 | 0xFD 0x26 0x21
+inc | IXh | undoc | INC IYH | inc iyh | 0xFD 0x24
+dec | IXh | undoc | DEC IYH | dec iyh | 0xFD 0x25
+add | IXh | undoc | ADD A,IYH | add a, iyh | 0xFD 0x84
+adc | IXh | undoc | ADC A,IYH | adc a, iyh | 0xFD 0x8C
+sub | IXh | undoc | SUB IYH | sub iyh | 0xFD 0x94
+sbc | IXh | undoc | SBC A,IYH | sbc a, iyh | 0xFD 0x9C
+and | IXh | undoc | AND IYH | and iyh | 0xFD 0xA4
+xor | IXh | undoc | XOR IYH | xor iyh | 0xFD 0xAC
+or | IXh | undoc | OR IYH | or iyh | 0xFD 0xB4
+cp | IXh | undoc | CP IYH | cp iyh | 0xFD 0xBC
+ld | r,IXh | undoc | LD B,IYL | ld b, iyl | 0xFD 0x45
+ld | IXh,r | undoc | LD IYL,B | ld iyl, b | 0xFD 0x68
+ld | r,IXh | undoc | LD C,IYL | ld c, iyl | 0xFD 0x4D
+ld | IXh,r | undoc | LD IYL,C | ld iyl, c | 0xFD 0x69
+ld | r,IXh | undoc | LD D,IYL | ld d, iyl | 0xFD 0x55
+ld | IXh,r | undoc | LD IYL,D | ld iyl, d | 0xFD 0x6A
+ld | r,IXh | undoc | LD E,IYL | ld e, iyl | 0xFD 0x5D
+ld | IXh,r | undoc | LD IYL,E | ld iyl, e | 0xFD 0x6B
+ld | r,IXh | undoc | LD A,IYL | ld a, iyl | 0xFD 0x7D
+ld | IXh,r | undoc | LD IYL,A | ld iyl, a | 0xFD 0x6F
+ld | IXh,IXl | undoc | LD IYL,IYH | ld iyl, iyh | 0xFD 0x6C
+ld | IXh,IXl | undoc | LD IYL,IYL | ld iyl, iyl | 0xFD 0x6D
+ld | IXh,n | undoc | LD IYL,34 | ld iyl, 34 | 0xFD 0x2E 0x22
+inc | IXh | undoc | INC IYL | inc iyl | 0xFD 0x2C
+dec | IXh | undoc | DEC IYL | dec iyl | 0xFD 0x2D
+add | IXh | undoc | ADD A,IYL | add a, iyl | 0xFD 0x85
+adc | IXh | undoc | ADC A,IYL | adc a, iyl | 0xFD 0x8D
+sub | IXh | undoc | SUB IYL | sub iyl | 0xFD 0x95
+sbc | IXh | undoc | SBC A,IYL | sbc a, iyl | 0xFD 0x9D
+and | IXh | undoc | AND IYL | and iyl | 0xFD 0xA5
+xor | IXh | undoc | XOR IYL | xor iyl | 0xFD 0xAD
+or | IXh | undoc | OR IYL | or iyl | 0xFD 0xB5
+cp | IXh | undoc | CP IYL | cp iyl | 0xFD 0xBD
+
+# --- Undocumented: IN F,(C) ED 70 (sets flags, discards the byte) and OUT (C),0 ED 71 (Young 3.4)
+in | F,(C) | undoc | IN F,(C) | in f, [c] | 0xED 0x70
+out | (C),0 | undoc | OUT (C),0 | out [c], 0 | 0xED 0x71
+
+# --- Spelling: mnemonics and register names are case-insensitive
+ld | r,r' | rcc | LD A,B | LD A, B | 0x78
+ld | r,(IX+d) | rcc | LD A,(IX+5) | Ld A, [IX+5] | 0xDD 0x7E 0x05
+ex | AF,AF' | rcc | EX AF,AF' | EX AF, AF' | 0x08
+ld | r,(IX+d) | rcc | LD A,(IX+2+3) | ld a, [ix+2+3] | 0xDD 0x7E 0x05
+
+# --- Directives (rcc dialect)
+db | n,... | rcc | DEFB 1,2,255,-1 | db 1, 2, 255, -1 | 0x01 0x02 0xFF 0xFF
+dw | nn,... | rcc | DEFW 1234H,-1 | dw 0x1234, -1 | 0x34 0x12 0xFF 0xFF
+dw | nn | rcc | DEFW label | lab: dw lab | 0x00 0x00
+org | nn | rcc | ORG 8000H | org 0x8000 | lab: jp lab | 0xC3 0x00 0x80
+dw | nn | rcc | DEFW label-label | L1: nop | L2: dw L2-L1 | 0x00 0x01 0x00
+
+# --- Rejected: unknown mnemonics, operand counts, operand shapes
+frob | unknown | invalid | - | frob a | REJECT unknown instruction 'frob'
+nop | operand on implied | invalid | - | nop 1 | REJECT 'nop' takes no operand
+ld | too few operands | invalid | - | ld a | REJECT 'ld' takes 2 operand(s), not 1
+ld | too many operands | invalid | - | ld a, b, c | REJECT 'ld' takes 2 operand(s), not 3
+push | too many operands | invalid | - | push bc, de | REJECT 'push' takes 1 operand(s), not 2
+ld | bad register | invalid | - | ld q, a | REJECT 'ld' has no form with these operands
+ld | Zilog parentheses | invalid | - | ld a, (hl) | REJECT a whole operand in parentheses is Zilog's memory syntax
+ld | Zilog parentheses on nn | invalid | - | ld hl, (0x1234) | REJECT a whole operand in parentheses is Zilog's memory syntax
+jp | Zilog parentheses on HL | invalid | - | jp (hl) | REJECT a whole operand in parentheses is Zilog's memory syntax
+ld | memory to memory | invalid | - | ld [hl], [ix+1] | REJECT 'ld' can't move memory to memory
+ld | (HL),(HL) is HALT | invalid | - | ld m, m | REJECT that opcode (0x76) is HALT
+ld | (nn),n | invalid | - | ld [0x4000], 5 | REJECT 'ld' can't store a value straight to [nn]
+ld | B,(nn) | invalid | - | ld b, [0x4000] | REJECT 'ld' moves between a register and [nn] only with a, hl, bc, de, sp, ix or iy
+ld | A,(SP) | invalid | - | ld a, [sp] | REJECT 'ld' can't address memory through [sp]
+ld | B,(BC) | invalid | - | ld b, [bc] | REJECT 'ld' loads through [bc] only into a
+ld | (DE),B | invalid | - | ld [de], b | REJECT 'ld' stores through [de] only from a
+ld | BC,DE | invalid | - | ld bc, de | REJECT 'ld' can't move de into bc
+ld | HL,SP | invalid | - | ld hl, sp | REJECT 'ld' can't move sp into hl
+ld | B,I | invalid | - | ld b, i | REJECT 'ld' can't move i into b
+ld | I,B | invalid | - | ld i, b | REJECT 'ld' can't move b into i
+ld | SP,BC | invalid | - | ld sp, bc | REJECT 'ld' can't move bc into sp
+ld | A,SP | invalid | - | ld a, sp | REJECT 'ld' can't move sp into a
+ld | H,IXH | invalid | - | ld h, ixh | REJECT can't combine an index-register half with h, l or [hl]
+ld | IXH,IYL | invalid | - | ld ixh, iyl | REJECT can't combine ix and iy halves
+ld | IXH,(IX+d) | invalid | - | ld ixh, [ix+1] | REJECT can't combine an index-register half with (ix+d)/(iy+d)
+ld | IXH,(HL) | invalid | - | ld ixh, [hl] | REJECT can't combine an index-register half with h, l or [hl]
+ld | (IX d) | invalid | - | ld a, [ix 5] | REJECT needs '+' or '-' before its displacement
+add | ADD B,C | invalid | - | add b, c | REJECT 'add' needs 'a', 'hl', 'ix' or 'iy' as its first operand
+add | ADD A (one operand) | invalid | - | add b | REJECT 'add' takes 2 operands ('add a, s'), not 1
+sub | SUB A,B | invalid | - | sub a, b | REJECT 'sub' takes 1 operand - Zilog writes 'sub s', with 'a' implied
+cp | CP A,B | invalid | - | cp a, b | REJECT 'cp' takes 1 operand
+and | AND HL | invalid | - | and hl | REJECT 'and': 'hl' isn't an 8-bit operand it accepts
+or | OR (BC) | invalid | - | or [bc] | REJECT 'or' reads memory only through [hl], [ix+d] or [iy+d]
+add | ADD HL,IX | invalid | - | add hl, ix | REJECT 'add hl' takes bc, de, hl or sp
+add | ADD IX,HL | invalid | - | add ix, hl | REJECT 'add ix' adds only bc, de, ix or sp
+add | ADD IX,IY | invalid | - | add ix, iy | REJECT 'add ix' adds only bc, de, ix or sp
+adc | ADC IX,BC | invalid | - | adc ix, bc | REJECT 'adc' needs 'a' or 'hl' as its first operand
+sbc | SBC HL,IX | invalid | - | sbc hl, ix | REJECT 'sbc hl' takes bc, de, hl or sp
+inc | INC AF | invalid | - | inc af | REJECT 'inc' has no form with these operands
+inc | INC (BC) | invalid | - | inc [bc] | REJECT 'inc' has no form with these operands
+push | PUSH SP | invalid | - | push sp | REJECT 'push' has no form with these operands
+pop | POP A | invalid | - | pop a | REJECT 'pop' has no form with these operands
+ex | EX HL,DE | invalid | - | ex hl, de | REJECT 'ex' has no form with these operands
+ex | EX AF,BC | invalid | - | ex af, bc | REJECT 'ex' has no form with these operands
+ex | EX (SP),DE | invalid | - | ex [sp], de | REJECT 'ex' has no form with these operands
+rlc | RLC IXH | invalid | - | rlc ixh | REJECT 'rlc' has no form for an index-register half
+srl | SRL BC | invalid | - | srl bc | REJECT 'srl' has no form with these operands
+bit | BIT r,b swapped | invalid | - | bit a, 3 | REJECT 'bit': 'a' is a register; this operand must be a bit number (0-7)
+set | SET b,IXH | invalid | - | set 1, ixh | REJECT 'set' has no form for an index-register half
+res | RES b,(BC) | invalid | - | res 1, [bc] | REJECT 'res' has no form with these operands
+jp | JP (BC) | invalid | - | jp [bc] | REJECT 'jp [bc]' doesn't exist
+jp | JP (nn) | invalid | - | jp [0x1234] | REJECT 'jp' jumps to an address, not through memory
+jp | JP register | invalid | - | jp hl | REJECT 'jp': 'hl' is a register; this operand must be an address
+jp | bad condition | invalid | - | jp q, 0 | REJECT 'q' isn't a 'jp' condition
+call | bad condition | invalid | - | call x, 0 | REJECT 'x' isn't a 'call' condition
+call | CALL (HL) | invalid | - | call [hl] | REJECT 'call': this operand must be an address, not a memory reference
+ret | bad condition | invalid | - | ret hl | REJECT 'hl' isn't a 'ret' condition
+jr | JR PO | invalid | - | jr po, 0 | REJECT 'po' isn't a condition 'jr' can test (nz, z, nc, c)
+jr | JR M | invalid | - | jr m, lab | lab: nop | REJECT 'm' isn't a condition 'jr' can test
+jr | JR (HL) | invalid | - | jr [hl] | REJECT 'jr': this operand must be a branch target, not a memory reference
+djnz | DJNZ two operands | invalid | - | djnz b, 0 | REJECT 'djnz' takes 1 operand(s), not 2
+in | IN B,(n) | invalid | - | in b, [254] | REJECT only 'a' reads a numbered port
+in | IN (HL),(C) | invalid | - | in m, [c] | REJECT 'in' has no form with these operands
+in | IN A,(BC) | invalid | - | in a, [bc] | REJECT '[bc]' isn't a port
+in | IN A,n | invalid | - | in a, 254 | REJECT the port must be in brackets
+out | OUT (n),B | invalid | - | out [254], b | REJECT only 'a' writes a numbered port
+out | OUT (C),(HL) | invalid | - | out [c], m | REJECT 'out' has no form with these operands
+out | OUT (C),1 | invalid | - | out [c], 1 | REJECT 'out' has no form with these operands
+im | IM register | invalid | - | im a | REJECT 'im': 'a' is a register
+rst | RST register | invalid | - | rst b | REJECT 'rst': 'b' is a register
+ld | label named like a register | invalid | - | c: nop | REJECT 'c' is a register name and can't be a label
+jp | register in expression | invalid | - | jp hl+1 | REJECT 'hl' is a register and can't be used as a value
+ld | duplicate label | invalid | - | lab: nop | lab: nop | REJECT label 'lab' is defined more than once
+jp | undefined label | invalid | - | jp nowhere | REJECT undefined symbol 'nowhere'
+ld | x86 size word | invalid | - | ld a, byte [hl] | REJECT isn't a Z80 operand form
+ld | x86 segment | invalid | - | ld a, es:[hl] | REJECT isn't a Z80 operand form
+ld | TMS320 star operand | invalid | - | ld a, *b | REJECT isn't a Z80 operand form
+db | bracketed db | invalid | - | db [5] | REJECT 'db' takes plain values
+equ | equate | invalid | - | x = 5 | REJECT '='-style equates aren't part of this target's dialect
+times | times | invalid | - | times (2) nop | REJECT 'times' isn't part of this target's dialect
+
+# --- Rejected: values out of range
+ld | r,n too big | invalid | - | ld a, 256 | REJECT 'ld': value 256 doesn't fit in a byte (-128..255)
+ld | r,n too small | invalid | - | ld a, -129 | REJECT 'ld': value -129 doesn't fit in a byte (-128..255)
+ld | (IX+d),n too big | invalid | - | ld [ix+1], 300 | REJECT 'ld': value 300 doesn't fit in a byte
+add | n too big | invalid | - | add a, 0x100 | REJECT value 256 doesn't fit in a byte
+cp | n too big | invalid | - | cp 1000 | REJECT value 1000 doesn't fit in a byte
+db | db too big | invalid | - | db 256 | REJECT 'db': value 256 doesn't fit in a byte
+ld | dd,nn too big | invalid | - | ld hl, 65536 | REJECT 'ld': value 65536 doesn't fit in 16 bits (-32768..65535)
+ld | dd,nn too small | invalid | - | ld bc, -32769 | REJECT 'ld': value -32769 doesn't fit in 16 bits
+dw | dw too big | invalid | - | dw 70000 | REJECT 'dw': value 70000 doesn't fit in 16 bits
+jp | address too big | invalid | - | jp 0x10000 | REJECT 'jp': address 0x10000 is outside the Z80's 64KB address space
+call | address too big | invalid | - | call 65536 | REJECT 'call': address 0x10000 is outside
+ld | (nn) too big | invalid | - | ld a, [0x10000] | REJECT 'ld': address 0x10000 is outside
+ld | (nn) negative | invalid | - | ld hl, [-1] | REJECT 'ld': address 0xffffffff is outside
+ld | displacement too big | invalid | - | ld a, [ix+128] | REJECT 'ld': index displacement 128 is out of range (-128..127)
+ld | displacement too small | invalid | - | ld [iy-129], a | REJECT 'ld': index displacement -129 is out of range (-128..127)
+bit | bit number too big | invalid | - | bit 8, a | REJECT 'bit': bit 8 is out of range (0-7)
+set | bit number negative | invalid | - | set -1, b | REJECT 'set': bit -1 is out of range (0-7)
+im | mode 3 | invalid | - | im 3 | REJECT 'im': mode 3 doesn't exist (0, 1 or 2)
+rst | RST 7 (8080 vector number) | invalid | - | rst 7 | REJECT 'rst': 7 isn't a restart address
+rst | RST 40H | invalid | - | rst 0x40 | REJECT 'rst': 64 isn't a restart address
+in | port too big | invalid | - | in a, [256] | REJECT 'in': port 256 is out of range (0-255)
+out | port negative | invalid | - | out [-1], a | REJECT 'out': port -1 is out of range (0-255)
+jr | JR too far forward | invalid | - | jr lab | db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | lab: nop | REJECT 'jr': branch target is 128 bytes away, out of range
+jr | JR too far back | invalid | - | lab: db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | jr lab | REJECT 'jr': branch target is -129 bytes away, out of range
+djnz | DJNZ too far | invalid | - | djnz lab | db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | lab: nop | REJECT 'djnz': branch target is 200 bytes away
+org | org too big | invalid | - | org 0x10000 | REJECT 'org' address 0x10000 is past 0xffff
+ld | number too large | invalid | - | ld hl, 99999999999 | REJECT number '99999999999' is too large
+nop | past 64KB | invalid | - | org 0xFFFF | nop | nop | REJECT address 0x10000 is past the end of the Z80's 64KB address space
+
+# --- Rejected: Intel 8080 mnemonics (the 8080 is the 8080 target; the Z80 spells these differently)
+mov | 8080-only spelling | invalid | - | mov a, b | REJECT 'mov' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+mvi | 8080-only spelling | invalid | - | mvi a, 1 | REJECT 'mvi' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+lxi | 8080-only spelling | invalid | - | lxi h, 0 | REJECT 'lxi' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+lda | 8080-only spelling | invalid | - | lda 0 | REJECT 'lda' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+sta | 8080-only spelling | invalid | - | sta 0 | REJECT 'sta' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+lhld | 8080-only spelling | invalid | - | lhld 0 | REJECT 'lhld' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+shld | 8080-only spelling | invalid | - | shld 0 | REJECT 'shld' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+ldax | 8080-only spelling | invalid | - | ldax b | REJECT 'ldax' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+stax | 8080-only spelling | invalid | - | stax d | REJECT 'stax' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+inr | 8080-only spelling | invalid | - | inr a | REJECT 'inr' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+dcr | 8080-only spelling | invalid | - | dcr b | REJECT 'dcr' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+inx | 8080-only spelling | invalid | - | inx h | REJECT 'inx' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+dcx | 8080-only spelling | invalid | - | dcx d | REJECT 'dcx' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+dad | 8080-only spelling | invalid | - | dad b | REJECT 'dad' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+adi | 8080-only spelling | invalid | - | adi 1 | REJECT 'adi' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+aci | 8080-only spelling | invalid | - | aci 1 | REJECT 'aci' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+sui | 8080-only spelling | invalid | - | sui 1 | REJECT 'sui' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+sbi | 8080-only spelling | invalid | - | sbi 1 | REJECT 'sbi' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+ani | 8080-only spelling | invalid | - | ani 1 | REJECT 'ani' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+xri | 8080-only spelling | invalid | - | xri 1 | REJECT 'xri' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+ori | 8080-only spelling | invalid | - | ori 1 | REJECT 'ori' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+ana | 8080-only spelling | invalid | - | ana b | REJECT 'ana' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+xra | 8080-only spelling | invalid | - | xra a | REJECT 'xra' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+ora | 8080-only spelling | invalid | - | ora c | REJECT 'ora' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+sbb | 8080-only spelling | invalid | - | sbb d | REJECT 'sbb' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+cmp | 8080-only spelling | invalid | - | cmp e | REJECT 'cmp' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+cma | 8080-only spelling | invalid | - | cma | REJECT 'cma' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+stc | 8080-only spelling | invalid | - | stc | REJECT 'stc' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+cmc | 8080-only spelling | invalid | - | cmc | REJECT 'cmc' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+ral | 8080-only spelling | invalid | - | ral | REJECT 'ral' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+rar | 8080-only spelling | invalid | - | rar | REJECT 'rar' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+jmp | 8080-only spelling | invalid | - | jmp 0 | REJECT 'jmp' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+jnz | 8080-only spelling | invalid | - | jnz 0 | REJECT 'jnz' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+jz | 8080-only spelling | invalid | - | jz 0 | REJECT 'jz' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+jnc | 8080-only spelling | invalid | - | jnc 0 | REJECT 'jnc' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+jc | 8080-only spelling | invalid | - | jc 0 | REJECT 'jc' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+jpo | 8080-only spelling | invalid | - | jpo 0 | REJECT 'jpo' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+jpe | 8080-only spelling | invalid | - | jpe 0 | REJECT 'jpe' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+jm | 8080-only spelling | invalid | - | jm 0 | REJECT 'jm' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+cnz | 8080-only spelling | invalid | - | cnz 0 | REJECT 'cnz' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+cz | 8080-only spelling | invalid | - | cz 0 | REJECT 'cz' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+cnc | 8080-only spelling | invalid | - | cnc 0 | REJECT 'cnc' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+cc | 8080-only spelling | invalid | - | cc 0 | REJECT 'cc' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+cpo | 8080-only spelling | invalid | - | cpo 0 | REJECT 'cpo' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+cpe | 8080-only spelling | invalid | - | cpe 0 | REJECT 'cpe' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+cm | 8080-only spelling | invalid | - | cm 0 | REJECT 'cm' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+rnz | 8080-only spelling | invalid | - | rnz | REJECT 'rnz' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+rz | 8080-only spelling | invalid | - | rz | REJECT 'rz' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+rnc | 8080-only spelling | invalid | - | rnc | REJECT 'rnc' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+rc | 8080-only spelling | invalid | - | rc | REJECT 'rc' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+rpo | 8080-only spelling | invalid | - | rpo | REJECT 'rpo' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+rpe | 8080-only spelling | invalid | - | rpe | REJECT 'rpe' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+rp | 8080-only spelling | invalid | - | rp | REJECT 'rp' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+rm | 8080-only spelling | invalid | - | rm | REJECT 'rm' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+pchl | 8080-only spelling | invalid | - | pchl | REJECT 'pchl' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+sphl | 8080-only spelling | invalid | - | sphl | REJECT 'sphl' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+xchg | 8080-only spelling | invalid | - | xchg | REJECT 'xchg' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+xthl | 8080-only spelling | invalid | - | xthl | REJECT 'xthl' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+hlt | 8080-only spelling | invalid | - | hlt | REJECT 'hlt' isn't a Z80 instruction - it's an Intel 8080 mnemonic
+rlc | 8080 RLC (no operand) | invalid | - | rlc | REJECT the 8080's accumulator-only 'rlc' is 'rlca' on the Z80
+rrc | 8080 RRC (no operand) | invalid | - | rrc | REJECT the 8080's accumulator-only 'rrc' is 'rrca' on the Z80
+cpi | 8080 CPI n | invalid | - | cpi 5 | REJECT the 8080's compare-immediate is 'cp n' on the Z80
+rst | 8080 RST n | invalid | - | rst 3 | REJECT 'rst': 3 isn't a restart address
+push | 8080 PUSH PSW | invalid | - | push psw | REJECT 'push' has no form with these operands
+ld | 8080 register pair name | invalid | - | ld h, 0x1234 | REJECT 'ld': value 4660 doesn't fit in a byte
+rim | 8085-only | invalid | - | rim | REJECT 'rim' isn't a Z80 instruction - it exists only on the 8085
+sim | 8085-only | invalid | - | sim | REJECT 'sim' isn't a Z80 instruction - it exists only on the 8085
+
+# --- Rejected: later Zilog processors (Z180/Z280/eZ80), not on the Z80
+mlt | later Zilog CPU | invalid | - | mlt bc | REJECT 'mlt' isn't a Z80 instruction - it belongs to a later Zilog processor
+tst | later Zilog CPU | invalid | - | tst a | REJECT 'tst' isn't a Z80 instruction - it belongs to a later Zilog processor
+slp | later Zilog CPU | invalid | - | slp | REJECT 'slp' isn't a Z80 instruction - it belongs to a later Zilog processor
+in0 | later Zilog CPU | invalid | - | in0 a, [0] | REJECT 'in0' isn't a Z80 instruction - it belongs to a later Zilog processor
+out0 | later Zilog CPU | invalid | - | out0 [0], a | REJECT 'out0' isn't a Z80 instruction - it belongs to a later Zilog processor
+otim | later Zilog CPU | invalid | - | otim | REJECT 'otim' isn't a Z80 instruction - it belongs to a later Zilog processor
+otimr | later Zilog CPU | invalid | - | otimr | REJECT 'otimr' isn't a Z80 instruction - it belongs to a later Zilog processor
+lea | later Zilog CPU | invalid | - | lea ix, iy+1 | REJECT 'lea' isn't a Z80 instruction - it belongs to a later Zilog processor
+multu | later Zilog CPU | invalid | - | multu a, b | REJECT 'multu' isn't a Z80 instruction - it belongs to a later Zilog processor
+
+# --- Rejected: instructions of unrelated architectures
+mov | other architecture | invalid | - | mov ax, bx | REJECT 'mov' isn't a Z80 instruction
+lda | other architecture | invalid | - | lda 5 | REJECT 'lda' isn't a Z80 instruction
+movw | other architecture | invalid | - | movw r0, r1 | REJECT unknown instruction 'movw'
+jsr | other architecture | invalid | - | jsr 0x1000 | REJECT unknown instruction 'jsr'
+bra | other architecture | invalid | - | bra 0 | REJECT unknown instruction 'bra'
+addi | other architecture | invalid | - | addi r1, r2, 3 | REJECT unknown instruction 'addi'
+int | other architecture | invalid | - | int 0x21 | REJECT unknown instruction 'int'
+syscall | other architecture | invalid | - | syscall | REJECT unknown instruction 'syscall'
+ldi | AVR ldi (Z80 LDI takes no operand) | invalid | - | ldi r16, 5 | REJECT 'ldi' takes no operand

@@ -1,7 +1,10 @@
 #include "PIC18LinkerFactory.h"
 
+#include <set>
 #include <sstream>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "codegen/pic18/PIC18Assembler.h"
 #include "linker/GenericLinker.h"
@@ -9,27 +12,31 @@
 namespace rcc {
 
 namespace {
-// Must mirror PIC18Codegen.cpp's object-mode entry sequence: clear
-// FSR0H, point SP at SSTACK, point NFP at FSTACK+1 (fn_main's prologue
-// expects NFP to already hold its new frame's address), call fn_main,
-// halt.
-constexpr const char *kEntryAsm =
-    "FSR0H = 0xEA\n"
-    "SP = 9\n"
-    "SSTACK = 10\n"
-    "FP = 34\n"
-    "NFP = 35\n"
-    "FSTACK = 36\n"
-    "org 0\n"
-    "START:\n"
-    "    clrf FSR0H\n"
-    "    movlw SSTACK\n"
-    "    movwf SP\n"
-    "    movlw FSTACK+1\n"
-    "    movwf NFP\n"
-    "    call fn_main\n"
-    "HALT:\n"
-    "    goto HALT\n";
+// Must mirror PIC18Codegen.cpp's whole-program entry sequence: clear FSR0H, point SP at SSTACK,
+// run every object's global init routine (`initRoutines`), point NFP at FSTACK+1 (fn_main's
+// prologue expects NFP to hold its new frame's address), call fn_main, halt.
+std::string entryAsm(const std::vector<std::string> &initRoutines) {
+    std::string text =
+        "FSR0H = 0xFEA\n"
+        "SP = 9\n"
+        "SSTACK = 10\n"
+        "FP = 34\n"
+        "NFP = 35\n"
+        "FSTACK = 36\n"
+        "org 0\n"
+        "START:\n"
+        "    clrf FSR0H\n"
+        "    movlw SSTACK\n"
+        "    movwf SP\n";
+    for (const auto &name : initRoutines) text += "    call " + name + "\n";
+    text +=
+        "    movlw FSTACK+1\n"
+        "    movwf NFP\n"
+        "    call fn_main\n"
+        "HALT:\n"
+        "    goto HALT\n";
+    return text;
+}
 
 // GOTO/CALL's 20-bit word address k. value is a byte address, halved
 // to get the word address (always exact: every instruction is one
@@ -61,42 +68,34 @@ void patchGotoCallLo(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t 
     image[siteOffset] = static_cast<uint8_t>(image[siteOffset] + (addVal & 0xFF));
 }
 
-// Plain single-byte additive patch for data-space addresses. This is
-// the only place that enforces the real chip's 96-byte Access Bank GPR
-// window (0x00-0x5F) across every linked object's combined globals,
-// locals and params.
+// Plain single-byte additive patch for data-space addresses, bounded by the PIC18F2420's 128-byte
+// Access RAM (0x00-0x7F), the only data memory this target allocates.
 void patchDataAbs8(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t) {
     uint32_t sum = image[siteOffset] + (value & 0xFF);
-    if (sum > 0x5F) {
+    if (sum >= kPIC18RamEnd) {
         std::ostringstream msg;
         msg << "PIC18LinkerFactory: linked data-space address 0x" << std::hex << sum
-            << " overflows this chip's real 96-byte Access Bank GPR window (0x00-0x5F) - too many globals/"
-               "locals/params across every linked object for this target";
+            << " is past the PIC18F2420's 128-byte Access RAM (0x00-0x7F) - too many globals across every "
+               "linked object for this target";
         throw std::runtime_error(msg.str());
     }
     image[siteOffset] = static_cast<uint8_t>(sum);
 }
 
-// Masked add into MOVLW's 8-bit literal field with the low/next-8-bits
-// byte of an extern function's resolved byte address - already
-// byte-addressed like patchDataAbs8, unlike GOTO/CALL's word-address
-// field. The field is always 0 pre-link for this relocation kind (only
-// an extern symbol uses it - see PIC18Assembler.cpp's movlwcl/movlwch
-// case), so there's no carry to lose by patching the lo/hi byte
-// independently.
+// MOVLW's 8-bit literal field set to the low/next-8-bits byte of a code label's resolved byte
+// address. The field is always 0 before linking (see PIC18Assembler.cpp's movlwcl/movlwch case),
+// so the two bytes can be patched independently.
 void patchCodeLo(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t) {
     image[siteOffset] = static_cast<uint8_t>(image[siteOffset] + (value & 0xFF));
 }
 void patchCodeHi(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t) {
     image[siteOffset] = static_cast<uint8_t>(image[siteOffset] + ((value >> 8) & 0xFF));
 }
-}  // namespace
 
-std::unique_ptr<TargetLinker> makePIC18Linker() {
+GenericLinkerConfig baseConfig() {
     GenericLinkerConfig config;
     config.baseAddress = kPIC18BaseAddress;
     config.machineType = kPIC18CoffMachine;
-    config.entryObject = assemblePIC18Object(kEntryAsm);
     config.relocPatchers[kPIC18RelocGotoCallHiNibble] = patchGotoCallHiNibble;
     config.relocPatchers[kPIC18RelocGotoCallMid] = patchGotoCallMid;
     config.relocPatchers[kPIC18RelocGotoCallLo] = patchGotoCallLo;
@@ -104,10 +103,42 @@ std::unique_ptr<TargetLinker> makePIC18Linker() {
     config.relocPatchers[kPIC18RelocCodeLo] = patchCodeLo;
     config.relocPatchers[kPIC18RelocCodeHi] = patchCodeHi;
     config.outputFormats = {"raw", "coff", "elf", "aout"};
-    // Data-space linking begins at 0x22, right after the fixed
-    // pseudo-register equate region (0x00-0x21).
     config.dataBaseAddress = kPIC18DataBaseAddress;
-    return std::make_unique<GenericLinker>(std::move(config));
+    return config;
 }
+
+// A GenericLinker whose entry object is built per link, since it calls whichever init routines
+// the input objects define; the linked program must also fit the chip's program and data memory.
+class PIC18Linker : public TargetLinker {
+   public:
+    ObjectFile merge(const std::vector<ObjectFile> &objects, bool gcSections) const override {
+        std::set<std::string> initRoutines;
+        for (const auto &obj : objects) {
+            for (const auto &sym : obj.symbols) {
+                if (sym.isDefined && !sym.isData && sym.name.rfind(kPIC18InitPrefix, 0) == 0) {
+                    initRoutines.insert(sym.name);
+                }
+            }
+        }
+        GenericLinkerConfig config = baseConfig();
+        config.entryObject = assemblePIC18Object(entryAsm({initRoutines.begin(), initRoutines.end()}));
+        ObjectFile linked = GenericLinker(std::move(config)).merge(objects, gcSections);
+        checkPIC18ProgramSize(linked.textBytes.size() / 2);
+        uint32_t dataEnd = kPIC18DataBaseAddress;
+        for (const auto &obj : objects) dataEnd += obj.dataSize;
+        if (dataEnd > kPIC18RamEnd) {
+            std::ostringstream msg;
+            msg << "PIC18 linker: Access RAM exhausted - the objects' globals end at 0x" << std::hex << dataEnd
+                << ", past the PIC18F2420's 128-byte Access RAM (0x00-0x7F)";
+            throw std::runtime_error(msg.str());
+        }
+        return linked;
+    }
+    std::vector<std::string> outputFormats() const override { return baseConfig().outputFormats; }
+};
+
+}  // namespace
+
+std::unique_ptr<TargetLinker> makePIC18Linker() { return std::make_unique<PIC18Linker>(); }
 
 }  // namespace rcc

@@ -12,9 +12,11 @@
 
 namespace rcc {
 
-// Generates VAX-11/780 assembly for the IR built by IRBuilder. `generate()` returns a
-// complete, self-contained program loaded at a fixed address (kBaseAddress) with no OS or
-// boot ROM, ending in a `halt` instruction.
+// Generates VAX assembly for the IR built by IRBuilder - one shared backend for every
+// --target name isVaxTarget() in main.cpp recognizes (VAX-11/780 and every other VAX
+// model; they all implement the same instruction set and calling convention).
+// `generate()` returns a complete, self-contained program loaded at a fixed address
+// (kBaseAddress) with no OS or boot ROM, ending in a `halt` instruction.
 //
 // `int`/`long` are 32 bits, `short` 16, `char` 8 and `long long` 64 - a software-free
 // native quadword, kept in a register pair (`r1:r0`, high:low) and in memory as two
@@ -41,7 +43,7 @@ namespace rcc {
 //   r3-r11 - scratch for the wide-integer and unsigned-divide sequences, which each
 //         juggle several 32-bit quantities at once.
 //
-// A Global is addressed with absolute mode (`abs g_name`), a Local/Param with a
+// A Global is addressed with absolute mode (`@#g_name`), a Local/Param with a
 // displacement off `fp`/`ap`, and a computed address through `(r2)`.
 //
 // VAX has a native quadword move/shift/compare-with-carry, so `long long` needs no
@@ -55,10 +57,11 @@ namespace rcc {
 class VaxCodegen : public Backend, protected TextCodegenBase {
    public:
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
-    std::string name() const override { return "vax"; }
-    std::string description() const override { return "DEC VAX-11/780"; }
+    std::string name() const override { return "vax780"; }
+    std::string description() const override { return "DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series)"; }
     TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8}; }
     std::string sourceExtension() const override { return ".svax"; }
+    bool parsesOwnAsmSyntax() const override { return true; }
     std::vector<std::string> assembledFormats() const override {
         return {"raw", "coff", "elf", "macho", "aout", "objraw"};
     }
@@ -99,8 +102,14 @@ class VaxCodegen : public Backend, protected TextCodegenBase {
     void genLocalArrayInit(const ir::Slot *slot);  // stores arrayInit into a Local's frame slots, at runtime
     // CompoundAssign/CompoundDerefAssign's "new = old <op> rhs" step - `old` in r0, `rhs`
     // in r1 (both at `type`'s width/signedness), leaves the raw new value in r0. `type`
-    // is never wide here. Clobbers r3-r4 but never r2.
-    void genCompoundOp(const std::string &op, Type type);
+    // is never wide here. Clobbers r3-r4 but never r2. `rhsUnsigned`: `y` in `x op= y` is an
+    // unsigned int, so `/` and `%` divide unsigned even though the IR has already converted `y`
+    // to `x`'s type (see compoundRhsUnsigned()).
+    void genCompoundOp(const std::string &op, Type type, bool rhsUnsigned);
+    bool compoundRhsUnsigned(const ir::Expr &e) const {
+        return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && e.rhs->lhs->type.isUnsigned &&
+               widthOfType(e.rhs->lhs->type) >= 4;
+    }
     // Shared tail for CompoundAssign's indexed form and CompoundDerefAssign - r2 must
     // already hold the resolved address on entry, and is stashed on the stack across
     // `e.rhs`'s evaluation since that can clobber it.
@@ -142,7 +151,7 @@ class VaxCodegen : public Backend, protected TextCodegenBase {
 
     // Leaves `slot`'s effective address in register `reg`.
     void loadSlotAddr(const std::string &reg, const ir::Slot *slot);
-    // The memory operand naming `slot`'s storage: `abs g_name` for a Global, `d(ap)` for
+    // The memory operand naming `slot`'s storage: `@#g_name` for a Global, `d(ap)` for
     // a Param and `d(fp)` for a Local. A Local array's operand is its element 0, its
     // lowest address (see ir::localLowOffset()).
     std::string slotMem(const ir::Slot *slot) const;

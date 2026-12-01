@@ -1,0 +1,30 @@
+// MC68328 (68EC000 core) EXG, SWAP, EXT, LINK and UNLK.
+// Assembled through an asm block; the linked image must contain these bytes in order
+// (expected values from tests/isa/mc68328.txt).
+// EXPECT_BYTES: 0xC3 0x46 0xC5 0x4F 0xC9 0x8D 0xC9 0x8D 0xC1 0x41 0x48 0x40 0x48 0x80 0x48 0xC0 0x48 0x47 0x48 0x87
+// EXPECT_BYTES: 0x48 0xC7 0x4E 0x56 0xFF 0xF0 0x4E 0x55 0x00 0x00 0x4E 0x50 0x7F 0xFF 0x4E 0x54 0x80 0x00 0x4E 0x5E
+// EXPECT_BYTES: 0x4E 0x58
+int main() {
+#ifdef __MC68328__
+    asm {
+        exg d1,d6
+        exg a2,sp
+        exg d4,a5
+        exg a5,d4
+        exg.l d0,d1
+        swap d0
+        ext.w d0
+        ext.l d0
+        swap d7
+        ext.w d7
+        ext.l d7
+        link a6,#-16
+        link a5,#0
+        link a0,#32767
+        link a4,#-32768
+        unlk a6
+        unlk a0
+    }
+#endif
+    return 0;
+}

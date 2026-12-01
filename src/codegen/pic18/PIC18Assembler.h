@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -9,81 +10,74 @@
 
 namespace rcc {
 
-// Custom machine ID for this target (no real one registered); checked by
-// PIC18LinkerFactory.cpp against an input object's embedded machine type.
-// Distinct from PIC16's ID.
+// Custom machine ID for this target (no real one is registered); checked by
+// PIC18LinkerFactory.cpp against an input object's embedded machine type. Distinct from PIC16's.
 constexpr uint16_t kPIC18CoffMachine = 0xFC18;
 
 // Code-space load/start address: the hardware reset vector (0x000000).
 constexpr uint32_t kPIC18BaseAddress = 0;
 
-// Start of the Harvard DATA address space. The first 84 bytes of the
-// Access Bank GPR window (0x00-0x53) are permanently reserved, identically
-// in every object, for the fixed pseudo-registers (ac/bc/cx/dx/ptr/SP/
-// SSTACK/FP/NFP/FSTACK), declared as compile-time equates rather than
-// relocated per object. 0x54 is where `ramOffset_` lands once those are
-// allocated in order (ac 2, bc 2, cx 2, dx 2, ptr 1, SP 1, SSTACK 24, FP 1,
-// NFP 1, FSTACK 48).
+// Program memory of the modeled PIC18F2420: 16 KB, 8192 16-bit words (word addresses
+// 0x0000-0x1FFF).
+constexpr uint32_t kPIC18ProgramWords = 0x2000;
+
+// One past the last byte of the PIC18F2420's Access RAM (0x00-0x7F), the only data memory this
+// target allocates.
+constexpr uint32_t kPIC18RamEnd = 0x80;
+
+// Start of the linked Harvard data space. The first 84 bytes of Access RAM (0x00-0x53) hold the
+// fixed pseudo-registers (ac/bc/cx/dx 2 bytes each, ptr 1, SP 1, SSTACK 24, FP 1, NFP 1,
+// FSTACK 48), declared as the same compile-time equates in every object.
 constexpr uint32_t kPIC18DataBaseAddress = 0x54;
 
-// GOTO/CALL's 20-bit absolute word address needs three relocation kinds
-// because GenericLinker always resolves to a byte address, which must be
-// halved before adding to `k`'s word offset, and the resulting 20-bit sum
-// spans two 16-bit instruction words: low 8 bits in the first word's low
-// byte, next 8 in the second word's low byte, top 4 in the second word's
-// high byte's low nibble. Unlike PIC16's 11-bit GOTO/CALL, this chip's
-// full 20-bit field spans its entire 16K-word program memory, so no
-// page-select bookkeeping is needed.
+// GOTO/CALL's 20-bit absolute word address needs three relocation kinds: GenericLinker resolves
+// to a byte address, which is halved before adding to `k`, and the 20-bit sum spans two
+// instruction words (low 8 bits in the first word's low byte, next 8 in the second word's low
+// byte, top 4 in the low nibble of the second word's high byte).
 constexpr uint16_t kPIC18RelocGotoCallLo = 1;
 constexpr uint16_t kPIC18RelocGotoCallMid = 2;
 constexpr uint16_t kPIC18RelocGotoCallHiNibble = 3;
 
-// Every data-space reference (the 8-bit Access-Bank `f` operand, and
-// MOVFF's 12-bit fs/fd operand) needs one single-byte additive patch:
-// already byte-addressed, and every resolved address stays well under
-// 0x100 since this backend never lets linked data space exceed the
-// 96-byte Access Bank window, so MOVFF's fixed high nibble never needs
-// touching. PIC18LinkerFactory.cpp's `patchDataAbs8` bound-checks this.
+// A data-space reference (an 8-bit Access Bank `f` or literal field, or the low byte of MOVFF's
+// or LFSR's 12-bit address) gets one single-byte additive patch: linked data never leaves Access
+// RAM, so the high bits never change. PIC18LinkerFactory.cpp's `patchDataAbs8` bound-checks it.
 constexpr uint16_t kPIC18RelocDataAbs8 = 4;
 
-// Patches MOVLW's 8-bit literal field with the low/next-8-bits byte of an
-// extern function's code-space byte address (genAddrOf()'s MOVLWCL/MOVLWCH
-// pair above). Already byte-addressed like kPIC18RelocDataAbs8, unlike
-// GOTO/CALL's word-address field - no halving needed in the patch.
+// MOVLW's 8-bit literal field set to the low/next-8-bits byte of a code label's linked byte
+// address (the codegen's MOVLWCL/MOVLWCH pair). The field is 0 before linking.
 constexpr uint16_t kPIC18RelocCodeLo = 5;
 constexpr uint16_t kPIC18RelocCodeHi = 6;
 
-// In-process two-pass assembler for the PIC18 subset PIC18Codegen.cpp
-// emits - not general purpose (no macros, no conditional assembly, no
-// `--format=coff`). Produces real PIC18 machine code (16-bit words,
-// little-endian) wrapped in Intel HEX.
-//
-// Same shared grammar and the same `orgram`/`res`/`=`-equate directives as
-// PIC16Assembler.h's dialect, reserving space only in the 96-byte Access
-// Bank GPR window (0x00-0x5F). The one real difference: MOVFF is a
-// two-word, full-12-bit-addressed instruction whose operands are never
-// truncated to the Access Bank's 8-bit short form (fileAddr12()).
+// Prefix of an object's global-initialization routine under separate compilation (see
+// PIC18Codegen.cpp's generate()); the linker's entry sequence calls every code symbol with this
+// prefix before `main`.
+inline const std::string kPIC18InitPrefix = "fn___rcc_init_";
+
+// In-process two-pass assembler for the PIC18 standard instruction set (all 75 instructions of
+// DS39500A Table 31-1), plus the codegen's MOVLWCL/MOVLWCH pseudo-ops. Produces PIC18 machine
+// code (16-bit words, little-endian) wrapped in Intel HEX. Code addresses (labels, `org`,
+// GOTO/CALL targets) are word addresses; data addresses are bytes, reserved by `orgram`/`res`.
+// The extended instruction set (XINST) is rejected.
 //
 // Throws std::runtime_error on any assembly error.
 std::string assemblePIC18(const std::string &asmText);
 
-// Separate-compilation entry point (`--format=coff`/`elf`/`macho`/`aout`/
-// `objraw`): assembles `asmText` (generated with `org 0`, no hardware
-// reset-vector sequence) like assemblePIC18() does, except an undefined
-// symbol becomes a relocation instead of a hard error, and every absolute
-// address reference also gets a relocation against the matching reserved
-// pseudo-symbol (".." for code-space/GOTO/CALL, "..d" for data-space/`f`
-// operand). Returns the format-neutral ObjectFile a codegen backend
-// builds once per compile, with every CODE label's value a byte offset
-// into `.textBytes` (word offset times two) and every DATA label's value
-// a byte offset into this object's `dataSize` reservation.
+// Throws when a program of `words` instruction words doesn't fit in `kPIC18ProgramWords`.
+void checkPIC18ProgramSize(size_t words);
+
+// Separate-compilation entry point (`--format=coff`/`elf`/`macho`/`aout`/`objraw`): assembles
+// `asmText` like assemblePIC18() does, except an undefined symbol becomes a relocation instead of
+// an error, and every reference to one of this object's own labels also gets a relocation
+// (against ".." for code, "..d" for data, or the code label itself for MOVLWCL/MOVLWCH). Every
+// code label's value is a byte offset into `.textBytes` (word offset times two) and every data
+// label's a byte offset into this object's `dataSize` reservation.
 ObjectFile assemblePIC18Object(const std::string &asmText);
 
-// Like assemblePIC18(), but returns a plain-text FILE/SYM/LINE debug map
-// instead of the Intel HEX bytes - see docs/debug-map.md. `symbols` is the
-// exact (label, isFunc) list PIC18Codegen's own debugSymbols_ collects.
+// Like assemblePIC18(), but returns a plain-text FILE/SYM/LINE debug map instead of the Intel HEX
+// bytes - see docs/debug-map.md. `symbols` is the exact (label, isFunc) list PIC18Codegen's own
+// debugSymbols_ collects.
 std::string assemblePIC18DebugMap(const std::string &asmText, const std::string &sourcePath,
                                    const std::vector<std::pair<std::string, bool>> &symbols,
-                                     bool allowExternal = false);
+                                   bool allowExternal = false);
 
 }  // namespace rcc

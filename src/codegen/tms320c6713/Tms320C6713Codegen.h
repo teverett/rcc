@@ -13,72 +13,39 @@
 
 namespace rcc {
 
-// Generates TMS320C6713 (TI C67x VLIW DSP) assembly for the IR built by IRBuilder. Real C6000
-// hardware packs several instructions into one "execute packet" (VLIW), reads either register
-// file cross-path, and runs two sides (A/B) in parallel; this backend deliberately uses none of
-// that: every instruction's own `p` bit is 0 (it always ends its own execute packet, so no two
-// instructions this backend emits ever issue in the same cycle), every instruction's `s` bit is
-// 1 and every operand register is a B-file register B0..B15 (never A0..A15), and the cross-path
-// bit `x` is therefore always 0. This is a real, always-correct subset of the actual ISA -
-// deliberately leaving VLIW scheduling/cross-path reads unexploited, the same kind of
-// simplification SparcCodegen/PowerPCCodegen already make for their own targets - never an
-// invented or approximate encoding (see Tms320C6713Assembler.h's own header comment).
+// Generates TMS320C6713 (TI C67x VLIW DSP) assembly, in TI's syntax, for the IR built by
+// IRBuilder. Real C6000 code packs up to eight instructions into one execute packet and uses
+// both register files; this backend issues one instruction per execute packet (the p bit is
+// always 0) and uses only the B register file (B0..B15), so it never needs the cross path. User
+// asm { } blocks may use the whole C67x instruction set, A side included (see
+// Tms320C6713Assembler.h).
 //
-// Register convention (an invented allocation within the real ABI's own fixed roles for B3/
-// B14/B15 - not real TI ABI register-usage conventions beyond those three):
-//   B0  - genExpr()'s result ("ac"); also the sole predicate register for every conditional
-//         branch this backend emits (see "Conditional branches" below)
-//   B1  - the other operand in a binary op (like Alpha's t1)
-//   B2  - scratch register for a computed address when dereferencing one (like Alpha's t2)
-//   B4..B12 - further scratch (mirror how Alpha uses t3-t7/at)
-//   B13 - always holds the constant 0 (materialized once in the entry sequence and never
-//         written again anywhere else in generated code) - a `mov` is `ADD dst,src,B13` the
-//         same way Alpha's own dialect uses its hardwired `zero` register
-//   B14 - this call's frame pointer (fp)
-//   B15 - hardware stack pointer (sp) - matches the real TI C6000 ABI's own use of B15 as SP
-//   B3  - the link/return-address register - matches the real TI C6000 ABI's own use of B3 as
-//         the return-address register for a call
+// Register convention (B3/B14/B15 have the TI C6000 ABI's roles; the rest is this backend's own):
+//   B0  - genExpr()'s result; also the predicate of every conditional branch
+//   B1  - the other operand of a binary op (the high word of a `long long` result)
+//   B2  - scratch register for a computed address
+//   B4..B12 - further scratch
+//   B13 - always 0 (set once at entry and never written again); `ADD dst,src,B13` is a move
+//   B14 - frame pointer
+//   B15 - stack pointer
+//   B3  - return address
 //
-// Frame layout relative to B14 (fp), same shape as AlphaCodegen.h's own: `fp+0` is the caller's
-// saved fp, `fp+4` the saved return address (see genFunction()'s own comment on the save/move
-// ordering), a Param's address is `fp+frameOffset` (caller-pushed, right-to-left, caller
-// cleanup), a Local's is `fp-localLowOffset(...)`.
+// Frame layout relative to B14: `fp+0` is the caller's saved fp, `fp+4` the saved return
+// address, a Param's address is `fp+frameOffset` (caller-pushed, right-to-left, caller cleanup),
+// a Local's is `fp-localLowOffset(...)`.
 //
-// This ISA has no absolute-addressing/displacement memory operand this backend ever uses -
-// every load/store address (Local/Param/Global, or any non-zero byte offset at all) is always
-// built into a scratch register first via MVK/MVKH (+ ADD when a base register is also
-// involved), then issued through the D-unit format's small-nonnegative-in-range-offset mode
-// with offsetR always 0 (see Tms320C6713Assembler.h's own comment on why that's always valid,
-// never just the fallback this real ISA's own assembler would reserve for an out-of-range
-// case).
+// Every load/store address is built in a register first (MVK, or MVKL+MVKH, plus ADD for a base
+// register) and accessed as `*Bn`.
 //
-// Real pipeline hazards modeled with explicit NOP padding (no instruction scheduling at all -
-// simplicity over performance, same philosophy as every other backend here, exactly mirroring
-// MipsCodegen.cpp's own single-NOP branch-delay habit, just far more of it): every `B`
-// (register or constant form) is followed by exactly 5 NOPs; every `LDB`/`LDH`/`LDW` by exactly
-// 4; every `MPY`/`MPYH`/`MPYHL`/`MPYLH` by exactly 1. See emitBranch()/emitLoad()/emitMul().
+// Pipeline hazards are handled with NOP padding, no scheduling: every branch is followed by 5
+// NOPs, every LDB/LDH/LDW by 4 and every MPY/MPYH/MPYHL/MPYLH by 1 (SPRU733A's delay slots).
+// Conditional branches are `[B0] B label` / `[!B0] B label` after a CMP* into B0.
 //
-// Conditional execution: every instruction format carries a `creg`/`z` predicate field; this
-// backend only ever uses `creg==0` (always execute - every non-branch instruction, and every
-// unconditional branch) or `creg==1` (predicate on B0 - the only conditional branches this
-// backend emits: BZ branches if B0==0, BNZ if B0!=0). `if`/`while` compute their test into B0
-// via a CMP* instruction (exactly like Alpha's genCompare() into t0), then BZ/BNZ the same way
-// Alpha's own genStmt() uses `beq`/`bne`.
-//
-// `int` and `long` are both the real TI C6000 ABI's 32-bit native word; only `long long` is
-// wide and needs a register pair (lo in B0, hi in B1 - the same "result occupies two adjacent
-// scratch registers" convention MipsCodegen.h documents for its own 32-bit-native `long long`
-// handling, not an invented scheme). There is no hardware integer divide at all, for any width
-// (a genuine, real C6000 limitation, fixed- and floating-point alike) - `/`/`%` always run a
-// bit-serial restoring-division software loop (genDivModCore() for the 32-bit case, directly
-// mirroring AlphaCodegen.cpp's own genDivModCore(); genWideDivMod() for `long long`, directly
-// mirroring MipsCodegen.cpp's own register-pair genWideDivMod()). There is also no native
-// 32x32->32 multiply instruction (only 16x16->32 MPY/MPYH/MPYHL/MPYLH) - a plain `int*int`
-// always runs the standard TI 16x16-decomposition sequence (genMulLow32(); see its own
-// comment); `long long` multiply additionally needs the low*low cross term's own full 64-bit
-// product, gotten via a 32-iteration shift-and-add loop (genMulFull32()) rather than trying to
-// extend the sign-extending MPY family to an unsigned 64-bit partial product no instruction
-// here actually computes.
+// `int` and `long` are 32 bits; `long long` is a register pair (low word in B0, high in B1).
+// The C67x has no integer divide, so `/` and `%` run a restoring-division loop (genDivModCore()
+// for 32 bits, genWideDivMod() for 64). `int*int` is built from the 16x16 multiplies MPY/MPYHL/
+// MPYLH (genMulLow32()), and a `long long` product adds a 32x32->64 shift-and-add loop for the
+// low words (genMulFull32()).
 class Tms320C6713Codegen : public Backend, protected TextCodegenBase {
    public:
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
@@ -86,9 +53,8 @@ class Tms320C6713Codegen : public Backend, protected TextCodegenBase {
     std::string description() const override { return "Texas Instruments TMS320C6713 DSP"; }
     TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8}; }
     std::string sourceExtension() const override { return ".stms6713"; }
-    // Whole-program flat binary only; see this header's own comment on why this first pass
-    // never implements real separate compilation (no relocatable object format) for this
-    // target.
+    // Whole-program flat binary only: this target has no relocatable object format, so no
+    // separate compilation.
     std::vector<std::string> assembledFormats() const override { return {"raw"}; }
     std::map<std::string, std::string> perFileAsm() const override;
     std::optional<std::string> assembleInProcess(const std::string &asmText,
@@ -128,7 +94,7 @@ class Tms320C6713Codegen : public Backend, protected TextCodegenBase {
     void genLocalArrayInit(const ir::Slot *slot);
     // B0=old,B1=rhs on entry; CompoundAssign/CompoundDerefAssign never target a wide type (see
     // IRBuilder.cpp's own rejectIfWide() - checked once there, not re-checked per backend).
-    void genCompoundOp(const std::string &op, Type type);
+    void genCompoundOp(const std::string &op, Type type, bool rhsUnsigned);
     void genCompoundThroughT2(const ir::Expr &e);
 
     int widthOfType(Type t) const { return rcc::widthOf(t, typeWidths()); }
@@ -144,22 +110,18 @@ class Tms320C6713Codegen : public Backend, protected TextCodegenBase {
     }
 
     // Materializes a compile-time-known 32-bit immediate into `reg` (MVK alone when it's
-    // already the sign extension of its own low 16 bits, MVK+MVKH otherwise).
+    // already the sign extension of its own low 16 bits, MVKL+MVKH otherwise).
     void loadImm32(const std::string &reg, int32_t v);
-    // Loads `lbl`'s address into `reg` (MVK+MVKH against the label, always both - the
-    // assembler resolves each against the label's actual address; see Tms320C6713Assembler.h).
+    // Loads `lbl`'s address into `reg` (MVKL+MVKH against the label).
     void loadAddress(const std::string &reg, const std::string &lbl);
     void loadSlotAddr(const std::string &reg, const ir::Slot *slot);
 
-    // `reg += delta` (`delta` materialized into a scratch register first - there's no
-    // immediate-operand ALU instruction on this target at all).
+    // `reg += delta` (`delta` materialized into a scratch register first).
     void adjustReg(const std::string &reg, int32_t delta);
     // `dst = baseReg + byteOffset` (`byteOffset` materialized into `dst` first, then added).
     void computeAddr(const std::string &dst, const std::string &baseReg, int32_t byteOffset);
-    // `reg = [SP+byteOffset]` / `[SP+byteOffset] = reg`, via B2 for the address (see
-    // genWideDivMod()'s own comment: a stack-relative scratch layout, the same technique
-    // MipsCodegen.cpp's own genWideDivMod() uses, just built through computeAddr() since this
-    // ISA has no displacement memory operand at all).
+    // `reg = [SP+byteOffset]` / `[SP+byteOffset] = reg`, via B2 for the address (the
+    // stack-relative scratch layout genWideDivMod() uses).
     void loadStack(const std::string &reg, int32_t byteOffset);
     void storeStack(const std::string &reg, int32_t byteOffset);
 
@@ -168,6 +130,11 @@ class Tms320C6713Codegen : public Backend, protected TextCodegenBase {
     void genPushWide(const std::string &lo, const std::string &hi);
     void genPopWide(const std::string &lo, const std::string &hi);
 
+    // Emits `mnemonic src1,src2,dst` - TI's operand order, destination last.
+    void op3(const std::string &mnemonic, const std::string &dst, const std::string &src1,
+             const std::string &src2) {
+        emit(mnemonic, src1 + "," + src2 + "," + dst);
+    }
     // Emits `mnemonic base,reg` (LDB/LDH/LDW) plus the mandatory 4-NOP load delay.
     void emitLoad(const std::string &mnemonic, const std::string &base, const std::string &reg);
     // Emits `mnemonic base,reg` (STB/STH/STW); no delay.
@@ -178,9 +145,9 @@ class Tms320C6713Codegen : public Backend, protected TextCodegenBase {
                  const std::string &src2);
     // Emits an unconditional constant-displacement branch plus its mandatory 5-NOP delay.
     void emitBranch(const std::string &label);
-    // Emits `BZ`/`BNZ label` (predicated on B0) plus its mandatory 5-NOP delay.
+    // Emits `[!B0] B label` / `[B0] B label` plus its mandatory 5-NOP delay.
     void emitBranchZ(bool branchIfZero, const std::string &label);
-    // Emits a register-indirect branch (`BR (reg)`) plus its mandatory 5-NOP delay.
+    // Emits a register branch (`B reg`) plus its mandatory 5-NOP delay.
     void emitBranchReg(const std::string &reg);
 
     void loadOperand(const std::string &addrReg, Type type);   // -> B0 (B1:B0 if wide)

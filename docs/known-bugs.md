@@ -3,6 +3,174 @@
 Defects that are understood but not yet fixed. Each entry gives the
 affected code, the trigger, and the wrong behavior.
 
+## A compound assignment converts its right-hand side to the left-hand side's type before the operation
+
+Discovered 2026-11-29 while auditing the `8051` backend. `IRBuilder.cpp`'s `buildCompoundRhs()`
+wraps `x op= y`'s `y` in a Convert to `x`'s type, instead of computing `x op y` in the usual
+arithmetic conversion type and converting only the result. When `y` doesn't fit `x`'s type the
+value itself changes before the operation: `unsigned char uc = 200; uc /= -2;` divides 200 by
+254 and leaves 0 (C requires 200 / -2 = -100, stored as 156) - confirmed on `--target=8051` and
+`--target=8080`. A backend that picks signed or unsigned division from the IR node's type alone
+also gets `int i = -6; i /= 2u;` wrong (C divides unsigned: 32765 with 16-bit `int`);
+`MCS51Codegen.cpp`, `PIC16Codegen.cpp`, `PIC18Codegen.cpp`, `PowerPCCodegen.cpp`,
+`SaturnCodegen.cpp`, `SparcCodegen.cpp`, `STM32Codegen.cpp`, `STM8Codegen.cpp`,
+`Tms320C6713Codegen.cpp`, `VaxCodegen.cpp`, `I8086Codegen.cpp` and `Z80Codegen.cpp` look through the Convert for that, but
+can't recover a value the conversion already truncated. Affects every target.
+
+## `~` on a `long` complements only its high word on `pdp11`
+
+Logged 2026-11-30 while auditing the `8086` backend. On `--target=pdp11`, `long a = 5; long c =
+~a;` leaves `c` as `-65531` (0xFFFF0005) instead of `-6`: the low word of the operand is not
+complemented. Found by running `tests/8086/long_unary_no_mutation.c`'s checks on other targets;
+not root-caused in `Pdp11Codegen.cpp` and not fixed.
+
+## A packed struct can land at a misaligned address on `sparc`
+
+Logged 2026-11-30 while auditing the `sparc` backend. The same layout gap as the `mips`/`r10000`
+entry below: nothing pads a `@packed` struct's frame offset or array stride up to the alignment
+of its widest member, and `SparcCodegen.cpp` accesses each member with one plain `ld`/`st`/
+`lduh`/`sth`, so an `int` member at a non-multiple-of-4 address raises SPARC's
+mem_address_not_aligned trap. `tests/struct_packed_basic.c` and `tests/struct_packed_array.c`
+(element 1 of `struct Mixed @packed { int b; char a; char c; }` starts at byte 6) both stop with
+that trap under `qemu-system-sparc`; both are skip-listed for `sparc` in `tests/run_tests.sh`'s
+`is_known_unsupported()`.
+
+## A packed struct can land at a misaligned address on `tms320c6713`
+
+Logged 2026-11-30 while auditing the `tms320c6713` backend. The same layout gap as the `sparc`
+entry above: nothing pads a `@packed` struct's frame offset or array stride up to the alignment
+of its widest member, and `Tms320C6713Codegen.cpp` accesses an `int` member with one `LDW`/`STW`,
+whose address SPRU733A requires to be word-aligned. `tests/struct_packed_basic.c` and
+`tests/struct_packed_array.c` put such a member at a non-multiple-of-4 address;
+`tests/tms320c6713_sim.py` stops on the misaligned access instead of guessing what the hardware
+returns. Both are skip-listed for `tms320c6713` in `tests/run_tests.sh`'s
+`is_known_unsupported()`.
+
+## `pic16` calls that overflow the 32-byte software stack silently corrupt globals
+
+Logged 2026-11-30 while auditing the `pic16` backend. Every Local/Param frame lives on `SSTACK`,
+a fixed 32-byte block (`kPIC16SStackSize` in `PIC16Assembler.h`) right below the globals, and
+neither `emitPrologue()` nor `pushCell2()` in `PIC16Codegen.cpp` checks `SP` against its end. A
+call chain well within the 8-level hardware stack can still outgrow it: `int g = 5; int f(int n)
+{ int a = n; int b = n; int c = n; if (n == 0) return g; return f(n - 1) + a + b + c - 3 * n; }`
+with `main` returning `f(5) * 100 + g` gives -13824 on gpsim instead of 505, because the deeper
+frames overwrite `g` and each other. Calls nested more than 8 deep also overflow the hardware
+return-address stack, which wraps silently on real PIC16 silicon (`tests/recursion.c` never
+reaches its halt loop); that one is a hardware limit, but nothing reports it either.
+
+## `pic18` calls that overflow the 48-byte frame stack silently corrupt globals
+
+Logged 2026-11-30 while auditing the `pic18` backend. Every Local/Param frame lives on `FSTACK`,
+a fixed 48-byte block (`kFrameStackBytes` in `PIC18Codegen.cpp`) right below the globals, and
+neither `emitPrologue()` nor the call sequence in `PIC18Codegen.cpp` checks the new frame against
+its end. `int g = 5; int f(int n) { int a = n; int b = n; int c = n; if (n == 0) return g; return
+f(n - 1) + a + b + c - 3 * n; }` with `main` returning `f(5) * 100 + g` gives 0 on gpsim's
+PIC18F2420 instead of 505 (each level takes 9 bytes, so the sixth overruns into `g`); `f(2)` gives
+the right 505. A call chain deeper than the 31-level hardware return stack instead resets the chip
+(the erased configuration sets `STVREN`) and restarts the program, which nothing reports either
+(a 40-deep recursion of a function with no parameters or locals does this on gpsim; 25 deep runs).
+
+## `pdp1` `unsigned int` values from 2^17 to 2^18-1 divide and convert as negative numbers
+
+Logged 2026-11-30 while auditing the `pdp1` backend. `Pdp1Codegen.cpp` keeps every value in the
+machine's one's-complement form, so an `unsigned int` whose bit 17 is set is treated as a negative
+magnitude by the divide routine: `u = 0377777; u = u + 1; u / 2u` doesn't give 0200000. Converting
+a negative `int` to `unsigned` keeps its one's-complement bits instead of adding 2^18
+(`(unsigned)-8` stores 0777767, not 0777770). Decimal literals of 2^17 and above are `long`,
+which this backend rejects, so a program reaches this range only through arithmetic or
+conversion. `tests/types_shift_signedness.c`, `tests/unsigned_compound_div.c`,
+`tests/unsigned_div_edges.c` and `tests/unsigned_div_mod.c` are skipped on `pdp1` in
+`tests/run_tests.sh` for this reason.
+
+## `6502`'s assembler silently mis-relocates some hand-written asm under separate compilation
+
+Discovered 2026-11-29 while auditing the `65c02` backend, whose assembler had the same defects
+(fixed there). In object mode (`--format=coff`/`elf`/...), `src/codegen/m6502/M6502Assembler.cpp`
+emits no relocation and no error for: a branch (`beq`/`bne`/...) to an external symbol (the
+displacement is computed against 0); a label of the same object, or an external symbol, used as
+a zero-page operand (`ldaind`/`staind`); a label difference such as `ldai L2-L1` (it gets a
+`..` base-shift relocation, so the constant is shifted by the object's base); a second external
+symbol in one expression (only the last one is relocated); and `ldai_hi`/`ldxi_hi`/`ldyi_hi` of
+a label plus a non-page-multiple offset (the low byte's carry into the high byte is lost). It
+also accepts a label defined twice, keeping the second address. Code M6502Codegen.cpp generates
+never uses these forms; only an `asm { }` block can.
+
+## Most in-process assemblers crash on an operand shape that belongs to another target
+
+Logged 2026-11-30 while auditing the `z80` backend. The shared grammar (`grammar/rccasm/RccAsm.g4`)
+accepts TMS320C6713's `*reg` memory operands and the 8086's `a:b` pair/far-address operands for
+every target, so an `asm { }` block containing one passes the C-level syntax check, but each
+assembler's operand builder then reads the operand's plain expression, which is null for those
+shapes, and rcc dies with SIGSEGV instead of reporting an error. `asm { nop *b }` or
+`asm { nop a:b }` crashes `--target=` 2a03, 5200, 6502, 65c02, 6809, 6809-vectrex, 8008, 8080,
+alpha, armv7a, armv8a, atari2600, avr, cortex-m3/m4/m7, cp1610, cp1610-intv, i386, i486, i586,
+m16c, m30626fjpfp, m32c, pdp10, powerpc, r4000, r10000, r32c, riscv32, riscv64, saturn, sparc,
+stm32, tms9900 and z8000 (each `--format=raw`). `Z80Assembler.cpp`'s `buildOperand()` rejects
+these shapes with an error naming the operand; the others need the same check.
+
+## `--target=8080` divides signed values unsigned in `/=`/`%=`, and mis-evaluates some `long` shifts
+
+Logged 2026-11-30 while auditing the `z80` backend, whose code generator had the same three
+defects (fixed there). In `src/codegen/i8080/I8080Codegen.cpp`:
+`genCompoundOp()` implements `/=` and `%=` with an unsigned repeated-subtraction loop whatever
+the operand types, so `int i = -7; i /= 2;` leaves 32764 instead of -3. `genWideShift()` pops the
+value being shifted into the `wa*` cells before evaluating the shift count, so a count whose own
+evaluation uses those cells (`v << (int)w` with `w` a `long`, or a call that does `long`
+arithmetic) overwrites it: `long a = 5, b = 2; a << (int)b` gives 8, not 20. And a shift count
+whose type is `long`/`long long` (`int a = 5; long b = 3; a << b`) is read from the `ac` cell,
+which the wide count never wrote, while its words stay on the stack: the result is wrong (96 for
+this example) and the stack is left unbalanced. `tests/z80/compound_divmod_signed.c`,
+`tests/z80/wide_shift_count_nested.c` and `tests/z80/shift_by_wide_count.c` show the expected
+results.
+
+## `tests/arm/asm_errors/comma_inside_brackets.c` and `tests/arm64/asm_errors/comma_inside_brackets.c` expect an ANTLR message the parser no longer gives
+
+Logged 2026-11-30 while auditing the `z80` backend. Both files expect `syntax error at column 20:
+missing ']' at ','`, but the shared asm parser reports `no viable alternative at input 'r1,'`
+(`'x1,'` on arm64) for the same line and column, so `tests/run_arm_asm_tests.sh` and
+`tests/run_arm64_asm_tests.sh` fail and `make test` stops there. The block is still rejected with
+the right line number; only ANTLR's wording differs, and it is the same with the lexer generated
+before the `z80` audit's grammar change, so the grammar's operand alternatives as they stand in the
+working tree produce it.
+
+## `tests/optimize_local_array_init_chain.c` and `tests/optimize_local_array_init_global_ref.c` return 0 on `m16c`; `tests/run_parrotvm_tests.sh`'s `dump_asm` case can't compile
+
+Logged 2026-11-30 while running the full `make test` for the `z80` audit. `tests/run_tests.sh
+--target=m16c` reports `expected 7, got 0` and `expected 9, got 0` for those two files (both pass
+on `z80`). `tests/run_parrotvm_tests.sh`'s `dump_asm` case fails with `--out=build/prog.pir is
+the file --dump-asm writes; choose another output path`, the collision check
+`tests/dump_output_collision_test.py` covers, so the script's own command line needs a different
+`--out`. Neither is root-caused.
+
+## Two of the runtime test scripts `make test` lists can't run
+
+Discovered 2026-11-29 while running the full suite for the `i8080` audit.
+`tests/run_atari5200_tests.sh` and `tests/run_ti994a_rt_tests.sh` lack the executable bit
+(`make test` invokes them as `./tests/...`, which fails with "Permission denied"), and
+`tests/run_ti994a_rt_tests.sh` itself fails: it calls `ti_key_select_column()`/`ti_key_row()`/
+`ti_any_key_down()`, which `src/rt/ti994a/` doesn't define, so its link fails with `undefined
+symbol 'fn_ti_key_select_column'`.
+
+## `--target=8008 --link --format=raw` skips the 0x3C00 fixed-RAM image-size check that single-file `--format=raw` applies
+
+Discovered 2026-11-29 while auditing the `i8008` backend for instruction completeness. A
+single-file `--format=raw` build on the `8008` target now rejects an image that reaches the
+0x3C00 boundary where the chip's fixed RAM cells (stack/frame bookkeping) start, but the same
+check isn't applied when the image comes from `--link`'ing multiple object files: a multi-object
+8008 program can link to an image past 0x3C00 and silently corrupt the fixed RAM area at load
+time instead of getting a build-time error.
+
+## `tests/run_link_tests.sh --target=avr`'s `static_linkage` case links a global's initializer wrong when the global is defined in a different object file than `main`
+
+Discovered 2026-11-29 while auditing the `avr` backend for instruction completeness. A global
+variable declared with an initializer in an object file other than the one containing `main`
+never actually receives that initial value in the linked image: `static_linkage` expects `112`
+and gets `111`. `AVRCodegen.h`'s own header comment already documents the underlying limitation
+(the per-object data-initialization code AVR codegen emits only runs for globals defined in the
+same translation unit it also emits `main`'s startup code into), but the bug was never logged
+here. This is pre-existing - not introduced by the instruction-completeness work - and reproduces
+identically before and after that work (byte-identical linked images either way).
+
 ## `tests/run_pcbios_tests.sh` fails every test under CI's Linux `dosbox-x`, but all pass locally under a current Homebrew `dosbox-x` on macOS
 
 Discovered 2026-11-27 from a GitHub Actions `platformtests.yml` run on `1cb55b8` (the
@@ -38,25 +206,6 @@ newer one without adding a mismatched later release's repo or a PPA.
 "Run example tests needing a target simulator" step in the meantime, so CI stays green rather
 than reporting this as a `pcbios.c`/`msdos.c` regression - re-add it once this is root-caused.
 
-## `i8008`'s linker drops a carry between a locally-defined symbol's low/high address bytes
-
-Found 2026-11-27 by inspection (not yet reproduced with a failing test), while root-causing and
-fixing the identical defect in `M6502Assembler.cpp`/`M65C02Assembler.cpp` (see that fix's own
-comment on `emitImmLow()`/`emitImmHigh()` for the full mechanism). `I8008Assembler.cpp`'s own
-`emitImmLow()`/`emitImmHigh()` (around line 305/316) use the exact same shape: a locally-defined
-symbol's address, split across two separate low/high-byte-immediate instructions, relocated via
-`".."` same-object base-shift, patched by `I8008LinkerFactory.cpp`'s own `patchAbs16Lo`/
-`patchAbs16Hi` as two independent 8-bit additions with no carry between them. Whenever (the
-symbol's own pre-link low byte + the object's own base-shift's low byte) >= 256, the resulting
-address will come out exactly 0x100 low, under separate compilation (`--format=coff` + `--link`)
-only - the same condition confirmed on 6502/65c02's identical code shape.
-
-Not fixed; not yet confirmed to be reachable by i8008 in practice (would need a program with a
-locally-defined global addressed this way, compiled as a separate object, with the address
-happening to cross the byte boundary described above) or demonstrated with a failing test -
-flagging the shared defect here so it isn't rediscovered independently. The 6502/65c02 fix (see
-`M6502Assembler.cpp`'s `emitImmLow()` comment) is a direct template for fixing this here too.
-
 ## `tests/compound_assign_inc_dec_ternary.c` fails on `i8008`
 
 Discovered 2026-11-26 while verifying `--debug-map`'s own regression
@@ -73,24 +222,6 @@ computing a wrong answer. Not root-caused: which of the file's many
 checks (compound-assign operators, pre/post-increment, pointer
 arithmetic, nested ternaries) triggers it isn't isolated yet. Not in
 `tests/run_tests.sh`'s `is_known_unsupported()` skip-list.
-
-## `pdp10` `--format=coff` fails to link a program with a Global at all
-
-Discovered 2026-11-26 while writing `--debug-map`'s own cross-backend
-regression suite - confirmed pre-existing and unrelated to that work
-(`git show HEAD:...` on both `Pdp10Codegen.cpp` and `Pdp10Assembler.cpp`,
-the original unmodified files, reproduces the identical failure).
-Compiling any program with at least one defined (non-`extern`) `Global`
-under `--target=pdp10 --format=coff` fails outright with `CoffFormat:
-relocation references unknown symbol '..'`, regardless of `--debug-map`.
-Not root-caused: `src/fileformat/coff/CoffFormat.cpp`'s own relocation
-writer expects every relocation's target symbol name to already have a
-real `ObjSymbol` entry, and something about how `Pdp10Assembler.cpp`'s
-own `assemblePdp10Object()` records a Global's own base-shift relocation
-(against the reserved pseudo-symbol `..`) doesn't give it one - the exact
-mechanism isn't isolated yet. A function-only program (no Globals) compiles
-to `--format=coff` without issue. Not in `tests/run_tests.sh`'s
-`is_known_unsupported()` skip-list.
 
 ## PDP-7 leaf param binding's autoindex-register use is only safe under one caller's own current setup, not in general
 
@@ -146,10 +277,22 @@ a test's own `// EXPECT: N` value. `--target=r32c` program correctness
 project's own test suite - same situation as the `m32c` entry just above,
 whose codegen this backend's own `R32cCodegen.cpp` otherwise mirrors.
 
-## `--target=m16c`/`--target=m32c`/`--target=r32c` array elements wider than one word read/write only their first word
+## `--target=parrotvm` output has never run on a real `parrot`
 
-Affects `src/codegen/m16c/M16cCodegen.cpp`'s/`src/codegen/m32c/M32cCodegen.cpp`'s/
-`src/codegen/r32c/R32cCodegen.cpp`'s `genIndex()`/`genIndexAddr()`: an array element's effective address is
+Affects `tests/run_tests.sh --target=parrotvm` and `tests/run_parrotvm_tests.sh`. Parrot's last
+release (8.2.0) is no longer packaged, and building it from source was not available to this
+project's test environment, so the generated PIR runs on `tests/parrot_pir_sim.py`, this
+project's own interpreter for the PIR subset rcc emits. Its op semantics are taken from Parrot
+8.2.0's `src/ops/*.ops` and its op-variant selection from IMCC's
+`compilers/imcc/parser_util.c`, but IMCC itself (register allocation, PIR parsing of the `.sub`/
+`.param`/`.local`/call syntax, the `new ['ResizableIntegerArray']` key constant, keyed `set` on
+`ResizableIntegerArray`/`ResizablePMCArray`) has not checked any of it. Running the EXPECT corpus
+and `tests/parrotvm/` under a real `parrot` would close this.
+
+## `--target=m32c`/`--target=r32c` array elements wider than one word read/write only their first word
+
+Affects `src/codegen/m32c/M32cCodegen.cpp`'s/`src/codegen/r32c/R32cCodegen.cpp`'s
+`genIndex()`/`genIndexAddr()`: an array element's effective address is
 correctly scaled by its real element width, but the actual load/store
 through that address always reads/writes exactly one word (`ld`/`st`) or
 one byte (`ldb`/`stb`), regardless of the element type's width. A
@@ -182,8 +325,8 @@ above).
 
 Affects `src/codegen/z80/Z80Codegen.cpp`'s `declareTemp()`-based scratch
 cells (`ac`/`_bc`/`cx`/`dx`/`ptr`, plus `wideScratch()`'s `a*`/`b*`/
-`ret*`/`wacc` - see `genWideMul()`/`genWideDivMod()`/`genWideLoad()`/
-`genWideStore()`, all of which read/write these), and
+`r*`/`ret*`/`wacc` - see `genWideMul()`/`genWideDivMod()`/`genWideShift()`/
+`genWideAdd()`, all of which read/write these), and
 `src/linker/factory/ColecoLinkerFactory.cpp`'s/`Z80LinkerFactory.cpp`'s
 shared "lay everything out in one address space starting at
 `baseAddress`" model (`GenericLinker.cpp`'s `merge()`, no Harvard
@@ -297,46 +440,6 @@ instructions with no per-operand sign dispatch of their own to skip, and,
 for pdp11, real condition codes besides) - there's nothing for this
 optimization to port to on either of those two.
 
-## `r10000`/`r4000`'s `long long` support has two distinct, now-root-caused bugs: the divide/modulo loop and a wide call argument's word order
-
-Both were root-caused while porting the identical algorithms to the new
-`riscv32` backend (see `src/codegen/riscv32/Riscv32Codegen.cpp`, where
-both are fixed) and confirmed by running the fixed and unfixed version
-of each against the same inputs; neither is fixed in `MipsCodegen.cpp`
-itself here, as that's out of scope for the `riscv32` port this was
-found during.
-
-1. `genWideDivMod()`'s own loop counter ("cnt") is initialized to 32
-   (`addiu t0,zero,32`), but the bit-serial shift/compare/subtract
-   division it implements needs one iteration per bit of the 64-bit
-   dividend/divisor pair it's dividing - 64 iterations, not 32. The
-   existing comment next to that initialization ("cnt = 32 (per-word,
-   so 2*32=64 total)") describes the intent but the code doesn't follow
-   through: the loop actually decrements and exits after exactly 32
-   passes, so every `long long` `/`/`%` only ever shifts the low 32
-   bits of the numerator through the remainder accumulator - any case
-   whose result depends on the numerator's or divisor's upper 32 bits
-   is wrong. Fix: `addiu t0,zero,32` -> `addiu t0,zero,64`.
-2. The `Call` case's own wide-argument push (`stind sp,t1` / `stind
-   sp,t0,4` - high word first, low word second) stores the high word at
-   the *lower* address and the low word at the *higher* one, but
-   `loadOperand()` (used to read any Param slot back, wide or not)
-   expects the opposite: low word at the lower address (`ldind
-   addrReg,t0` with no displacement), high word at the higher one
-   (`ldind addrReg,t1,4`). A `long long` parameter therefore always
-   reads back with its two words swapped. Fix: swap the push order to
-   `stind sp,t0` / `stind sp,t1,4`.
-
-`tests/run_tests.sh`'s own `is_known_unsupported()` already skip-lists
-`types_longlong_divmod.c`/`types_longlong_divmod_repeated.c` (bug 1) and
-`types_params_return.c` (bug 2) for `r10000`, attributing all three only
-to "a wrong value" rather than to either specific cause above; removing
-those three skip-list entries once both one-line fixes land in
-`MipsCodegen.cpp` closes this out. `powerpc`'s own identical skip-list
-entries (`PowerPCCodegen.cpp`'s wide-divide/wide-call code wasn't
-checked against either root cause here) may or may not share one or
-both bugs - not investigated.
-
 ## A packed struct can still land at a misaligned absolute address on `mips`/`r10000`
 
 Affects `src/codegen/mips/MipsCodegen.cpp`'s frame-offset/global-placement
@@ -368,37 +471,12 @@ pieces rather than trusting a single hardware instruction.
 Confirmed via `tests/struct_packed_basic.c` and `tests/struct_packed_array.c`
 failing on `r10000`/`mips` with a qemu monitor crash (not a wrong
 value - a real trap), while every other simulator-verified backend
-(`i386`, `vax`, `pdp7`, `pdp10`, `pdp11`, `armv7a`, `armv8a`/`arm64`,
-`armv7a-m`/`cortex-m3`, `powerpc`, `alpha`, `saturn`, `tms320c6713`)
+(`i386`, `vax780`, `pdp7`, `pdp10`, `pdp11`, `armv7a`, `armv8a`/`arm64`,
+`armv7a-m`/`cortex-m3`, `powerpc`, `alpha`, `saturn`)
 tolerates the same misalignment, either in hardware or via this
 codegen's own byte-composed load/store. Not yet fixed; both tests are
 skip-listed for `r10000` in `tests/run_tests.sh`'s `is_known_unsupported()`
 rather than left as an unexplained failure.
-
-## `tests/run_tests.sh --target=8086`/`8088`/`i286`/`i286-dos` has no working test execution
-
-Affects `tests/run_tests.sh`'s `8086|8088|i286|i286-dos)` prerequisites case,
-`check_8086()`/`check_i286()`, and `tests/qemu_wait.py`'s `--8086-image` handling.
-`i286`/`i286-dos` share the exact same cause as `8086`/`8088`: `I286Codegen`
-inherits `I8086Codegen::generate()` and `I8086LinkerFactory.cpp`'s entry stub
-completely unchanged (same flat binary, same base address, same missing boot
-framing), so `check_i286()` is just `check_8086()` under a different target name
-and hits the identical wall.
-
-`I8086LinkerFactory.cpp`'s entry stub and `I8086Codegen::generate()`'s
-single-file entry sequence emit a plain flat binary loaded/entered at
-`kI8086BaseAddress` (`0x1000`), with no boot-sector framing of any kind -
-`--format=raw` is just `obj.textBytes`, the same convention `flat` uses
-everywhere else. `check_8086()` has no way to boot that image under
-`qemu-system-i386 -fda` (no `0x55 0xAA` boot signature), so
-`tests/run_tests.sh --target=8086`/`8088` exits immediately with an
-explanatory message instead of running (and failing) every test. Fixing
-it needs a replacement way to get the flat binary running under
-`qemu-system-i386` without rcc itself ever constructing a boot sector -
-e.g. a tiny bootloader built and owned by the test harness (not rcc) that
-chain-loads this binary via `INT 13h` and jumps to `kI8086BaseAddress`,
-or switching to a different execution/verification method entirely. Not
-yet fixed.
 
 ## `--target=6809` and its CoCo runtime have no automated execution test
 
@@ -633,35 +711,6 @@ Remove this entry once a suitable Python CP1610 emulator package is
 found (or written) and a real `check_cp1610()` is wired into the
 dispatch.
 
-## `tests/hex_literal.c` fails on `--target=8051`/`8052`/`8031`/`8032`/`pdp1`, missing from each target's long-arithmetic skip-list
-
-Affects `tests/run_tests.sh`'s `is_known_unsupported()`. MCS51 deliberately
-has no `long`/`long long` arithmetic at all (`MCS51Codegen.cpp`'s own
-`err(e.line, "'long'/'long long' arithmetic isn't supported on this
-target")`), and `is_known_unsupported()` already skip-lists about twenty
-other `tests/*.c` cases for `8051` on exactly that basis (`types_arrays.c`,
-`test_long_arith.c`, `unsigned_literal_above_long_max.c`, etc.) - but not
-`tests/hex_literal.c`, whose `unsigned long b = 0XFFUL;` hits the same
-restriction. Confirmed directly: `./tests/run_tests.sh --target=8051`
-fails it with `'long'/'long long' arithmetic isn't supported on this
-target`, the same error every skip-listed case above gets, just without
-the skip entry. Not yet fixed - needs an `8051:hex_literal.c) return 0
-;;` arm alongside the existing ones (and, since the shared MCS51 backend
-is identical across part numbers, the same gap presumably applies if
-`8052`/`8031`/`8032` are ever added to that function's own `$TARGET`
-matching instead of all falling under `8051`'s arms as they do today).
-
-`pdp1` has the identical shape of gap for a different reason:
-`Pdp1Codegen.h`'s own class comment explains it has no `long`/`long long`
-support either (this one's-complement machine has no link/carry bit at
-all, so a correct multi-word carry chain would need its own from-scratch
-algorithm, unlike `pdp7`'s two's-complement-with-link architecture), and
-`is_known_unsupported()` has no `pdp1` arm for `hex_literal.c` either.
-Confirmed directly: `./tests/run_tests.sh --target=pdp1` fails
-`tests/hex_literal.c` with `'long'/'long long' local variable isn't
-supported on the pdp1 backend: ...`. Not yet fixed - needs a
-`pdp1:hex_literal.c) return 0 ;;` arm alongside the `8051` one above.
-
 ## `make test`'s Apple II/TRS-80/ColecoVision runtime test scripts break when `$(TARGET)` is a relative path
 
 Affects `tests/run_apple2_format_tests.sh`, `tests/run_apple2_rom_wrapper_tests.sh`,
@@ -694,27 +743,44 @@ resolve `$arg` to an absolute path (e.g. `RCC="$(cd "$(dirname "$arg")"
 way `ROOT_DIR`/`SCRIPT_DIR` already resolve themselves a few lines
 above.
 
-## `tests/multidecl_array.c`/`tests/multidecl_scalar.c` fail on `--target=stm32`/`i386`/`i486`/`i586`/`cortex-m3`
+## `tests/multidecl_array.c`/`tests/multidecl_scalar.c` fail on `--target=i386`/`i486`/`i586`/`cortex-m3`
 
-Affects `src/codegen/stm32/STM32Codegen.cpp`, `src/codegen/i386/I386Codegen.cpp` (and
-`src/codegen/i486/I486Codegen.cpp`/`src/codegen/i586/I586Codegen.cpp`, which both inherit
-`I386Codegen::generate()` unchanged, so they reproduce the identical failure), and
-`src/codegen/armm/ArmMCodegen.cpp` (`cortex-m3`),
-discovered running `make test` after merging
-in the comma-separated-declarator-list feature (`grammar/c/CParser.g4`/`src/ast/BuildAst.cpp`/
-`src/ir/IRBuilder.cpp` - see these two tests' own header comments). Every other target exercised
-(`6502`-family, `pdp1`/`pdp7`, `68000`, `mc68328`, `8080`, `z80`, `8051`, `r32c`/`m32c`,
-`riscv32`, `z8000`, `6809`) passes both tests cleanly; only these three fail, and not with a
-crash - `multidecl_array.c` returns 340 instead of 339 on `stm32` (one of the uninitialized
-locals, `mid` or `s2`, comes back as 1 rather than 0; `cortex-m3` returns a different garbage
-value, 1048915), and `multidecl_scalar.c` returns unrelated large garbage values on all three
-(28801/28497/1048611 rather than 35), suggesting an uninitialized local or a frame-layout issue
-specific to how these backends place a comma-separated declarator list's own several locals,
-rather than anything about the shared parser/AST/IR change itself (which neither test exercises
-per-target logic for) - and, per `cortex-m3`'s own 2026-11-20 confirmation (identical generated
-assembly before and after an unrelated `emit()`-API codegen refactor), not something introduced
-by any later per-backend change either. Not yet root-caused - excluded via
-`is_known_unsupported()` in the meantime rather than left as an unexplained failure.
+Affects `src/codegen/i386/I386Codegen.cpp` (and `src/codegen/i486/I486Codegen.cpp`/
+`src/codegen/i586/I586Codegen.cpp`, which both inherit `I386Codegen::generate()` unchanged, so
+they reproduce the identical failure) and `src/codegen/armm/ArmMCodegen.cpp` (`cortex-m3`).
+`multidecl_array.c` returns 1048915 rather than 339 on `cortex-m3`, and `multidecl_scalar.c`
+returns large unrelated values (28497/1048611 rather than 35). Both tests read an uninitialized
+automatic variable (`mid` in `multidecl_array.c`, `a` in `multidecl_scalar.c`), whose value C
+leaves indeterminate, and their `EXPECT` values assume it reads as 0; a backend passes them only
+when that stack slot happens to hold zero (`stm32` does, because its reset handler clears SRAM
+and `main`'s frame is the first use of that memory). Either the tests should stop reading
+uninitialized locals, or these backends' frames hold leftover values there. Excluded via
+`is_known_unsupported()` for these targets in the meantime.
+
+## A hexadecimal or octal integer constant that doesn't fit `int` is typed `long`/`long long`, never `unsigned int`
+
+Affects `src/ir/IRBuilder.cpp`'s `literalType()`, on every target. C (6.4.4.1) gives an
+unsuffixed hexadecimal or octal constant the first of `int`, `unsigned int`, `long`,
+`unsigned long`, `long long`, `unsigned long long` that can represent it, but `literalType()`
+walks only the decimal list (`int`, `long`, `long long`). On a target with 32-bit `int` and
+`long`, `0xf0f0ff3c` therefore becomes a signed `long long` instead of `unsigned int`, so
+`int x = -252641476; x != 0xf0f0ff3c` compares a sign-extended 64-bit `x` against 4042325820 and
+is true, where C makes it false. On a 16-bit-`int` target, `0xFFFF` becomes `long` instead of
+`unsigned int` the same way. Writing the constant with a `u` suffix gives the right type. Not
+fixed: the AST `IntLit` doesn't record whether the literal was written in hex or octal, and
+changing the type of such constants changes the arithmetic of existing programs on every target.
+
+## cortex-m3: a `dw` holding an address isn't relocated under separate compilation
+
+Affects `src/codegen/armm/ArmMAssembler.cpp` and `src/linker/factory/ArmMLinkerFactory.cpp`.
+`ArmMCodegen.cpp` stores a global array initialized with addresses (for example a table of
+function pointers, `tests/func_ptr_table_literal.c`) as `g_table: dw fn_f+1, fn_g+1`. In object
+mode the assembler emits those words with their object-relative values and no relocation
+(`ArmMDialect::relocateWords` is off for this target), so after `--link` the table holds `0x1`/`0x11`
+instead of the functions' linked addresses, and calling through it jumps to the wrong place.
+A whole-program `--format=raw` build is unaffected. Fixing it needs an absolute-32-bit
+relocation kind for `cortex-m3` (turn on `relocateWords` with a `relocAbs32` kind in its dialect and register
+`RelocKinds::patchAbs32` in `ArmMLinkerFactory.cpp`), as `stm32` already does.
 
 ## `src/rt/bbc/`'s runtime has no OSARGS, no OSGBPB disc-title/directory functions, and no OSBYTE/OSWORD call whose own result returns in X or Y
 
@@ -812,85 +878,6 @@ requiring a deref/index/member/plain-ident) moved into `BuildAst.cpp`, replacing
 shape-specific alternatives - not yet done; worked around in `atari5200.c`'s own
 hardware-register macros by never emitting the parenthesized shape.
 
-## `tests/local_cse_convert.c` fails on `powerpc` even without `--optimize`
-
-Discovered 2026-11-20 while independently re-verifying `tests/run_tests.sh --target=powerpc`
-after an unrelated change (the `emit()`-API codegen refactor, which this bug predates and is
-unrelated to - confirmed by reproducing the identical failure on the pre-refactor `powerpc`
-backend via `git stash`). `local_cse_convert.c` (`// EXPECT: 1`) returns 0 instead. Despite the
-test's own name/comment (written to exercise `LocalCSE` hoisting a repeated `(int)c + 1` into a
-shared temp), the failure is NOT about `LocalCSE`: `tests/run_tests.sh`'s default invocation
-(no `--optimize`) never runs `LocalCSE` at all (it's gated behind `--optimize` in
-`src/main.cpp`'s `compileOneFile`), so whatever's wrong is in plain, unoptimized `PowerPCCodegen`
-handling of an `ir::ExprKind::Convert` from `char` to `int` - not an optimizer-pass interaction.
-
-Not root-caused yet. Not in `tests/run_tests.sh`'s `is_known_unsupported()` skip-list (unlike
-`powerpc`'s three documented `long`/`long long` entries nearby in that function, which are a
-different, already-triaged issue) - this one slipped through untracked until now. Revisit by
-building down from the test's two back-to-back `(int)c + 1` conversions to the single-conversion
-case and checking `PowerPCCodegen::genConvert`'s char-to-int sign-extension path under qemu.
-
-## `tests/run_tests.sh --target=r10000` intermittently fails `local_cse_convert.c` and `string_literal_unaligned_store.c`, unrelated to any real code change
-
-Discovered 2026-11-22 while verifying a pdp7-only change (the `@inline_args` calling-convention
-work) didn't regress other backends: a full `ctests --target=r10000 --optimize` run showed these
-two tests FAIL (`local_cse_convert.c: expected 1, got 0 (t0 hex: 00000000)`,
-`string_literal_unaligned_store.c: qemu execution failed (monitor exit 1)`), while every other
-backend (pdp7/riscv32/z80/i386/6502) stayed clean.
-
-Confirmed NOT a real regression: `rcc`'s own `--dump-ir` output for `local_cse_convert.c` is
-byte-identical before and after the change under investigation, and the COMPILED BINARY
-(`--format=raw`) is byte-identical too (`cmp` confirms). Running that same, unchanged binary
-through an isolated `qemu-system-mips` invocation (bypassing `run_tests.sh` entirely) reproduces
-`t0=0` reliably, on EVERY run, with no code difference at all - this is purely a `qemu-system-mips`/
-test-harness timing issue (likely `tests/qemu_wait.py`'s own polling racing the emulator's own
-boot/execution timing under this specific small program's shape), not a compiler bug.
-
-Not yet root-caused further. `run_tests.sh --target=r10000` should probably retry a failed test
-once before reporting FAIL, or `qemu_wait.py` needs its own timing fix - whichever turns out to be
-the real fix, this is tracked here so a future `ctests` run isn't mistaken for a real regression on
-these two specific tests.
-
-## `parrotvm` local array initialization emits garbled/invalid PIR for a literal or symbol element
-
-Discovered 2026-11-20 while converting `ParrotVmCodegen.cpp`'s instruction emission to the
-shared `emit()` API (the same mechanical refactor every other text-emitting backend has gone
-through) and noticing the mechanical conversion would have silently fixed this as a side effect
-- reverted that one spot back to the original broken form specifically so this refactor stays a
-pure mechanical one, with the real fix tracked here separately instead.
-
-`genStmt()`'s `StmtKind::LocalDecl` array-initializer case, for element 0 specifically (`offset
-== 0`) and separately for a symbol-reference element (`elem.slot`), builds its line as
-`code_ << "   " << addr << " = " << slotAddress(...) << "\n";` (and the symbol-reference
-equivalent) - `slotAddress()` has its own `code_`-emission side effects (it emits a real
-instruction computing the address, then returns the register holding it), and it's used as a
-*late operand* of the same `<<` chain that's already written this line's own unterminated
-prefix (`"   $I0 = "`) directly into `code_`. C++17 guarantees left-to-right evaluation of
-chained `operator<<`, but that's exactly what causes the bug: by the time `slotAddress()` is
-evaluated as the chain's 4th operand, the first three have already been flushed into `code_`
-unterminated, so `slotAddress()`'s own complete, newline-terminated instruction line gets
-spliced into the middle of this still-open line, and the chain's remaining operand (the register
-name `slotAddress()` returns) and final `"\n"` land on their own dangling, indentless, invalid
-line right after. E.g. for `int a[3] = {1,2,3};`, this produces:
-```
-   $I0 =    $I1 = $I_fp
-$I1
-```
-instead of the intended
-```
-   $I1 = $I_fp
-   $I0 = $I1
-```
-Reproduced with `tests/arrays.c`-equivalent BAC source (any local array initializer with a
-literal/symbol element, not just a struct/dispatch-table case) - likely emits unparseable PIR on
-real Parrot for this shape today. Not fixed. Needs `slotAddress()`'s result captured into a
-local `std::string` *before* building the line that uses it (the same fix this refactor's
-`emit()`/`cat()` already gives every other converted call site in this file - `cat("= ",
-slotAddress(...))` fully evaluates `slotAddress()`'s own side effects before building the
-returned string, which is what naturally avoids this exact interleaving everywhere else in
-`ParrotVmCodegen.cpp`), applied as its own standalone fix with its own tests, not bundled into
-the mechanical refactor.
-
 ## `tests/struct_nonpow2_array_stride.c` fails on `avr`
 
 Discovered 2026-11-20 while verifying the `emit()`-API conversion of `AVRCodegen.cpp` - confirmed
@@ -906,7 +893,8 @@ specifically. Not in `tests/run_tests.sh`'s `is_known_unsupported()` skip-list y
 ## A C variable literally named `local` fails to compile on every target
 
 Discovered 2026-11-27 while writing `tests/i286/pointers_structs.c`. Any program
-with a variable, parameter, or array named `local` (e.g. `int local = 5;`) fails
+with a variable, parameter, array or function named `local` (e.g. `int local = 5;` or
+`int local() { return 3; }`, confirmed for a function on `8080` and `pic18`) fails
 on every target with `internal error: rcc's own generated IR does not parse
 against grammar/rccir/RccIRLexer.g4 + grammar/rccir/RccIRParser.g4 (... mismatched
 input 'local' expecting IDENT)`, even without `--dump-ir` - rcc always round-trips
@@ -918,22 +906,34 @@ back as a plain `IDENT`. Not root-caused further or fixed (out of scope for the
 i286 work that found it); `tests/i286/pointers_structs.c` avoids it by naming its
 array `localArr` instead.
 
-## `i286`'s protected-mode instructions have no CPU-execution test, only encoding tests
+## `i286`'s protected-mode-only instructions have no CPU-execution test, only encoding tests
 
-`tests/i286_assembler_test.cpp` checks every instruction `I8086Assembler.cpp`'s
-`allow286_` path adds (`pusha`/`popa`, `push`/`pushb` of an immediate, 2-/3-operand
-`imul`, shift-by-immediate-count, `bound`, `enter`/`leave`, `insb`/`insw`/`outsb`/
-`outsw`, and the full `lgdt`/`sgdt`/`lidt`/`sidt`/`lldt`/`sldt`/`ltr`/`str`/`lmsw`/
-`smsw`/`clts`/`arpl`/`verr`/`verw` descriptor-table group) byte-for-byte against the
-Intel 80286 Programmer's Reference Manual's own opcode tables, but none of it is
-verified by actually running on a CPU. Every emulator available in this environment
-(`qemu-system-i386`, `dosbox-x`, `bochs`) only models 386-or-later x86 internals -
-even when told to run in 16-bit real/protected mode, none of them reproduce genuine
-80286-specific behavior (e.g. a real 80286 only loads 24 bits of `LGDT`/`LIDT`'s base
-address and ignores the rest; a 386-or-later core loads all 32). There's no real
-80286 model in any tool on `PATH` to test against. The general (non-protected-mode)
-instructions this backend adds (`pusha`/`popa`/`bound`/`enter`/`leave`/etc.) behave
-identically on any 386-or-later core in real mode, so those are at least
-encoding-correct and would run correctly on real hardware too; only the
-protected-mode group's CPU-level *behavior* (as opposed to its encoding) is
-unverifiable here.
+`lldt`/`sldt`/`ltr`/`str`/`lar`/`lsl`/`verr`/`verw`/`arpl` are checked byte-for-byte against the
+80286 Programmer's Reference Manual (`tests/isa/x86_8086.txt`, `tests/i286_assembler_test.cpp`)
+but never executed: they raise invalid-opcode in real mode, and nothing in rcc's test harness
+switches the CPU into protected mode. The real-mode-usable part of the group (`smsw`/`lmsw`/
+`clts`/`lgdt`/`sgdt`/`lidt`/`sidt`) and every general 80286 addition run under
+`qemu-system-i386` (`tests/i8086/exec/i286_general.c`, `i286_system.c`), but qemu models a
+386-class CPU, so 80286-specific behaviour - a real 80286 loads only 24 bits of `LGDT`/`LIDT`'s
+base address, and its reset IDT limit and `SMSW` reserved bits differ - is not reproduced; no
+emulator on `PATH` (`qemu-system-i386`, `dosbox-x`, `bochs`) models a true 80286.
+
+## A `long`/`long long` assignment used as a value gives a wrong result on `pdp10`
+
+Logged 2026-11-30 while auditing the `pdp11` backend. `Pdp10Codegen.cpp`'s wide `Assign` pops
+the stored words off its stack and leaves nothing as the expression's value, so
+`long a; long t; t = (a = 70000) + 1;` computes `t` from whatever the stack held instead of
+70001 (`--target=pdp10` returns the wrong branch of `if (t != 70001)`). The same happens when
+`--optimize`'s local CSE turns a repeated wide expression into an assignment to a temporary
+inside a comparison. Other backends that keep wide values on a stack the same way haven't been
+checked. `pdp11` leaves the assigned words on the stack as the value and discards a wide
+expression statement's value in `ExprStmt` (`tests/pdp11/wide_assign_value*.c`).
+
+## `ctests/test*/run_on_target.sh` runs the whole `tests/` suite instead of its own test
+
+Logged 2026-11-30 while auditing the `pdp11` backend. The script sources `tests/run_tests.sh`
+only up to a `^target_sources=()` line (an `awk` cut) to get the `check_<target>()` functions,
+but `tests/run_tests.sh` has no such line, so the whole script is sourced: it runs every
+`tests/*.c` and `tests/<target>/*.c` file for the target and exits before the
+`case "$TARGET"` dispatch, so `ctests/test1/test1.c` (and test2/test3) never runs. Affects every
+target.

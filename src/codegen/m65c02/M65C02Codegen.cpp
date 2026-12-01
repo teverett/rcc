@@ -706,7 +706,11 @@ void M65C02Codegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            // `__asmline` lets M65C02Assembler.cpp report an error inside the block against its
+            // C source line (the block's first text line is on s.line).
+            emit("__asmline", s.line);
             emitVerbatim(s.asmText);
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {
@@ -929,21 +933,17 @@ void M65C02Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // The 6502 has no indirect-call instruction, only jmp (addr)
-            // (jmpi). This emulates JSR's return-address convention by hand
-            // (JSR pushes return-address-1, high then low byte; RTS pulls
-            // low then high and adds 1 back), then jumps indirectly through
-            // ptr, leaving the hardware stack exactly as a real jsr would
-            // have, so the callee's rts returns right after "jmpi ptr".
+            // The 65C02 has no indirect JSR. `jsr Lt` pushes the return address of the `bra`
+            // after it, and Lt jumps through ptr, so the callee's rts lands on that `bra`.
             genExpr(*e.lhs);  // ac = the callee's own entry address
             copy16("ptr", "ac");
-            std::string Lret = newLabel();
-            emit("ldai_hi", Lret + "-1");
-            emit("pha");
-            emit("ldai", Lret + "-1");
-            emit("pha");
+            std::string Lt = newLabel();
+            std::string Ldone = newLabel();
+            emit("jsr", Lt);
+            emit("bra", Ldone);
+            emitLabel(Lt);
             emit("jmpi", "ptr");
-            emitLabel(Lret);
+            emitLabel(Ldone);
             return;
         }
         case ir::ExprKind::Binary: {

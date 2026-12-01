@@ -34,19 +34,15 @@ constexpr uint16_t kPowerPCRelocBranch = 3;
 // A plain additive 32-bit data word (a `dw` line's own word).
 constexpr uint16_t kPowerPCRelocAbs32 = 4;
 
-// Two-pass, in-process assembler for this project's own narrow PowerPC
-// dialect (not a general-purpose PowerPC assembler), parsed via the shared
-// grammar/rccasm/RccAsm.g4. Every operand is a bare register, number, or label -
-// there is no `0(r4)`/`%hi()`/`%lo()` syntax; an addressing mode that needs
-// one instead gets its own dedicated mnemonic (`ldind`/`stind`, fixed zero
-// displacement), and `lis`/`ori` resolve a label operand to its address's
-// upper/lower 16 bits automatically.
+// Two-pass, in-process assembler for 32-bit PowerPC, parsed via the shared
+// grammar/rccasm/RccAsm.g4. It accepts the 32-bit PowerPC architecture's instructions (user,
+// virtual-environment and supervisor), the simplified mnemonics, and the codegen's own
+// `ldind`/`stind` family (`lwz`/`stw`/... with the base register first). Registers are r0-r31
+// (plus `sp`, `t0`-`t6`, `fp`), f0-f31 and cr0-cr7; memory operands are `d(rA)`; `lis`/`ori`
+// with a label take its upper/lower 16 bits. tests/isa/powerpc.txt lists every form.
 //
-// Every encoding here matches genuine 32-bit classic PowerPC machine code
-// bit-for-bit; this dialect only narrows which mnemonics and operand shapes
-// exist, never what a given real encoding means.
-//
-// Every instruction is a fixed 4 bytes; PowerPC has no branch-delay slot.
+// `__asmline N` maps the lines after it to C source lines N, N+1, ... (`__asmline 0` ends the
+// mapping), so an error inside an `asm { }` block names its C line.
 // Throws std::runtime_error on any assembly error.
 std::string assemblePowerPC(const std::string &asmText);
 

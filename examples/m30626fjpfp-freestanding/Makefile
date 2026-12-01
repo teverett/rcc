@@ -16,12 +16,10 @@ $(BUILD_DIR)/main.o: main.c | $(BUILD_DIR)
 $(BUILD_DIR)/main.bin: $(BUILD_DIR)/main.o
 	$(RCC) --debug-map --link --platform=m30626fjpfp-raw --out="$@" "$<"
 
-# No M16C (or other) emulator is wired into this project anywhere - see
-# this example's own README - so this only confirms main.bin exists;
-# main.c itself has no observable output (no I/O calls at all) to assert
-# against anyway.
+# Runs main.bin on tests/m16c_sim.py (this project's M16C/60 instruction-level simulator) and
+# checks main's result in R0: the sum 0+1+...+9.
 test: all
-	test -s "$(BUILD_DIR)/main.bin"
+	test "$$(python3 -I "$(EXAMPLE_DIR)../../tests/m16c_sim.py" "$(BUILD_DIR)/main.bin")" = 45
 
 clean:
 	rm -rf "$(BUILD_DIR)"

@@ -44,7 +44,7 @@ class SaturnCodegen : public Backend, protected TextCodegenBase {
     // every pointer and array access. `char`/`short` get their own narrower `ldb`/`ldh`/`stb`/
     // `sth` access (see emitLoadSlot()/emitStoreSlot()); `int`/pointers use the plain 4-byte
     // `ld`/`st`; `long`/`long long` are handled in 4-byte chunks (see chunkCount()).
-    TypeWidths typeWidths() const override { return {1, 2, 4, 8, 16, 8, 4}; }
+    TypeWidths typeWidths() const override { return {1, 2, 4, 8, 8, 8, 4}; }
     std::string sourceExtension() const override { return ".s"; }
     std::vector<std::string> assembledFormats() const override { return {"raw", "coff"}; }
     std::map<std::string, std::string> perFileAsm() const override;
@@ -100,8 +100,6 @@ class SaturnCodegen : public Backend, protected TextCodegenBase {
     // A wide value is `chunkCount(type)` consecutive 32-bit chunks, chunk 0 (low) first, kept
     // PUSHED on the stack (register `a` can't hold more than one chunk); every genExpr()/
     // genStmt() call site checks `isWide(e.type)` and branches to the matching wide helper.
-    // Multiply and divide/modulo are not implemented for a wide operand - see
-    // genWideMulDivErr().
     int chunkCount(Type t) const { return widthOfType(t) / 4; }
     void pushWideFromAddress(Type type);  // address in `a` on entry
     void popWideToAddress(Type type);     // address in `a` on entry
@@ -119,7 +117,8 @@ class SaturnCodegen : public Backend, protected TextCodegenBase {
     void emitAddWithCarry(const std::string &dest, const std::string &addend, const std::string &carryCell);
     void genWideBitwise(const std::string &op, int chunks);
     void genWideCompare(const std::string &op, int chunks, bool isUnsigned);
-    [[noreturn]] void genWideMulDivErr(int line, const std::string &opName);
+    // `*`, `/`, `%`, `<<` and `>>` on a 64-bit operand, via the runtime's 64-bit routines.
+    void genWideRuntimeOp(const ir::Expr &e);
 
     int widthOfType(Type t) const { return rcc::widthOf(t, typeWidths()); }
     bool isWide(Type t) const { return widthOfType(t) > widthOfType(Type{BaseType::Int, false}); }
@@ -185,6 +184,7 @@ class SaturnCodegen : public Backend, protected TextCodegenBase {
     std::vector<std::pair<std::string, bool>> debugSymbols_;
 
     int tempCounter_ = 0;
+    int retvalCellsDeclared_ = 0;  // `__retvalW0..N-1` cells already in trailer_
     int labelCounter_ = 0;
     std::string curFunctionLabel_;
     std::vector<std::pair<std::string, std::string>> loopLabels_;  // (continueLabel, breakLabel)

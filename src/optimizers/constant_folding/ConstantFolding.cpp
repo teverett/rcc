@@ -91,6 +91,20 @@ std::optional<long> evalBinary(const std::string &op, long a, long b) {
     return std::nullopt;
 }
 
+// This pass runs without the target's type widths, so it folds only when every operand and the
+// result lie inside the range `t` has on every target - the narrowest width ISO C allows for it
+// (char 8, short/int 16, long 32, long long 64 bits). Outside that range the value would wrap
+// differently per target, so the expression is left for the backend to compute at run time.
+bool fitsEveryTarget(long v, Type t) {
+    if (isPointer(t) || t.base == BaseType::Struct || t.base == BaseType::Float || t.base == BaseType::Double) {
+        return true;
+    }
+    int bits = t.base == BaseType::Char ? 8 : t.base == BaseType::Long ? 32 : t.base == BaseType::LongLong ? 64 : 16;
+    if (t.isUnsigned) return v >= 0 && (bits == 64 || v <= (1L << bits) - 1);
+    if (bits == 64) return true;
+    return v >= -(1L << (bits - 1)) && v <= (1L << (bits - 1)) - 1;
+}
+
 // Folds children first (bottom-up), then tries to fold `e` itself.
 void foldExpr(ir::ExprPtr &e, bool &changed, const std::string &sourceFile, bool verbose) {
     if (!e) return;
@@ -99,7 +113,8 @@ void foldExpr(ir::ExprPtr &e, bool &changed, const std::string &sourceFile, bool
     for (auto &arg : e->args) foldExpr(arg, changed, sourceFile, verbose);
 
     if (e->kind == ir::ExprKind::Unary && e->rhs->kind == ir::ExprKind::IntLit) {
-        if (std::optional<long> v = evalUnary(e->op, e->rhs->intValue)) {
+        std::optional<long> v = evalUnary(e->op, e->rhs->intValue);
+        if (v && fitsEveryTarget(e->rhs->intValue, e->rhs->type) && fitsEveryTarget(*v, e->type)) {
             // Unlike the Binary case below, the printed value often doesn't
             // change (e.g. `-64` is parsed as Unary("-", IntLit(64)), whose
             // fold prints as "-64" both before and after) - what's actually
@@ -123,7 +138,9 @@ void foldExpr(ir::ExprPtr &e, bool &changed, const std::string &sourceFile, bool
         }
     } else if (e->kind == ir::ExprKind::Binary && e->lhs->kind == ir::ExprKind::IntLit &&
                e->rhs->kind == ir::ExprKind::IntLit) {
-        if (std::optional<long> v = evalBinary(e->op, e->lhs->intValue, e->rhs->intValue)) {
+        std::optional<long> v = evalBinary(e->op, e->lhs->intValue, e->rhs->intValue);
+        if (v && fitsEveryTarget(e->lhs->intValue, e->lhs->type) && fitsEveryTarget(e->rhs->intValue, e->rhs->type) &&
+            fitsEveryTarget(*v, e->type)) {
             if (verbose) {
                 std::cerr << sourceFile << ": constant-folding: line " << e->line << ": folded `" << e->lhs->intValue
                            << " " << e->op << " " << e->rhs->intValue << "` to `" << *v << "`\n";

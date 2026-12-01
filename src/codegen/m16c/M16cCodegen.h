@@ -11,40 +11,31 @@
 
 namespace rcc {
 
-// Generates Renesas M16C assembly (this project's own dialect - see
-// M16cAssembler.h) for the IR built by IRBuilder. `generate()` returns a
-// complete, self-contained program loaded at a fixed address
-// (`kBaseAddress`), halting in an infinite loop.
+// Generates Renesas M16C/60 assembly (M16cAssembler.h's dialect, assembled to real M16C machine
+// code) for the IR built by IRBuilder. `generate()` returns a complete, self-contained program
+// loaded at a fixed address (`kBaseAddress`), halting in an infinite loop.
 //
-// Registers: `R0`-`R3` general, `A0`/`A1` dedicated address registers, `FB`
-// frame-base, `SP` a real hardware stack (`PUSH.W`/`POP.W`/`JSR.W`/`RTS`).
-// Every activation gets a real frame: prologue `PUSH.W FB` / `MOV.W SP,FB` /
-// `SUB.W N,SP`; epilogue `MOV.W FB,SP` / `POP.W FB`. A Call's arguments are
-// pushed last-declared first, so argument 0 ends up closest to the return
-// address (matching `frameOperand()`'s `FB+4+2*paramIndex`); the caller pops
-// them back off after the call.
+// Registers: `R0`-`R3` general, `A0`/`A1` address registers, `FB` frame base, `SP` the hardware
+// stack. Every activation gets a real frame: `ENTER #n` (push FB, FB = SP, reserve n bytes of
+// locals) and `EXITD` (SP = FB, pop FB, return). JSR pushes a 3-byte return address, so a
+// Param lives at `FB+5+offset` (the IR's offsets assume a 2-byte one; see kParamBias). A Call's
+// arguments are pushed last-declared first, so argument 0 ends up closest to the return address;
+// the caller pops them back off after the call.
 //
-// `int` is 16 bits. `R0` holds genExpr()'s result ("ac"); `R1` holds "the
-// other operand" in a binary op. `A0` holds a computed address when
-// dereferencing one; it's saved (via the stack) only across a nested
-// subexpression that might itself compute another address into `A0`.
+// `int` is 16 bits. `R0` holds genExpr()'s result; `R1` holds "the other operand" in a binary
+// op. `A0` holds a computed address when dereferencing one; it's saved (via the stack) only
+// across a nested subexpression that might itself compute another address into `A0`. `A1` is
+// scratch: a copy of SP for the memory-to-memory multi-word operations (only MOV can address
+// [SP+n] directly), or FB plus an offset outside dsp:8[FB]'s -128..127 reach.
 //
-// `*`/`/` use hardware `MUL.W`/`DIVU.W`: `MUL.W src,R0` leaves a 32-bit
-// product in `R2:R0` (high:low); `DIVU.W src,R0` divides `R2:R0` by a 16-bit
-// divisor into quotient `R0`/remainder `R2`. Only unsigned divide is used
-// (`R2` zeroed, never sign-extended).
+// `*` uses `MUL.W src,R0` (32-bit product in R2R0); `/`/`%` use `DIVU.W` (unsigned) or `EXTS.W` +
+// `DIV.W` (signed), which leave the quotient in R0 and the remainder in R2.
 //
-// `<<`/`>>` use hardware `SHL.W count,dst` directly: the count is a signed
-// operand (positive = left, negative = right), so `>>` is `SHL.W` with the
-// count negated (`NEG.W`) - no bit-at-a-time loop needed.
+// `<<`/`>>` use `SHL.W`/`SHA.W` by R1H: the count is a signed operand (positive = left, negative
+// = right), so `>>` negates it.
 //
-// Comparisons use `CMP.W` + a signed conditional jump; `CMP.W src,dst` sets
-// flags from `dst - src`, so `genCompare()`'s `CMP.W R0,R1` (R1=lhs, R0=rhs)
-// computes `lhs - rhs` directly.
-//
-// Every jump/conditional jump always encodes a full absolute address (a
-// deliberate simplification - real M16C conditional jumps are short and
-// PC-relative), so there's no branch-range limit to work around.
+// A Jcnd only reaches -127..+128 bytes, so a branch to an arbitrary label is the inverse Jcnd
+// over a `jmp`, which the assembler sizes to reach its target (see emitJcc()).
 class M16cCodegen : public Backend, protected TextCodegenBase {
    public:
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
@@ -90,7 +81,7 @@ class M16cCodegen : public Backend, protected TextCodegenBase {
     void genMul(const ir::Expr &lhs, const ir::Expr &rhs);
     void genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder, bool isUnsigned);
     void genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned);
-    // Shared divide/sign-fixup tail of genDivMod(), driven directly off
+    // Shared divide tail of genDivMod(), driven directly off
     // r0=dividend/r1=divisor by genCompoundOp() too.
     void genDivModCore(bool wantRemainder, bool isUnsigned);
     void genIndex(const ir::Expr &e);         // slot[idx] read
@@ -110,6 +101,8 @@ class M16cCodegen : public Backend, protected TextCodegenBase {
     int widthOfType(Type t) const { return rcc::widthOf(t, typeWidths()); }
     bool isWide(Type t) const { return widthOfType(t) > widthOfType(Type{BaseType::Int, false}); }
     int wordCountOf(Type t) const { return widthOfType(t) / 2; }
+    // A `long`/`long long` (multi-word integer) value, as opposed to a struct.
+    bool isWideScalar(Type t) const { return isWide(t) && !isStructValue(t); }
     // log2 of the element width (1/2/4/8 bytes -> 0/1/2/3).
     int elemShift(Type t) const {
         switch (widthOfType(t)) {
@@ -120,19 +113,19 @@ class M16cCodegen : public Backend, protected TextCodegenBase {
         }
     }
 
-    // Loads a value of `type` from effective-address text `mem` into r0; a
-    // `char` sign-extends via `movb`'s hardware behavior, masked back off if
-    // unsigned. A wide type's words land on the stack instead (genWideLoad()).
+    // Loads a value of `type` from effective-address text `mem` into r0, a
+    // `char` sign- or zero-extended per its signedness (extendR0l()). A wide
+    // type's words land on the stack instead (genWideLoad()).
     void loadOperand(const std::string &mem, Type type);
     // Stores r0 into `mem`, truncated to `type`'s width.
     void storeOperand(const std::string &mem, Type type);
+    void extendR0l(Type type);
+    void emitJcc(const std::string &jcc, const std::string &target);
 
     // `long`/`long long` values of word count N live on the stack as N
-    // consecutive words, word 0 (least significant) closest to `sp`.
-    //
-    // This dialect has no hardware carry flag an `add`/`sub` could chain
-    // through, so carry/borrow is synthesized from an unsigned comparison
-    // (`jltu`) against each word's pre-op value (see genCarryBool()).
+    // consecutive words, word 0 (least significant) closest to `sp`; in
+    // memory (globals, frame slots, through a pointer) word 0 is likewise at
+    // the lowest address.
     void genWideAdd(const ir::Expr &lhs, const ir::Expr &rhs, bool isAdd, int words);
     void genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder, bool isUnsigned, int words);
     void genWideMul(const ir::Expr &lhs, const ir::Expr &rhs, int words);
@@ -148,10 +141,13 @@ class M16cCodegen : public Backend, protected TextCodegenBase {
     // Pops `words` words off the stack into `slot`'s storage.
     void genWideStore(const ir::Slot *slot, int words);
     // Word `wordIndex` (0 = least significant) of `slot`'s multi-word
-    // storage; each later word is 2 bytes further from `fb`/the label.
-    std::string wideWordOperand(const ir::Slot *slot, int wordIndex) const;
-    // Leaves r1 holding 0xFFFF if r0 (already loaded) is negative, else 0.
+    // storage; each later word is 2 bytes higher. May emit code (see fbMem()).
+    std::string wideWordOperand(const ir::Slot *slot, int wordIndex);
+    // Leaves r1 holding 0xFFFF if r0 (already loaded) is negative, else 0
+    // (clobbers r2).
     void genSignFillWord();
+    // The operand text for FB+offset; may emit code that points a1 at it.
+    std::string fbMem(int offset);
 
     // Leaves slot[idxExpr]'s effective address in `A0`.
     void genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr);
@@ -162,26 +158,27 @@ class M16cCodegen : public Backend, protected TextCodegenBase {
     static std::string label(const ir::Slot *slot) { return "g_" + slot->sourceName; }
     static std::string label(const ir::Function *fn) { return "fn_" + fn->sourceName; }
 
+    // JSR pushes a 3-byte return address, one byte more than the IR's
+    // two-int reservation for return address and saved FB assumes.
+    static constexpr int kParamBias = 1;
+
     // A Local/Param's frame-relative operand, e.g. "[fb-4]"/"[fb+6]". `FB`
     // points at this call's saved old `FB`; the return address and the
     // caller's pushed arguments (argument 0 closest) sit above it, so a
-    // Param's address is `FB+frameOffset`. Locals live below `FB`
-    // (`FB-frameOffset`), reserved by the prologue's `SUB.W N,SP`. A Local
-    // array's is its element 0, its lowest address (see ir::localLowOffset()).
-    std::string frameOperand(const ir::Slot *slot) const {
-        if (slot->kind == ir::SlotKind::Param) {
-            return "[fb+" + std::to_string(slot->frameOffset) + "]";
-        }
-        return "[fb-" + std::to_string(ir::localOffsetDescendingWide(*slot, typeWidths())) + "]";
+    // Param's address is `FB+frameOffset+kParamBias`. Locals live below `FB`,
+    // reserved by ENTER; every Local is addressed by its lowest byte (see
+    // ir::localLowOffset()), so a wide one's words ascend from there like a
+    // global's. May emit code (see fbMem()).
+    std::string frameOperand(const ir::Slot *slot) {
+        if (slot->kind == ir::SlotKind::Param) return fbMem(slot->frameOffset + kParamBias);
+        return fbMem(-ir::localLowOffset(*slot, typeWidths()));
     }
 
     // Operand text for a plain read/write of `slot`'s value.
-    std::string operandOf(const ir::Slot *slot) const {
+    std::string operandOf(const ir::Slot *slot) {
         return slot->kind == ir::SlotKind::Global ? label(slot) : frameOperand(slot);
     }
 
-    std::string allocTemp() { return "t" + std::to_string(tempCounter_++); }
-    void declareTemp(const std::string &lbl);
     void declareArray(const std::string &lbl, const std::vector<ir::ArrayInitElem> &values, Type elemType);
     std::string arrayElemText(const ir::ArrayInitElem &e);
     std::string newLabel() { return "L" + std::to_string(labelCounter_++); }
@@ -196,7 +193,6 @@ class M16cCodegen : public Backend, protected TextCodegenBase {
     std::vector<std::string> trailer_;  // "label: dw v0, v1, ..." data lines, emitted once at the end
     std::map<std::string, std::string> perFileAsm_;
 
-    int tempCounter_ = 0;
     int labelCounter_ = 0;
     // One entry per open loop (innermost last): {continue label, break label}.
     std::vector<std::pair<std::string, std::string>> loopLabels_;

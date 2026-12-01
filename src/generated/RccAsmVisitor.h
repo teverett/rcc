@@ -1,5 +1,5 @@
 
-// Generated from /Users/tom/projects/pcc/grammar/rccasm/RccAsm.g4 by ANTLR 4.13.2
+// Generated from /Users/tom/projects/rcc/grammar/rccasm/RccAsm.g4 by ANTLR 4.13.2
 
 #pragma once
 
@@ -23,6 +23,8 @@ public:
 
     virtual std::any visitLine(RccAsmParser::LineContext *context) = 0;
 
+    virtual std::any visitPredicate(RccAsmParser::PredicateContext *context) = 0;
+
     virtual std::any visitLabel(RccAsmParser::LabelContext *context) = 0;
 
     virtual std::any visitAssignStmt(RccAsmParser::AssignStmtContext *context) = 0;
@@ -32,6 +34,14 @@ public:
     virtual std::any visitInstrStmt(RccAsmParser::InstrStmtContext *context) = 0;
 
     virtual std::any visitOperand(RccAsmParser::OperandContext *context) = 0;
+
+    virtual std::any visitFarAddr(RccAsmParser::FarAddrContext *context) = 0;
+
+    virtual std::any visitMemRef(RccAsmParser::MemRefContext *context) = 0;
+
+    virtual std::any visitMemModifier(RccAsmParser::MemModifierContext *context) = 0;
+
+    virtual std::any visitMemIncDec(RccAsmParser::MemIncDecContext *context) = 0;
 
     virtual std::any visitExpr(RccAsmParser::ExprContext *context) = 0;
 

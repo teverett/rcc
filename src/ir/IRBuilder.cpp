@@ -328,7 +328,7 @@ int assignFrameOffsets(ir::Stmt *s, int nextOffset, const TypeWidths &widths) {
             // byte like an array - see ir::localOffsetDescendingWide()'s
             // own Struct exclusion - so it never takes the wide-scalar
             // branch below, even though its size is usually > an int's.
-            if (s->declSlot->type.base == BaseType::Struct) {
+            if (isStructValue(s->declSlot->type)) {
                 int align = s->declSlot->type.structAlign;
                 int size = s->declSlot->type.structSize;
                 nextOffset = alignUp(nextOffset, align);
@@ -456,7 +456,7 @@ class Builder {
     // this only ever fires for a multi-byte scalar/array/nested-struct member.
     void checkPackedAlignmentSafety(const StructLayout &layout, int line) {
         for (const auto &m : layout.members) {
-            int align = m.type.base == BaseType::Struct ? m.type.structAlign : widthOf(m.type, widths_);
+            int align = isStructValue(m.type) ? m.type.structAlign : widthOf(m.type, widths_);
             if (align > 1 && m.byteOffset % align != 0) {
                 err(line, "'struct " + layout.tag + "' member '" + m.name + "' would sit at byte offset " +
                               std::to_string(m.byteOffset) + " under '@packed', which isn't a multiple of its " +
@@ -534,12 +534,12 @@ class Builder {
                 globalByName_[g.name] = slot;
                 continue;
             }
-            if (slot->type.base == BaseType::Struct && g.arraySize > 0) {
+            if (isStructValue(slot->type) && g.arraySize > 0) {
                 err(g.line, "an array of 'struct " + slot->type.structTag +
                                  "' isn't supported yet as a global (only a single struct variable, or a "
                                  "local array of struct, is) - see docs/language.md's \"Structs\" section");
             }
-            if (slot->type.base == BaseType::Struct && g.hasInit) {
+            if (isStructValue(slot->type) && g.hasInit) {
                 err(g.line, "a struct global can't have an initializer yet - set its fields after "
                              "declaration instead");
             }
@@ -566,7 +566,16 @@ class Builder {
             slot->sourceFile = g.sourceFile;
             globalByName_[g.name] = slot;
         }
+        // A prototype only stands in for its function under separate compilation, and only when
+        // nothing else in this compile defines or `extern`-declares that name.
+        std::unordered_set<std::string> declaredOtherwise;
         for (const auto &fn : prog.functions) {
+            if (!fn.isPrototype) declaredOtherwise.insert(fn.name);
+        }
+        for (const auto &fn : prog.functions) {
+            if (fn.isPrototype && (!allowExternal_ || declaredOtherwise.count(fn.name) || funcByName_.count(fn.name))) {
+                continue;
+            }
             if (funcByName_.count(fn.name)) err(fn.line, "redefinition of function '" + fn.name + "'");
             auto irFn = std::make_unique<ir::Function>();
             irFn->id = nextFuncId_++;
@@ -577,7 +586,7 @@ class Builder {
             if (!fn.isVoid) rejectStructByValue(irFn->returnType, fn.line, "a function's return type");
             // Registers an 'extern' function's name before any '&name'/
             // array-init element referring to it is resolved.
-            if (fn.isExternDecl) {
+            if (fn.isExternDecl || fn.isPrototype) {
                 irFn->isExternal = true;
                 irFn->hasPrototype = true;
                 // Trusted, not verified: the real definition (in
@@ -1600,9 +1609,13 @@ class Builder {
                 // Lowers to a synthetic anonymous global char array (bytes
                 // plus trailing NUL) and takes its address, same as
                 // &arrayName for a declared array. Each occurrence gets its
-                // own global; no string pooling.
-                ir::Slot *slot = allocSlot(ir::SlotKind::Global, "__strlit" + std::to_string(nextStringLitId_++),
+                // own global; no string pooling. The global has internal linkage, named like a
+                // 'static' one, so separately compiled objects' literals never collide.
+                ir::Slot *slot = allocSlot(ir::SlotKind::Global,
+                                            mangleStaticName(currentSourceFile_,
+                                                             "__strlit" + std::to_string(nextStringLitId_++)),
                                             static_cast<int>(e.name.size()) + 1);
+                slot->isStatic = true;
                 slot->type = Type{BaseType::Char, false};
                 slot->sourceFile = currentSourceFile_;
                 slot->arrayInit.reserve(slot->arraySize);
@@ -1758,7 +1771,7 @@ class Builder {
                     slot->isStatic = true;
                     slot->isConst = s.isConst;
                     slot->sourceFile = currentSourceFile_;
-                    if (slot->type.base == BaseType::Struct && s.arraySize > 0) {
+                    if (isStructValue(slot->type) && s.arraySize > 0) {
                         err(s.line, "an array of 'struct " + slot->type.structTag +
                                          "' isn't supported yet as a 'static' local (only a single struct "
                                          "variable is) - see docs/language.md's \"Structs\" section");
@@ -1794,7 +1807,7 @@ class Builder {
                 slot->type = resolveStructType(s.type, s.line);
                 slot->isConst = s.isConst;
                 slot->isRegister = s.isRegister;
-                if (slot->type.base == BaseType::Struct) {
+                if (isStructValue(slot->type)) {
                     // A struct local (scalar or array) starts uninitialized,
                     // same as any other local with no initializer - skip
                     // resolveArrayInit's generic literal-list handling

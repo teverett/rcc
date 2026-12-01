@@ -82,12 +82,14 @@ void patchArmMBranch(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t 
     put16(image, siteOffset + 2, h2);
 }
 
-// 16 << 16 == 0x100000, the initial stack pointer, split into movw/movt halves.
+// 16 << 16 == 0x100000, the initial stack pointer, built in r0 (MOVW/MOVT can't target sp)
+// and moved into sp.
 constexpr const char *kEntryAsm =
     "org 0\n"
     "_start:\n"
-    "    movw sp,0\n"
-    "    movt sp,16\n"
+    "    movw r0,0\n"
+    "    movt r0,16\n"
+    "    mov sp,r0\n"
     "    bl fn_main\n"
     "halt:\n"
     "    b halt\n";

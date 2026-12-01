@@ -40,21 +40,30 @@ constexpr uint16_t kAVRRelocCallWord = 2;
 // same site, same as any other additive relocation kind here.
 constexpr uint16_t kAVRRelocLdiw16 = 3;
 
-// In-process two-pass assembler for the ATmega328P-scoped AVR dialect AVRCodegen.cpp emits.
-// Every instruction encodes real AVR machine code bit-for-bit (16-bit words, little-endian;
-// `call`/`jmp`/`lds`/`sts` are two words, the second a plain 16-bit field); mnemonics and operand
-// syntax are spelled out so they fit the shared RccAsm grammar, which has no `#`, `@` or trailing
-// `+` token:
+// In-process two-pass assembler for the ATmega328P (avr5 core): the AVR dialect AVRCodegen.cpp
+// emits, and the text of every C `asm { }` block. Every instruction encodes real AVR machine code
+// bit-for-bit (16-bit words, little-endian; `call`/`jmp`/`lds`/`sts` are two words, the second a
+// plain 16-bit field). Mnemonics are the manual's; operand syntax is spelled out so it fits the
+// shared RccAsm grammar, which has no `#`, `@` or trailing `+` token:
 //
-//   r0..r31               a register, by number (no ap/fp/sp names - Y (r28:r29) is this
+//   r0..r31               a register, by number (no X/Y/Z/sp names - Y (r28:r29) is this
 //                         dialect's frame pointer, addressed as plain r28/r29)
-//   (r26)/(r28)/(r30)     plain indirect via X/Y/Z                  ("ld"/"st")
-//   ai (r26)/(r28)/(r30)  indirect via X/Y/Z, post-increment        ("ld"/"st")
+//   (r26)/(r28)/(r30)     plain indirect via X/Y/Z                  ("ld"/"st"/"lpm")
+//   ai (r26)/(r28)/(r30)  indirect via X/Y/Z, post-increment        ("ld"/"st"/"lpm")
 //   -(r26)/(r28)/(r30)    indirect via X/Y/Z, pre-decrement         ("ld"/"st")
-//   D(r28)/D(r30)         indirect via Y/Z with displacement (0-63) ("ld"/"st", encodes LDD/STD)
-//   imm V                 an immediate (ldi/cpi/adiw/sbiw's K, in/out's A)
-//   a bare label           call/jmp/rjmp/rcall/the branch pseudo-mnemonics' target, or
-//                         lds/sts's absolute SRAM operand (optionally `label+<constant>`)
+//   q(r28)/q(r30)         indirect via Y/Z with displacement 0-63   ("ldd"/"std")
+//   imm V or bare V       an immediate (an 8-bit K accepts -128..255)
+//   a bare label/number   call/jmp/rjmp/rcall/branch target (a flash *byte* address, so it must be
+//                         even), or lds/sts's absolute SRAM operand (optionally `label+<constant>`)
+//
+// The whole avr5 instruction set is implemented, including the aliases (lsl/rol/tst/clr/ser/
+// sbr/cbr, every brbs/brbc condition, the SREG flag set/clear forms). Register classes and field
+// ranges are enforced as the manual states them (immediate ALU ops r16-r31, muls r16-r31,
+// mulsu/fmul* r16-r23, adiw/sbiw r24/r26/r28/r30, movw even registers), as is the manual's
+// "undefined" rule for a load/store/lpm whose data register is half of the pointer it
+// post-increments or pre-decrements. ELPM, EIJMP/EICALL, SPM Z+, XCH/LAS/LAC/LAT and DES belong to
+// larger or XMEGA cores and are rejected as unavailable on the ATmega328P. call/jmp targets must
+// lie in the 32 KB flash.
 //
 // `ldiw lo, label` and `ldiwc lo, label` are the one addition beyond real AVR mnemonics: two
 // real `ldi` words (`lo`/`lo+1` each get one byte) materializing a label's address as a runtime
@@ -67,11 +76,11 @@ constexpr uint16_t kAVRRelocLdiw16 = 3;
 // isData), the same idea as MCS51Assembler.h's own `xdata`, instead of emitting any instruction
 // word - a Global's storage, since SRAM (unlike flash) has no static initial contents.
 //
-// Only the real `breq`/`brne`/`brge`/`brlt`/`brlo`/`brsh` short conditional branches are
-// implemented (7-bit PC-relative, -64..+63 words) - AVRCodegen.cpp's own `safeBranch()` composes
-// the always-in-range idiom (a short branch over a `jmp`) itself, the same split MCS51Codegen.cpp
-// uses, rather than this assembler inventing a pseudo-branch the way VaxAssembler.h's `j<cc>`
-// does. Throws std::runtime_error on any assembly error.
+// `__asmline N` maps the lines after it to C source lines N, N+1, ... (`__asmline 0` ends the
+// mapping), so an error inside an asm block names its C line. Conditional branches are only the
+// real short form (-64..+63 words); AVRCodegen.cpp's own `safeBranch()` composes the
+// always-in-range idiom (a short branch over a `jmp`) itself. Throws std::runtime_error on any
+// assembly error.
 std::string assembleAVR(const std::string &asmText);
 
 // The separate-compilation entry point (`--format=coff`/`elf`/`macho`/`aout`): assembles

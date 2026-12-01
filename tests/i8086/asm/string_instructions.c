@@ -1,0 +1,54 @@
+// String instructions.
+// Assembled through an asm block; the linked image must contain these bytes in order
+// (expected values from tests/isa/x86_8086.txt).
+// EXPECT_BYTES: 0xA4 0xA5 0xA6 0xA7 0xAE 0xAF 0xAC 0xAD 0xAA 0xAB 0xF3 0xA4 0xF3 0xAB 0xF3 0xA6 0xF3 0xAF 0xF3 0xAD 0xF3 0xA4 0xF3 0xAB
+// EXPECT_BYTES: 0xF3 0xA6 0xF3 0xAF 0xF3 0xAD 0xF3 0xA4 0xF3 0xAB 0xF3 0xA6 0xF3 0xAF 0xF3 0xAD 0xF2 0xA4 0xF2 0xAB 0xF2 0xA6 0xF2 0xAF
+// EXPECT_BYTES: 0xF2 0xAD 0xF2 0xA4 0xF2 0xAB 0xF2 0xA6 0xF2 0xAF 0xF2 0xAD 0xF3 0xA5 0xF0 0xFF 0x07 0xF0 0x87 0x04
+int main() {
+#if defined(__8086__)
+    asm {
+        movsb
+        movsw
+        cmpsb
+        cmpsw
+        scasb
+        scasw
+        lodsb
+        lodsw
+        stosb
+        stosw
+        rep movsb
+        rep stosw
+        rep cmpsb
+        rep scasw
+        rep lodsw
+        repe movsb
+        repe stosw
+        repe cmpsb
+        repe scasw
+        repe lodsw
+        repz movsb
+        repz stosw
+        repz cmpsb
+        repz scasw
+        repz lodsw
+        repne movsb
+        repne stosw
+        repne cmpsb
+        repne scasw
+        repne lodsw
+        repnz movsb
+        repnz stosw
+        repnz cmpsb
+        repnz scasw
+        repnz lodsw
+        rep
+        movsw
+        lock
+        inc word [bx]
+        lock
+        xchg ax, [si]
+    }
+#endif
+    return 0;
+}

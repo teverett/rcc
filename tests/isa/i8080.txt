@@ -1,0 +1,502 @@
+# Intel 8080 instruction manifest for rcc's 8080 target.
+#
+# Source: Intel 8080 Microcomputer Systems User's Manual (September 1975), chapter 4 "Instruction
+# Set" and its instruction-set summary table. Every expected byte below was generated from that
+# table's bit fields by a script independent of I8080Assembler.cpp, then cross-checked opcode by
+# opcode against open-simh's `altair` simulator, whose 8080 disassembler (`examine -m`) decodes
+# every one of these encodings back to the same mnemonic and operands. No other 8080 assembler or
+# disassembler (asl, naken_asm, z80dasm, llvm-mc) is installed on the machine this was written on.
+#
+# Bit fields: DDD/SSS register (B=000 C=001 D=010 E=011 H=100 L=101 M=110 A=111, M = memory at
+# HL); RP register pair (B=BC 00, D=DE 01, H=HL 10, SP 11 - or PSW 11 for PUSH/POP); PPP ALU op
+# (ADD ADC SUB SBB ANA XRA ORA CMP = 000..111); CCC condition (NZ Z NC C PO PE P M = 000..111);
+# NNN restart vector. Addresses and 16-bit data are two bytes, low byte first; immediates are one
+# byte.
+#
+# Undocumented opcodes (no mnemonic reaches them): Intel's table leaves 12 of the 256 opcodes
+# unassigned. On real silicon they decode as duplicates - 0x08, 0x10, 0x18, 0x20, 0x28, 0x30,
+# 0x38 as NOP; 0xCB as JMP; 0xD9 as RET; 0xDD, 0xED, 0xFD as CALL - but they aren't part of the
+# documented instruction set, so the assembler never emits them. Every other opcode is defined:
+# 244 in all, 0x76 (where MOV M,M would be) being HLT.
+#
+# Not part of the 8080 (REJECT "out-of-scope"): the Z80's mnemonics, registers and prefixed
+# instructions (the separate z80 target has those), and the 8085's RIM/SIM and its undocumented
+# additions.
+#
+# Spellings ("extension" column): "8080" is Intel's own syntax; "rcc" this dialect's additions
+# (`rst` by address, `db`/`dw`/`org`). Mnemonics and register names are case-insensitive.
+#
+# In examples, '|' separates assembly lines and 'L:' defines a label at that point.
+#
+# mnemonic | form | extension | real syntax | example | expected bytes
+
+# --- Data transfer: MOV r1,r2 / MOV r,M / MOV M,r (01 DDD SSS); MOV M,M (0x76) is HLT
+mov | r1,r2 | 8080 | MOV B,B | mov b, b | 0x40
+mov | r1,r2 | 8080 | MOV B,C | mov b, c | 0x41
+mov | r1,r2 | 8080 | MOV B,D | mov b, d | 0x42
+mov | r1,r2 | 8080 | MOV B,E | mov b, e | 0x43
+mov | r1,r2 | 8080 | MOV B,H | mov b, h | 0x44
+mov | r1,r2 | 8080 | MOV B,L | mov b, l | 0x45
+mov | r,M | 8080 | MOV B,M | mov b, m | 0x46
+mov | r1,r2 | 8080 | MOV B,A | mov b, a | 0x47
+mov | r1,r2 | 8080 | MOV C,B | mov c, b | 0x48
+mov | r1,r2 | 8080 | MOV C,C | mov c, c | 0x49
+mov | r1,r2 | 8080 | MOV C,D | mov c, d | 0x4A
+mov | r1,r2 | 8080 | MOV C,E | mov c, e | 0x4B
+mov | r1,r2 | 8080 | MOV C,H | mov c, h | 0x4C
+mov | r1,r2 | 8080 | MOV C,L | mov c, l | 0x4D
+mov | r,M | 8080 | MOV C,M | mov c, m | 0x4E
+mov | r1,r2 | 8080 | MOV C,A | mov c, a | 0x4F
+mov | r1,r2 | 8080 | MOV D,B | mov d, b | 0x50
+mov | r1,r2 | 8080 | MOV D,C | mov d, c | 0x51
+mov | r1,r2 | 8080 | MOV D,D | mov d, d | 0x52
+mov | r1,r2 | 8080 | MOV D,E | mov d, e | 0x53
+mov | r1,r2 | 8080 | MOV D,H | mov d, h | 0x54
+mov | r1,r2 | 8080 | MOV D,L | mov d, l | 0x55
+mov | r,M | 8080 | MOV D,M | mov d, m | 0x56
+mov | r1,r2 | 8080 | MOV D,A | mov d, a | 0x57
+mov | r1,r2 | 8080 | MOV E,B | mov e, b | 0x58
+mov | r1,r2 | 8080 | MOV E,C | mov e, c | 0x59
+mov | r1,r2 | 8080 | MOV E,D | mov e, d | 0x5A
+mov | r1,r2 | 8080 | MOV E,E | mov e, e | 0x5B
+mov | r1,r2 | 8080 | MOV E,H | mov e, h | 0x5C
+mov | r1,r2 | 8080 | MOV E,L | mov e, l | 0x5D
+mov | r,M | 8080 | MOV E,M | mov e, m | 0x5E
+mov | r1,r2 | 8080 | MOV E,A | mov e, a | 0x5F
+mov | r1,r2 | 8080 | MOV H,B | mov h, b | 0x60
+mov | r1,r2 | 8080 | MOV H,C | mov h, c | 0x61
+mov | r1,r2 | 8080 | MOV H,D | mov h, d | 0x62
+mov | r1,r2 | 8080 | MOV H,E | mov h, e | 0x63
+mov | r1,r2 | 8080 | MOV H,H | mov h, h | 0x64
+mov | r1,r2 | 8080 | MOV H,L | mov h, l | 0x65
+mov | r,M | 8080 | MOV H,M | mov h, m | 0x66
+mov | r1,r2 | 8080 | MOV H,A | mov h, a | 0x67
+mov | r1,r2 | 8080 | MOV L,B | mov l, b | 0x68
+mov | r1,r2 | 8080 | MOV L,C | mov l, c | 0x69
+mov | r1,r2 | 8080 | MOV L,D | mov l, d | 0x6A
+mov | r1,r2 | 8080 | MOV L,E | mov l, e | 0x6B
+mov | r1,r2 | 8080 | MOV L,H | mov l, h | 0x6C
+mov | r1,r2 | 8080 | MOV L,L | mov l, l | 0x6D
+mov | r,M | 8080 | MOV L,M | mov l, m | 0x6E
+mov | r1,r2 | 8080 | MOV L,A | mov l, a | 0x6F
+mov | M,r | 8080 | MOV M,B | mov m, b | 0x70
+mov | M,r | 8080 | MOV M,C | mov m, c | 0x71
+mov | M,r | 8080 | MOV M,D | mov m, d | 0x72
+mov | M,r | 8080 | MOV M,E | mov m, e | 0x73
+mov | M,r | 8080 | MOV M,H | mov m, h | 0x74
+mov | M,r | 8080 | MOV M,L | mov m, l | 0x75
+mov | M,r | 8080 | MOV M,A | mov m, a | 0x77
+mov | r1,r2 | 8080 | MOV A,B | mov a, b | 0x78
+mov | r1,r2 | 8080 | MOV A,C | mov a, c | 0x79
+mov | r1,r2 | 8080 | MOV A,D | mov a, d | 0x7A
+mov | r1,r2 | 8080 | MOV A,E | mov a, e | 0x7B
+mov | r1,r2 | 8080 | MOV A,H | mov a, h | 0x7C
+mov | r1,r2 | 8080 | MOV A,L | mov a, l | 0x7D
+mov | r,M | 8080 | MOV A,M | mov a, m | 0x7E
+mov | r1,r2 | 8080 | MOV A,A | mov a, a | 0x7F
+
+# --- Data transfer: MVI r,data / MVI M,data (00 DDD 110, data8)
+mvi | r,data | 8080 | MVI B,5AH | mvi b, 0x5a | 0x06 0x5A
+mvi | r,data | 8080 | MVI C,5AH | mvi c, 0x5a | 0x0E 0x5A
+mvi | r,data | 8080 | MVI D,5AH | mvi d, 0x5a | 0x16 0x5A
+mvi | r,data | 8080 | MVI E,5AH | mvi e, 0x5a | 0x1E 0x5A
+mvi | r,data | 8080 | MVI H,5AH | mvi h, 0x5a | 0x26 0x5A
+mvi | r,data | 8080 | MVI L,5AH | mvi l, 0x5a | 0x2E 0x5A
+mvi | M,data | 8080 | MVI M,5AH | mvi m, 0x5a | 0x36 0x5A
+mvi | r,data | 8080 | MVI A,5AH | mvi a, 0x5a | 0x3E 0x5A
+mvi | r,data (255) | 8080 | MVI A,0FFH | mvi a, 255 | 0x3E 0xFF
+mvi | r,data (-1) | 8080 | MVI A,-1 | mvi a, -1 | 0x3E 0xFF
+mvi | r,data (-128) | 8080 | MVI B,-128 | mvi b, -128 | 0x06 0x80
+mvi | r,data (expression) | 8080 | MVI C,10H+2-1 | mvi c, 0x10+2-1 | 0x0E 0x11
+mvi | M,data (0) | 8080 | MVI M,0 | mvi m, 0 | 0x36 0x00
+
+# --- Data transfer: LXI rp,data16 (00 RP0 001, low, high); rp = B D H SP
+lxi | rp,data16 | 8080 | LXI B,1234H | lxi b, 0x1234 | 0x01 0x34 0x12
+lxi | rp,data16 | 8080 | LXI D,1234H | lxi d, 0x1234 | 0x11 0x34 0x12
+lxi | rp,data16 | 8080 | LXI H,1234H | lxi h, 0x1234 | 0x21 0x34 0x12
+lxi | rp,data16 | 8080 | LXI SP,1234H | lxi sp, 0x1234 | 0x31 0x34 0x12
+lxi | rp,data16 (-1) | 8080 | LXI H,-1 | lxi h, -1 | 0x21 0xFF 0xFF
+lxi | rp,data16 (-32768) | 8080 | LXI D,-32768 | lxi d, -32768 | 0x11 0x00 0x80
+lxi | rp,data16 (65535) | 8080 | LXI SP,0FFFFH | lxi sp, 65535 | 0x31 0xFF 0xFF
+lxi | rp,label | 8080 | LXI B,L | org 0x200 | L: lxi b, L | 0x01 0x00 0x02
+lxi | rp,label+n | 8080 | LXI H,L+3 | org 0x1000 | L: lxi h, L+3 | 0x21 0x03 0x10
+
+# --- Data transfer: direct addressing LDA/STA/LHLD/SHLD (opcode, addr low, addr high)
+lda | addr | 8080 | LDA 1234H | lda 0x1234 | 0x3A 0x34 0x12
+lda | addr (0xffff) | 8080 | LDA 0FFFFH | lda 0xffff | 0x3A 0xFF 0xFF
+lda | addr (0) | 8080 | LDA 0 | lda 0 | 0x3A 0x00 0x00
+sta | addr | 8080 | STA 1234H | sta 0x1234 | 0x32 0x34 0x12
+sta | addr (0xffff) | 8080 | STA 0FFFFH | sta 0xffff | 0x32 0xFF 0xFF
+sta | addr (0) | 8080 | STA 0 | sta 0 | 0x32 0x00 0x00
+lhld | addr | 8080 | LHLD 1234H | lhld 0x1234 | 0x2A 0x34 0x12
+lhld | addr (0xffff) | 8080 | LHLD 0FFFFH | lhld 0xffff | 0x2A 0xFF 0xFF
+lhld | addr (0) | 8080 | LHLD 0 | lhld 0 | 0x2A 0x00 0x00
+shld | addr | 8080 | SHLD 1234H | shld 0x1234 | 0x22 0x34 0x12
+shld | addr (0xffff) | 8080 | SHLD 0FFFFH | shld 0xffff | 0x22 0xFF 0xFF
+shld | addr (0) | 8080 | SHLD 0 | shld 0 | 0x22 0x00 0x00
+
+# --- Data transfer: register indirect LDAX/STAX (000 R? 010); rp = B D only
+ldax | rp | 8080 | LDAX B | ldax b | 0x0A
+stax | rp | 8080 | STAX B | stax b | 0x02
+ldax | rp | 8080 | LDAX D | ldax d | 0x1A
+stax | rp | 8080 | STAX D | stax d | 0x12
+xchg | implied | 8080 | XCHG | xchg | 0xEB
+
+# --- Arithmetic/logical, register or memory: 10 PPP SSS (PPP = ADD ADC SUB SBB ANA XRA ORA CMP)
+add | r | 8080 | ADD B | add b | 0x80
+add | r | 8080 | ADD C | add c | 0x81
+add | r | 8080 | ADD D | add d | 0x82
+add | r | 8080 | ADD E | add e | 0x83
+add | r | 8080 | ADD H | add h | 0x84
+add | r | 8080 | ADD L | add l | 0x85
+add | M | 8080 | ADD M | add m | 0x86
+add | r | 8080 | ADD A | add a | 0x87
+adc | r | 8080 | ADC B | adc b | 0x88
+adc | r | 8080 | ADC C | adc c | 0x89
+adc | r | 8080 | ADC D | adc d | 0x8A
+adc | r | 8080 | ADC E | adc e | 0x8B
+adc | r | 8080 | ADC H | adc h | 0x8C
+adc | r | 8080 | ADC L | adc l | 0x8D
+adc | M | 8080 | ADC M | adc m | 0x8E
+adc | r | 8080 | ADC A | adc a | 0x8F
+sub | r | 8080 | SUB B | sub b | 0x90
+sub | r | 8080 | SUB C | sub c | 0x91
+sub | r | 8080 | SUB D | sub d | 0x92
+sub | r | 8080 | SUB E | sub e | 0x93
+sub | r | 8080 | SUB H | sub h | 0x94
+sub | r | 8080 | SUB L | sub l | 0x95
+sub | M | 8080 | SUB M | sub m | 0x96
+sub | r | 8080 | SUB A | sub a | 0x97
+sbb | r | 8080 | SBB B | sbb b | 0x98
+sbb | r | 8080 | SBB C | sbb c | 0x99
+sbb | r | 8080 | SBB D | sbb d | 0x9A
+sbb | r | 8080 | SBB E | sbb e | 0x9B
+sbb | r | 8080 | SBB H | sbb h | 0x9C
+sbb | r | 8080 | SBB L | sbb l | 0x9D
+sbb | M | 8080 | SBB M | sbb m | 0x9E
+sbb | r | 8080 | SBB A | sbb a | 0x9F
+ana | r | 8080 | ANA B | ana b | 0xA0
+ana | r | 8080 | ANA C | ana c | 0xA1
+ana | r | 8080 | ANA D | ana d | 0xA2
+ana | r | 8080 | ANA E | ana e | 0xA3
+ana | r | 8080 | ANA H | ana h | 0xA4
+ana | r | 8080 | ANA L | ana l | 0xA5
+ana | M | 8080 | ANA M | ana m | 0xA6
+ana | r | 8080 | ANA A | ana a | 0xA7
+xra | r | 8080 | XRA B | xra b | 0xA8
+xra | r | 8080 | XRA C | xra c | 0xA9
+xra | r | 8080 | XRA D | xra d | 0xAA
+xra | r | 8080 | XRA E | xra e | 0xAB
+xra | r | 8080 | XRA H | xra h | 0xAC
+xra | r | 8080 | XRA L | xra l | 0xAD
+xra | M | 8080 | XRA M | xra m | 0xAE
+xra | r | 8080 | XRA A | xra a | 0xAF
+ora | r | 8080 | ORA B | ora b | 0xB0
+ora | r | 8080 | ORA C | ora c | 0xB1
+ora | r | 8080 | ORA D | ora d | 0xB2
+ora | r | 8080 | ORA E | ora e | 0xB3
+ora | r | 8080 | ORA H | ora h | 0xB4
+ora | r | 8080 | ORA L | ora l | 0xB5
+ora | M | 8080 | ORA M | ora m | 0xB6
+ora | r | 8080 | ORA A | ora a | 0xB7
+cmp | r | 8080 | CMP B | cmp b | 0xB8
+cmp | r | 8080 | CMP C | cmp c | 0xB9
+cmp | r | 8080 | CMP D | cmp d | 0xBA
+cmp | r | 8080 | CMP E | cmp e | 0xBB
+cmp | r | 8080 | CMP H | cmp h | 0xBC
+cmp | r | 8080 | CMP L | cmp l | 0xBD
+cmp | M | 8080 | CMP M | cmp m | 0xBE
+cmp | r | 8080 | CMP A | cmp a | 0xBF
+
+# --- Arithmetic/logical, immediate: 11 PPP 110, data8
+adi | data | 8080 | ADI 5AH | adi 0x5a | 0xC6 0x5A
+aci | data | 8080 | ACI 5AH | aci 0x5a | 0xCE 0x5A
+sui | data | 8080 | SUI 5AH | sui 0x5a | 0xD6 0x5A
+sbi | data | 8080 | SBI 5AH | sbi 0x5a | 0xDE 0x5A
+ani | data | 8080 | ANI 5AH | ani 0x5a | 0xE6 0x5A
+xri | data | 8080 | XRI 5AH | xri 0x5a | 0xEE 0x5A
+ori | data | 8080 | ORI 5AH | ori 0x5a | 0xF6 0x5A
+cpi | data | 8080 | CPI 5AH | cpi 0x5a | 0xFE 0x5A
+adi | data (255) | 8080 | ADI 0FFH | adi 255 | 0xC6 0xFF
+sui | data (-1) | 8080 | SUI -1 | sui -1 | 0xD6 0xFF
+cpi | data (-128) | 8080 | CPI -128 | cpi -128 | 0xFE 0x80
+ani | data (label < 256) | 8080 | ANI L | org 0x7f | L: ani L | 0xE6 0x7F
+
+# --- Increment/decrement register or memory: INR 00 DDD 100, DCR 00 DDD 101
+inr | r | 8080 | INR B | inr b | 0x04
+dcr | r | 8080 | DCR B | dcr b | 0x05
+inr | r | 8080 | INR C | inr c | 0x0C
+dcr | r | 8080 | DCR C | dcr c | 0x0D
+inr | r | 8080 | INR D | inr d | 0x14
+dcr | r | 8080 | DCR D | dcr d | 0x15
+inr | r | 8080 | INR E | inr e | 0x1C
+dcr | r | 8080 | DCR E | dcr e | 0x1D
+inr | r | 8080 | INR H | inr h | 0x24
+dcr | r | 8080 | DCR H | dcr h | 0x25
+inr | r | 8080 | INR L | inr l | 0x2C
+dcr | r | 8080 | DCR L | dcr l | 0x2D
+inr | M | 8080 | INR M | inr m | 0x34
+dcr | M | 8080 | DCR M | dcr m | 0x35
+inr | r | 8080 | INR A | inr a | 0x3C
+dcr | r | 8080 | DCR A | dcr a | 0x3D
+
+# --- Register pair: INX 00 RP0 011, DCX 00 RP1 011, DAD 00 RP1 001; rp = B D H SP
+inx | rp | 8080 | INX B | inx b | 0x03
+dcx | rp | 8080 | DCX B | dcx b | 0x0B
+dad | rp | 8080 | DAD B | dad b | 0x09
+inx | rp | 8080 | INX D | inx d | 0x13
+dcx | rp | 8080 | DCX D | dcx d | 0x1B
+dad | rp | 8080 | DAD D | dad d | 0x19
+inx | rp | 8080 | INX H | inx h | 0x23
+dcx | rp | 8080 | DCX H | dcx h | 0x2B
+dad | rp | 8080 | DAD H | dad h | 0x29
+inx | rp | 8080 | INX SP | inx sp | 0x33
+dcx | rp | 8080 | DCX SP | dcx sp | 0x3B
+dad | rp | 8080 | DAD SP | dad sp | 0x39
+
+# --- Accumulator/flags: DAA, rotates, CMA, STC, CMC
+daa | implied | 8080 | DAA | daa | 0x27
+rlc | implied | 8080 | RLC | rlc | 0x07
+rrc | implied | 8080 | RRC | rrc | 0x0F
+ral | implied | 8080 | RAL | ral | 0x17
+rar | implied | 8080 | RAR | rar | 0x1F
+cma | implied | 8080 | CMA | cma | 0x2F
+stc | implied | 8080 | STC | stc | 0x37
+cmc | implied | 8080 | CMC | cmc | 0x3F
+
+# --- Stack: PUSH 11 RP0 101, POP 11 RP0 001; rp = B D H PSW
+push | rp | 8080 | PUSH B | push b | 0xC5
+pop | rp | 8080 | POP B | pop b | 0xC1
+push | rp | 8080 | PUSH D | push d | 0xD5
+pop | rp | 8080 | POP D | pop d | 0xD1
+push | rp | 8080 | PUSH H | push h | 0xE5
+pop | rp | 8080 | POP H | pop h | 0xE1
+push | rp | 8080 | PUSH PSW | push psw | 0xF5
+pop | rp | 8080 | POP PSW | pop psw | 0xF1
+xthl | implied | 8080 | XTHL | xthl | 0xE3
+sphl | implied | 8080 | SPHL | sphl | 0xF9
+pchl | implied | 8080 | PCHL | pchl | 0xE9
+
+# --- Branch: JMP 0xC3, Jcc 11 CCC 010; CCC = NZ Z NC C PO PE P M
+jmp | addr | 8080 | JMP 1234H | jmp 0x1234 | 0xC3 0x34 0x12
+jmp | forward label | 8080 | JMP L | jmp L | L: nop | 0xC3 0x03 0x00 0x00
+jmp | backward label | 8080 | JMP L | org 0x4000 | L: jmp L | 0xC3 0x00 0x40
+jmp | addr (0xffff) | 8080 | JMP 0FFFFH | jmp 0xffff | 0xC3 0xFF 0xFF
+jnz | addr | 8080 | JNZ 1234H | jnz 0x1234 | 0xC2 0x34 0x12
+jz | addr | 8080 | JZ 1234H | jz 0x1234 | 0xCA 0x34 0x12
+jnc | addr | 8080 | JNC 1234H | jnc 0x1234 | 0xD2 0x34 0x12
+jc | addr | 8080 | JC 1234H | jc 0x1234 | 0xDA 0x34 0x12
+jpo | addr | 8080 | JPO 1234H | jpo 0x1234 | 0xE2 0x34 0x12
+jpe | addr | 8080 | JPE 1234H | jpe 0x1234 | 0xEA 0x34 0x12
+jp | addr | 8080 | JP 1234H | jp 0x1234 | 0xF2 0x34 0x12
+jm | addr | 8080 | JM 1234H | jm 0x1234 | 0xFA 0x34 0x12
+
+# --- Call: CALL 0xCD, Ccc 11 CCC 100 (CP = call if plus, not compare)
+call | addr | 8080 | CALL 1234H | call 0x1234 | 0xCD 0x34 0x12
+call | label | 8080 | CALL L | org 0x100 | L: call L | 0xCD 0x00 0x01
+cnz | addr | 8080 | CNZ 1234H | cnz 0x1234 | 0xC4 0x34 0x12
+cz | addr | 8080 | CZ 1234H | cz 0x1234 | 0xCC 0x34 0x12
+cnc | addr | 8080 | CNC 1234H | cnc 0x1234 | 0xD4 0x34 0x12
+cc | addr | 8080 | CC 1234H | cc 0x1234 | 0xDC 0x34 0x12
+cpo | addr | 8080 | CPO 1234H | cpo 0x1234 | 0xE4 0x34 0x12
+cpe | addr | 8080 | CPE 1234H | cpe 0x1234 | 0xEC 0x34 0x12
+cp | addr | 8080 | CP 1234H | cp 0x1234 | 0xF4 0x34 0x12
+cm | addr | 8080 | CM 1234H | cm 0x1234 | 0xFC 0x34 0x12
+
+# --- Return: RET 0xC9, Rcc 11 CCC 000
+ret | implied | 8080 | RET | ret | 0xC9
+rnz | implied | 8080 | RNZ | rnz | 0xC0
+rz | implied | 8080 | RZ | rz | 0xC8
+rnc | implied | 8080 | RNC | rnc | 0xD0
+rc | implied | 8080 | RC | rc | 0xD8
+rpo | implied | 8080 | RPO | rpo | 0xE0
+rpe | implied | 8080 | RPE | rpe | 0xE8
+rp | implied | 8080 | RP | rp | 0xF0
+rm | implied | 8080 | RM | rm | 0xF8
+
+# --- Restart: RST n = 11 NNN 111 (calls address 8*n); vector number 0-7, or its address 0/8/.../56
+rst | n | 8080 | RST 0 | rst 0 | 0xC7
+rst | n | 8080 | RST 1 | rst 1 | 0xCF
+rst | n | 8080 | RST 2 | rst 2 | 0xD7
+rst | n | 8080 | RST 3 | rst 3 | 0xDF
+rst | n | 8080 | RST 4 | rst 4 | 0xE7
+rst | n | 8080 | RST 5 | rst 5 | 0xEF
+rst | n | 8080 | RST 6 | rst 6 | 0xF7
+rst | n | 8080 | RST 7 | rst 7 | 0xFF
+rst | address | rcc | RST 1 | rst 8 | 0xCF
+rst | address | rcc | RST 2 | rst 16 | 0xD7
+rst | address | rcc | RST 7 | rst 56 | 0xFF
+
+# --- Input/output: IN port (0xDB), OUT port (0xD3); port 0-255, always through A
+in | port | 8080 | IN 00H | in 0 | 0xDB 0x00
+out | port | 8080 | OUT 00H | out 0 | 0xD3 0x00
+in | port | 8080 | IN 10H | in 16 | 0xDB 0x10
+out | port | 8080 | OUT 10H | out 16 | 0xD3 0x10
+in | port | 8080 | IN FFH | in 255 | 0xDB 0xFF
+out | port | 8080 | OUT FFH | out 255 | 0xD3 0xFF
+
+# --- Machine control
+ei | implied | 8080 | EI | ei | 0xFB
+di | implied | 8080 | DI | di | 0xF3
+hlt | implied | 8080 | HLT | hlt | 0x76
+nop | implied | 8080 | NOP | nop | 0x00
+
+# --- Spelling: mnemonics and register names are case-insensitive
+mov | r1,r2 | 8080 | MOV A,B | MOV A,B | 0x78
+lxi | rp,data16 | 8080 | LXI SP,100H | Lxi SP, 0x100 | 0x31 0x00 0x01
+push | rp | 8080 | PUSH PSW | PUSH PSW | 0xF5
+
+# --- Directives (rcc dialect)
+db | bytes | rcc | DB 1,2,255 | db 1, 2, 255 | 0x01 0x02 0xFF
+db | negative byte | rcc | DB -1,-128 | db -1, -128 | 0xFF 0x80
+dw | words | rcc | DW 1234H,-1 | dw 0x1234, -1 | 0x34 0x12 0xFF 0xFF
+dw | label | rcc | DW L | org 0x8000 | L: dw L | 0x00 0x80
+org | address | rcc | ORG 0FFFEH | org 0xfffe | ret | ret | 0xC9 0xC9
+
+# --- Rejected: Z80 mnemonics (out-of-scope - this target is the 8080 only; see the z80 target)
+ld | Z80-only | out-of-scope | - | ld a, b | REJECT 'ld' isn't an 8080 instruction - it's a Z80 mnemonic
+jr | Z80-only | out-of-scope | - | jr 0 | REJECT 'jr' isn't an 8080 instruction - it's a Z80 mnemonic
+djnz | Z80-only | out-of-scope | - | djnz 0 | REJECT 'djnz' isn't an 8080 instruction - it's a Z80 mnemonic
+exx | Z80-only | out-of-scope | - | exx | REJECT 'exx' isn't an 8080 instruction - it's a Z80 mnemonic
+ex | Z80-only | out-of-scope | - | ex de, hl | REJECT 'ex' isn't an 8080 instruction - it's a Z80 mnemonic
+im | Z80-only | out-of-scope | - | im 1 | REJECT 'im' isn't an 8080 instruction - it's a Z80 mnemonic
+ldir | Z80-only | out-of-scope | - | ldir | REJECT 'ldir' isn't an 8080 instruction - it's a Z80 mnemonic
+cpir | Z80-only | out-of-scope | - | cpir | REJECT 'cpir' isn't an 8080 instruction - it's a Z80 mnemonic
+otir | Z80-only | out-of-scope | - | otir | REJECT 'otir' isn't an 8080 instruction - it's a Z80 mnemonic
+neg | Z80-only | out-of-scope | - | neg | REJECT 'neg' isn't an 8080 instruction - it's a Z80 mnemonic
+reti | Z80-only | out-of-scope | - | reti | REJECT 'reti' isn't an 8080 instruction - it's a Z80 mnemonic
+retn | Z80-only | out-of-scope | - | retn | REJECT 'retn' isn't an 8080 instruction - it's a Z80 mnemonic
+rld | Z80-only | out-of-scope | - | rld | REJECT 'rld' isn't an 8080 instruction - it's a Z80 mnemonic
+bit | Z80-only | out-of-scope | - | bit 0, a | REJECT 'bit' isn't an 8080 instruction - it's a Z80 mnemonic
+set | Z80-only | out-of-scope | - | set 1, b | REJECT 'set' isn't an 8080 instruction - it's a Z80 mnemonic
+res | Z80-only | out-of-scope | - | res 2, c | REJECT 'res' isn't an 8080 instruction - it's a Z80 mnemonic
+sla | Z80-only | out-of-scope | - | sla a | REJECT 'sla' isn't an 8080 instruction - it's a Z80 mnemonic
+srl | Z80-only | out-of-scope | - | srl a | REJECT 'srl' isn't an 8080 instruction - it's a Z80 mnemonic
+rlca | Z80-only | out-of-scope | - | rlca | REJECT 'rlca' isn't an 8080 instruction - it's a Z80 mnemonic
+cpl | Z80-only | out-of-scope | - | cpl | REJECT 'cpl' isn't an 8080 instruction - it's a Z80 mnemonic
+scf | Z80-only | out-of-scope | - | scf | REJECT 'scf' isn't an 8080 instruction - it's a Z80 mnemonic
+ccf | Z80-only | out-of-scope | - | ccf | REJECT 'ccf' isn't an 8080 instruction - it's a Z80 mnemonic
+halt | Z80-only | out-of-scope | - | halt | REJECT 'halt' isn't an 8080 instruction - it's a Z80 mnemonic
+inc | Z80-only | out-of-scope | - | inc a | REJECT 'inc' isn't an 8080 instruction - it's a Z80 mnemonic
+dec | Z80-only | out-of-scope | - | dec hl | REJECT 'dec' isn't an 8080 instruction - it's a Z80 mnemonic
+and | Z80-only | out-of-scope | - | and b | REJECT 'and' isn't an 8080 instruction - it's a Z80 mnemonic
+or | Z80-only | out-of-scope | - | or c | REJECT 'or' isn't an 8080 instruction - it's a Z80 mnemonic
+xor | Z80-only | out-of-scope | - | xor a | REJECT 'xor' isn't an 8080 instruction - it's a Z80 mnemonic
+sbc | Z80-only | out-of-scope | - | sbc a, b | REJECT 'sbc' isn't an 8080 instruction - it's a Z80 mnemonic
+push | Z80 index register | out-of-scope | - | push ix | REJECT 'push': 'ix' isn't a register pair it accepts (b/d/h/psw)
+lxi | Z80 index register | out-of-scope | - | lxi iy, 0 | REJECT 'lxi': 'iy' isn't a register pair it accepts (b/d/h/sp)
+mov | Z80 register | out-of-scope | - | mov a, i | REJECT 'mov': 'i' isn't a register (a/b/c/d/e/h/l/m)
+mov | Z80 indirect | out-of-scope | - | mov a, (hl) | REJECT 'mov' needs a register name (a/b/c/d/e/h/l/m), not an expression
+
+# --- Rejected: 8085 additions (out-of-scope - not on the 8080)
+rim | 8085-only | out-of-scope | - | rim | REJECT 'rim' isn't an 8080 instruction - it exists only on the 8085
+sim | 8085-only | out-of-scope | - | sim | REJECT 'sim' isn't an 8080 instruction - it exists only on the 8085
+dsub | 8085 undocumented | out-of-scope | - | dsub | REJECT 'dsub' isn't an 8080 instruction - it's an undocumented 8085 instruction
+ldhi | 8085 undocumented | out-of-scope | - | ldhi 5 | REJECT 'ldhi' isn't an 8080 instruction - it's an undocumented 8085 instruction
+
+# --- Rejected: unknown mnemonics and condition codes
+frob | unknown | illegal | - | frob | REJECT unknown instruction 'frob'
+jnn | unknown | illegal | - | jnn 0 | REJECT unknown instruction 'jnn'
+jv | unknown | illegal | - | jv 0 | REJECT unknown instruction 'jv'
+jo | unknown | illegal | - | jo 0 | REJECT unknown instruction 'jo'
+cnv | unknown | illegal | - | cnv 0 | REJECT unknown instruction 'cnv'
+rnn | unknown | illegal | - | rnn | REJECT unknown instruction 'rnn'
+jpz | unknown | illegal | - | jpz 0 | REJECT unknown instruction 'jpz'
+ret_ | unknown | illegal | - | ret_ 0 | REJECT unknown instruction 'ret_'
+movx | unknown | illegal | - | movx a, b | REJECT unknown instruction 'movx'
+lxi2 | unknown | illegal | - | lxi2 b, 0 | REJECT unknown instruction 'lxi2'
+
+# --- Rejected: operand count
+mov | 1 operand(s) | illegal | - | mov a | REJECT 'mov' takes 2 operand(s), not 1
+mov | 3 operand(s) | illegal | - | mov a, b, c | REJECT 'mov' takes 2 operand(s), not 3
+mvi | 1 operand(s) | illegal | - | mvi a | REJECT 'mvi' takes 2 operand(s), not 1
+lxi | 1 operand(s) | illegal | - | lxi h | REJECT 'lxi' takes 2 operand(s), not 1
+add | 0 operand(s) | illegal | - | add | REJECT 'add' takes 1 operand(s), not 0
+add | 2 operand(s) | illegal | - | add a, b | REJECT 'add' takes 1 operand(s), not 2
+adi | 0 operand(s) | illegal | - | adi | REJECT 'adi' takes 1 operand(s), not 0
+inr | 0 operand(s) | illegal | - | inr | REJECT 'inr' takes 1 operand(s), not 0
+inx | 2 operand(s) | illegal | - | inx h, d | REJECT 'inx' takes 1 operand(s), not 2
+push | 0 operand(s) | illegal | - | push | REJECT 'push' takes 1 operand(s), not 0
+jmp | 0 operand(s) | illegal | - | jmp | REJECT 'jmp' takes 1 operand(s), not 0
+jnz | 2 operand(s) | illegal | - | jnz 1, 2 | REJECT 'jnz' takes 1 operand(s), not 2
+call | 0 operand(s) | illegal | - | call | REJECT 'call' takes 1 operand(s), not 0
+cz | 0 operand(s) | illegal | - | cz | REJECT 'cz' takes 1 operand(s), not 0
+in | 0 operand(s) | illegal | - | in | REJECT 'in' takes 1 operand(s), not 0
+out | 2 operand(s) | illegal | - | out 1, 2 | REJECT 'out' takes 1 operand(s), not 2
+rst | 0 operand(s) | illegal | - | rst | REJECT 'rst' takes 1 operand(s), not 0
+lda | 0 operand(s) | illegal | - | lda | REJECT 'lda' takes 1 operand(s), not 0
+rlc | 1 operand(s) | illegal | - | rlc a | REJECT 'rlc' takes 0 operand(s), not 1
+ret | 1 operand(s) | illegal | - | ret 0 | REJECT 'ret' takes 0 operand(s), not 1
+rz | 1 operand(s) | illegal | - | rz 0 | REJECT 'rz' takes 0 operand(s), not 1
+hlt | 1 operand(s) | illegal | - | hlt 1 | REJECT 'hlt' takes 0 operand(s), not 1
+xchg | 1 operand(s) | illegal | - | xchg d | REJECT 'xchg' takes 0 operand(s), not 1
+nop | 1 operand(s) | illegal | - | nop 0 | REJECT 'nop' takes 0 operand(s), not 1
+
+# --- Rejected: wrong register or register pair
+mov | bad register | illegal | - | mov a, x | REJECT 'mov': 'x' isn't a register (a/b/c/d/e/h/l/m)
+mov | immediate source | illegal | - | mov a, 5 | REJECT 'mov' needs a register name (a/b/c/d/e/h/l/m), not an expression
+mov | M,M is HLT | illegal | - | mov m, m | REJECT 'mov m, m' isn't valid - that opcode (0x76) is HLT
+mov | pair name | illegal | - | mov a, sp | REJECT 'mov': 'sp' isn't a register (a/b/c/d/e/h/l/m)
+add | immediate | illegal | - | add 5 | REJECT 'add' needs a register name
+inr | pair name | illegal | - | inr sp | REJECT 'inr': 'sp' isn't a register
+inx | single register | illegal | - | inx a | REJECT 'inx': 'a' isn't a register pair it accepts (b/d/h/sp)
+inx | psw | illegal | - | inx psw | REJECT 'inx': 'psw' isn't a register pair it accepts (b/d/h/sp)
+dcx | c (not a pair name) | illegal | - | dcx c | REJECT 'dcx': 'c' isn't a register pair it accepts (b/d/h/sp)
+dad | psw | illegal | - | dad psw | REJECT 'dad': 'psw' isn't a register pair it accepts (b/d/h/sp)
+lxi | psw | illegal | - | lxi psw, 0 | REJECT 'lxi': 'psw' isn't a register pair it accepts (b/d/h/sp)
+lxi | Z80 pair spelling | illegal | - | lxi bc, 0 | REJECT 'lxi': 'bc' isn't a register pair it accepts (b/d/h/sp) - the 8080 names a pair by its first register
+push | sp | illegal | - | push sp | REJECT 'push': 'sp' isn't a register pair it accepts (b/d/h/psw)
+pop | sp | illegal | - | pop sp | REJECT 'pop': 'sp' isn't a register pair it accepts (b/d/h/psw)
+pop | single register | illegal | - | pop a | REJECT 'pop': 'a' isn't a register pair it accepts (b/d/h/psw)
+push | Z80 pair spelling | illegal | - | push hl | REJECT 'push': 'hl' isn't a register pair it accepts (b/d/h/psw) - the 8080 names a pair
+ldax | h | illegal | - | ldax h | REJECT 'ldax': 'h' isn't a register pair it accepts (b/d) - LDAX/STAX address memory only through BC or DE
+stax | sp | illegal | - | stax sp | REJECT 'stax': 'sp' isn't a register pair it accepts (b/d)
+ldax | m | illegal | - | ldax m | REJECT 'ldax': 'm' isn't a register pair it accepts (b/d)
+inx | expression | illegal | - | inx 2 | REJECT 'inx' needs a register pair (b/d/h/sp), not an expression
+
+# --- Rejected: register where a value belongs
+mvi | register as data | illegal | - | mvi a, b | REJECT 'mvi': 'b' is a register; this operand must be an 8-bit value
+adi | register as data | illegal | - | adi m | REJECT 'adi': 'm' is a register; this operand must be an 8-bit value
+lxi | register as data | illegal | - | lxi h, sp | REJECT 'lxi': 'sp' is a register; this operand must be a 16-bit value
+jmp | register target | illegal | - | jmp h | REJECT 'jmp': 'h' is a register; this operand must be an address
+call | register target | illegal | - | call psw | REJECT 'call': 'psw' is a register; this operand must be an address
+lda | register address | illegal | - | lda b | REJECT 'lda': 'b' is a register; this operand must be an address
+out | register port | illegal | - | out a | REJECT 'out': 'a' is a register; this operand must be a constant port number
+in | Z80 (c) port | illegal | - | in c | REJECT 'in': 'c' is a register; this operand must be a constant port number
+rst | register vector | illegal | - | rst a | REJECT 'rst': 'a' is a register; this operand must be a constant restart vector
+
+# --- Rejected: operand values out of range
+mvi | data 256 | illegal | - | mvi a, 256 | REJECT 'mvi': immediate 256 doesn't fit in a byte (-128..255)
+mvi | data -129 | illegal | - | mvi a, -129 | REJECT 'mvi': immediate -129 doesn't fit in a byte (-128..255)
+mvi | huge number | illegal | - | mvi a, 99999999999999999999999 | REJECT number '99999999999999999999999' is too large
+mvi | number > 32 bits | illegal | - | mvi a, 0x100000000 | REJECT number '0x100000000' is too large
+adi | data 300 | illegal | - | adi 300 | REJECT 'adi': immediate 300 doesn't fit in a byte
+cpi | label > 255 | illegal | - | org 0x300 | L: cpi L | REJECT 'cpi': immediate 768 doesn't fit in a byte
+lxi | data 0x10000 | illegal | - | lxi h, 0x10000 | REJECT 'lxi': value 65536 doesn't fit in 16 bits (-32768..65535)
+lxi | data -32769 | illegal | - | lxi d, -32769 | REJECT 'lxi': value -32769 doesn't fit in 16 bits
+jmp | target 0x10000 | illegal | - | jmp 0x10000 | REJECT 'jmp': address 0x10000 is outside the 8080's 64KB address space
+call | negative target | illegal | - | call -1 | REJECT 'call': address 0xffffffff is outside the 8080's 64KB address space
+jz | target 0x12345 | illegal | - | jz 0x12345 | REJECT 'jz': address 0x12345 is outside
+cnc | target 0x10000 | illegal | - | cnc 0x10000 | REJECT 'cnc': address 0x10000 is outside
+lda | address 0x10000 | illegal | - | lda 0x10000 | REJECT 'lda': address 0x10000 is outside
+shld | address 0x20000 | illegal | - | shld 0x20000 | REJECT 'shld': address 0x20000 is outside
+in | port 256 | illegal | - | in 256 | REJECT 'in': port 256 is out of range (0-255)
+out | port -1 | illegal | - | out -1 | REJECT 'out': port -1 is out of range (0-255)
+rst | vector 9 | illegal | - | rst 9 | REJECT 'rst': 9 isn't a restart vector (0-7, or address 0/8/16/.../56)
+rst | address 64 | illegal | - | rst 64 | REJECT 'rst': 64 isn't a restart vector
+rst | address 12 | illegal | - | rst 12 | REJECT 'rst': 12 isn't a restart vector
+rst | negative | illegal | - | rst -8 | REJECT 'rst': -8 isn't a restart vector
+db | value 256 | illegal | - | db 256 | REJECT 'db' value doesn't fit in a byte (-128..255)
+db | value -129 | illegal | - | db -129 | REJECT 'db' value doesn't fit in a byte
+dw | value 0x10000 | illegal | - | dw 0x10000 | REJECT 'dw': value 65536 doesn't fit in 16 bits
+org | code past 0xffff | illegal | - | org 0xffff | nop | nop | REJECT address 0x10000 is past the end of the 8080's 64KB address space
+org | address past 0xffff | illegal | - | org 0x10000 | REJECT 'org' address 0x10000 is past 0xffff
+
+# --- Rejected: other operand and syntax errors
+jmp | undefined label | illegal | - | jmp nowhere | REJECT undefined symbol 'nowhere'
+mvi | undefined label | illegal | - | mvi a, nothing | REJECT undefined symbol 'nothing'
+mov | bracketed operand | illegal | - | mov a, [5] | REJECT bracketed memory operands aren't part of this target's dialect
+lda | bracketed operand | illegal | - | lda [0x1234] | REJECT bracketed memory operands
+times | directive | illegal | - | times (2) nop | REJECT 'times' isn't part of this target's dialect
+= | equate | illegal | - | k = 5 | REJECT '='-style equates aren't part of this target's dialect
+org | no operand | illegal | - | org | REJECT 'org' needs one plain address operand

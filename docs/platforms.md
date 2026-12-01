@@ -14,20 +14,66 @@ rather than hand-maintained. `--platform=<name>` (e.g.
 pair - see `docs/using.md`.
 
 - **pdp1** — PDP-1 assembly (`src/codegen/pdp1/Pdp1Codegen.h`), a genuine
-  one's-complement machine with no link/carry bit and no hardware
-  multiply/divide, 4096 words of address space (half of pdp7's), producing
-  a bootable RIM-format paper tape runnable under the `open-simh` PDP-1
-  simulator. `char`/`short`/`int` are fully supported, including software
-  multiply/divide (sign-magnitude shift-add/shift-subtract); `long`/`long
-  long` are not (a correct multi-word carry chain needs its own
+  one's-complement machine with no link/carry bit, 4096 words of address
+  space (half of pdp7's), producing a bootable RIM-format paper tape
+  (`--format=rim`) runnable under the `open-simh` PDP-1 simulator, or an
+  octal listing (`--format=list`). `char`/`short`/`int` (18 bits) are
+  fully supported, with software multiply/divide (sign-magnitude
+  shift-add/shift-subtract, so programs run whether or not the machine has
+  the Type 10 multiply/divide option); `&`/`|`/`^`/`<<`/`>>` on signed
+  values give two's-complement results. `long`/`long long` are not
+  supported (a correct multi-word carry chain needs its own
   independently-verified algorithm on a machine with no link bit at all);
-  `unsigned` is reliable up to 2^17-1, not the full 2^18-1 (the top half of
-  the range isn't reliably distinguishable from a negative signed value on
-  this one's-complement ALU) - all documented in `Pdp1Codegen.h`'s own
-  class comment. No separate-compilation/`--link` support.
+  `unsigned` is reliable up to 2^17-1, not the full 2^18-1 (see
+  `docs/known-bugs.md`) - all documented in `Pdp1Codegen.h`'s class
+  comment. No separate-compilation/`--link` support.
+  `asm { }` blocks are assembled by `Pdp1Assembler.cpp`, which accepts
+  every instruction of the DEC PDP-1 Handbook (F-15D): all memory-reference
+  instructions with the `i` indirect bit (including `cal`/`jda`, and both
+  `mul`/`div` and the programmed `mus`/`dis` spellings of codes 54/56),
+  `law`/`law i`, the skip group (`sza spa sma szo spi`, `szf f`, `szs s`,
+  `skp`) and operate group (`cla cma hlt lap lat cli nop`, `clf f`,
+  `stf f`, `opr`) with members combined on one line, the twelve shift and
+  rotate instructions with a step count 1-9, and the in-out transfer group
+  (`rpa rpb rrb ppa ppb tyo tyi cks lsm esm cbs`, Type 30 `dpy`, Type 15
+  `eem`/`lem`, and `iot` with any device code for optional equipment).
+  Undefined combinations, out-of-range fields and other machines'
+  mnemonics are rejected with the C source line. `tests/isa/pdp1.txt` is
+  the instruction manifest; `tests/run_pdp1_asm_tests.sh` runs each group
+  from C under `open-simh` (encoding-only for `dpy` and raw `iot`).
 - **pdp7** — PDP-7 assembly, assembled and linked into real PDP-7 binary
   formats (bootable paper tape, etc.), runnable under the `open-simh`
-  PDP-7 simulator.
+  PDP-7 simulator. `--format=list` prints the label table (each label in
+  full), `--format=a7out` the octal listing.
+  `asm { }` blocks are assembled by `Pdp7Assembler.cpp`, which accepts
+  every instruction of the DEC PDP-7 User Handbook (F-75) and every
+  processor, standard I/O, EAE and memory-extension symbol of the PDP-7
+  Symbolic Assembler's permanent symbol table: the memory-reference
+  instructions with the `i` indirect bit (`cal dac jms dzm lac xor add
+  tad xct isz and sad jmp`, 13-bit addresses), `law` and the assembler's
+  `lam`/`lam -N`, the operate group (`cma cml oas ral rar hlt sma sza snl
+  skp spa sna szl rtl rtr cll stl rcl rcr cla clc las glk nop opr` and
+  the aliases `xx sml spl ccl lat`) with members combined on one line
+  under the handbook's rotate and skip-sense restrictions, the Type 177
+  EAE (setup members `eae lmq lacq lacs clq abs gsm osc omq cmq` combined
+  with one command: `lrs lrss lls llss als alss` with a step count 0-077,
+  and `mul muls div divs idiv idivs frdiv frdivs norm norms` with an
+  optional signed change to their built-in count), and the in-out
+  transfers for the interrupt and trap (`ion iof iton caf iors skp7`),
+  clock (`clsf clof clon`), tape reader (`rsf rcf rsa rrb rsb`), punch
+  (`psf pcf psa pls psb`), keyboard and teleprinter (`ksf krb tsf tcf tls
+  tts`), Type 30D display and light pen (`dxc dxl dxs dyc dyl dys dsf dcf
+  dlb`), Type 148 memory extension (`sem eem lem emir`), and `iot`, `opr`
+  and `eae` with a raw field for optional devices and other
+  microprograms. PDP-7 Unix's `sys` (`cal i`) with its system call
+  numbers, and the `clls`/`ecla` EAE microprograms, are accepted too.
+  Undefined combinations, out-of-range fields and other machines'
+  mnemonics are rejected with the C source line. In a separate-compilation
+  object an external symbol in an instruction or data word is relocated by
+  addition, so `lac sym+5` keeps its offset. `tests/isa/pdp7.txt` is the
+  instruction manifest; `tests/run_pdp7_asm_tests.sh` runs each group from
+  C under `open-simh` (encoding-only for the display, light pen, keyboard,
+  `iton` and raw `iot`).
 - **8086** — 16-bit real-mode 8086 assembly (NASM syntax), producing a
   bare flat binary loaded/entered at `kI8086BaseAddress` (`0x1000`) with
   no boot-sector/BIOS loading convention of any kind (building a bootable
@@ -36,8 +82,47 @@ pair - see `docs/using.md`.
   format here (no section/symbol tables), and incomplete the way
   `--format=aout` is: a real ELF loader expects 32-bit protected-mode
   code, not 16-bit real mode, so this is for tooling that just needs to
-  recognize the file as ELF. `tests/run_tests.sh --target=8086` has no
-  working automated test execution — see `docs/known-bugs.md`.
+  recognize the file as ELF. `int` is 16 bits, `long` 32 and `long long` 64
+  (multi-word arithmetic built from 16-bit operations); a pointer is a 16-bit
+  offset into the one 64 KB segment the program lives in (CS=DS=ES=SS=0 for
+  the bare binary), so pointer arithmetic is plain 16-bit arithmetic.
+
+  The in-process assembler (`I8086Assembler.cpp`, NASM syntax) covers the
+  whole Intel 8086/8088 instruction set: byte and word registers, every
+  effective address (`[bx+si+disp]` and the other 23 forms), segment
+  overrides written `es:[...]` or `[es:...]` (or a segment-prefix mnemonic
+  alone on a line), `byte`/`word`/`far` operand sizes, the string
+  instructions with `rep`/`repe`/`repne` (on the same line or alone on the
+  line before), `lock`, near/short/far `jmp`/`call` (direct, through a
+  register, through memory, and `segment:offset`), `ret`/`retf` with a pop
+  count, every conditional-jump alias, `loop`/`loope`/`loopne`/`jcxz`,
+  `int`/`int3`/`into`/`iret`, `in`/`out`, the decimal-adjust group, and
+  `esc` for coprocessor opcodes. A literal number picks the shortest
+  displacement/immediate form; a symbol always gets the 16-bit one. A
+  conditional jump whose target is beyond ±127 bytes becomes the reversed
+  jump around a near `jmp`; `jmp short`, `loop` and `jcxz` are short only
+  and an out-of-range target is an error, as is any immediate, displacement,
+  port or interrupt number that doesn't fit its field. Undocumented opcodes
+  (`pop cs`, `mov cs`, `salc`, ...), 8087 mnemonics and 80386 instructions
+  and registers are rejected with an error naming the instruction. rcc
+  also accepts `movb ax, [mem]`/`movb [mem], ax` (an older spelling of
+  `mov al, [mem]`/`mov [mem], al`) and `callf [mem]` (`call far [mem]`).
+  `tests/isa/x86_8086.txt` lists every form with its encoding (from the
+  Intel 8086 Family User's Manual and the 80286 Programmer's Reference
+  Manual, bytes cross-checked against NASM).
+
+  Tests: `tests/run_tests.sh --target=8086` (and `8088`, `8086-dos`,
+  `i286`, `i286-dos`) runs every C test program under `qemu-system-i386`,
+  driven through its gdb stub by `tests/qemu_8086_run.py` - the flat
+  binary is placed in memory and entered at `0000:1000` (or, for the DOS
+  targets, at offset `0x100` of a `.com`-style segment, with the result
+  read from the `INT 21h`/`4Ch` exit call), with no BIOS or boot sector
+  involved. `tests/x86_8086_assembler_test.cpp` checks every manifest
+  entry, `tests/run_i8086_asm_tests.sh` assembles every manifest group
+  through C `asm { }` blocks, checks every rejection's error line and
+  text, and executes instruction-level programs (`tests/i8086/exec/`)
+  under the same qemu runner, and `tests/i8086_link_test.py` and
+  `tests/run_link_tests.sh` cover separate compilation.
 - **8088** — a deliberate, software-identical alias for `8086`: the
   8088's one real difference (an 8-bit external data bus) is invisible
   to every instruction this compiler could emit, so `--target=8088`
@@ -49,7 +134,8 @@ pair - see `docs/using.md`.
   the one segment the process gets (the PSP) and gives it a valid stack before the
   entry point ever runs, so unlike `8086`'s own entry stub there's no segment/stack
   setup at all. Loaded/entered at `kI8086DosBaseAddress` (`0x100`, where DOS always
-  loads a `.com`), and exits via `INT 21h` function `4Ch` instead of `hlt` (see
+  loads a `.com`), and exits via `INT 21h` function `4Ch` instead of `hlt`, with the low
+  byte of main's return value as the exit status (see
   `I8086Codegen::generate()`'s and `I8086LinkerFactory.cpp`'s own `dosAbi`/
   `kDosEntryAsm` comments). Gets its own reserved COFF machine ID, `kI8086DosCoffMachine`
   (`0x0D86`), distinct from plain `8086`'s `0x0086`, since the two entry/exit
@@ -67,16 +153,14 @@ pair - see `docs/using.md`.
   the PSP segment), and `dos_exit` - the same role `src/rt/apple2/`'s
   ROM/ProDOS-MLI wrapper plays for `6502`/`65c02`. Deliberately not
   provided: environment-block access and `INT 21h`/48h-4Ah (DOS memory
-  allocation), both of which hand back a real-mode *segment* that there's
-  no way to dereference from C - this dialect's own assembler has no
-  segment-override syntax (`es:[bx]`) at all. Every staging global is a
-  full `int`, read/written through `[g_name]` inside `asm { }`, never bare
-  `g_name` (this dialect's "mov" has no `ah`/`al`/`dl`-style sub-register
-  names - see `I8086Assembler.cpp`'s own `regIndex()` - so a function
-  number or byte argument that has to land in one specific byte of a
-  register is folded into one `mov ax/dx, imm16` instead, or extracted
-  from one with `and ax, 255`/`shr ax, 8` where DOS packs two fields into
-  one register); and this C subset's own number literals are decimal-only
+  allocation), both of which hand back a real-mode *segment* that a C
+  pointer (a 16-bit offset in the program's own segment) can't reach.
+  Every staging global is a full `int`, read/written through `[g_name]`
+  inside `asm { }`, never bare `g_name`; a function number or byte
+  argument that has to land in one specific byte of a register is folded
+  into one `mov ax/dx, imm16`, or extracted from one with
+  `and ax, 255`/`shr ax, 8` where DOS packs two fields into one register;
+  and this C subset's own number literals are decimal-only
   (no `0x` hex, unlike the asm-text grammar inline `asm { }` blocks use),
   so `dos_exit()`'s `INT 21h`/`4Ch` is built from `19456 + code`, not
   `0x4C00 + code` - see `docs/language.md`'s own `NUMBER` note.
@@ -176,11 +260,10 @@ pair - see `docs/using.md`.
   read like `pcbios_getchar()`), which this library doesn't attempt to hook, with no way
   to verify the result against real or emulated hardware at all.
 
-  Two new assembler primitives in `src/codegen/x86_8086/I8086Assembler.cpp` exist only for
-  this library: `push`/`pop` of a segment register (dedicated one-byte opcodes, e.g.
-  `push ds` = `0x1E`, needed to pass a segment value on the stack without first copying it
-  through a general register), and `callf [mem]` (`CALL FAR r/m16:16`, opcode `0xFF`/3 - a
-  far indirect call through a stored real-mode far pointer, needed to call a routine
+  The library relies on `push`/`pop` of a segment register (one-byte opcodes, e.g.
+  `push ds` = `0x1E`, to pass a segment value on the stack without first copying it
+  through a general register) and `callf [mem]` (rcc's spelling of `call far [mem]`,
+  `0xFF`/3 - a far indirect call through a stored real-mode far pointer, to call a routine
   address only known at runtime, such as ABIOS's own Common Start Routine). A `.com`
   program has only one segment, whose own offset 0 is the Program Segment Prefix, not any
   of this library's own data - but ABIOS's Common Data Area Anchor Pointer is a segment
@@ -194,7 +277,7 @@ pair - see `docs/using.md`.
 
   `tests/run_abios_tests.sh` covers what actually can be checked without real ABIOS
   firmware: a clean build, a client program linking against every public function, link
-  determinism, byte-exact encoding of the two new assembler primitives against the Intel
+  determinism, byte-exact encoding of those two instructions against the Intel
   reference, and that `pop cs` (not a valid 8086 instruction) is rejected.
 - **i286** — the 80286, one step up the same family `8086`/`8086-dos` already sit in
   (not grown-up-a-generation the way `i386` is a step beyond `8086` - the 80286 is still
@@ -208,11 +291,12 @@ pair - see `docs/using.md`.
   assembler an i286 program's generated text (or an `asm { }` block's own text) goes
   through - `I8086Assembler.cpp`'s `assembleI286()`/`assembleI286Object()`/
   `assembleI286DebugMap()` additionally accept the instructions genuinely new at the
-  80286 over the plain 8086: `pusha`/`popa`, `push`/`pushb` of an immediate, 2-/3-operand
-  `imul` with an immediate, a shift/rotate (`shl`/`shr`/`sar`/`rcl`/`rcr`) by an immediate
-  count other than 1, `bound`, `enter`/`leave`, `insb`/`insw`/`outsb`/`outsw`, and the
-  protected-mode/descriptor-table group `lgdt`/`sgdt`/`lidt`/`sidt`/`lldt`/`sldt`/`ltr`/
-  `str`/`lmsw`/`smsw`/`clts`/`arpl`/`verr`/`verw` - every one of which `assembleI8086()`
+  80286 over the plain 8086: `pusha`/`popa`, `push` of an immediate (`6A` for a number in
+  -128..127, else `68`; `pushb` is rcc's spelling of the `6A` form), 2-/3-operand `imul`
+  with an immediate, a shift/rotate by an immediate count other than 1, `bound`,
+  `enter`/`leave`, `insb`/`insw`/`outsb`/`outsw`, and the protected-mode/descriptor-table
+  group `lgdt`/`sgdt`/`lidt`/`sidt`/`lldt`/`sldt`/`ltr`/`str`/`lmsw`/`smsw`/`clts`/`arpl`/
+  `lar`/`lsl`/`verr`/`verw` - every one of which `assembleI8086()`
   still rejects with a clear "needs --target=i286" error (see `I8086Assembler.cpp`'s own
   `require286()`), the variant gate that keeps a plain `8086`/`8088`/`8086-dos` compile
   from ever silently depending on one. The undocumented `loadall` opcode some 80286
@@ -235,30 +319,20 @@ pair - see `docs/using.md`.
   latter), the same "base family macro plus this part number's own" pattern `65c02`
   (`__6502__`+`__65C02__`) already uses.
 
-  `tests/i286_assembler_test.cpp` checks every new instruction's exact encoded bytes
-  (cross-checked against the Intel 80286 Programmer's Reference Manual's own opcode
-  tables) plus that each one is rejected on plain `assembleI8086()`.
-  `tests/i286/*.c` compiles representative programs covering every integer
-  width/overflow case, control flow, calls/recursion/function pointers, and
-  pointers/arrays/structs through `--target=i286`/`i286-dos` - compile-only, not
-  execution-checked (see below). `examples/i286-dos/` is a `pcbios`/`msdos`-based
-  "hello world" like `examples/8086-pcxt/`, plus one `asm { pusha \n popa }` block
-  proving a real 80286-only instruction compiles, links, and runs under DOSBox-X.
-
-  **Execution verification is split in two.** `tests/run_tests.sh --target=i286`/
-  `i286-dos` hits the exact same wall `8086`/`8086-dos` already does - `I286Codegen`
-  inherits the same boot-sector-free flat binary, so there's still no way to get
-  `qemu-system-i386 -fda` to boot it (see `docs/known-bugs.md`'s `8086`/`i286` entry);
-  `check_i286()` exists, scaffolded exactly like `check_8086()`, but isn't wired into
-  the dispatch case for the same reason. The protected-mode/descriptor-table group's
-  CPU-level *behavior* (as opposed to its encoding) also has no verification anywhere
-  in this project: every emulator available here (`qemu-system-i386`, `dosbox-x`,
-  `bochs`) only models 386-or-later x86 internals, even in 16-bit modes, so none of them
-  reproduce a real 80286's own behavior (e.g. `LGDT`/`LIDT` only loading 24 bits of the
-  base address on real 80286 silicon) - see `docs/known-bugs.md`'s own `i286` entry.
-  The *general* (non-protected-mode) additions fare better: `examples/i286-dos/`'s own
-  `pusha`/`popa` pair genuinely executes, under DOSBox-X, as part of that example's
-  `make test`.
+  `tests/i286_assembler_test.cpp` and the 80286 entries of `tests/isa/x86_8086.txt`
+  check every added instruction's encoding (from the 80286 Programmer's Reference Manual,
+  cross-checked against NASM's `CPU 286`) and that the 8086 targets reject each one.
+  `tests/i286/*.c` and the whole shared C suite run under `tests/run_tests.sh
+  --target=i286`/`i286-dos`, executed by qemu the same way as `8086`. `tests/i8086/exec/`
+  executes the general additions (`push` immediate, `pusha`/`popa`, `imul` immediate,
+  shifts by an immediate, `enter`/`leave`, `bound`, `outsb`/`insb`) and the part of the
+  system group that runs in real mode (`smsw`/`lmsw`/`clts`/`lgdt`/`sgdt`/`lidt`/`sidt`).
+  `lldt`/`sldt`/`ltr`/`str`/`lar`/`lsl`/`verr`/`verw`/`arpl` raise invalid-opcode in real
+  mode and this backend never enters protected mode, so those are checked by encoding
+  only; and qemu models a 386-class CPU, so 80286-specific behaviour (such as `LGDT`
+  loading only 24 bits of the base) isn't reproduced - see `docs/known-bugs.md`.
+  `examples/i286-dos/` is a `pcbios`/`msdos`-based "hello world" like
+  `examples/8086-pcxt/`, plus one `asm { pusha \n popa }` block, run under DOSBox-X.
 - **6502** — 6502 assembly (own dialect; `src/codegen/m6502/M6502Assembler.h`),
   a bare flat binary loaded/entered at `$0600`, no OS/I/O conventions, on
   a CPU with three 8-bit registers, no hardware multiply/divide, and
@@ -391,52 +465,125 @@ pair - see `docs/using.md`.
   computed value and, separately (`tests/run_2a03_tests.sh`), by linking/
   running a plain non-graphical program in py65's bare 6502 core, which
   simulates no PPU/APU/mapper hardware at all.
-- **65c02** — WDC 65C02, same dialect/platform choices as `6502` plus the
-  real CMOS-only instructions `M65C02Codegen.cpp`/`M65C02Assembler.cpp`
-  support: `STZ`, used automatically by codegen itself to zero a zero-page
-  pseudo-register (`stzp`/`stz`) instead of the NMOS `LDA #0`/`STA` idiom
-  (NMOS 6502 has no "store zero"); and `rmb0`-`rmb7`/`smb0`-`smb7` (reset/
-  set bit n of a zero-page byte directly), `bbr0`-`bbr7`/`bbs0`-`bbs7`
-  (branch if bit n of a zero-page byte is reset/set), and `wai`/`stp`
-  (wait for interrupt/stop the clock) - none of which any C-level
-  construct maps to, so (unlike `STZ`) codegen never emits these itself;
-  they're only reachable through a program's own `asm { }` escape hatch
-  (see `docs/language.md`'s "Inline asm"; `tests/65c02/*.c` holds
-  worked examples of each). Tested against `py65`'s separate CMOS core
-  (`py65.devices.mpu65c02.MPU`), which implements `rmb0`-`7`/`smb0`-`7`/
-  `wai` itself; `bbr0`-`7`/`bbs0`-`7`/`stp` aren't modeled by that core at
-  all, so `tests/run_tests.sh`'s own `check_65c02()` patches those three
-  opcodes into the simulator instance directly before stepping - the same
-  "small core for whatever a mainstream tool doesn't model" idea `alpha`/
-  `saturn`/`tms320c6713`'s own from-scratch interpreters already use, just
-  patching three opcodes onto an otherwise-real core instead of writing a
-  whole one.
-- **68000** — 68000 assembly (own dialect; `M68kAssembler.h`), a bare flat
-  binary loaded/entered at `$1000` with no boot ROM/vector table (the
-  test harness sets PC directly). Rich enough that almost everything maps
-  onto a real instruction: `MULS.W`/`DIVS.W` (the original 68000's only
-  multiply/divide — 16-bit operands even though `int` is 32 bits, a
-  narrower documented limit than other backends' non-negative-only
-  software multiply/divide), a real variable-count shift, real signed
-  `CMP.L`+`Bcc`, and a real hardware stack (`A7`, `JSR`/`RTS`). Tested
-  against `qemu-system-m68k -cpu m68000`.
-- **mc68328** — the real Motorola/Freescale MC68328 "DragonBall" SoC (the
-  chip in the original Palm Pilot), a real MC68EC000 core — bit-for-bit
-  the same instruction set as `68000`, so every instruction choice is
-  identical. The one difference: a real two-word reset vector table at
-  address 0 (`dl kInitialSP` / `dl _start`), since real DragonBall
-  silicon's hardware reset fetches its initial `SSP`/`PC` from there.
-  Tested against `qemu-system-m68k -M none` with no PC-forcing, relying
-  on that vector table to start execution.
-- **pdp11** — PDP-11 assembly (own dialect; `Pdp11Assembler.h`), a bare
-  flat binary loaded/entered at `$1000`, halting via `HALT` (with a `BR`
-  safety net in case a simulator's `HALT` just resumes). `int` is 16
-  bits; every value in flight lives in `R0`/`R1` (with `R2` for a
-  computed address) — a CPU rich enough (eight 16-bit registers,
-  register-indirect/autoincrement/autodecrement addressing, real EIS
-  `MUL`/`DIV`) that almost everything maps onto one real instruction.
-  Tested against an `open-simh` PDP-11 simulator; not run by `make test`
-  (not wired into the Makefile's `test` rule — see `docs/building.md`).
+- **65c02** — WDC W65C02S, same platform choices as `6502` (load address `$0600`,
+  zero-page pseudo-registers, `dos33`/`prodos`/`prg`/`atari`/`ssd` formats), with its own
+  assembler (`M65C02Assembler.h`) covering the whole W65C02S instruction set: all 212 defined
+  opcodes, including the Rockwell/WDC bit instructions (`rmb0`-`7`, `smb0`-`7`, `bbr0`-`7`,
+  `bbs0`-`7`) and `wai`/`stp`. Relative to `6502`, whose assembler handles only the mnemonic/
+  operand combinations its codegen and runtime libraries use, it adds every NMOS addressing
+  mode (immediate, zero page, zero page,X/Y, absolute,X/Y, (zp,X), (zp),Y, accumulator) for
+  every instruction, plus the CMOS additions: `stz`, `tsb`, `trb`, `bra`, `phx`/`plx`/`phy`/
+  `ply`, `inc a`/`dec a`, (zp) addressing for `ora`/`and`/`eor`/`adc`/`sta`/`lda`/`cmp`/`sbc`,
+  `jmp (abs,X)`, and `bit` immediate/zp,X/abs,X. Syntax, inside the shared rccasm grammar
+  (which has no `#` and no `(v,x)`): `ldai v`/`ldai_hi v` for an immediate's low/high byte (for
+  every instruction with an immediate form: `adci`, `biti`, `cmpi`, `cpxi`, ...); `lda v`,
+  `lda v, x` for absolute; `lda.z v`, `lda.z v, x` for zero page; `lda (zp)`, `lda (zp+x)`,
+  `lda (zp), y`; `jmp (v)`, `jmp (v+x)`; `asl`/`asl a` for the accumulator. The `6502`
+  dialect's `ldaind`/`staind`/`jmpi`/`stzp` spellings are aliases, so any `6502` asm block
+  assembles unchanged. The 44 reserved opcodes (fixed-length NOPs) have no mnemonic; `db`
+  writes them. Codegen emits `stz` to zero a zero-page pseudo-register and `bra` in a call
+  through a function pointer; the rest is reachable through `asm { }`. Inside an asm block an
+  assembly error names its C source line. In object formats, a branch must target a label in
+  the same object, a zero-page operand must be a constant, and `ldai_hi` of a relocatable
+  address plus an offset that isn't a whole number of pages is rejected (the low byte's carry
+  isn't known until link time). `tests/isa/m65c02.txt` lists every form with its encoding,
+  checked byte-for-byte by `tests/m65c02_assembler_test.cpp`. Programs run on py65's 65C02 core
+  through `tests/m65c02_sim.py`, which adds the `bbr`/`bbs`/`stp` opcodes py65 lacks:
+  `tests/run_tests.sh --target=65c02`, `tests/run_m65c02_asm_tests.sh` (asm blocks, rejected
+  asm, and execution of the CMOS instructions) and `tests/m65c02_link_test.py` (separately
+  compiled objects) all execute on it.
+- **68000** — Motorola MC68000 assembly in standard Motorola syntax
+  (`M68kAssembler.h`, which parses it itself rather than through the
+  shared grammar), a bare flat binary loaded/entered at `$1000` with no
+  boot ROM/vector table (the test harness sets PC directly). The
+  assembler implements the whole MC68000 instruction set: MOVE/MOVEA/
+  MOVEQ/MOVEM/MOVEP, MOVE to/from SR and CCR (from CCR is 68010-only and
+  rejected), MOVE USP, LEA/PEA/EXG/SWAP/EXT/LINK/UNLK, ADD/ADDA/ADDI/ADDQ/
+  ADDX and the SUB family, CMP/CMPA/CMPI/CMPM, MULU/MULS/DIVU/DIVS (word),
+  NEG/NEGX/CLR/NOT/TST, ABCD/SBCD/NBCD/TAS, AND/OR/EOR and their immediate
+  forms including to CCR/SR, all eight shifts/rotates in register,
+  immediate-count and memory forms, BTST/BCHG/BCLR/BSET (dynamic and
+  static), BRA/BSR/Bcc with 8- and 16-bit displacements, DBcc, Scc,
+  JMP/JSR, CHK, TRAP/TRAPV, RTS/RTR/RTE, RESET, STOP, NOP and ILLEGAL,
+  across all twelve addressing modes (Dn, An, (An), (An)+, -(An),
+  d16(An), d8(An,Xn), abs.W, abs.L, d16(PC), d8(PC,Xn), #imm), each
+  instruction accepting only the modes the manual allows for its
+  operand. 68010/68020+ instructions and addressing modes, FPU and MMU
+  instructions are rejected; the reserved line-A/line-F opcode words are
+  reachable only as `dc.w` data. `tests/isa/m68k.txt` lists every form
+  with its encoding (checked against GNU objdump's 68000 disassembler),
+  checked byte-for-byte by `tests/m68k_assembler_test.cpp`; `asm { }`
+  coverage, rejected asm and real execution of asm blocks are in
+  `tests/run_m68k_asm_tests.sh`, and separately compiled objects in
+  `tests/m68k_link_test.py`. `int`/`long` are 32 bits: `*` is built from
+  three MULU.W partial products and `/`/`%` are a bit-serial 32-bit
+  divide (the 68000 has only 16-bit multiply/divide), with a real
+  variable-count shift, real signed `CMP.L`+`Bcc`, and a real hardware
+  stack (`A7`, `JSR`/`RTS`). Programs, asm blocks and linked objects all
+  run on `qemu-system-m68k -cpu m68000`.
+- **mc68328** — the Motorola/Freescale MC68328 "DragonBall" SoC (the chip
+  in the original Palm Pilot). Its CPU core is an MC68EC000, whose
+  instruction set is exactly the MC68000's; the chip's differences from a
+  plain 68000 are its memory-mapped on-chip peripherals (chip selects, PLL,
+  UART, LCD controller, timers, RTC), which a bare compile never touches.
+  The backend has its own codegen (`MC68328Codegen.cpp`) and object machine
+  ID, and emits the same Motorola-syntax assembly as `68000`;
+  `MC68328Assembler.h` assembles it with the same full MC68000 instruction
+  encoder as `68000`'s `M68kAssembler.h` (every instruction, addressing mode
+  and rejection rule listed in the `68000` entry above apply unchanged,
+  `asm { }` blocks included, guarded by `__MC68328__`). Code generation
+  matches `68000`'s: `*` is built from three MULU.W partial products, `/`/`%`
+  are a bit-serial 32-bit divide, a local array initializer naming a
+  function stores its address as an immediate. The difference is the
+  program layout: a whole-program `--format=raw` image (and a `--link`ed
+  one, whose entry object the linker synthesizes) starts with a real
+  two-longword reset vector table at address 0 (`dc.l` initial SSP
+  `$100000`, `dc.l _start`), since the DragonBall's chip-select A maps
+  address 0 at reset and the CPU fetches its initial SSP/PC from there;
+  `_start` also reloads `sp` explicitly. `tests/isa/mc68328.txt` lists
+  every form with its encoding (generated independently of
+  `tests/isa/m68k.txt` and checked against GNU objdump's 68000
+  disassembler), checked byte-for-byte by
+  `tests/mc68328_assembler_test.cpp`; `asm { }` coverage, rejected asm and
+  real execution are in `tests/run_mc68328_asm_tests.sh`, and separately
+  compiled objects in `tests/mc68328_link_test.py`. qemu has no
+  DragonBall/Palm machine, so programs run on `qemu-system-m68k -M none
+  -cpu m68000` (the closest model of the 68EC000 core), loaded at address
+  0 with no PC-forcing: the CPU's own reset exception starts them from the
+  image's vector table.
+- **pdp11** — DEC PDP-11/70 machine code, assembled in process
+  (`Pdp11Assembler.h`), as a bare flat binary loaded/entered at `$1000`
+  (octal 010000) that stops with `HALT` (with a `BR` safety net in case a
+  simulator's `HALT` just resumes); main's return value is in `R0`. The
+  assembler covers the PDP-11/70 instruction set from the PDP-11
+  Processor Handbook: every double-operand, single-operand (word and
+  byte), branch, condition-code, trap and program-control instruction,
+  EIS (`MUL`/`DIV`/`ASH`/`ASHC`/`XOR`/`SOB`/`SXT`/`MARK`), `SPL`,
+  `MFPI`/`MTPI`/`MFPD`/`MTPD`, `RTT`, and the FP11 floating point
+  processor (`LDF`/`STF`/`ADDF`/.../`LDCIF`/`STCFI`/`LDEXP`/`STST`, with
+  their D/L spellings). Instructions only other models have (`MFPS`/
+  `MTPS`, `MFPT`, `CSM`, `TSTSET`/`WRTLCK`, FIS `FADD`/..., the CIS
+  string/decimal set, the 11/60's `MED`/`LDUB`/`XFC`) are rejected as
+  "isn't a PDP-11/70 instruction". Operands use MACRO-11 syntax in all
+  eight addressing modes — `Rn`, `(Rn)`/`@Rn`, `(Rn)+`, `@(Rn)+`,
+  `-(Rn)`, `@-(Rn)`, `X(Rn)`, `@X(Rn)` — plus the PC forms `#n`, `@#a`,
+  `a` (PC relative) and `@a`; FP11 accumulators are `ac0`-`ac5` (or
+  `f0`-`f5`). Numbers are decimal, octal with a leading 0, or hex with
+  0x, and `.` is the current instruction's address. `asm { }` blocks
+  are checked by this assembler (not the shared grammar) and an error
+  names the C source line. `tests/isa/pdp11.txt` lists every form with
+  its encoding (checked by `tests/pdp11_assembler_test.cpp`);
+  `tests/pdp11/asm/` runs the instructions from C `asm { }` blocks on
+  open-simh's `pdp11` set to an 11/70 (only `WAIT` is checked by
+  encoding alone), `tests/pdp11/asm_errors/` checks rejected asm, and
+  `tests/pdp11_link_test.py` links separately compiled objects
+  (`coff`/`elf`/`aout`). `int` is 16 bits; every value in flight lives
+  in `R0`/`R1` (with `R2` for a computed address), `R5` is the frame
+  pointer and `SP` the hardware stack (`JSR PC`/`RTS PC`). `*`/`/`/`%`
+  use EIS `MUL`/`DIV`; a `long`/`long long` value is kept on the stack
+  as 2/4 words, and multiplying or dividing two of them isn't supported.
+  `tests/run_tests.sh --target=pdp11` runs the shared C tests on the
+  same simulator.
 - **z8000** — Zilog Z8000 assembly (own dialect; `Z8000Assembler.h`), the
   unsegmented Z8002 variant (a flat 64KB address space; the segmented
   Z8001 isn't targeted), a bare flat binary loaded/entered at `$1000`,
@@ -487,65 +634,102 @@ pair - see `docs/using.md`.
   native-width value either). No pip-installable Python CP1610 core
   exists, so this backend isn't run by `make test` either — see
   `docs/known-bugs.md`.
-- **pdp10** — real PDP-10 (KL10-class) assembly/machine code (own
-  dialect; `Pdp10Assembler.h`), a bare flat binary loaded/entered at
-  `010000` octal, halting via the real `JRST 4,0` ("HALT") instruction
-  (with a `JRST` safety net in case a simulator's halt just resumes).
-  `char`/`short`/`int` are all one native 36-bit word (not
+- **pdp10** — DEC PDP-10 machine code for the KL10 instruction set,
+  assembled in process (`Pdp10Assembler.h`), as a bare flat binary
+  loaded/entered at `010000` octal that stops with `HALT` (`JRST 4,`).
+  The assembler covers every KL10 mnemonic in the DECsystem-10/
+  DECSYSTEM-20 Processor Reference Manual's Appendix A: full-word,
+  half-word, Boolean and logical-test families in every mode, fixed and
+  double integer arithmetic, single, double and G floating point,
+  shifts and rotates, byte instructions (LDB/DPB/ILDB/IDPB/IBP/ADJBP),
+  stack and subroutine instructions, the JRST and JFCL function
+  mnemonics, EXTEND and its string/conversion words, the TOPS-10/
+  TOPS-20 MUUO names, the pre-KS10 in-out instructions (device codes
+  0-0774 or APR/PI/PAG/CCA/TIM/MTR) and the KL10 internal in-out
+  mnemonics (APRID, WRFIL, SWPIA, RDTIME, ...). KS10-only mnemonics
+  (UMOVE, RDIO, WRAPR, ...), the KA10/KI10-only RSW and the JRST
+  functions the KL10 executes as MUUOs are rejected. Operands are
+  `ac,E` or `E`, with E written `y`, `y(x)`, `i y` (MACRO-10's `@y`) or
+  `[x+y]`; numbers are decimal, octal with a leading 0, or hex.
+  `tests/isa/pdp10.txt` lists every form with its encoding;
+  `tests/pdp10/asm/` runs nearly every instruction from C `asm { }`
+  blocks on open-simh's `pdp10` (a KS10), and checks the ones a KS10
+  can't run on KL10 terms (MUUOs, long-mode and G floating, KL10
+  in-out, XBLT, MAP, JEN/XJEN/XPCW, the remaining EXTEND words) by their
+  encoded words. `char`/`short`/`int` are all one 36-bit word (not
   byte-addressable — the same convention as `pdp7`); `long` is 2 words,
-  `long long` is 4. Sixteen real accumulators exist, and an ACn's
-  register and the memory word at address n (0-17 octal) are the exact
-  same storage — `AC1`/`AC2`/`AC3` hold the values in flight, `AC16`
-  ("F") is the frame pointer and `AC17` ("P") is the real hardware
-  stack-pointer accumulator: calls use the real `PUSHJ`/`POPJ`/`PUSH`/
-  `POP` family, confirmed directly against the real simulator that
-  `PUSH`/`PUSHJ` increment `P`'s address *before* storing — the real
-  stack grows upward, the opposite of every byte-addressable target's
-  software stack here, flipping every sign in the frame layout (a
-  Param sits *below* the frame pointer, a Local *above* it). `*` uses
-  the real double-length `MUL` (confirmed directly that the truncated
-  single-length product lands in `AC+1`, not `AC`); `/`/`%` use the
-  real single-length `IDIV` (confirmed directly to *not* take a
-  double-length dividend, unlike `MUL`). There's no native unsigned
-  compare or divide: an unsigned `<`/`<=`/`>`/`>=` splits into a
-  same-sign-bit case (an ordinary signed `SUB` can't overflow) and a
-  differing-sign-bit case (decided directly from which operand has the
-  bit set, since a plain "flip the sign bit, then subtract" trick can
-  itself overflow in that case);
-  unsigned `/`/`%` is a 36-bit restoring shift-subtract division loop,
-  since the real double-length `DIV` turned out (confirmed directly)
-  not to treat a zero-extended dividend as a plain unsigned 72-bit
-  magnitude. Every branch/jump (`JRST`, the `JUMPx` family) takes a
-  full 18-bit absolute address in one instruction, so there's no
-  short-branch range limit and no `safeBranch()`-style trick. Objects
-  use the ad hoc COFF machine ID `0x1010`. The real `pdp10` (open-simh
-  V3.12-3) simulator on this machine crashes on any plain `d`/`e`
-  <address> command (a stack-smashing write inside its own symbolic
-  parser, confirmed with `lldb`) — only register access and its
-  `load`/binary-file commands are unaffected — so
-  `tests/run_tests.sh --target=pdp10` loads the compiled program as a
-  classic RIM10B paper-tape boot block via `load -r` instead of
-  depositing it word by word; `tests/pdp10/*.c` holds the pdp10-only
-  cases. Not run by `make test`.
-- **stm8** — real STM8 assembly/machine code (`STM8Assembler.h`), a bare
-  flat binary loaded/entered at `$0100`. `int` is 16 bits; the STM8 has
-  an 8-bit accumulator `a` and two 16-bit index registers (`x`/`y`), but
-  an arbitrarily deep expression tree needs more operand slots than
-  those provide, so every value in flight lives in one of five fixed
-  two-byte memory cells (same convention as `8080`, with `x`/`y` as the
-  transit registers). Every multi-byte cell is big-endian (`LDW` stores
-  high byte first) — the only big-endian target here. No automated test
-  yet.
-- **m16c**/**m30626fjpfp** — real Renesas M16C assembly (`M16cAssembler.h`),
-  a bare flat binary loaded/entered at `$0400`, one shared backend for the
-  M16C/60 core and any chip built on it; `--target=m30626fjpfp` (the
-  Renesas M30626FJPFP) is a software-identical alias, since the chip's
-  real hardware differences (on-chip peripherals, memory size) are
-  invisible to any instruction this compiler emits. `int` is 16 bits;
-  values live in four 16-bit general registers (`R0`-`R3`) plus two
-  dedicated address registers (`A0`/`A1`, never colliding with `R0`/`R1`),
-  with a real hardware stack (`SP`, `PUSH.W`/`POP.W`/`JSR.W`/`RTS`) and
-  real EIS-style `MUL.W`/`DIVU.W`. No automated test yet.
+  `long long` is 4. An ACn and memory word n (0-17 octal) are the same
+  storage; `AC1`/`AC2`/`AC3` hold the values in flight, `AC16` is the
+  frame pointer and `AC17` the stack pointer for `PUSHJ`/`POPJ`/`PUSH`/
+  `POP`. `PUSH` increments before storing, so the stack grows upward: a
+  Param sits below the frame pointer, a Local above it. `*` uses `MUL`
+  (the single-length product is in `AC+1`), `/`/`%` use `IDIV`.
+  Unsigned compares split into a same-sign case (a signed `SUB`) and a
+  differing-sign case (decided by which operand has bit 0 set); unsigned
+  `/`/`%` is a 36-bit restoring shift-subtract loop. Every jump takes a
+  full 18-bit address. `long`/`long long` multiply/divide isn't
+  implemented. Objects (`coff`/`elf`/`aout`) use the ad hoc machine ID
+  `0x1010` and link with `--link --format=raw` (relocations add to the
+  18-bit address field). open-simh's `pdp10` crashes on any memory
+  `d`/`e` command, so the test harnesses (`tests/run_tests.sh
+  --target=pdp10`, `tests/run_pdp10_asm_tests.sh`,
+  `tests/pdp10_link_test.py`, all via `tests/pdp10_rim10.py` or the same
+  encoding) load programs as RIM10B paper tape with `load -r` and read
+  results from the accumulators.
+- **stm8** — STMicroelectronics STM8 assembly in ST syntax, assembled to real STM8 machine code
+  (`STM8Assembler.h`) for the memory map of the STM8S208: a flash image starting at `$8000`
+  with the 32-entry interrupt vector table (`INT` entries; reset enters `_start`, every other
+  vector an `IRET`), and globals in RAM from `$0000`. The startup code sets SP to `$17FF`,
+  zeroes all 6KB of RAM (it is undefined at power-on), runs the global initializers and calls
+  `main`, whose result is left in `x` in a `jra` halt loop. The assembler covers the whole
+  PM0044 instruction set: every LD/LDW/LDF/MOV/EXG/CLR/PUSH/POP form, the byte ALU and
+  read-modify-write groups in all addressing modes (short/long direct, `(x)`/`(y)`, short/long
+  offset, `(off,sp)`, `[ptr.w]`, `([ptr.w],x)`, `([ptr.w],y)`), ADDW/SUBW/CPW, the word shifts
+  and rotates, MUL/DIV/DIVW, RLWA/RRWA/SWAPW, BSET/BRES/BCPL/BCCM/BTJT/BTJF, CALL/JP in every
+  mode, CALLR, every JRxx condition, CALLF/JPF/RETF/INT with 24-bit addresses and `.e`
+  pointers, and the flag, interrupt and halt instructions; forms the manual says don't exist,
+  out-of-range values and out-of-range relative branches are errors. `tests/isa/stm8.txt` lists
+  every form with its encoding. `int` is 16 bits; values in flight live in fixed two-byte RAM
+  cells with `x`/`y` as transit registers, and frames on a software frame stack below the
+  1KB hardware stack (overflow of either is not checked). Every multi-byte value is
+  big-endian, as `LDW` stores it. `/`/`%` use `DIVW`; `long`/`long long` arithmetic, multiply
+  and divide included, is byte-serial through `a`. Up to 4KB of RAM is available for globals;
+  code must end below `$10000` (16-bit CALL/JP), and both limits are checked. Objects
+  (`coff`/`elf`/`macho`/`aout`) use the ad hoc machine ID `0x5708`, keep RAM as a separate
+  reservation, and link with `--link --format=raw`. Programs run from reset on ucsim's STM8
+  simulator (`ucsim_stm8`, or `sstm8` in older sdcc releases) with RAM pre-filled with `$A5`:
+  `tests/run_tests.sh --target=stm8` and `tests/run_stm8_asm_tests.sh` (via
+  `tests/stm8_sim.py`).
+- **m16c**/**m30626fjpfp** — Renesas M16C/60 assembly assembled to real
+  M16C machine code (`M16cAssembler.h`), a bare flat binary loaded/entered
+  at `$0400`, one shared backend for the M16C/60 core and any chip built on
+  it; `--target=m30626fjpfp` (the Renesas M30626FJPFP) is a
+  software-identical alias, since the chip's real hardware differences
+  (on-chip peripherals, memory size) are invisible to any instruction this
+  compiler emits. The assembler covers the whole M16C/60 instruction set
+  (the R8C/Tiny set is the same): every MOV form (`:G`/`:Q`/`:S`/`:Z`,
+  `dsp:8[SP]`), MOVA, MOVLL/MOVHL/MOVLH/MOVHH, LDE/STE, XCHG, PUSH/POP
+  (`:G`/`:S`/`#IMM`), PUSHM/POPM, PUSHC/POPC, PUSHA, LDC/STC (and STC PC),
+  LDINTB, LDCTX/STCTX, LDIPL, STZ/STNZ/STZX; ADD/ADC/ADCF/SUB/SBB/CMP/TST/
+  AND/OR/XOR/NOT/NEG/ABS/INC/DEC/EXTS in all their formats, ADD #IMM,SP;
+  MUL/MULU, DIV/DIVU/DIVX, DADD/DADC/DSUB/DSBB; ROT/SHL/SHA by `#IMM4` or
+  R1H, SHL.L/SHA.L, ROLC/RORC; all fourteen bit instructions in every
+  bit-addressing mode plus BCLR/BSET/BNOT/BTST:S and BMcnd (dest and C);
+  JMP.S/.B/.W/.A (sizeless `jmp` picks by distance), JSR.W/.A, JMPI/JSRI
+  .W/.A, JMPS/JSRS, Jcnd for every condition, ADJNZ/SBJNZ, ENTER/EXITD,
+  RTS/REIT; SMOVF/SMOVB/SSTR/RMPA; BRK/INT/INTO/UND/WAIT/NOP/FSET/FCLR.
+  `tests/isa/m16c.txt` lists every form with its encoding. `int` is 16
+  bits; values live in the 16-bit general registers (`R0`-`R3`) and address
+  registers (`A0`/`A1`), with frames built by ENTER/EXITD, calls by JSR.A
+  (a 20-bit relocation under separate compilation), `MUL.W` for `*` and
+  `DIVU.W`/`DIV.W` for `/`/`%`. `long`/`long long` add/subtract/bitwise/
+  shift/compare are multi-word ADC/SBB/ROLC/RORC sequences; `long`/`long
+  long` multiply/divide is a compile error. Programs run on
+  `tests/m16c_sim.py` (this project's own instruction-level M16C/60
+  simulator, written from the manual - no third-party M16C simulator is
+  wired in): `tests/run_tests.sh --target=m16c`, `tests/m16c_link_test.py`
+  and `tests/run_m16c_asm_tests.sh` execute on it. Formats: `m16c-raw`/
+  `-coff`/`-elf`/`-aout`.
 - **m32c** — real Renesas M32C assembly (`M32cAssembler.h`), a bare flat
   binary loaded/entered at `$0400`. M32C is Renesas's 32-bit-register
   extension of the M16C/R8C family: it keeps the M16C's 16-bit instruction
@@ -564,8 +748,8 @@ pair - see `docs/using.md`.
   covers bit manipulation (`BSET`/`BCLR`/`BTST`/`BNOT`), multiple-register
   stack save/restore (`PUSHM`/`POPM`), and the compound frame helpers
   `ENTER`/`EXITD`/`REIT`, each as a real M32C instruction used for its real
-  hardware effect (not real M32C object code, same approach as M16C's own
-  dialect - see `M16cAssembler.h`'s header comment). Formats: `m32c-raw`/
+  hardware effect (not real M32C object code: the opcode bytes are this
+  project's own). Formats: `m32c-raw`/
   `-coff`/`-elf`/`-aout`, same shape as `m16c`'s. No verified M32C
   simulator/emulator exists, so `tests/run_tests.sh --target=m32c` is
   compile-only (see docs/known-bugs.md); no runtime library or example
@@ -580,8 +764,8 @@ pair - see `docs/using.md`.
   (`M32cAssembler.h`'s own byte/word/dword arithmetic/logic/shift/compare,
   `BSET`/`BCLR`/`BTST`/`BNOT`, `PUSHM`/`POPM`, `ENTER`/`EXITD`/`REIT`), each
   a real R32C instruction used for its real hardware effect but with this
-  project's own invented opcode byte (same approach M16C/M32C already
-  take - see `M16cAssembler.h`'s header comment). The one place this
+  project's own invented opcode byte (the same approach M32C takes). The
+  one place this
   backend's own dialect diverges from M32C's: every absolute-address
   operand (a jump/call target, or a label reference naming a global) is a
   full 32-bit field here, not M32C's invented 16-bit one, reflecting the
@@ -607,11 +791,22 @@ pair - see `docs/using.md`.
   and no overflow flag (`<`/`<=`/`>`/`>=` use a sign-bit bias trick
   instead of 6502/68000's N-xor-V fixup). Tested against a real,
   independent Z80 core (`pip install z80-python`) — valid since the Z80
-  is object-code compatible with the 8080. `IN n`/`OUT n` (opcodes
-  `0xDB`/`0xD3`, a plain immediate port number into/out of the
-  accumulator - the real 8080 has no other register form) are also
-  encoded, for `asm{}` blocks reaching port-mapped hardware; no codegen
-  emits either on its own.
+  is object-code compatible with the 8080 and this backend's code never
+  reads the P flag. The assembler covers the complete documented 8080
+  instruction set (all 244 defined opcodes): MOV/MVI/LXI, LDA/STA/LHLD/
+  SHLD, LDAX/STAX (BC/DE only), XCHG, the eight ALU operations in
+  register/M and immediate forms, INR/DCR, INX/DCX/DAD, DAA, the four
+  rotates, CMA/STC/CMC, PUSH/POP (B/D/H/PSW), XTHL/SPHL/PCHL, JMP/CALL/
+  RET with all eight conditions each, RST 0-7, IN/OUT (ports 0-255),
+  EI/DI, HLT and NOP, all usable from `asm{}`; the twelve undocumented
+  opcodes are never emitted. Z80 and 8085 mnemonics, wrong register
+  pairs, out-of-range immediates/addresses/ports and 8-bit operands that
+  would need a relocation are compile errors naming the offending `asm{}`
+  line. `tests/isa/i8080.txt` lists every encoding, checked by
+  `tests/i8080_assembler_test.cpp` and `tests/run_i8080_asm_tests.sh`,
+  whose `tests/i8080/exec/` programs and `tests/i8080_link_test.py`'s
+  multi-object programs run on a real 8080 core (open-simh's `altair`,
+  via `tests/i8080_sim.py`).
 - **Altair 8800** — `--target=8080` plus `src/rt/altair/`'s 88-2SIO
   serial runtime library (`altair.h`/`altair.c`): console I/O through the
   2SIO board's status port (`$10`) and data port (`$11`) via `IN`/`OUT`,
@@ -641,9 +836,36 @@ pair - see `docs/using.md`.
 - **z80** — real Z80 assembly/machine code (`Z80Assembler.h`), its own
   independent backend (unlike the `8086`/`8088` alias) since it uses
   Z80-only instructions: real 16-bit `ADD HL,rr`/`SBC HL,rr`, direct
-  `LD rr,(nn)` for BC/DE/SP, and register-targeted `RL r`/`RR r`. Same
-  `z80-python` test setup as `8080`, run directly instead of as a
-  stand-in. Also supports `--format=cmd` (see `docs/using.md`'s own
+  `LD rr,(nn)` for BC/DE/SP, and register-targeted `RL r`/`RR r`.
+  `long`/`long long` multiply, divide and modulo run as bit-serial loops
+  over the `wa*`/`wb*`/`wr*` scratch cells. Programs run on
+  `z80-python`'s Z80 core. The assembler covers Zilog's complete
+  documented Z80 instruction set (UM0080): every 8-bit and 16-bit load
+  including (IX+d)/(IY+d), I and R; PUSH/POP of BC/DE/HL/AF/IX/IY; EX
+  DE,HL, EX AF,AF', EXX and EX (SP),HL/IX/IY; the LDI/LDIR/LDD/LDDR and
+  CPI/CPIR/CPD/CPDR block group; the eight 8-bit ALU operations and
+  INC/DEC on a register, an immediate, (HL), (IX+d) and (IY+d); DAA, CPL,
+  NEG, CCF, SCF, NOP, HALT, DI, EI, IM 0/1/2; 16-bit ADD/ADC/SBC HL, ADD
+  IX/IY and INC/DEC; the accumulator rotates, RLC/RRC/RL/RR/SLA/SRA/SRL,
+  RLD/RRD; BIT/SET/RES; JP/JR/DJNZ/CALL/RET with their conditions, JP
+  (HL)/(IX)/(IY), RETI, RETN, RST; and IN/OUT with immediate and (C)
+  ports plus the INI/INIR/IND/INDR/OUTI/OTIR/OUTD/OTDR block group. It
+  also accepts the undocumented IXH/IXL/IYH/IYL halves (LD, INC, DEC and
+  the ALU group), SLL, IN F,(C) and OUT (C),0, but not the DD CB/FD CB
+  forms that also copy into a register or the duplicate ED opcodes.
+  Memory operands are written in brackets (`ld a, [ix+5]`, `jp [hl]`,
+  `out [c], a`), and `af'` names the alternate AF. 8080 and Z180
+  mnemonics, wrong operand combinations, register names used as values,
+  Zilog's parenthesized memory syntax, out-of-range immediates,
+  displacements, bit numbers, ports, restart addresses and JR/DJNZ
+  distances, and 8-bit fields or relative branches that would need a
+  relocation are compile errors naming the offending `asm{}` line.
+  `tests/isa/z80.txt` lists every encoding (cross-checked against SDCC's
+  `sdasz80` and z80-python's disassembler), checked by
+  `tests/z80_assembler_test.cpp` and `tests/run_z80_asm_tests.sh`, whose
+  `tests/z80/exec/` programs run every instruction group on z80-python
+  (`tests/z80_sim.py`, with loopback/counter I/O ports);
+  `tests/z80_link_test.py` runs multi-object programs. Also supports `--format=cmd` (see `docs/using.md`'s own
   `--format` row and `src/rt/trs80/` for a TRS-80 Model I/III runtime
   that writes straight to video RAM - no ROM/DOS call needed, since
   this backend's full `T*` pointer support reaches an absolute address
@@ -657,8 +879,8 @@ pair - see `docs/using.md`.
   (see `docs/using.md`'s own `--format` row and
   `src/fileformat/colecorom/ColecoRomFormat.h`). Its VDP/controller/
   sound hardware is entirely port-mapped (`IN`/`OUT`, not a memory
-  address); the assembler supports this for `src/rt/coleco/`'s own
-  runtime library - see `Z80Assembler.h`'s own header comment.
+  address), reached from `src/rt/coleco/`'s runtime through `IN`/`OUT`
+  in `asm{}` blocks.
 - **z80-msx** — the same `z80` backend under its own `--target` name
   (same pattern as `z80-coleco`): an MSX cartridge instead of a
   ColecoVision one, linked by `src/linker/factory/MsxLinkerFactory.cpp`
@@ -727,8 +949,7 @@ pair - see `docs/using.md`.
   (`$FE` - border color, speaker toggle, and the keyboard's 8 half-rows,
   each read via `IN A,(n)` with the half-row select byte preloaded into
   A, since a real Z80's `IN A,(n)`/`OUT (n),A` put that register on the
-  address bus's own upper byte - see `Z80Assembler.h`'s own header
-  comment), and the screen's own two memory-mapped regions: attribute memory
+  address bus's upper byte), and the screen's own two memory-mapped regions: attribute memory
   (`$5800`-`$5AFF`, plain stores - no `asm{}` needed, like `z80-trs80`'s
   video RAM) and the pixel bitmap (`$4000`-`$57FF`, using the real,
   famously non-linear ZX Spectrum screen address formula, computed with
@@ -761,11 +982,7 @@ pair - see `docs/using.md`.
   cross-check a candidate decoding against; and `cpc_psg_write()`
   writes directly to the AY-3-8912 sound chip's registers through the
   8255 PPI's own well-documented register-write bus sequence (ports
-  `$F4`/`$F6`) - this needed the Z80 backend's first `IN r,(C)`/
-  `OUT (C),r` encodings (`Z80Assembler.cpp`), the only two real Z80
-  instructions this project's assembler didn't already support (the
-  pre-existing `IN A,(n)`/`OUT (n),A` immediate-port forms, added for
-  `z80-coleco`, have no register-indirect-port equivalent). Reading the
+  `$F4`/`$F6`), using `IN r,(C)`/`OUT (C),r` from `asm{}`. Reading the
   keyboard matrix (through the same PSG/PPI bus) is deliberately not
   implemented: the secondary sources consulted gave inconsistent detail
   on the exact bit sequence that selects a keyboard row rather than a
@@ -904,73 +1121,187 @@ pair - see `docs/using.md`.
   operand, and giving every Local/Param a per-call frame for recursion,
   both need a software stack this backend builds itself (a fixed RAM
   region plus its own frame-pointer/stack-pointer cells, locals at
-  ascending addresses to avoid base-minus-index arithmetic). No PyPI
-  8008 core exists, so `tests/run_tests.sh --target=8008` runs a small
-  from-scratch emulator written for this, standard library only.
-- **8051**/**8052**/**8031**/**8032** — real MCS-51 assembly/machine code
-  (`MCS51Assembler.h`), one shared backend for all four part numbers
-  (provably byte-identical output across them). A genuinely Harvard
-  target: CODE and external DATA (`XDATA`, via `MOVX`+`DPTR`) are
-  separate address spaces, so every variable lives in XDATA at a fixed
-  compile-time address (no assembler symbol — the address is a plain
-  immediate), while the five fixed scratch pseudo-registers live in
-  internal RAM, reached by the accumulator-centric ALU. No hardware
-  16-bit multiply/divide (`MUL AB`/`DIV AB` are 8x8→16/8÷8 only), so
-  `*`/`/`/`%` use the same software loops as other memory-cell backends;
-  comparisons use the same N-xor-V idiom as 6502/8080. No PyPI package
-  models this Harvard split, so `tests/run_tests.sh --target=8051` runs
-  a small from-scratch emulator, standard library only.
-- **pic16** — real PIC16 mid-range (14-bit core) assembly for the
-  classic PIC16F84A: its real SFR map, 68-byte GPR bank (0x0C-0x4F),
-  11-bit direct `GOTO`/`CALL` range (well inside program memory
-  0x000-0x3FF, so PCLATH paging is never needed), and real 8-level
-  hardware call stack — a dedicated return-address-only stack, a real
-  ceiling on call-nesting depth software can't extend. Every Local/Param
-  still gets its own per-call frame (via `FSR`/`INDF` indirect
-  addressing), so recursion computes correctly up to that depth.
-  Genuinely Harvard: program memory (14-bit words) and data memory
-  (byte-addressed file registers) are separate spaces tracked by two
-  independent cursors (`org` for code, a private `orgram` for data).
-  Verified by hand-decoding assembled/linked instruction words and
-  relocations (no PIC16 simulator used); no automated test yet. Taking a
-  function's address works, including across separate compilation
-  (`--format=coff`) for an extern function; calling *through* one
-  (`ir::ExprKind::CallPtr`) is a genuine hardware ceiling, not a missing
-  feature — this core's call/return stack has no software-addressable
-  storage (no `PUSH`/`POP`, unlike `pic18`), and `GOTO`/`CALL` only take
-  an inline literal target, so there's no indirect call or jump of any
-  kind on real PIC16 mid-range silicon.
-- **pic18** — real PIC18 assembly for the classic PIC18F2420: real
-  Access Bank SFR aliasing, a 16K-word program memory with a genuine
-  20-bit absolute `GOTO`/`CALL` range (so, unlike `pic16`, no paging
-  workaround is needed), and a real 31-level hardware call stack — the
-  same kind of ceiling as `pic16`'s 8 levels, just deeper. Shares
-  `pic16`'s Harvard split and fixed-pseudo-register conventions, plus a
-  software `SSTACK`/`SP` push/pop stack for saving one operand across
-  evaluating another. Verified the same way as `pic16` (hand-decoded
-  instruction words/relocations, no live simulator); no automated test
-  yet. Taking a function's address works the same as `pic16`, including
-  across separate compilation for an extern function — taking the
-  address of a function defined in the *same* file under separate
-  compilation isn't supported yet (still a hard compile error, not a
-  silently wrong value). Unlike `pic16`, calling through a function
-  pointer does work: this core has no `CALLW`/indirect-call instruction,
-  but it has the real mechanism actual PIC18 C compilers use instead —
-  `PUSH` a stack slot, overwrite its `TOSU`/`TOSH`/`TOSL` bytes with the
-  real return point, then load `PCLATU`/`PCLATH` and write `PCL` from the
-  callee's address (the `PCL` write latches the upper bytes into `PC` and
-  jumps — see `PIC18Codegen.cpp`'s `CallPtr` case).
-- **stm32** — real Thumb-2 assembly for a real STM32 (ARMv7-M, Cortex-M3):
-  a real 32-bit multiply (`muls`), a real signed hardware divide (`sdiv`
-  — unlike every other target here, so `/`/`%` need no software loop), a
-  real variable-count shift, real signed `cmp`+`Bcc`, and a real hardware
-  call/return (`bl`/`push {lr}`+`pop {pc}`). Flash and RAM are genuinely
-  separate address ranges (flash is read-only, confirmed against qemu's
-  `stm32vldiscovery` model), so unlike every other backend's one flat
-  blob, every global/local/temp/array lives in RAM while code lives in
-  flash, with a real two-word Cortex-M reset vector table at the front
-  (`--format=raw` is exactly what `qemu-system-arm -M stm32vldiscovery
-  -kernel` boots).
+  ascending addresses to avoid base-minus-index arithmetic). The
+  in-process assembler, and so `asm { }`, covers the whole 8008
+  instruction set (`I8008Assembler.h`) in both Intel's original MCS-8
+  mnemonics (`lab`, `lmi 5`, `inb`, `adm`, `ndi`, `jfc`, `ctz`, `rfp`,
+  `inp`, `out`, `rst`, `hlt`) and 8080-style ones (`mov a,b`, `mvi m,5`,
+  `inr b`, `add m`, `ani`, `jnc`, `cz`, `rpo`, `in`, `call`), plus
+  `mvilo`/`mvihi` for the low/high byte of an address and `nop` (`laa`).
+  `tests/isa/i8008.txt` lists every accepted form with its bytes; the
+  forms the chip doesn't have - `inr`/`dcr` of `a` or `m`, `mov m,m`
+  (that byte is HLT), PUSH/POP and the 8080's register-pair, direct-
+  address and flag instructions - an 8-bit immediate outside -128..255,
+  a jump/call target past 0x3fff, an `inp` port outside 0-7 or an `out`
+  port outside 8-31 are rejected with an error naming the C source line.
+  The 8-entry return-address stack (7 nested calls) is a run-time limit
+  the assembler can't check; a program and its globals must also end
+  below 0x3c00, where the fixed RAM cells start, which `--format=raw`
+  checks. No 8008 emulator is available as a package, so
+  `tests/run_tests.sh --target=8008` runs a small from-scratch emulator
+  written for this, standard library only, that models the 8-entry
+  return stack exactly (the shared tests that recurse deeper than 7
+  calls are skipped on this target). `make test` runs
+  `i8008_assembler_test` (the whole manifest plus every one of the 256
+  opcode bytes), `tests/run_i8008_asm_tests.sh` (`tests/i8008/asm/*.c`
+  byte checks and `tests/i8008/asm_errors/*.c` rejections) and
+  `tests/i8008_link_test.py` (separate compilation, run on that
+  emulator); instructions the code generator never emits (`rst`, `inp`/
+  `out`, conditional returns, `hlt`) are verified by encoding only.
+- **8051**/**8052**/**8031**/**8032** — real MCS-51 machine code from an in-process assembler
+  for the complete Intel instruction set in Intel syntax (`MCS51Assembler.h`): every addressing
+  mode of all 111 instructions, i.e. all 255 defined opcodes (0xA5, the one undefined opcode, is
+  reachable only as data), `MOV A,ACC` rejected as Intel documents it invalid, bit operands as
+  bit names, raw bit addresses or `byte.n` on a bit-addressable byte, the 8051/8052 SFR and bit
+  names, and AJMP/ACALL's 2K-page rule (checked at assembly time, or by the linker through an
+  11-bit relocation in separately compiled code). `asm { }` blocks go through the same
+  assembler, with errors reported against the C source line. One shared backend for all four
+  part numbers (provably byte-identical output across them). A genuinely Harvard target: CODE
+  and external DATA (`XDATA`, via `MOVX`+`DPTR`) are separate address spaces, so every variable
+  lives in XDATA, while the fixed scratch pseudo-registers live in internal RAM 0x30-0x3F and the
+  hardware stack starts above them at 0x40 (64 bytes on an 8051/8031, 192 on an 8052/8032 -
+  roughly 10 or 30 levels of recursion). `int` is 16 bits; `long`/`long long` arithmetic is
+  rejected at compile time. No hardware 16-bit multiply/divide (`MUL AB`/`DIV AB` are
+  8x8→16/8÷8 only, `MUL AB` used for an unsigned char product), so `*`/`/`/`%` are software
+  loops (16-step shift-and-add, shift-and-subtract); comparisons use the same N-xor-V idiom as
+  6502/8080. Separately compiled objects each get an `__init` routine for their own globals,
+  which the linker's entry object calls before `main`. `tests/isa/mcs51.txt` lists every form
+  with its encoding (cross-checked against sdcc's `sdas8051`), checked by
+  `tests/mcs51_assembler_test.cpp` together with the whole 256-opcode space;
+  `tests/run_mcs51_asm_tests.sh` checks `tests/mcs51/asm/*.c` byte by byte, the
+  `tests/mcs51/asm_errors/*.c` rejections, and runs `tests/mcs51/exec/*.c` on ucsim's `s51`
+  simulator (part of sdcc), which `tests/run_tests.sh --target=8051` and
+  `tests/mcs51_link_test.py` (separate compilation) also use.
+- **pic16** — real PIC16 mid-range (14-bit core) code for the classic PIC16F84A: its SFR map
+  (`INDF`=0, `STATUS`=3, `FSR`=4, `INTCON`=0x0B), 68-byte GPR bank (0x0C-0x4F, bank 0; bank 1
+  only through `STATUS<RP0>`), 1K words of program memory (0x000-0x3FF, well inside the 11-bit
+  `GOTO`/`CALL` range, so `PCLATH` paging is never needed), and 8-level hardware call stack — a
+  return-address-only stack that bounds call nesting, recursion included. `int` is 16 bits and
+  lives in two-byte pseudo-registers (`ac`, `bc`, `cx`, `dx`); `long`/`long long`/floating point
+  are rejected at compile time. There's no hardware multiply or divide: `*` is shift-and-add and
+  `/`/`%` are shift-and-subtract long division, truncating toward zero for signed operands;
+  comparisons, division and `>>` are unsigned when an operand is `unsigned int`, and `>>` of a
+  signed value is arithmetic. Every Local/Param gets a per-call frame on a 32-byte software stack
+  (`SSTACK`, reached through `FSR`/`INDF`), which nothing checks for overflow. Genuinely Harvard:
+  program memory (14-bit words) and data memory (byte-addressed file registers) are separate
+  spaces with independent cursors (`org` for code, a private `orgram` for data). A whole program
+  (`--format=hex`, Intel HEX with no configuration word) or a linked one is rejected when its code
+  exceeds 1024 words or its globals run past 0x4F. Under separate compilation each object that
+  defines globals gets an init routine, which the linker's entry sequence calls before `main`.
+  `main`'s return value is left in `ac` (file registers 0x0C/0x0D) when the program reaches its
+  final `HALT: goto HALT` loop. Taking a function's address works, including across separate
+  compilation for an extern function; calling through it is rejected (`CALL`/`GOTO` take only a
+  literal address, and rcc doesn't generate the core's computed jump through `PCLATH`/`PCL`).
+
+  The assembler covers the whole mid-range instruction set: all 35 instructions of the PIC16F84A
+  data sheet (byte-oriented `f,d` with `d` as `w`/`f` or `0`/`1`, bit-oriented `f,b`, literal and
+  control, including `CLRWDT`, `SLEEP` and `RETFIE`) plus the PIC16C5X-compatibility `OPTION` and
+  `TRIS 5-7` the Mid-Range Reference Manual still defines. Enhanced mid-range (PIC16F1xxx) and
+  PIC18 instructions are rejected by name, as are out-of-range operands (a 7-bit file address, bit
+  0-7, a byte literal from -128 to 255, an 11-bit `GOTO`/`CALL` target), and an error inside an
+  `asm { }` block names its C source line and the statement. `tests/isa/pic16.txt` lists every form
+  with its encoding (taken from DS31029A/DS35007 and cross-assembled with gpasm), checked by
+  `tests/pic16_assembler_test.cpp` together with every encodable word of every instruction;
+  `tests/run_pic16_asm_tests.sh` checks `tests/pic16/asm/*.c` word by word and runs each on gpsim's
+  PIC16F84 model, checks the `tests/pic16/asm_errors/*.c` rejections, and runs `tests/pic16/*.c`
+  on gpsim. `tests/run_tests.sh --target=pic16` runs the shared corpus (plus `tests/pic16/*.c`)
+  through `tests/pic16_sim.py`, which turns the watchdog timer off with a configuration word
+  before simulating, and `tests/pic16_link_test.py` covers separate compilation and the memory
+  limits.
+- **pic18** — real PIC18 code for the PIC18F2420: 16 KB of program memory (8192 16-bit words,
+  well inside the 20-bit `GOTO`/`CALL` range, so no paging), 768 bytes of data RAM of which rcc
+  allocates only the 128-byte Access RAM (0x00-0x7F, so no `BSR` bank switching), the SFRs at
+  0xF80-0xFFF reached through Access Bank offsets 0x80-0xFF, and a 31-level hardware return stack.
+  The extended instruction set is off (`XINST` = 0, the erased configuration). `int` is 16 bits
+  and lives in two-byte pseudo-registers (`ac`, `bc`, `cx`, `dx`); `long`/`long long`/floating
+  point are rejected at compile time. `*` uses `MULWF` when both operands are `unsigned char` and
+  shift-and-add otherwise; `/`/`%` are shift-and-subtract long division, truncating toward zero for
+  signed operands; comparisons (`STATUS<C>` unsigned, `N` xor `OV` signed), division and `>>` are
+  unsigned when an operand is `unsigned int`, and `>>` of a signed value is arithmetic. Locals and
+  parameters live in per-call frames on a 48-byte software stack (`FSTACK`, reached through
+  `FSR0`), so recursion works up to that stack's size or the hardware stack's depth, whichever
+  runs out first; nothing checks either for overflow. Calling through a function pointer works:
+  `PUSH` reserves a return-stack slot, `TOSU`/`TOSH`/`TOSL` get the return point, and writing `PCL`
+  (after `PCLATU`/`PCLATH`) jumps to the callee. A whole program (`--format=hex`, Intel HEX with no
+  configuration words) or a linked one is rejected when its code exceeds 8192 words or its data
+  runs past 0x7F. Under separate compilation each object that defines globals gets an init
+  routine, which the linker's entry sequence calls before `main`, and taking a function's address
+  works whether it's defined in the same object or another. `main`'s return value is left in `ac`
+  (file registers 0x00/0x01) when the program reaches its final `HALT: goto HALT` loop.
+
+  The assembler covers the whole standard instruction set: all 75 instructions of DS39500A
+  Table 31-1 (byte-oriented `f,d,a` and `f,a`, bit-oriented `f,b,a`, `MOVFF`, literal, control
+  including `CALL`/`RETURN`/`RETFIE` with `FAST`, `PUSH`/`POP`, `RESET`, `SLEEP`, `CLRWDT`, `DAW`,
+  the relative branches, `LFSR`, `MOVLB`, and `TBLRD`/`TBLWT` in all four table-pointer modes,
+  written `tblrd*+`). `d` is `w`/`f` or 0/1 and `a` is `access`/`banked` or 0/1; an address up to
+  0xFF or from 0xF80 defaults to the Access Bank and any other 12-bit address to `a` = 1. Code
+  addresses (labels, `org`, branch and `GOTO`/`CALL` targets) are word addresses. The extended
+  instruction set (`ADDFSR`, `CALLW`, `PUSHL`, ...) and PIC16-only instructions are rejected by
+  name, as are out-of-range operands (a 12-bit file address, bit 0-7, a byte literal from -128 to
+  255, `MOVLB` 0-15, `LFSR` 0-2, the 8- and 11-bit branch ranges, the 20-bit `GOTO`/`CALL` target)
+  and `MOVFF` into `PCL`/`TOS*`; an error inside an `asm { }` block names its C source line and the
+  statement. `tests/isa/pic18.txt` lists every form with its encoding (taken from DS39500A and
+  cross-assembled with gpasm), checked by `tests/pic18_assembler_test.cpp` together with every
+  encodable word of every one-word instruction; `tests/run_pic18_asm_tests.sh` checks
+  `tests/pic18/asm/*.c` word by word and runs each on gpsim's PIC18F2420 model (all 75
+  instructions execute there), checks the `tests/pic18/asm_errors/*.c` rejections, and runs
+  `tests/pic18/*.c` on gpsim. `tests/run_tests.sh --target=pic18` runs the shared corpus (plus
+  `tests/pic18/*.c`) through `tests/pic18_sim.py`, which turns the watchdog timer off with a
+  configuration word before simulating, and `tests/pic18_link_test.py` covers separate
+  compilation and the memory limits.
+- **stm32** — real Thumb-2 assembly (ARMv7-M UAL) for a real STM32F100RB
+  (Cortex-M3), the part on qemu's `stm32vldiscovery` board. Flash and RAM
+  are genuinely separate address ranges (flash at 0x08000000 is read-only,
+  8KB of SRAM at 0x20000000), so unlike the flat backends every global
+  lives in RAM, reserved with `ram n` after `ramorg`, while code lives in
+  flash behind a real two-word Cortex-M reset vector table (initial sp at
+  the top of SRAM, reset handler with its Thumb bit set); `--format=raw` is
+  exactly what `qemu-system-arm -M stm32vldiscovery -kernel` boots. The
+  reset handler zeroes all of SRAM (its power-on content is undefined),
+  copies every nonzero global initializer into place, calls `main`, and
+  halts in a self-branch with `main`'s result in r0. `int`/`long` are 32
+  bits and `long long` 64 (in r0:r1); `*` is `muls`, `/`/`%` are hardware
+  `sdiv`/`udiv` (truncating toward zero), shifts and comparisons are signed
+  or unsigned by operand type, and `long long` multiply, divide and
+  variable shifts are software loops. Each function has a frame pointer
+  (r7) and reserves its locals with `sub sp`; calls use `bl`/`push lr`/
+  `pop pc`, arguments are pushed by the caller and released with `add sp`.
+
+  Under separate compilation (`--format=coff`/`elf`/`aout`/... then
+  `--link`) each object's flash code is relocated against its flash base
+  and each object's RAM against its own RAM base: the linker lays the
+  objects' RAM out one after another from 0x20000000 (each rounded to a
+  word), rejects a link whose globals exceed the 8KB SRAM, and its entry
+  sequence clears SRAM and calls every object's global-initializer routine
+  (`fn___rcc_init_<first global>`) before `main`.
+
+  The assembler is the ARMv7-M assembler of `cortex-m3` (`src/codegen/armm/
+  ArmMAssembler.cpp`, used through `STM32Assembler.cpp` with the flash/RAM
+  split switched on), so `asm { }` (guarded by `__STM32__`) accepts exactly
+  the instruction set and UAL spelling described for `cortex-m3` below:
+  every 16- and 32-bit ARMv7-M encoding including hardware divide, the
+  exclusive and table-branch instructions, IT blocks, the M-profile
+  `mrs`/`msr` special registers, `cps`, barriers, hints and the generic
+  coprocessor instructions (which assemble, but fault on a Cortex-M3,
+  which has no coprocessors). The ARMv7E-M DSP extension, floating point
+  and A/R-profile or ARM-state instructions are rejected with an error
+  naming the C source line, as are out-of-range operands, instructions or
+  flash data placed after `ramorg`, and branches to a RAM address. Flash
+  data is `dw`/`dh`/`db`. `tests/isa/stm32.txt` lists every accepted form
+  with its halfwords, generated by `llvm-mc -triple=thumbv7m
+  -mcpu=cortex-m3`, plus the reserved and out-of-profile forms;
+  `tests/stm32_assembler_test.cpp` checks every entry and the flash/RAM
+  object relocations. `tests/run_stm32_asm_tests.sh` (run by `make test`)
+  checks `tests/stm32/asm/*.c` (each manifest group through an `asm { }`
+  block, compared against the linked `--format=raw` bytes), the
+  `tests/stm32/asm_errors/*.c` rejections, and runs separately compiled
+  programs (globals across objects, odd-sized globals, offsets into
+  another object's array, RAM overflow) and programs started with SRAM
+  pre-filled with garbage under qemu. `tests/stm32/asm_exec_*.c` execute
+  every instruction group except the ones that trap or stop the core
+  (`svc`, `bkpt`, `udf`, `wfi`, the coprocessor instructions) on the
+  board as part of `tests/run_tests.sh --target=stm32`; those are verified
+  by encoding only.
 - **i386** — real 32-bit protected-mode i386 assembly: `src/codegen/x86_8086`'s
   `8086` backend grown up one generation — the same register-centric
   model (`eax` the "ac", `ebx` the "other operand" and indirect-addressing
@@ -1052,37 +1383,188 @@ pair - see `docs/using.md`.
   `mls` for the remainder, and ARM's per-instruction condition field
   turning every comparison into one `cmp` + one conditionally-executed
   `mov` (`moveq`/`movlt`/etc.) with no branch at all. Tested against
-  `qemu-system-arm -M none -cpu cortex-a15`.
+  `qemu-system-arm -M none -cpu cortex-a15`. The in-process assembler, and
+  so `asm { }` (guarded by `__ARMV7A__`), covers the full ARMv7-A A32
+  instruction set of that core, with every condition code and the UAL
+  `s`-then-condition suffix order (`addseq`): every data-processing
+  instruction with every operand2 form (rotated 8-bit immediate, register,
+  immediate shift `lsl`/`lsr`/`asr`/`ror`/`rrx`, register-shifted
+  register), the `lsl`/`lsr`/`asr`/`ror`/`rrx` aliases, `adr`, `movw`/
+  `movt` (and `mov` falling back to `movw` for a 16-bit constant), the
+  multiply, long-multiply, halfword-multiply, saturating, media-multiply
+  and `sdiv`/`udiv` groups, parallel add/subtract, pack/saturate/extend/
+  reverse/bitfield instructions, `clz`, `mrs`/`msr` (including field
+  masks, immediates and banked registers), hints, `b`/`bl`/`blx`/`bx`/
+  `bxj`, every `ldr`/`str` byte/word/halfword/signed/doubleword and
+  unprivileged form with immediate, register and scaled-register offsets
+  in offset, pre-indexed and post-indexed modes plus PC-relative labels,
+  `pld`/`pldw`/`pli`, `ldm`/`stm` in all four modes with every stack
+  alias, writeback, user-register and exception-return forms, `push`/
+  `pop`, `swp`/`swpb`, the exclusive family and `clrex`, `dmb`/`dsb`/
+  `isb`, `svc`/`bkpt`/`udf`/`smc`/`hvc`/`eret`, `cps`, `setend`, `srs`/
+  `rfe`, and the generic coprocessor instructions (`cdp`/`mcr`/`mrc`/
+  `mcrr`/`mrrc`/`ldc`/`stc` and their `2` and long forms). VFP/Advanced
+  SIMD aren't modeled, so coprocessors `p10`/`p11` are rejected; Thumb-only
+  and ARMv8 AArch32 instructions are unknown mnemonics. The syntax is UAL
+  respelled to fit the shared grammar - no `#`, `[rn-imm]`/`[rn+rm lsl 2]`
+  for offsets, `wb` for `!`, register lists without braces and `user` for
+  `^` (`ArmAssembler.h` has the full table). `tests/isa/arm.txt` lists
+  every accepted form with its instruction word (each generated by
+  `llvm-mc` and checked against GNU `objdump -m arm`) plus the reserved
+  encodings, which are rejected with an error naming the C source line.
+  `tests/arm_assembler_test.cpp` (every manifest entry) and
+  `tests/run_arm_asm_tests.sh` (`tests/arm/asm/`, each instruction group
+  through an `asm { }` block checked against the linked `--format=raw`
+  bytes, and `tests/arm/asm_errors/`, rejected instructions) run under
+  `make test`; `tests/armv7a/asm_*.c` run `asm { }` blocks that read and
+  write C globals under qemu as part of `tests/run_tests.sh
+  --target=armv7a`. Privileged, coprocessor and exception instructions
+  are verified by encoding only, not executed.
 - **armv8a** — real ARMv8-A A64 (64-bit AArch64) assembly for an
   A-profile core such as the Cortex-A53: the 32-bit `int` lives in
   `w0`-`w30` while addresses use the 64-bit `x0`-`x30`/`sp`/`x30`-as-`lr`
   view, relying on AArch64's architectural guarantee that every 32-bit op
   zero-extends into its 64-bit register (no explicit extension anywhere).
-  Real `sdiv`+`msub` for `/`/`%`, real `cmp`+`cset<cc>` for comparisons,
+  Real `sdiv`+`msub` for `/`/`%`, real `cmp`+`cset` for comparisons,
   and `cbz`/`cbnz` drive `if`/`while` directly with no flags needed.
   Tested against `qemu-system-aarch64 -M virt -cpu cortex-a53`. The only
   other target with real hosted execution support — see
-  `docs/using.md`'s `--target=armv8a-macos`.
+  `docs/using.md`'s `--target=armv8a-macos`. The in-process assembler, and
+  so `asm { }` (guarded by `__aarch64__` or `__ARMV8A__`), covers the
+  ARMv8.0-A A64 integer instruction set of that core: `add`/`adds`/`sub`/
+  `subs` with 12-bit (optionally `lsl 12`) immediates, shifted-register
+  and extended-register (`uxtb`-`sxtx`) forms, `cmp`/`cmn`/`neg`/`negs`,
+  `adc`/`sbc` and `ngc`, `and`/`orr`/`eor`/`ands`/`tst` with bitmask
+  immediates and every `lsl`/`lsr`/`asr`/`ror` shifted-register form, `bic`/
+  `orn`/`eon`/`bics`/`mvn`, `movz`/`movn`/`movk` with every `lsl` amount and
+  `mov` (register, to/from `sp`, wide or inverted-wide immediate, bitmask
+  immediate), `sbfm`/`bfm`/`ubfm` and every alias (`sbfx`/`ubfx`/`bfxil`/
+  `sbfiz`/`ubfiz`/`bfi`, `sxtb`/`sxth`/`sxtw`/`uxtb`/`uxth`, immediate
+  `lsl`/`lsr`/`asr`), `extr`/`ror`, the variable shifts, `rbit`/`rev16`/
+  `rev`/`rev32`/`clz`/`cls`, `udiv`/`sdiv`, the Cortex-A53's `crc32`/
+  `crc32c`, `madd`/`msub`/`mul`/`mneg` and the long and high multiplies,
+  `csel`/`csinc`/`csinv`/`csneg` with `cset`/`csetm`/`cinc`/`cinv`/`cneg`,
+  `ccmp`/`ccmn`, `adr`/`adrp`, `b`/`bl`/`b.<cond>` (all 16 conditions plus
+  `hs`/`lo`), `cbz`/`cbnz`/`tbz`/`tbnz`, `br`/`blr`/`ret`/`eret`/`drps`,
+  `svc`/`hvc`/`smc`/`brk`/`hlt`/`dcps1`-`3`/`udf`, the hints, `clrex`/`dsb`/
+  `dmb`/`isb`, `mrs`/`msr` (named system registers, the generic
+  `s<op0>_<op1>_c<n>_c<m>_<op2>` spelling and the `spsel`/`daifset`/
+  `daifclr` immediates), `sys`/`sysl` with the `ic`/`dc`/`at`/`tlbi`
+  aliases, every `ldr`/`str` size and sign-extension with scaled unsigned,
+  unscaled (`ldur`/`stur`), unprivileged (`ldtr`/`sttr`), pre-indexed,
+  post-indexed, register-offset (`lsl`/`uxtw`/`sxtw`/`sxtx`) and literal
+  addressing, `prfm`/`prfum`, `ldp`/`stp`/`ldpsw`/`ldnp`/`stnp`, the
+  exclusive family (`ldxr`/`stxr`/`ldaxr`/`stlxr`, byte, halfword and pair
+  forms) and `ldar`/`stlr`. Floating point and Advanced SIMD are rejected
+  (the code generator has no floating-point support), as are the ARMv8.1
+  LSE atomics and later extensions. The syntax is A64 respelled to fit the
+  shared grammar - no `#`, `[xn-imm]`/`[xn+xm lsl 3]` for offsets and `wb`
+  for `!` (`Arm64Assembler.h` has the full table). `tests/isa/arm64.txt`
+  lists every accepted form with its instruction word (each generated by
+  `llvm-mc` and checked against Apple's arm64 `as`) plus the reserved,
+  unallocated and unpredictable encodings, which are rejected with an error
+  naming the C source line. `tests/arm64_assembler_test.cpp` (every
+  manifest entry) and `tests/run_arm64_asm_tests.sh` (`tests/arm64/asm/`,
+  each instruction group through an `asm { }` block checked against the
+  linked `--format=raw` bytes, and `tests/arm64/asm_errors/`, rejected
+  instructions) run under `make test`; `tests/armv8a/asm_*.c` run `asm { }`
+  blocks that read and write C globals, branch, and use the exclusive and
+  acquire/release instructions under qemu as part of `tests/run_tests.sh
+  --target=armv8a`. Privileged, system-register, debug and exception
+  instructions are verified by encoding only, not executed.
 - **cortex-m3**/**cortex-m4**/**cortex-m7** — real ARM Thumb/Thumb-2
-  assembly for the ARMv7-M "mainline" M-profile architecture, one shared
-  backend for all three part numbers. Every instruction emitted is real
-  Thumb-1 or the handful of Thumb-2 32-bit forms genuinely needed
-  (`MOVW`/`MOVT`, `BL`, a wide `B`), so it runs unchanged on any real
-  ARMv7-M core; baseline M-profile (Cortex-M0/M0+/M23, ARMv6-M) isn't
-  covered. A real register machine with a hardware stack and hardware
-  multiply — `generate()` returns a complete program loaded at a fixed
-  address, no vector table (the simulator sets PC directly, unlike
+  assembly for the ARMv7-M "mainline" M-profile architecture (Cortex-M3
+  class), one shared backend for all three part numbers. The code
+  generator emits only ARMv7-M instructions, so its output runs unchanged
+  on any ARMv7-M or ARMv7E-M core; baseline M-profile (Cortex-M0/M0+/M23,
+  ARMv6-M) isn't covered. A real register machine with a hardware stack and
+  hardware multiply — `generate()` returns a complete program loaded at a
+  fixed address, no vector table (the simulator sets PC directly, unlike
   `stm32`/`mc68328`'s real-vector-table choice). Tested against
-  `qemu-system-arm -M mps2-an385`; not run by `make test`.
-- **r10000**/**r4000** — MIPS assembly (own dialect; `MipsAssembler.h`),
-  targeting the MIPS IV instruction set the R10000 implements;
-  `--target=r4000` is a software-identical alias (this backend only ever
-  emits real MIPS I instructions — a strict subset any MIPS I/II/III/IV
-  core including a real R4000 already has). A real register machine with
-  a hardware stack and hardware multiply/divide/shift, halting in a
-  self-branch infinite loop. Verified under `qemu-system-mips -cpu R4000`
-  (qemu ships no real R10000 model); tested against
-  `qemu-system-mips -M malta -cpu 4Kc`, but not run by `make test`.
+  `qemu-system-arm -M mps2-an385` by `tests/run_tests.sh
+  --target=cortex-m3` (not run by `make test`). The in-process assembler,
+  and so `asm { }` (guarded by `__CORTEX_M3__`, which `cortex-m4`/`m7`
+  also define), covers the full ARMv7-M instruction set, 16-bit and 32-bit
+  encodings: every data-processing instruction with modified-immediate,
+  plain 12-bit (`addw`/`subw`), register and immediate-shifted register
+  operands, the `lsl`/`lsr`/`asr`/`ror`/`rrx` shifts by immediate and by
+  register, `neg`, `adr`, `movw`/`movt` (and `mov` falling back to `movw`
+  for a 16-bit constant), `mul`/`mla`/`mls`, `smull`/`umull`/`smlal`/
+  `umlal`, hardware `sdiv`/`udiv`, `ssat`/`usat`, `sbfx`/`ubfx`/`bfi`/`bfc`,
+  `sxtb`/`sxth`/`uxtb`/`uxth` with rotation, `rev`/`rev16`/`revsh`/`rbit`/
+  `clz`, every `ldr`/`str` byte/halfword/word/signed form with immediate
+  (16-bit scaled, sp-relative, 12-bit, negative 8-bit), register and
+  `lsl 0..3` scaled-register offsets in offset, pre-indexed and
+  post-indexed modes plus PC-relative literals, the unprivileged
+  `ldrt`/`strt` family, `pld`/`pli`, `ldrd`/`strd`, `ldm`/`stm`/`ldmdb`/
+  `stmdb` with their stack aliases and `push`/`pop`, `ldrex`/`strex` (word,
+  byte, halfword) and `clrex`, `tbb`/`tbh`, `b`/`bl`/`bx`/`blx` and
+  conditional `b` with every condition, `cbz`/`cbnz`, `it` with every
+  then/else pattern, the hints, `dbg`, `dmb`/`dsb`/`isb`, `svc`/`bkpt`/`udf`,
+  `cpsie`/`cpsid`, `mrs`/`msr` on every M-profile special register (`apsr`
+  and its `i`/`e`/`x` views, `ipsr`, `epsr`, `msp`, `psp`, `primask`,
+  `basepri`, `basepri_max`, `faultmask`, `control`), and the generic
+  coprocessor instructions (`cdp`/`mcr`/`mrc`/`mcrr`/`mrrc`/`ldc`/`stc` and
+  their `2` and long forms). The ARMv7E-M DSP extension (the
+  `cortex-m4`/`m7` hardware's SIMD, saturating and halfword multiplies,
+  `apsr_g`), the floating-point extension (every `v*` mnemonic and
+  coprocessors `p10`/`p11`) and A/R-profile or ARM-state instructions
+  (`setend`, `ldrexd`, `blx label`, `cps` with a mode, ...) are rejected
+  with an error naming the missing extension. The syntax is UAL respelled to
+  fit the shared grammar - no `#`, `[rn-imm]`/`[rn+rm lsl 2]` for offsets,
+  `wb` for `!`, register lists without braces (`ArmMAssembler.h` has the
+  full table). Without a `.w`/`.n` qualifier the 16-bit encoding is used
+  whenever the operands allow it, following UAL's rule that a 16-bit
+  data-processing instruction sets the flags outside an IT block and not
+  inside one; every instruction inside an IT block carries the block's
+  condition, and branches, `cbz`, `adr` and literal loads start 16-bit and
+  widen when their target is out of range. `tests/isa/armm.txt` lists every
+  accepted form with its halfwords (each generated by `llvm-mc
+  -triple=thumbv7m`) plus the reserved, UNPREDICTABLE and out-of-profile
+  forms, which are rejected with an error naming the C source line.
+  `tests/armm_assembler_test.cpp` (every manifest entry) and
+  `tests/run_armm_asm_tests.sh` (`tests/armm/asm/`, each instruction group
+  through an `asm { }` block checked against the linked `--format=raw`
+  bytes; `tests/armm/asm_errors/`, rejected instructions; and a
+  two-object `--link` whose image runs under qemu when available) run under
+  `make test`; `tests/cortex-m3/asm_*.c` run `asm { }` blocks that read and
+  write C globals, divide, use IT blocks, `cbz`, `tbb`, literals, register
+  lists and the exclusive instructions under qemu as part of
+  `tests/run_tests.sh --target=cortex-m3`. Privileged, coprocessor and
+  exception instructions are verified by encoding only, not executed.
+- **r10000**/**r4000** — MIPS assembly (`MipsAssembler.h`), big-endian, 32-bit.
+  `--target=r4000` is a software-identical alias: the code generator emits only
+  MIPS I instructions, which every MIPS I–IV and MIPS32 core runs. It uses
+  rcc's own stack calling convention (arguments pushed as whole words,
+  caller cleanup, frame pointer in `$fp`/`$s8`), not o32, has hardware
+  multiply/divide through HI/LO, fills every branch/jump delay slot with a
+  NOP, and halts in a self-branch loop with main's result in `$t0`. There is
+  no floating point. The assembler, and so `asm { }`, accepts the whole MIPS
+  II 32-bit integer instruction set — ALU, shifts, MULT/DIV with
+  MFHI/MFLO/MTHI/MTLO, every load/store including LWL/LWR/SWL/SWR and LL/SC,
+  branches, branch-likely, branch-and-link, J/JAL/JR/JALR, SYSCALL/BREAK,
+  SYNC and the trap-on-condition family — plus the R4000 CP0 instructions
+  (MFC0, MTC0, TLBR, TLBWI, TLBWR, TLBP, ERET, CACHE) and the pseudo-ops
+  `nop`, `move`, `not`, `neg`, `negu`, `li`, `la`, `b`, `bal`, `beqz`,
+  `bnez`. Registers are the o32 names or `$0`–`$31`; memory operands are
+  `disp(base)`; `lui`/`ori` take a label as its high/low half. Delay slots
+  are never filled or reordered: the word after a branch or jump is its
+  slot, and a transfer placed in another's slot is rejected. 64-bit MIPS III,
+  MIPS IV, MIPS32, CP1 (FPU), CP2/CP3 and the R3000-only `rfe` are rejected
+  with the reason. `tests/isa/mips.txt` lists every accepted form with its
+  word (generated by `llvm-mc -triple=mips`) and the rejected forms;
+  `tests/mips_assembler_test.cpp` checks all of them;
+  `tests/run_mips_asm_tests.sh` checks each instruction group through an
+  `asm { }` block against the linked `--format=raw` words
+  (`tests/mips/asm/`), the rejections with their C source line
+  (`tests/mips/asm_errors/`), and runs `tests/mips/exec/` under
+  `qemu-system-mips -M malta -cpu 4Kc`, including delay-slot, branch-likely,
+  link-register, HI/LO, unaligned-access and LL/SC behaviour;
+  `tests/mips_link_test.py` links separately compiled objects and runs them
+  under the same qemu. All three run under `make test`;
+  `tests/run_tests.sh --target=r10000` runs the shared C suite under qemu
+  but is not part of `make test`. CP0, TLB, cache and trapping instructions
+  are verified by encoding only, not executed.
 - **riscv32** — RISC-V assembly (own dialect; `Riscv32Assembler.h`),
   targeting the RV32I base integer instruction set plus the M extension
   (`mul`/`mulh`/`mulhsu`/`mulhu`/`div`/`divu`/`rem`/`remu`); every
@@ -1149,57 +1631,164 @@ pair - see `docs/using.md`.
   riscv32 (every argument on the stack, caller cleanup), same self-jump
   halt with the result in `t0` (`x5`). Verified under
   `qemu-system-riscv64 -M virt -cpu rv64`, run by `make test`.
-- **powerpc** — classic 32-bit PowerPC assembly (own dialect;
-  `PowerPCAssembler.h`), the instruction set every G3/G4/G5 and embedded
-  PowerPC core shares. A real register machine with a hardware stack and
-  a single hardware link register — real `bl`/`blr`, real `r1` stack
-  pointer, real `lis`/`ori` for loading a full 32-bit address (no single
-  instruction holds one), real hardware multiply and `divw`-based
-  divide. Verified under `qemu-system-ppc -M none -cpu 603`, including a
-  deliberately crafted carry-overflow case exercising the `lis`/`ori`
-  hi/lo split at link time. Tested against `qemu-system-ppc -M none -cpu
-  G3`, but not run by `make test`.
-- **sparc** — 32-bit SPARC V8 assembly (own dialect; `SparcAssembler.h`),
-  the closest sibling to `powerpc`: another real-register,
-  real-hardware-stack 32-bit RISC load/store target with no immediate
-  wide enough for a full 32-bit address in one instruction
-  (`sethi`/`or`, SPARC's 22-bit/10-bit split). Real SPARC has 32-entry
-  *windowed* `%i`/`%l`/`%o` register banks tied to `save`/`restore`, but
-  this backend deliberately doesn't use them (a real window only has a
-  handful of entries, and a full one traps for the OS to spill — machinery
-  this backend, running bare-metal with no trap table, doesn't have). So
-  `%i`/`%l`/`%o`/`%g` stay plain, fixed register names, and recursion
-  instead gets a conventional software stack frame (a dedicated `fp`
-  register plus `sp`), bounded only by available stack, not window count.
-  Every `call`/`retl`/branch synthesizes its own required delay-slot
-  `nop`. Verified under `qemu-system-sparc -cpu TI-SuperSparc-II`, both
-  whole-program and a real cross-object `--link`; no automated test yet.
-- **vax** — 32-bit VAX-11/780 machine code (own operand dialect;
-  `VaxAssembler.h`): little-endian, variable-length instructions built
-  from an opcode byte plus one operand specifier per operand. The
-  shared assembler grammar only admits identifier/number/parenthesized
-  operands, so addressing modes are spelled `r0`..`r11`/`ap`/`fp`/`sp`,
-  `(rN)`, `-(rN)`, `ai (rN)` (autoincrement), `D(rN)`, `imm V` (a
-  short literal for 0..63, otherwise an operand-sized immediate; a
-  symbol becomes a relocated 32-bit field) and `abs V` (mode `0x9F` plus
-  a 32-bit address). Calls use the hardware `calls`/`ret` pair with a
-  zero entry mask; arguments are pushed right to left and reached
-  through `ap`, locals through `fp`, and results come back in `r0`
-  (`r1:r0` for `long long`). Real VAX conditional branches only reach
-  a signed byte, so `jbr` and `j<cc>` are fixed-size pseudo-branches
-  that hop over a `brw`. There is no `and`, unsigned divide or
-  logical right shift, so those become `mcoml`+`bicl`, a three-path
-  `divl3`/`extzv` sequence and `extzv`; 64-bit arithmetic uses
-  `adwc`/`sbwc`, `emul`, `ashq` and a bit-serial divide, with no
-  helper calls. The link base is `0x4000`, the entry stub sets
-  `sp` to `0x00100000`, and objects use the ad hoc COFF machine ID
-  `0x5641`. Verified under SIMH's `vax780`; `tests/vax/*.c` holds the
-  VAX-only cases, run alongside the shared corpus by
-  `tests/run_tests.sh --target=vax`, and `tests/run_link_tests.sh
-  --target=vax` covers cross-object linking. Not run by `make test`.
+- **powerpc** — classic 32-bit PowerPC assembly (`PowerPCAssembler.h`), big-endian, the
+  instruction set every G3/G4 and 32-bit embedded PowerPC core shares. It uses rcc's own stack
+  calling convention (arguments pushed as whole words, a `char`/`short` in its word's last bytes,
+  a `long long` low word first; caller cleanup; frame pointer in `r31`), not the SVR4 ABI, saves
+  the link register through `r0` around every call, uses hardware `mullw`/`mulhwu`/`divw`/
+  `divwu` (64-bit division is a software loop), and halts in a self-branch loop with main's result
+  in `r3`. The code generator emits no floating point. The assembler, and so `asm { }`, accepts
+  the whole 32-bit PowerPC architecture from the Programming Environments Manual: integer
+  arithmetic with its `o`/`.` forms, logical/shift/rotate, compare, trap, every load/store form
+  (update, indexed, byte-reversed, multiple, string, `lwarx`/`stwcx.`, `eciwx`/`ecowx`), floating
+  point (arithmetic, multiply-add, `fsel`, `fres`/`frsqrte`, `fsqrt`, conversions, compares,
+  FPSCR moves), branches (`b`/`bc`/`bclr`/`bcctr` with `a`/`l`), condition-register logical
+  instructions and moves, `mfspr`/`mtspr`, `mftb`, cache, synchronization and `sc`, and the
+  supervisor instructions (`rfi`, MSR and segment-register moves, `dcbi`, `tlbie`/`tlbsync`/
+  `tlbia`), since the output runs bare-metal in supervisor mode. It also accepts the appendix F
+  simplified mnemonics (`li`, `lis`, `la`, `mr`, `not`, `nop`, `sub`/`subi`/`subic`, `slwi`/
+  `srwi`/`rotlwi`/`clrlwi`/`extlwi`/`insrwi`/..., `cmpw`/`cmpwi`/`cmplw`/`cmplwi`, `tw<cond>`,
+  `trap`, `b<cond>[l][a]`, `b<cond>lr`/`ctr`, `bdnz`/`bdz` and their CR-bit forms, `bt`/`bf`,
+  `blr`/`bctr`/`bctrl`, `crset`/`crclr`/`crmove`/`crnot`, `mtcr`, `mflr`/`mtlr`/`mfctr`/`mtctr`/
+  `mfxer`/`mtxer`/`mftbu`). Registers are `r0`–`r31` (plus the codegen's `sp`, `t0`–`t6` and
+  `fp`), `f0`–`f31` and `cr0`–`cr7`; condition-register bits are numbers 0–31; memory operands are
+  `d(rA)`; `lis`/`ori` take a label as its high/low half. Invalid forms the manual names (an
+  update load with `rA` = 0 or `rA` = `rD`, `lmw`/`lswi` loading over `rA`, `cmp` with L=1) are
+  rejected, as are 64-bit-only, AltiVec and later-Power-ISA instructions and branch-prediction
+  suffixes. `tests/isa/powerpc.txt` lists every accepted form with its word (generated by
+  `llvm-mc -triple=powerpc -mcpu=750`, with the few forms llvm-mc lacks or encodes differently
+  taken from the manual's tables) and the rejected forms; `tests/powerpc_assembler_test.cpp`
+  checks all of them; `tests/run_powerpc_asm_tests.sh` checks each instruction group through an
+  `asm { }` block against the linked `--format=raw` words (`tests/powerpc/asm/`), the rejections
+  with their C source line (`tests/powerpc/asm_errors/`), and runs `tests/powerpc/exec/` under
+  `qemu-system-ppc -M none -cpu G3`, executing the integer, carry/overflow, rotate, branch, CR,
+  load/store (including string, multiple, byte-reversed, reservation and `dcbz`), floating-point,
+  FPSCR, SPR, segment-register, `rfi`, trap-not-taken, cache and TLB instructions;
+  `tests/powerpc_link_test.py` links separately compiled objects and runs them under the same
+  qemu. All three run under `make test`; `tests/run_tests.sh --target=powerpc` runs the shared C
+  suite under qemu but is not part of `make test`. `mftb`/`mftbu`, `sc`, taken traps, `fsqrt`/
+  `fsqrts` (not implemented by the 750), `tlbia`, `dcba`, `eciwx`/`ecowx` and `mtmsr` changes
+  other than MSR[FP] are verified by encoding only: qemu's `-M none` machine has no time base
+  (reading it crashes qemu) and no exception vectors.
+- **sparc** — SPARC V8 assembly (`SparcAssembler.h`), big-endian, 32-bit, with the V8
+  hardware multiply/divide (`smul`/`umul`/`sdiv`/`udiv`) assumed present. Real SPARC has
+  windowed `%i`/`%l`/`%o` register banks tied to `save`/`restore`, but the code generator doesn't
+  use them (a full window traps for an OS to spill, and this bare-metal target has no trap
+  table), so `%i`/`%l`/`%o`/`%g` are plain fixed registers and every call gets a conventional
+  software stack frame through a dedicated frame-pointer register. It uses rcc's own stack
+  calling convention (arguments pushed as whole words, caller cleanup; a char/short argument's
+  value sits in its word's last bytes; a `long long` keeps its low word at the lower address),
+  fills every branch/call/return delay slot with an explicit `nop`, puts three `nop`s after each
+  `wr %y` (a delayed write) before the divide that reads Y, aligns every global to its natural
+  boundary, and halts in a self-branch loop with main's result in `%o0`. There is no floating
+  point in C. The assembler, and so `asm { }`, accepts the whole V8 integer unit — ALU, tagged
+  and multiply-step arithmetic, the cc forms, shifts, SETHI, every load/store including
+  doubleword, alternate-space, LDSTUB and SWAP, SAVE/RESTORE, Bicc and FBfcc with `,a`, CALL,
+  JMPL, RETT, Ticc, RDY/RDPSR/RDWIM/RDTBR/RDASR, WRY/WRPSR/WRWIM/WRTBR/WRASR (`%asr16`–`%asr31`),
+  STBAR, FLUSH and UNIMP — the V8 floating-point unit (every FPop1/FPop2 instruction including
+  quad precision, LDF/LDDF/LDFSR, STF/STDF/STFSR/STDFQ), and the manual's synthetic
+  instructions (`cmp`, `tst`, `jmp`, `call reg`, `ret`, `retl`, `set`, `not`, `neg`, `inc`,
+  `dec`, `inccc`, `deccc`, `btst`, `bset`, `bclr`, `btog`, `clr`, `clrb`, `clrh`, `mov`, trivial
+  `save`/`restore`). Syntax is the manual's: `%`-prefixed registers, `[address]` memory
+  operands, `%hi(...)`/`%lo(...)`, `b<cc>,a`; comments start with `;`, and an alternate-space
+  access writes its ASI as its own operand (`lda [%o1+%o2],0x20,%o0`). The codegen's dialect
+  adds bare register names (`fp` there is `%o3`, not `%fp`) and `ldind`/`stind`-style loads and
+  stores. Delay slots are never filled or reordered: the word after a delayed transfer is its
+  slot, and a transfer placed in another's slot (a DCTI couple) is rejected. Coprocessor
+  instructions, SPARC V9 instructions and syntax, and the reserved `%asr1`–`%asr15` are rejected
+  with the reason. `tests/isa/sparc.txt` lists every accepted form with its word (generated by
+  `llvm-mc -triple=sparc`, except a few hand-derived ones it marks) and the rejected forms;
+  `tests/sparc_assembler_test.cpp` checks all of them; `tests/run_sparc_asm_tests.sh` checks
+  each instruction group through an `asm { }` block against the linked `--format=raw` words
+  (`tests/sparc/asm/`), the rejections with their C source line (`tests/sparc/asm_errors/`), and
+  runs `tests/sparc/exec/` under `qemu-system-sparc -M none -cpu Fujitsu-MB86904`, executing
+  the integer, carry/borrow, multiply/divide with Y, load/store, register-window, delay-slot and
+  annul, state-register, not-taken trap, synthetic and floating-point instructions;
+  `tests/sparc_link_test.py` links separately compiled objects and runs them under the same
+  qemu. All three run under `make test`; `tests/run_tests.sh --target=sparc` runs the shared C
+  suite under qemu but is not part of `make test`. Taken traps, RETT, alternate-space accesses,
+  ASR accesses, quad-precision floating point (not implemented by the MB86904), MULScc, the
+  tagged-trap forms, STDFQ and FLUSH's effect are verified by encoding only: the `-M none`
+  machine has no trap table, and with traps disabled at reset a taken trap halts the CPU.
+- **vax780** — 32-bit VAX machine code, assembled in process
+  (`VaxAssembler.h`), one shared backend (`isVaxTarget()` in
+  `src/main.cpp`) for every VAX model DEC ever shipped: `vax750`/
+  `vax730`/`vax725`/`vax782`/`vax784`/`vax785` (the rest of the TTL/ECL
+  VAX-11 series), `vax8600`/`vax8650`/`vax8200`/`vax8250`/`vax8300`/
+  `vax8350`/`vax8800`/`vax8820`/`vax8830`/`vax8840` (ECL 8000 series),
+  `microvax1`/`microvax2`/`microvax3300`/`microvax3400`/`microvax3500`/
+  `microvax3600`/`microvax3800`/`microvax3900`/`vaxstation2000`/
+  `vaxstation3100`/`vaxstation4000` (single-chip CMOS MicroVAX/
+  VAXstation), `vax4000`/`vax6000`/`vax7000`/`vax9000` (later NVAX/CVAX
+  era) and `rtvax300` (embedded) all alias it. The compiler only emits
+  kernel-set instructions every model implements, so there's nothing
+  for a separate Codegen to emit differently - each model's own
+  predefined macro (`__VAX8650__`, `__MICROVAX3900__`, etc., always
+  alongside the family's `__VAX__`/`__vax__`) is the only thing that
+  tells them apart in source. The assembler, and so `asm { }`, accepts
+  the full instruction set of the VAX Architecture Reference Manual on
+  every alias: the 304 native-mode instructions (the kernel set; F, D, G
+  and H floating point; octaword; the character string, decimal string,
+  `EDITPC` and `CRC` instructions; the privileged and queue
+  instructions), plus `BUGW`/`BUGL`. A subset processor (the MicroVAX,
+  VAXstation, CVAX and rtVAX models) omits some of those groups in
+  hardware and expects operating-system emulation that a bare-metal rcc
+  program doesn't have, so using them there is the program's choice;
+  `tests/isa/vax.txt` names each instruction's group. The vector-processor
+  extension isn't modeled. Operands use VAX MACRO syntax in every
+  addressing mode: `Rn` (`r0`-`r11`, `ap`, `fp`, `sp`, `pc`), `(Rn)`,
+  `-(Rn)`, `(Rn)+`, `@(Rn)+`, `D(Rn)`, `@D(Rn)`, short literal or
+  immediate `#n` (`S^#n`/`I^#n` to force one; `#1.5` is a floating
+  constant, converted exactly to the operand's format), absolute `@#a`,
+  PC relative `a` and `@a`, `B^`/`W^`/`L^` displacement sizes, and
+  index mode `base[Rx]`; the access-type rules of the manual's Table 2.1
+  (no literal as a destination, no register as an address, no PC in
+  register mode, a quadword or octaword's register range, the index
+  register restrictions) are errors, as are out-of-range values and
+  branch displacements. Numbers are decimal, octal with a leading 0, or
+  hex with 0x; expressions use C operators; directives are `org`,
+  `.byte`/`db`, `.word`/`dh` (16 bits), `.long`/`dw` (32 bits) and
+  `name = expr`. Conditional branches only reach a signed byte, so `jbr`
+  and `j<cc>` are fixed-size pseudo-branches that hop over a `brw`.
+  `asm { }` blocks are checked by this assembler (not the shared
+  grammar) and an error names the C source line. Calls use the hardware
+  `calls`/`ret` pair with a zero entry mask; arguments are pushed right
+  to left and reached through `ap`, locals through `fp`, and results come
+  back in `r0` (`r1:r0` for `long long`). There is no `and`, unsigned
+  divide or logical right shift, so those become `mcoml`+`bicl`, a
+  three-path `divl3`/`extzv` sequence and `extzv`; 64-bit arithmetic
+  uses `adwc`/`sbwc`, `emul`, `ashq` and a bit-serial divide, with no
+  helper calls. The link base is `0x4000`, the entry stub sets `sp` to
+  `0x00100000`, and objects use the ad hoc COFF machine ID `0x5641`, with
+  an absolute 32-bit relocation and a longword PC-relative one (for a
+  symbolic relative operand). `tests/isa/vax.txt` lists every instruction
+  and addressing mode with its encoding (checked by
+  `tests/vax_assembler_test.cpp`); `tests/vax/asm/` runs every
+  instruction from C `asm { }` blocks on open-simh's `vax780` (the
+  privileged ones in kernel mode with a System Control Block and a
+  process control block), `tests/vax/asm_errors/` checks rejected asm,
+  and `tests/vax_link_test.py` links separately compiled objects
+  (`coff`/`elf`/`aout`). `tests/vax/*.c` holds the VAX-only C cases, run
+  alongside the shared corpus by `tests/run_tests.sh --target=vax780`,
+  and `tests/run_link_tests.sh --target=vax780` covers more cross-object
+  linking. `vax_assembler_test` runs under `make test`; the simulator
+  checks run in CI. None of its 32 aliases listed above are separately
+  runnable here - same backend, provably byte-identical output.
 - **avr** — real ATmega328P machine code, scoped to that one chip within the AVR family (own
   operand dialect; `AVRAssembler.h`): 16-bit little-endian instruction words, two words for
-  `call`/`jmp`/`lds`/`sts`. 32 KB flash (program memory) starting at the real reset vector
+  `call`/`jmp`/`lds`/`sts`. The in-process assembler, and so `asm { }`, covers the full avr5
+  ("enhanced") core the ATmega328P implements: every ALU, compare and immediate form (with the
+  `lsl`/`rol`/`tst`/`clr`/`ser`/`sbr`/`cbr` aliases), `adiw`/`sbiw`, `mul`/`muls`/`mulsu`/
+  `fmul`/`fmuls`/`fmulsu`, `movw`, every `ld`/`st` X/Y/Z mode (plain, post-increment,
+  pre-decrement) and `ldd`/`std` displacement, `lds`/`sts`, `lpm` (implied, Z, Z+), `spm`,
+  `in`/`out`, `sbi`/`cbi`/`sbic`/`sbis`, `bst`/`bld`/`sbrc`/`sbrs`/`cpse`, `bset`/`bclr` and every
+  SREG flag alias, `brbs`/`brbc` and all their condition aliases, `rjmp`/`rcall`/`jmp`/`call`/
+  `ijmp`/`icall`/`ret`/`reti`, and `nop`/`sleep`/`wdr`/`break`. Pointers are spelled `(r26)`,
+  `ai (r26)` (X+), `-(r26)` (-X) and `q(r28)` (Y+q); branch and call targets are flash byte
+  addresses. `tests/isa/avr.txt` lists every accepted form with its encoding; register-class
+  and range violations, the manual's undefined pointer-overlap forms (`ld r26, X+`), and the
+  instructions of larger or XMEGA cores (`elpm`, `eijmp`/`eicall`, `spm Z+`, `xch`/`las`/`lac`/
+  `lat`, `des`) are rejected with an error naming the C source line. 32 KB flash (program memory) starting at the real reset vector
   address 0, and 2 KB SRAM (data memory) starting at 0x0100 - a genuine Harvard split, so every
   Global lives in SRAM (`ram`/`lds`/`sts`), never flash, with its initializer run as `sts` code
   once at program start rather than loaded statically (SRAM has no static contents). `int`/
@@ -1220,16 +1809,37 @@ pair - see `docs/using.md`.
   *defined* (with an initializer) in an object other than the one with `main` is never initialized
   under real separate compilation (SRAM's own lack of static contents, cross-object - see
   `AVRCodegen.h`'s own header comment); `avr` is the only Harvard-data
-  target here wired into `tests/run_link_tests.sh` (`mcs51`/`pic16`/
-  `pic18` aren't). Verified under
+  target here wired into `tests/run_link_tests.sh` (`mcs51`, `pic16` and `pic18` have their own
+  link tests). Verified under
   `qemu-system-avr -M uno` (a real ATmega328P core, not a from-scratch interpreter);
-  `tests/avr/*.c` holds the AVR-only cases, run alongside the shared corpus by
-  `tests/run_tests.sh --target=avr`, and `tests/run_link_tests.sh --target=avr` covers
-  cross-object linking. Not run by `make test`.
-- **alpha** — 64-bit DEC Alpha AXP machine code (own operand dialect;
-  `AlphaAssembler.h`): little-endian, fixed-width instruction words built
-  from Memory, Jump, Branch and Operate formats, every encoding a real
-  Alpha opcode/function-field bit pattern. Unlike every 32-bit-register
+  `tests/avr/*.c` holds the AVR-only cases (including `asm { }` programs that run under qemu),
+  run alongside the shared corpus by `tests/run_tests.sh --target=avr`, and
+  `tests/run_link_tests.sh --target=avr` covers cross-object linking; neither is run by `make
+  test`. `make test` does run `avr_assembler_test` (the whole manifest) and
+  `tests/run_avr_asm_tests.sh` (`tests/avr/asm/*.c` byte checks and `tests/avr/asm_errors/*.c`
+  rejections).
+- **alpha** — 64-bit DEC Alpha AXP machine code in standard Alpha
+  assembler syntax (`addq ra,rb,rc`, `ldq ra,disp(rb)`, `addt/sud fa,fb,fc`;
+  `AlphaAssembler.h`): little-endian, fixed-width instruction words. The
+  in-process assembler, and so `asm { }`, covers the full architected
+  instruction set of a 21264-class CPU: every integer load/store (including
+  `ldq_u`/`stq_u` and the locked `ldl_l`/`ldq_l`/`stl_c`/`stq_c`), integer
+  arithmetic, scaled add/subtract, compares, `cmpbge`, logical and
+  conditional-move, shift and byte-manipulation (`ext`/`ins`/`msk`/`zap`),
+  multiply (with `/v`), the opcode-0x18 barrier/prefetch/`rpcc`/`rc`/`rs`
+  group, every branch and jump form, VAX F/G and IEEE S/T floating point
+  with every architected rounding/trap qualifier, FP loads/stores, compares,
+  conversions, copy-sign, `fcmov`, FPCR access, the BWX (`ldbu`/`ldwu`/`stb`/
+  `stw`/`sextb`/`sextw`), FIX (`itof*`/`ftoi*`/`sqrt*`), CIX (`ctpop`/`ctlz`/
+  `cttz`) and MVI extensions, `amask`/`implver`, `call_pal` with the
+  architected PALcode names (`halt`, `draina`, `bpt`, `bugchk`, `imb`,
+  `rduniq`, `wruniq`, `gentrap`), and the standard pseudo-instructions
+  (`nop`, `unop`, `fnop`, `mov`, `clr`, `not`, `negl`, `negq`, `sextl`, `fmov`,
+  `fneg`, `fabs`, `fclr`, `or`, `andnot`, `xornot`). `tests/isa/alpha.txt`
+  lists every accepted form with its instruction word; the PALcode-reserved
+  opcodes (`hw_*`, implementation-specific), unassigned `call_pal`
+  functions, invalid qualifier combinations and anything else are rejected
+  with an error naming the C source line. Unlike every 32-bit-register
   backend here, `long`/`long long` are the real, native 64-bit quadword -
   one register, not a word pair - so wide arithmetic needs no cross-word
   carry juggling at all; only narrowing a result back down to `int` (or
@@ -1250,8 +1860,13 @@ pair - see `docs/using.md`.
   (confirmed directly against `qemu-system-alpha`), so
   `tests/run_tests.sh --target=alpha`/`tests/run_link_tests.sh
   --target=alpha` instead drive a small from-scratch Alpha core, the same
-  idea as `8008`'s own; `tests/alpha/*.c` holds the Alpha-only cases. Not
-  run by `make test`.
+  idea as `8008`'s own; `tests/alpha/*.c` holds the Alpha-only cases. Those
+  are not run by `make test`; `tests/alpha_assembler_test.cpp` (every
+  manifest entry) and `tests/run_alpha_asm_tests.sh` (`tests/alpha/asm/`,
+  each instruction group through an `asm { }` block, checked by comparing
+  the linked `--format=raw` bytes, and `tests/alpha/asm_errors/`, rejected
+  instructions) are. Floating-point and most non-codegen instructions are
+  verified by encoding only, not executed.
 - **saturn** — a deliberately simplified, byte-addressed model of the HP
   Saturn (the 4-bit/nibble-oriented CPU in the HP48/HP49 calculator
   series), not a real nibble-accurate one: real nibble-level addressing
@@ -1261,18 +1876,39 @@ pair - see `docs/using.md`.
   already proved out, just byte- rather than word-addressed. Five
   Saturn-style registers - `a`/`c`/`b` (general-purpose, real Saturn
   register letters) and `d0`/`d1` (real Saturn address registers, used
-  here as this backend's stack pointer and frame pointer) - plus
-  mnemonics evoking real Saturn assembly (`goto`/`gosbvl`/`rtn`,
+  here as this backend's stack pointer and frame pointer), each 32 bits -
+  plus mnemonics evoking real Saturn assembly (`goto`/`gosbvl`/`rtn`,
   real-register names); the actual encoding (`SaturnAssembler.cpp`) is
-  this backend's own invention, not real Saturn nibble-level machine
-  code. Real Saturn hardware has no multiply or divide instruction, so
-  both are software routines (`saturnRuntimeAsm()`'s `__mul32`/
-  `__udivmod32`) called like any other function. `char`/`short` get their
-  own narrower `ldb`/`ldh`/`stb`/`sth` access; `int`/pointers use a plain
-  4-byte `ld`/`st`; `long`/`long long` are handled 4 bytes at a time, with
-  carry/borrow recovered via an unsigned-wraparound `cmp`+`jb` test (no
-  hardware carry flag to chain through otherwise). `'@'` fixed placement
-  isn't supported (a compile error, not silent corruption) - the shared
+  this backend's own byte layout, not real Saturn nibble-level machine
+  code. The dialect is 39 instructions plus `dw`/`dh`/`db`/`org`/equates:
+  `halt`, `rtn`; `clr`/`inc`/`dec`/`neg`/`not`/`pop`/`jmpr`/`gosbvlr` on
+  one register; `mov`/`add`/`sub`/`and`/`or`/`xor`/`cmp` and
+  `shl`/`shr`/`sar` (count 0-31) with a register or 32-bit immediate
+  source; `goto`/`gosbvl` and the signed (`je`/`jne`/`jl`/`jle`/`jg`/`jge`)
+  and unsigned (`jb`/`jbe`/`ja`/`jae`) branches to an absolute address;
+  `push` of a register or immediate; and `ld`/`ldb`/`ldh`,
+  `st`/`stb`/`sth` through `[reg]`, `[reg+disp]`, `[reg-disp]` or an
+  absolute `[addr]`. `tests/isa/saturn.txt` lists every form with its
+  bytes. The same assembler handles C `asm { }` blocks and rejects, with
+  the C source line and the offending statement, unknown mnemonics, wrong
+  operand counts or forms, unknown registers, numbers that don't fit in
+  32 bits, out-of-range `db`/`dh` values and shift counts, duplicate or
+  register-named symbols, and real Saturn syntax this model doesn't have
+  (field-select forms such as `A=A+B A`, `P=5`, the `r0`-`r4`/`d`/`p`/
+  `st` registers, and mnemonics such as `lchex`/`rtncc`/`gosub`). HP never
+  published an official Saturn instruction set manual; the real
+  instruction set as documented by HP's SASM assembler reference (hosted
+  on hpcalc.org) is summarized at the end of the manifest as not modeled.
+  Real Saturn hardware has no multiply or divide instruction, so both are
+  software routines (`saturnRuntimeAsm()`'s `__mul32`/`__udivmod32`, and
+  `__mul64`/`__udivmod64`/`__sdivmod64` plus the `__shl64`/`__shr64`/
+  `__sar64` shifts for 64-bit operands) called like any other function.
+  `char`/`short` get their own narrower `ldb`/`ldh`/`stb`/`sth` access;
+  `int`/pointers use a plain 4-byte `ld`/`st`; `long` and `long long` are
+  both 64 bits, handled as two 4-byte chunks, with carry/borrow recovered
+  via an unsigned-wraparound `cmp`+`jb` test (no hardware carry flag to
+  chain through otherwise). `'@'` fixed placement isn't supported (a
+  compile error, not silent corruption) - the shared
   `place.c`/`identical_code_folding_addr_exclusion.c` tests are skipped
   for this target. The link base is `0x1000`, the entry stub sets `d0`
   to `0xF000`, and objects use the ad hoc COFF machine ID `0x5A74`; the
@@ -1280,69 +1916,152 @@ pair - see `docs/using.md`.
   name used for the single-file compile format. No real or
   mainstream Saturn emulator exists for headless, scriptable register
   checks (x48/emu48 are interactive HP48/HP49 calculator emulators, not
-  bare Saturn cores) - and this backend's own dialect is this project's
-  invention anyway - so `tests/run_tests.sh --target=saturn` drives a
-  small from-scratch interpreter written just for it, the same idea as
-  `8008`'s/`alpha`'s own. Not run by `make test`.
-- **tms320c6713** — TMS320C6713 (TI C67x VLIW DSP) machine code (own
-  operand dialect; `Tms320C6713Assembler.h`), deliberately using none of
-  the real chip's VLIW packing or dual-register-file/cross-path reads:
-  every instruction ends its own execute packet and only ever touches
-  the B register file (B0..B15), the same kind of always-correct
-  simplification `SparcCodegen`/`PowerPCCodegen` already make for their
-  own targets, not an invented encoding. B0 is `genExpr()`'s result and
-  also the sole predicate register for every conditional branch; B1/B2/
-  B4..B12 are further scratch; B13 permanently holds 0 (materialized
-  once at entry, matching Alpha's own hardwired `zero` idiom); B14 is
-  the frame pointer, B15 the hardware stack pointer (the real TI C6000
-  ABI's own role for both), and B3 the link/return-address register
-  (also the real ABI's own role). Real pipeline hazards are modeled with
-  explicit NOP padding rather than any instruction scheduling - every
-  branch is followed by 5 NOPs, every load by 4, every multiply by 1 -
-  since there's no native 32x32->32 multiply (only 16x16->32 `MPY`/
-  `MPYH`/`MPYHL`/`MPYLH`) or divide instruction either, so both `long`
-  arithmetic and `/`/`%` run software sequences. This is a first pass
-  with no relocatable object format at all (`Tms320C6713LinkerFactory`
-  produces no output formats) - only a whole-program flat `raw` binary,
-  so there's no `--link`/separate-compilation support and no
-  `tests/run_link_tests.sh --target=tms320c6713`. The link base is
-  `0x00020000`, the entry stub sets `B15` to `0x00100000`, and objects
-  use the ad hoc COFF machine ID `0x6713` (moot today, since nothing
-  ever reads a tms320c6713 object back in). No mainstream standalone
-  C6713 simulator suits headless, scriptable register checks (TI's own
-  Code Composer Studio simulator is a full interactive IDE, not a
-  scriptable bare core), and this backend's instruction stream depends
-  on those same real pipeline hazards no generic tool would model the
-  way this project's own codegen expects anyway, so
-  `tests/run_tests.sh --target=tms320c6713` instead drives a small
-  from-scratch C67x core written just for this, decoding exactly the
-  instruction words `Tms320C6713Assembler.cpp` ever emits and modeling
-  the branch/load/multiply delay slots faithfully; `tests/tms320c6713/
-  *.c` holds the C6713-only cases. Standard library only, nothing to
-  install. Not run by `make test`.
+  bare Saturn cores, and would run real nibble code, not this dialect),
+  so tests run on `tests/saturn_sim.py`, a small from-scratch interpreter
+  for this dialect, the same idea as `8008`'s/`alpha`'s own.
+  `tests/saturn_assembler_test.cpp` (every manifest entry) and
+  `tests/run_saturn_asm_tests.sh` (`tests/saturn/asm/`, every instruction
+  executed from an `asm { }` block with its bytes checked;
+  `tests/saturn/asm_errors/`, rejected instructions under both `raw` and
+  `coff`; `tests/saturn/*.c`; and the separately compiled
+  `tests/saturn/link/` pairs) are run by `make test`;
+  `tests/run_tests.sh --target=saturn` and `tests/run_link_tests.sh
+  --target=saturn` are not.
+- **tms320c6713** — TMS320C6713 (TI C67x floating-point VLIW DSP) machine
+  code in TI's own assembly syntax (`Tms320C6713Assembler.h`). The
+  generated code issues one instruction per execute packet and uses only
+  the B register file: B0 is `genExpr()`'s result and the predicate of
+  every conditional branch (`[B0] B`/`[!B0] B` after a CMP*), B1/B2/
+  B4..B12 are scratch, B13 permanently holds 0 (set once at entry), B14
+  is the frame pointer, B15 the stack pointer and B3 the return address
+  (the TI C6000 ABI's roles for those three). Pipeline hazards are handled
+  by NOP padding rather than scheduling - every branch is followed by 5
+  NOPs, every load by 4, every 16x16 multiply by 1, as SPRU733A gives
+  their delay slots. There is no integer divide instruction, so `/`/`%`
+  run a restoring-division loop, and `int*int` is built from the 16x16
+  `MPY`/`MPYHL`/`MPYLH`; `int` and `long` are 32 bits, `long long` a
+  register pair. There is no float type on this target. Whole-program
+  `raw` only, with no relocatable object format and so no `--link`; the
+  link base is `0x00020000` and the entry stub sets `B15` to
+  `0x00100000`, branches to `main` and ends in a `halt: B halt` loop with
+  main's return value in B0. Global variables, initialized or not, are
+  stored in the image itself.
+
+  `asm { }` blocks get the full C62x/C67x instruction set from TI's
+  SPRU733A (TMS320C67x/C67x+ DSP CPU and Instruction Set Reference
+  Guide): all 108 C67x mnemonics of its Table B-1, every operand form on
+  every unit they run on (.L1/.S1/.M1/.D1, .L2/.S2/.M2/.D2), A0-A15 and
+  B0-B15, 40-bit long and 64-bit double register pairs (`A1:A0`), the
+  cross path (`ADD .L2X A4,B5,B3`), every load/store address mode
+  (`*R`, `*+R[n]`, `*-R[n]`, `*++R[n]`, `*--R[n]`, `*R++[n]`, `*R--[n]`
+  with a constant or register offset, `(n)` byte offsets, and the 15-bit
+  `*+B14[n]`/`*+B15[n]` forms on .D2), `LDDW`, branches by displacement,
+  register, IRP and NRP, `MVC` to and from the C67x control registers,
+  predication on B0/B1/B2/A1/A2, the single- and double-precision
+  floating-point instructions, the pseudo-operations `MV`/`NEG`/`NOT`/
+  `ZERO`/`MVKL`/`MVKLH`, and `NOP n`/`IDLE`. A functional unit can be
+  written as its own word (`.L2`), glued to the mnemonic (`ADD.L2`) or
+  left out. `tests/isa/tms320c6713.txt` lists 1028 encodings, each also
+  checked against GNU objdump's tic6x disassembler. Rejected with the C
+  source line and the offending statement: unknown mnemonics (including
+  other architectures' and rcc's own earlier `BZ`/`BR` spellings), C64x
+  instructions, registers (A16-A31/B16-B31), predicate A0 and `.D1T2`
+  unit spellings, the C67x+-only instructions (`ADDSP`/`ADDDP`/`SUBSP`/
+  `SUBDP` on .S, `MPYSPDP`, `MPYSP2DP`), instructions on a unit or side
+  that doesn't have them, a missing or unused `X`, two cross-path
+  sources, wrong operand counts or types, bad register pairs, constants,
+  offsets, NOP counts, branch distances and `db`/`dh` values out of range,
+  misaligned byte offsets, reading a write-only or writing a read-only
+  control register, predicated NOP/IDLE, duplicate or register-named
+  labels, and data that leaves the following code misaligned. VLIW
+  parallel execute packets are out of scope: a `||` parallel bar is
+  rejected, so every instruction is its own execute packet and nothing
+  validates packet rules (unit conflicts, fetch-packet boundaries); the
+  generated code never needs them. The assembler adds no NOPs, so an
+  asm block owns its own delay slots.
+
+  No open-source TMS320C6713 simulator exists (TI's Code Composer Studio
+  simulator is proprietary and interactive), so tests run on
+  `tests/tms320c6713_sim.py`, an instruction-level C67x model written
+  from SPRU733A: both register files, predication, the per-instruction
+  delay slots (a result read too early still holds the old value),
+  branches relative to the fetch packet, multi-cycle NOPs cut short by a
+  branch, every address mode, 40-bit longs, and single- and
+  double-precision floating point for normal numbers in
+  round-to-nearest. It reports, rather than guesses at, what it doesn't
+  model: misaligned word/halfword accesses, denormals/infinities/NaNs,
+  `RCPSP`/`RSQRSP`/`RCPDP`/`RSQRDP`, `IDLE`, circular addressing and
+  interrupts. `tests/tms320c6713_assembler_test.cpp` (every manifest
+  entry) and `tests/run_tms320c6713_asm_tests.sh` (`tests/tms320c6713/
+  asm/`, instruction groups executed from `asm { }` blocks on the
+  simulator; `tests/tms320c6713/asm_errors/`, rejected instructions; and
+  every manifest encoding and rejection compiled from a C `asm { }`
+  block) are run by `make test`; `tests/run_tests.sh --target=
+  tms320c6713` (the shared C corpus plus `tests/tms320c6713/*.c`) is
+  not.
 - **parrotvm** — PIR (Parrot Intermediate Representation) text
   (`src/codegen/parrotvm/ParrotVmCodegen.h`) for the Parrot virtual
-  machine, the register-based VM originally built for Perl 6/Rakudo.
-  Parrot has no raw-memory instruction and no fixed register count, so
-  every `Slot` (global, local, param, scalar or array) lives in one
-  synthetic flat address space - a global `ResizableIntegerArray` PMC -
-  addressed the same way every other backend's own Slots are, rather
-  than in a bare register; only expression-evaluation intermediates use
-  Parrot's own unlimited-count `$I` registers. Control transfer (call/
-  return, argument passing) uses Parrot's native sub-call mechanism
-  directly. Every integer type this project supports (`char` through
-  `long long` - there is no `float`/`double` in this project's C subset
-  at all) fits in one native `$I` register, so unlike most other
-  backends here, `long`/`long long` need no multi-word carry chain.
-  `assembledFormats()` is just `raw` (`--format=raw` is the same PIR
-  text as `--format=asm`, byte for byte - there is no real in-process
-  assembler, just like `--format=asm` is consumed directly by the
-  external `parrot` interpreter/compiler) and there is no
-  `TargetLinker`/`--link` support, the same shape as `pdp1`.
-  Parrot's own Homebrew formula is disabled (unmaintained upstream since
-  ~2017), so this backend has no real-interpreter test coverage -
-  `tests/parrotvm_codegen_test.cpp` checks `ParrotVmCodegen::generate()`'s
-  output structurally instead (no `tests/run_tests.sh --target=parrotvm`).
+  machine (Parrot 8.2.0, its last release), the register-based VM
+  originally built for Perl 6/Rakudo. Parrot has no raw-memory
+  instruction, so every `Slot` (global, local, param, scalar or array)
+  lives in one synthetic address space - a global `ResizableIntegerArray`
+  PMC named `mem`, one cell per byte address, a value stored whole in the
+  cell at its address. Globals are laid out from address 1 up in
+  declaration order (address 0 is the null pointer); call frames are
+  bump-allocated down from the top. Only expression intermediates use
+  Parrot's `$I` registers. Calls use Parrot's own sub calls; a function
+  pointer is an index into a table of Sub PMCs. `int`/`long` are 32 bits
+  and wrap, `long long` is Parrot's 64-bit INTVAL; C's `/` and `%`
+  truncate (Parrot's `mod` op rounds toward negative infinity, so `%` is
+  computed from `div`), and `unsigned long long` comparison, division,
+  remainder and right shift are built from signed ops plus `lsr`. There is
+  no `float`/`double` and no runtime library: a call to a function the
+  program never defines is a compile error. `_start` passes main's return
+  value to the `exit` op, so it is the process exit status. Whole-program
+  only: `assembledFormats()` is just `raw` (the same PIR text as
+  `--format=asm`, which `parrot` compiles itself) and there is no
+  `--link`.
+
+  `asm { }` blocks hold Parrot op instructions in PIR's op form
+  (`add $I0, $I1, 5`, `set mem[$I2], $I0`, `lt $I0, 10, loop`) and
+  `label:` lines, one per line, `#` comments allowed. rcc checks each line
+  against Parrot 8.2.0's core op table (`src/codegen/parrotvm/
+  ParrotOpTable.inc`, the 1131 variants of Parrot's `src/ops/core_ops.c`,
+  listed in `tests/isa/parrotvm.txt`) and picks the variant the same way
+  IMCC does from the operand types, including IMCC's rewrites (`isgt`/
+  `isge`/`gt`/`ge` swapped to `islt`/`isle`/`lt`/`le`; an integer operand
+  of a float op made a float). Operands are `$I`/`$N`/`$S`/`$P` registers
+  0-999 (rcc's own temporaries start at 1000), integer, float and string
+  constants, labels, the PMC locals `mem`, `regs` (`regs[0]` is the stack
+  pointer) and `funcs`, and a key after a PMC (`$P0[$I1]`, `$P0[3]`,
+  `$P0['k']`, `$P0[$P1]`). A label is local to its function and may be
+  defined once per function, in any of its asm blocks; labels starting
+  with `rcc` are reserved. An asm block can reach a C global through
+  `mem` at its address. Rejected, with the C source line: an unknown op
+  (including MoarVM or hardware mnemonics and ops from Parrot's dynamic
+  op libraries, which need `.loadlib`), an operand count or operand types
+  no variant takes, a raw integer where a label belongs or a label where
+  a value belongs, a label not defined in the function, bad register
+  names (`$X0`, PASM-style `I0`), out-of-range registers and integer
+  constants, PIR directives (`.local`) and PIR's infix/call syntax
+  (`$I0 = 5`). 1029 of the 1131 variants can be written this way; the
+  other 102 take a PMC-constant operand, which only a PIR `.const`
+  declaration provides.
+
+  No `parrot` binary is available to the tests (it is no longer
+  packaged), so `tests/run_tests.sh --target=parrotvm` runs the EXPECT
+  corpus plus `tests/parrotvm/*.c` on `tests/parrot_pir_sim.py`, an
+  interpreter for the PIR subset rcc emits and the integer, branch and
+  output ops, with semantics taken from Parrot 8.2.0's `src/ops/*.ops`.
+  It is not Parrot itself: the PIR has not been run through IMCC.
+  `tests/run_parrotvm_tests.sh` checks the asm errors in
+  `tests/parrotvm/asm_errors/`, the exit statuses in
+  `tests/parrotvm/exit_status/`, that every manifest example compiles from
+  a C `asm { }` block, and `--dump-asm`. `tests/parrotvm_asm_test.cpp`
+  resolves every manifest example to its exact variant and opcode number;
+  `tests/parrotvm_ops_manifest_test.py` checks the manifest against
+  `ParrotOpTable.inc` and, given one, Parrot's own `core_ops.c`;
+  `tests/parrotvm_codegen_test.cpp` checks the generated PIR's shape.
 - **vex** — Vex (`src/codegen/vex/VexCodegen.h`, `/Users/tom/projects/vex`), v1.4: a
   9-register (`R0`-`R8`, 32-bit), byte-addressed register machine - no dedicated data
   stack, no stack-relative addressing mode at all; the one return stack holds return
@@ -1387,33 +2106,64 @@ pair - see `docs/using.md`.
   has no stronger OS/exit-code convention of its own; a program that wants a specific
   exit status writes it explicitly via `vex_exit()` (`DEO` to port `0x00`).
 - **moarvm** — real binary MoarVM bytecode (`src/codegen/moarvm/MoarVmCodegen.h`,
-  `src/codegen/moarvm/MoarVmAssembler.h`), the bytecode interpreter behind Rakudo/Raku. Unlike
-  `parrotvm`/`vex`, MoarVM has no official textual assembly form at all - only the documented
-  binary `.moarvm` file format - so `generate()` builds the final bytecode bytes directly via
-  `MoarVmAssembler` (a programmatic op-encoder, driven by method calls rather than parsed text)
-  instead of emitting text for a separate assembler to parse; `--format=raw` is that same binary,
-  byte for byte. Every C value is one native MoarVM `int64` register, the same single-register
-  model `parrotvm` uses, and every `Slot` (global, local, param, scalar or array) lives in one
-  flat `int64` array object (`atpos_i`/`bindpos_i`), addressed the same way every other backend's
-  own Slots are. A MoarVM frame (this format's unit of code, roughly a function activation) has
-  no storage that automatically persists across separate invocations without real lexical-scope
-  nesting, which this backend doesn't build, so the flat array (`mem`) and a parallel table of
-  every function's code object (`funcs`, for `&fn`/a call through a function pointer) are built
-  once by a synthetic entry frame and passed as the first two actual parameters of every call
-  this backend ever emits; the bump-allocated per-call stack has nowhere persistent to live
-  either, so `mem[0]` itself is reserved for it (every Global's own offset starts at 1). Every
-  call - direct or through a function pointer - goes through MoarVM's builtin `lang-call`
-  dispatcher, which needs no HLL configuration or serialization-context setup, and every
-  generated frame returns via `return_i` (even a `void` C function, returning 0) so a call site
-  that doesn't statically know its callee's voidness (a function pointer) can always use one
-  calling convention. This backend has no hardware, so there is no runtime library the way
-  `src/rt/<machine>/` is for a real machine; the one exception is `extern void
-  moarvm_say(char *s)`, a name this backend recognizes directly (not a real call) and lowers to a
-  loop that walks a NUL-terminated byte string out of `mem` and prints it via MoarVM's own `say`
-  op - the only output primitive this target has at all. `tests/moarvm_codegen_test.cpp` compiles
-  small hand-built `ir::Program` values straight to bytecode and actually executes the result
-  with the real `moar` interpreter (`brew install moarvm`), skipping (not failing) wherever
-  `moar` isn't on `PATH`.
+  `src/codegen/moarvm/MoarVmAssembler.h`), the bytecode interpreter behind Rakudo/Raku. The
+  file format, op numbers and operand shapes are MoarVM 2026.11's (bytecode version 7); MoarVM
+  numbers its ops by position in its own `src/core/oplist`, so a much older or newer MoarVM
+  may number some of them differently. Unlike `parrotvm`/`vex`, MoarVM has no textual assembly
+  form at all, so `generate()` builds the final bytecode bytes directly via `MoarVmAssembler`
+  (a programmatic op encoder, driven by method calls rather than parsed text); `--format=raw`
+  is that same binary, byte for byte, and `--dump-asm` writes a per-frame op listing to
+  `build/<name>.moarvm.lst`. For the same reason `asm { }` blocks are a compile error on this
+  target. `MoarVmAssembler` emits exactly the ops listed in `tests/isa/moarvm.txt` and refuses
+  every other op; it checks each register operand against its local's declared type (the same
+  check MoarVM's own loader makes). Only one source file per program: there is no object
+  format or linker for this target, so a multi-file program is one file plus `#include`s.
+
+  Every C value is one native MoarVM `int64` register, and every `Slot` (global, local, param,
+  scalar or array) lives in one flat `int64` array object (`atpos_i`/`bindpos_i`), one array
+  cell per storage unit, addressed the same way every other backend's own Slots are. A value
+  occupies only its first cell (an `int` at address `a` is all of `mem[a]`; `mem[a+1..a+3]` stay
+  unused), so reading an object's individual bytes through a `char *` sees the low byte at
+  offset 0 and zero at the others. `char`/`short`/`int`/`long` values are wrapped to their 8/16/
+  32/32-bit width and sign- or zero-extended on every store, load, arithmetic result, conversion
+  and return, so they overflow exactly as on a 32-bit target; `long long` is the register
+  itself. Signed `/` truncates toward zero (MoarVM's `div_i` floors, so the quotient is taken of
+  `a - a % b`), and `unsigned long long` `/`, `%` and ordered comparisons use MoarVM's `div_u`/
+  `mod_u`/`lt_u`-family ops on `uint64` registers, with `>>` made logical by a masked first step.
+
+  A MoarVM frame (this format's unit of code, roughly a function activation) has no storage
+  that automatically persists across separate invocations without real lexical-scope nesting,
+  which this backend doesn't build, so the flat array (`mem`) and a parallel table of every
+  function's code object (`funcs`, for `&fn`/a call through a function pointer) are built once
+  by a synthetic entry frame and passed as the first two actual parameters of every call this
+  backend ever emits; the bump-allocated per-call stack has nowhere persistent to live either,
+  so `mem[0]` itself is reserved for it (every Global's own offset starts at 1). The stack starts
+  65536 cells above the globals and grows down toward them, with no overflow check. Every call -
+  direct or through a function pointer - goes through MoarVM's builtin `lang-call` dispatcher,
+  which needs no HLL configuration or serialization-context setup, and every generated frame
+  returns via `return_i` (even a `void` C function, returning 0) so a call site that doesn't
+  statically know its callee's voidness (a function pointer) can always use one calling
+  convention. The entry frame passes `main`'s return value to MoarVM's `exit` op, so it becomes
+  `moar`'s process exit status (low byte only, as for any process). This backend has no
+  hardware, so there is no runtime library the way `src/rt/<machine>/` is for a real machine;
+  the one exception is `extern void moarvm_say(char *s)`, a name this backend recognizes
+  directly (not a real call) and lowers to a loop that walks a NUL-terminated byte string out of
+  `mem` and prints it via MoarVM's own `say` op - the only output primitive this target has at
+  all. Any other `extern` function call is a compile error.
+
+  Verification: `tests/isa/moarvm.txt` lists every emitted op with expected bytes computed from
+  MoarVM's own generated op table (`share/nqp/lib/MAST/Ops.nqp`), not from rcc's encoder;
+  `tests/moarvm_ops_manifest_test.py` re-checks it against an installed `Ops.nqp`, and
+  `tests/moarvm_assembler_test.cpp` checks `MoarVmAssembler` against it byte for byte and has
+  `moar --dump` decode every entry back. There is no second, independent MoarVM assembler to
+  cross-check against (MAST is an NQP object API, not a text format), so the encodings rest on
+  MoarVM's own table plus its own decoder and loader - a weaker standard than the hardware
+  manuals and second assemblers behind the CPU targets' manifests. Execution is real:
+  `tests/run_tests.sh --target=moarvm` runs every shared `// EXPECT:` test (plus
+  `tests/moarvm/*.c`) under `moar`, printing `main`'s full 64-bit result through a generated
+  wrapper; `tests/run_moarvm_tests.sh` covers exit status, `--dump-asm` and the compile errors
+  above; and `tests/moarvm_codegen_test.cpp` compiles small hand-built `ir::Program` values and
+  runs them, skipping (not failing) wherever `moar` isn't on `PATH`.
 
 Every global variable is a single statically allocated word; every Local
 and Param lives in a per-call frame that each backend builds on whatever
@@ -1440,7 +2190,11 @@ respectively), `__CORTEX_M3__` (also for `cortex-m4`/
 `8051`/`8052`/`8031`/`8032`, plus each one's own `__8051__`/`__8052__`/
 `__8031__`/`__8032__`), `__ARMV7A__`, `__ARMV8A__` (also `__aarch64__`),
 `__POWERPC__` (also `__ppc__`), `__SPARC__` (also `__sparc__`), `__VAX__`
-(also `__vax__`), `__AVR__` (also `__AVR_ATmega328P__`), `__ALPHA__`
+(also `__vax__`, for every VAX alias listed under `vax780` above, plus
+each one's own uppercased name as its own macro - `__VAX780__`,
+`__VAX8650__`, `__MICROVAX3900__`, `__VAXSTATION4000__`, `__RTVAX300__`,
+etc.),
+`__AVR__` (also `__AVR_ATmega328P__`), `__ALPHA__`
 (also `__alpha__`), `__SATURN__`, `__TMS320C6713__` (also
 `__tms320c6713__`), `__PARROTVM__`, `__VEX__`, `__MOARVM__` — see `src/main.cpp`'s
 `predefinedMacros` setup in `main()`.

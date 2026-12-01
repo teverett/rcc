@@ -38,8 +38,16 @@ void collectLiveGlobals(const ir::Stmt *s, std::unordered_set<ir::Slot *> &live,
             collectLiveGlobals(s->loopBody.get(), live, worklist);
             collectLiveGlobals(s->postStmt.get(), live, worklist);
             return;
-        case ir::StmtKind::Return:
         case ir::StmtKind::LocalDecl:
+            for (const auto &elem : s->declSlot->arrayInit) {
+                if (elem.isSymbol && elem.slot && elem.slot->kind == ir::SlotKind::Global &&
+                    live.insert(elem.slot).second) {
+                    worklist.push_back(elem.slot);
+                }
+            }
+            collectLiveGlobals(s->initOrReturnOrExpr.get(), live, worklist);
+            return;
+        case ir::StmtKind::Return:
         case ir::StmtKind::ExprStmt:
             collectLiveGlobals(s->initOrReturnOrExpr.get(), live, worklist);
             return;

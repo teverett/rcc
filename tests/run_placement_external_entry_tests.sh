@@ -96,8 +96,8 @@ EOF
         cat "$dir/log"
         return 1
     fi
-    if ! grep -q '^FN_place[[:space:]]' "$dir/t.lst"; then
-        echo "FAIL test_placed_function_called_normally: FN_place missing from the linked image" \
+    if ! grep -q '^FN_placed[[:space:]]' "$dir/t.lst"; then
+        echo "FAIL test_placed_function_called_normally: FN_placed missing from the linked image" \
              "(the bug this test guards against - dropped by --gc-sections)"
         return 1
     fi
@@ -172,9 +172,9 @@ EOF
         return 1
     fi
     local placedAddrOctal
-    placedAddrOctal="$(awk '/^FN_place[[:space:]]/{print $2}' "$dir/t1.lst")"
+    placedAddrOctal="$(awk '/^FN_placed[[:space:]]/{print $2}' "$dir/t1.lst")"
     if [ -z "$placedAddrOctal" ]; then
-        echo "FAIL test_placed_function_entered_externally: FN_place missing from the linked image"
+        echo "FAIL test_placed_function_entered_externally: FN_placed missing from the linked image"
         return 1
     fi
 
@@ -243,9 +243,9 @@ EOF
         cat "$dir/log"
         return 1
     fi
-    if ! grep -q '^FN_place[[:space:]]' "$dir/t.lst"; then
+    if ! grep -q '^FN_placed[[:space:]]' "$dir/t.lst"; then
         echo "FAIL test_placed_function_kept_by_gc_sections_with_no_reference_at_all:" \
-             "FN_place missing from the linked image (an @addr-placed function with no caller" \
+             "FN_placed missing from the linked image (an @addr-placed function with no caller" \
              "at all must still be kept as a forced root)"
         return 1
     fi
@@ -289,10 +289,10 @@ EOF
         return 1
     fi
     local placedAddrOctal
-    placedAddrOctal="$(awk '/^FN_place[[:space:]]/{print $2}' "$dir/t1.lst")"
+    placedAddrOctal="$(awk '/^FN_placed[[:space:]]/{print $2}' "$dir/t1.lst")"
     if [ -z "$placedAddrOctal" ]; then
         echo "FAIL test_placed_function_entered_externally_with_gc_sections:" \
-             "FN_place missing from the --gc-sections linked image"
+             "FN_placed missing from the --gc-sections linked image"
         return 1
     fi
 

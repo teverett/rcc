@@ -13,47 +13,47 @@
 namespace rcc {
 
 // Generates MIPS assembly (see MipsAssembler.h) for the IR built by
-// IRBuilder, targeting MIPS I (runs unchanged on R10000/R4000/etc, so
-// `--target=r4000` is a software-identical alias of `r10000`).
-// `generate()` emits a self-contained program loaded at a fixed
-// address (`kBaseAddress`), halting in a self-branch loop after
-// `main` returns. `int` is 32 bits (only the low 32 bits of any GPR
-// are ever meaningful).
+// IRBuilder, using only MIPS I instructions, so the output runs on any
+// MIPS I..IV or MIPS32 core (`--target=r4000` is a software-identical
+// alias of `r10000`). Big-endian, 32-bit registers. `generate()` emits a
+// self-contained program loaded at a fixed address (`kBaseAddress`),
+// halting in a self-branch loop after `main` returns, with main's result
+// in $t0.
 //
 // Register convention:
-//   $t0 - genExpr()'s result register ("ac")
+//   $t0 - genExpr()'s result register ("ac"); t1:t0 is a `long long` (hi:lo)
 //   $t1 - the other operand in a binary op
 //   $t2 - holds a computed address when dereferencing one
+//   $t3-$t6 - scratch for wide arithmetic
 //   $at - scratch for a comparison's SLT, and for the caller's saved
 //         $fp while the epilogue restores it
 //   $sp - hardware stack pointer: used both to save an operand across
 //         evaluating the other in a binary expression, and for calls
-//   $ra - hardware link register JAL sets and JR reads
-//   $fp - this call's frame pointer (o32 ABI's $s8); every prologue
-//         points it at its own saved-fp word, giving each call
-//         (including recursive ones) independent Local/Param storage
+//   $ra - hardware link register JAL/JALR set and JR reads
+//   $fp - this call's frame pointer (o32's $s8); every prologue points
+//         it at its own saved-fp word, giving each call (including
+//         recursive ones) independent Local/Param storage
 //
-// Frame layout relative to $fp: fp+0 is the caller's saved $fp, fp+4
-// the saved $ra, param i at fp+8+4*i (right-to-left push, caller
-// cleanup); locals are below fp, reserved by the prologue's
-// `ADDIU sp,sp,-N`, with Slot::frameOffset K at fp-4*K.
+// This is rcc's own stack calling convention, not o32: arguments are
+// pushed right-to-left as whole words (caller cleanup), so the frame
+// layout relative to $fp is fp+0 the caller's saved $fp, fp+4 the saved
+// $ra, then the params from fp+8 up. A char/short param's value sits in
+// its word's last bytes (big-endian); a `long long` param or global
+// keeps its low word at the lower address. Locals are below fp,
+// reserved by the prologue's `ADDIU sp,sp,-N`.
 //
-// MIPS has no absolute-addressing memory operand: every load/store
-// goes through a base register plus a 16-bit displacement, so
-// accessing any slot first loads its address into $t2 via LUI+ORI,
-// then uses `ldind`/`stind $t2,$t0` (this dialect's LW/SW with a
-// fixed zero displacement).
+// Every load/store goes through a base register plus a 16-bit
+// displacement, so accessing a global first loads its address into $t2
+// via LUI+ORI; the codegen spells its loads/stores with the dialect's
+// `ldind`/`stind` family (see MipsAssembler.h).
 //
-// `*`/`/` use the real hardware MULT/DIV (MFLO/MFHI pull the 32-bit
-// result back out of HI/LO), full 32-bit operands, no width limit.
-// `<<`/`>>` use the register-form shift SLLV/SRLV (`>>` is logical,
-// SRLV not SRAV); a fixed index*4 scale uses SLL instead.
-// Comparisons use SLT/SLTU/SLTIU directly as the 1/0 boolean result,
-// no branch needed.
+// `*`/`/`/`%` use MULT(U)/DIV(U) and MFLO/MFHI. `<<` uses SLLV, `>>`
+// SRAV for a signed operand and SRLV for an unsigned one. Comparisons
+// use SLT/SLTU/SLTIU directly as the 1/0 boolean result.
 //
-// J/JAL/JR/BEQ/BNE all have a real hardware branch-delay slot (the
-// following instruction always executes before the transfer takes
-// effect); this backend always emits a NOP right after, unfilled.
+// J/JAL/JR/JALR/BEQ/BNE all have a branch-delay slot (the following
+// instruction always executes before the transfer takes effect); this
+// backend always fills it with a NOP.
 class MipsCodegen : public Backend, protected TextCodegenBase {
    public:
     std::string generate(const ir::Program &prog, bool objectMode = false) override;

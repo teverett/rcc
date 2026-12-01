@@ -86,7 +86,7 @@ std::string Pdp10Codegen::generate(const ir::Program &prog, bool objectMode) {
         const std::string lbl = label(slot.get());
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (slot->type.base == BaseType::Struct) {
+        } else if (isStructValue(slot->type)) {
             // No struct initializer exists in this subset, so this is
             // always zero-filled; reuses declareArray's own element-list
             // emission (one zero word per unit) instead of a new
@@ -213,7 +213,11 @@ void Pdp10Codegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            // `__asmline` lets Pdp10Assembler.cpp report an error inside the block against its C
+            // source line (the block's first text line is on s.line).
+            emitRaw(cat("__asmline ", s.line));
             emitVerbatim(s.asmText);
+            emitRaw("__asmline 0");
             return;
         }
         case ir::StmtKind::Label: {
@@ -910,7 +914,7 @@ void Pdp10Codegen::genAddrOf(const ir::Expr &operand) {
         emit("move", "1,14");
         if (operand.slot->kind == ir::SlotKind::Param) {
             emit("subi", cat("1,", operand.slot->frameOffset));
-        } else if (operand.slot->type.base == BaseType::Struct) {
+        } else if (isStructValue(operand.slot->type)) {
             // See addr()'s own comment: a struct Local's base is
             // frameOffset directly, the same as localArrayBase() uses
             // for an array, not localOffsetDescendingWide()'s

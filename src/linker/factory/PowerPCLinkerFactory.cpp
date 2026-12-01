@@ -20,10 +20,12 @@ void put32BE(std::vector<uint8_t> &image, size_t idx, uint32_t v) {
 }
 
 // `b`/`bl`: opcode(6)=18 LI(24) AA(1)=0 LK(1). PC-relative from this instruction's own address, no
-// ARM-style pipeline offset.
+// ARM-style pipeline offset. The assembler leaves the target's addend (`bl f+8`) in the LI field.
 void patchPowerPCBranch24(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t siteFinalAddr) {
-    int32_t rel = static_cast<int32_t>(value) - static_cast<int32_t>(siteFinalAddr);
     uint32_t word = get32BE(image, siteOffset);
+    uint32_t field = word & 0x03FFFFFCu;
+    int32_t addend = static_cast<int32_t>((field & 0x02000000u) ? (field | 0xFC000000u) : field);
+    int32_t rel = static_cast<int32_t>(value) + addend - static_cast<int32_t>(siteFinalAddr);
     word = (word & ~0x03FFFFFCu) | (static_cast<uint32_t>(rel) & 0x03FFFFFCu);
     put32BE(image, siteOffset, word);
 }

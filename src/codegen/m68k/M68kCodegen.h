@@ -12,7 +12,7 @@
 
 namespace rcc {
 
-// Generates this project's 68000 dialect (see M68kAssembler.h) for the IR built by
+// Generates Motorola-syntax 68000 assembly (see M68kAssembler.h) for the IR built by
 // IRBuilder, as a flat binary loaded at a fixed address (kBaseAddress) with no OS,
 // boot ROM, or reset vector; the simulator sets the CPU's PC there directly.
 //
@@ -23,12 +23,12 @@ namespace rcc {
 // A6 is the frame pointer: LINK/UNLK give every call its own activation record, so
 // locals/params are addressed A6-relative (see addr()) and recursion is safe.
 //
-// `*`/`/` use MULS.W/DIVS.W, the original 68000's only multiply/divide: MULS.W's
-// 16x16->32 product is always correct, but DIVS.W's divisor is only 16 bits, so
-// results are wrong once the divisor needs more than 16 bits. No software 32-bit
-// multiply/divide is implemented; this project's test programs stay within 16 bits.
+// The 68000's only multiply is MULU.W/MULS.W (16x16->32), so a 32-bit `*` is built from
+// three MULU.W partial products (emitMul32()); `/` and `%` are a bit-serial 32-bit
+// divide (emitDivMod32()), since DIVS.W/DIVU.W only take a 16-bit divisor.
 //
-// `<<`/`>>` use the hardware variable-count shift (LSL.L/LSR.L); `>>` is logical (LSR).
+// `<<`/`>>` use the hardware variable-count shift (LSL.L, and ASR.L or LSR.L for `>>`
+// by signedness).
 //
 // Comparisons use CMP.L + Bcc directly: the 68000's condition codes already encode
 // signed comparisons correctly in hardware.
@@ -57,6 +57,7 @@ class M68kCodegen : public Backend, protected TextCodegenBase {
     std::optional<std::string> debugMap(const std::string &asmText, const std::string &format,
                                          const std::string &sourcePath) const override;
     void setDebugMapEnabled(bool enabled) override { debugMapEnabled_ = enabled; }
+    bool parsesOwnAsmSyntax() const override { return true; }
     std::optional<std::string> debugMapPreLink(const std::string &asmText,
 
                                                 const std::string &sourcePath) const override;
@@ -87,9 +88,7 @@ class M68kCodegen : public Backend, protected TextCodegenBase {
 
     // A `long long` result lives in D0(lo):D1(hi).
     void genWideAdd(const ir::Expr &lhs, const ir::Expr &rhs, bool isAdd);
-    // 68000 has no 32x32 hardware multiply (only MULS.W, 16x16->32), so genMul() is
-    // only correct when both operands fit in 16 bits. genWideMul() cross-multiplies
-    // 32-bit halves via that same limited primitive rather than a true 4-limb multiply.
+    // 64-bit shift-and-add multiply.
     void genWideMul(const ir::Expr &lhs, const ir::Expr &rhs);
     // Software 64-bit divide/modulo (DIVS.W's divisor is only 16 bits): bit-serial
     // shift/compare/subtract long division via a0 over a stack-resident scratch
@@ -120,13 +119,16 @@ class M68kCodegen : public Backend, protected TextCodegenBase {
             default: return -1;
         }
     }
-    // Scales D0 (the index) by a struct element's non-power-of-two width via
-    // MULU.W, same as genCompoundOp()'s own '*'. The width always fits in 16 bits,
-    // so the 16x16->32 hardware multiply is exact regardless of the index's range.
+    // Scales D0 (the index) by a struct element's non-power-of-two width.
     void scaleIndexByWidth(Type t) {
-        code_ << "    movel " << widthOfType(t) << ",d1\n";
-        code_ << "    muluw d1,d0\n";
+        emit("move.l", cat("#", widthOfType(t), ",d1"));
+        emitMul32();
     }
+    // D0 = D0 * D1 (low 32 bits of the product) from three MULU.W partial products:
+    // lo(a)*lo(b) + ((hi(a)*lo(b) + lo(a)*hi(b)) << 16). Clobbers D2/D3.
+    void emitMul32();
+    // Loads a 32-bit constant into data register `reg` (MOVEQ when it fits).
+    void emitLoadImm(int32_t v, const std::string &reg);
 
     // Loads a value of `type` from frame/absolute operand text `mem` into D0 (or
     // D0:D1 for a `long long`), sign/zero-extending per signedness. `highMem` is the
@@ -145,22 +147,24 @@ class M68kCodegen : public Backend, protected TextCodegenBase {
     static std::string label(const ir::Slot *slot) { return "g_" + slot->sourceName; }
     static std::string label(const ir::Function *fn) { return "fn_" + fn->sourceName; }
 
-    // A Local/Param's frame-relative operand text, e.g. "[a6-8]"/"[a6+12]",
+    // A Local/Param's frame-relative operand text, e.g. "-8(a6)"/"12(a6)",
     // optionally offset by `byteOffset` more bytes (a `long long`'s high dword).
-    // `linkl a6,-N` pushes the caller's a6, sets this call's a6 to it, then reserves
+    // `link a6,#-N` pushes the caller's a6, sets this call's a6 to it, then reserves
     // N bytes of locals below it. `Slot::frameOffset` already accounts for
     // width/alignment: a Param grows upward past the saved a6/return address, a
     // Local grows downward. A Local array is addressed from its lowest address,
     // element 0 (see ir::localLowOffset()), and `byteOffset` counts upward from
     // there, the same direction as a Global array's elements.
     std::string addr(const ir::Slot *slot, int byteOffset = 0) const {
+        int disp;
         if (slot->kind == ir::SlotKind::Param) {
-            return "[a6+" + std::to_string(slot->frameOffset + paramBigEndianFixup(slot) + byteOffset) + "]";
+            disp = slot->frameOffset + paramBigEndianFixup(slot) + byteOffset;
+        } else if (slot->arraySize > 0) {
+            disp = byteOffset - ir::localLowOffset(*slot, typeWidths());
+        } else {
+            disp = -(ir::localOffsetDescendingWide(*slot, typeWidths()) + byteOffset);
         }
-        if (slot->arraySize > 0) {
-            return "[a6-" + std::to_string(ir::localLowOffset(*slot, typeWidths()) - byteOffset) + "]";
-        }
-        return "[a6-" + std::to_string(ir::localOffsetDescendingWide(*slot, typeWidths()) + byteOffset) + "]";
+        return std::to_string(disp) + "(a6)";
     }
 
     // Operand text for `slot`, `byteOffset` bytes in: a Global uses its label, a

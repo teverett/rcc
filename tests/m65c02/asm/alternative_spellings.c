@@ -1,0 +1,27 @@
+// W65C02S: case-insensitive mnemonics, `a` for the accumulator, and the m6502 dialect aliases.
+// Assembled through an asm block; the linked image must contain these bytes in order
+// (expected values from tests/isa/m65c02.txt).
+// EXPECT_BYTES: 0x0A 0x1A 0x3A 0x6A 0xB5 0x12 0xB1 0x12 0xA1 0x12 0x7C 0x34 0x12 0x07 0x12 0xF7
+// EXPECT_BYTES: 0x12 0xB1 0x12 0x91 0x12 0x6C 0x34 0x12 0x64 0x12 0x00 0x42
+int main() {
+#if defined(__65C02__)
+    asm {
+        asl a
+        inc a
+        DEC A
+        ror A
+        LDA.Z 0x12, X
+        LDA (0x12), Y
+        lda (0x10+2+X)
+        JMP (0x1234+X)
+        rmb0.z 0x12
+        smb7.z 0x12
+        ldaind 0x12
+        staind 0x12
+        jmpi 0x1234
+        stzp 0x12
+        brk 0x42
+    }
+#endif
+    return 0;
+}

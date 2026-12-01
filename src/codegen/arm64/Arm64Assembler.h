@@ -29,33 +29,31 @@ constexpr uint16_t kArm64DarwinRelocBranch26 = 4;
 constexpr uint16_t kArm64DarwinRelocPage21 = 5;
 constexpr uint16_t kArm64DarwinRelocPageoff12 = 6;
 
-// An in-process two-pass assembler for the narrow AArch64 ("A64") dialect
-// Arm64Codegen.cpp emits, not a general-purpose A64 assembler. Parses via
-// the shared grammar ../../../grammar/rccasm/RccAsm.g4. Every operand is a plain
-// expression (a number, register name, or label); every load/store goes
-// through the dedicated `ldind`/`stind` mnemonics instead of a bracketed
-// memory operand, always a fixed zero displacement.
+// An in-process two-pass assembler for the ARMv8.0-A A64 integer instruction set (with the
+// optional CRC32 instructions of a Cortex-A53-class core). Floating point, Advanced SIMD and
+// the ARMv8.1+ extensions (LSE atomics and later) are rejected.
 //
-// Register names recognize both the 32-bit ("W") and 64-bit ("X") view of
-// each of the 31 general registers (`w0`..`w30`, `x0`..`x30`) plus
-// `wzr`/`xzr` and `sp` - real A64 assembly syntax. Which view names a
-// given instruction's destination operand selects that instruction's
-// 32-bit-vs-64-bit ("sf") encoding, as a real A64 assembler infers it.
-// `ldind`/`stind`'s base-register operand is always 64-bit regardless of
-// its `w`/`x` spelling, since real A64 load/store base registers always are.
+// Parses via the shared grammar ../../../grammar/rccasm/RccAsm.g4, so the syntax is A64 with
+// these spellings, all forced by that grammar:
+//   A64                              this dialect
+//   #imm                             imm
+//   rm, lsl #n / rm, uxtw #n         rm, lsl n / rm, uxtw n
+//   [xn, #imm] / [xn, #-imm]         [xn+imm] / [xn-imm]
+//   [xn, xm, lsl #3] / [xn, wm, sxtw] [xn+xm lsl 3] / [xn+wm sxtw]
+//   [xn, #imm]!                      wb [xn+imm]
+//   [xn], #imm                       [xn], imm
+//   cond, barrier, prfop, sysreg     bare names (eq, ish, pldl1keep, tpidr_el0)
+// Registers are w0-w30/x0-x30, wzr/xzr, wsp/sp, fp (x29) and lr (x30); the destination's
+// width selects the 32- or 64-bit form. `add`/`sub` with an immediate pick the `lsl 12` form
+// (or the opposite operation for a negative value) when needed; `ldr`/`str` with an offset that
+// has no scaled encoding use the unscaled (LDUR/STUR) form; `mov rd, imm` becomes MOVZ, MOVN or
+// a bitmask ORR. A label operand of `movz`/`movk` stands for the 16-bit chunk of its address the
+// shift selects; a bare-label `ldr`/`ldrsw`/`prfm` operand is PC-relative. The code generator's
+// own `ldind`/`stind` (and `b`/`h`/`sb`/`sh` variants) take `xn, rt` and encode a zero-offset
+// LDR/STR; `addlo xd, xn, sym` adds the low 12 bits of `sym`'s address.
 //
-// `cset<cc>` is spelled as six fixed, single-operand mnemonics
-// (`csetlt`/`csetgt`/`csetle`/`csetge`/`cseteq`/`csetne`) rather than one
-// `cset rd,cc` taking a condition-code operand, since this grammar's
-// `expr` has no way to write a bare condition mnemonic that isn't itself
-// a register name or a label.
-//
-// Only the ARMv8-A "A64" 32-bit data-processing instruction subset is
-// emitted wherever the destination uses a `w`-register; every
-// instruction is a real, standard A64 encoding and a fixed 4 bytes. A64
-// branches have no delay slot.
-//
-// Throws std::runtime_error on any assembly error.
+// Throws std::runtime_error on any assembly error; inside an `asm { }` block (`__asmline N`
+// markers) the message names the C source line.
 std::string assembleArm64(const std::string &asmText);
 
 // The separate-compilation entry point (`--format=coff`/`elf`/`macho`/

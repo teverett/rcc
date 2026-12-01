@@ -1,0 +1,237 @@
+# DEC PDP-1 instruction manifest for rcc's pdp1 target.
+#
+# Source: Digital Equipment Corporation, "PDP-1 Handbook" (F-15D, October 1963): "Standard PDP-1
+# Instruction List" (pp. 15-22), "Standard and Optional Equipment" (pp. 23-29), and the appendix
+# "Abbreviated", "Alphabetical" and "Numerical Instruction List" tables (pp. 62-67). Expected
+# words below are taken from those octal tables. Execution was checked against open-simh's `pdp1`
+# simulator (V3.12-3), see tests/run_pdp1_asm_tests.sh.
+#
+# Word layout: bits 0-4 operation code, bit 5 the indirect bit `i` (010000), bits 6-17 the
+# 12-bit address field Y (0-07777). Octal codes in the handbook's tables are two digits covering
+# bits 0-5, so a code like "17" (jda) is an opcode with the indirect bit fixed to one.
+#
+# rcc dialect: one instruction per line; the mnemonic comes first and the remaining syllables are
+# its operand: `i` anywhere sets the indirect bit, the rest is the address expression
+# (symbols/numbers combined with OR, or with `+`/`-` when signed). Numbers are decimal, octal with
+# a leading 0, or hex with 0x. Skip-group and operate-group members combine by naming several on
+# one line (`cla cma`, `sza sma`); the other groups take exactly one mnemonic. Parameterised
+# members take one number: `szf f`/`clf f`/`stf f` a program flag 1-6 (7 = all), `szs s` a sense
+# switch 1-6 (7 = all, stored as s<<3), shift mnemonics a step count 1-9 (stored as that many ones
+# in bits 9-17, the handbook's "rar 1 = 671001" convention). `skp`/`opr`/`sft`/`iot` accept a raw
+# address field; named IOTs accept a control field in bits 6-11 (a multiple of 0100).
+#
+# Variants: "std" = standard PDP-1; "mdv" = with the Type 10 automatic multiply/divide (mul/div)
+# selected; "pmd" = programmed multiply/divide selected (mus/dis, same opcodes as mul/div; the
+# handbook's "Central Processor Options" page, and open-simh's default `pdp1` CPU); "t15" = Type 15
+# memory extension control; "t30" = Type 30 display. rcc has one pdp1 target and accepts every
+# variant's mnemonics; which of mul/mus (and div/dis) runs depends on the machine's switch setting.
+#
+# In examples, '|' separates assembly lines.
+#
+# mnemonic | form | variant | real syntax | example | expected word (octal)
+
+# --- Memory reference: logical
+and | Y | std | and Y | and 0100 | 020100
+and | i Y | std | and i Y | and i 0100 | 030100
+ior | Y | std | ior Y | ior 07777 | 047777
+ior | i Y | std | ior i Y | ior i 1 | 050001
+xor | Y | std | xor Y | xor 0 | 060000
+xor | i Y | std | xor i Y | xor i 0200 | 070200
+
+# --- Memory reference: general
+xct | Y | std | xct Y | xct 0123 | 100123
+xct | i Y | std | xct i Y | xct i 0123 | 110123
+cal | (Y ignored) | std | cal Y | cal | 160000
+cal | Y | std | cal Y | cal 0100 | 160100
+jda | Y | std | jda Y (indirect bit fixed to one, code 17) | jda 0200 | 170200
+lac | Y | std | lac Y | lac 0144 | 200144
+lac | i Y | std | lac i Y | lac i 0144 | 210144
+lio | Y | std | lio Y | lio 01000 | 221000
+lio | i Y | std | lio i Y | lio i 01000 | 231000
+dac | Y | std | dac Y | dac 07777 | 247777
+dac | i Y | std | dac i Y | dac i 07777 | 257777
+dap | Y | std | dap Y | dap 0500 | 260500
+dap | i Y | std | dap i Y | dap i 0500 | 270500
+dip | Y | std | dip Y | dip 0500 | 300500
+dip | i Y | std | dip i Y | dip i 0500 | 310500
+dio | Y | std | dio Y | dio 0300 | 320300
+dio | i Y | std | dio i Y | dio i 0300 | 330300
+dzm | Y | std | dzm Y | dzm 0400 | 340400
+dzm | i Y | std | dzm i Y | dzm i 0400 | 350400
+
+# --- Memory reference: arithmetic
+add | Y | std | add Y | add 0201 | 400201
+add | i Y | std | add i Y | add i 0201 | 410201
+sub | Y | std | sub Y | sub 05137 | 425137
+sub | i Y | std | sub i Y | sub i 05137 | 435137
+idx | Y | std | idx Y | idx 0300 | 440300
+idx | i Y | std | idx i Y | idx i 0300 | 450300
+isp | Y | std | isp Y | isp 0300 | 460300
+isp | i Y | std | isp i Y | isp i 0300 | 470300
+sad | Y | std | sad Y | sad 0310 | 500310
+sad | i Y | std | sad i Y | sad i 0310 | 510310
+sas | Y | std | sas Y | sas 0310 | 520310
+sas | i Y | std | sas i Y | sas i 0310 | 530310
+mul | Y | mdv | mul Y | mul 0400 | 540400
+mul | i Y | mdv | mul i Y | mul i 0400 | 550400
+mus | Y | pmd | mus Y | mus 0400 | 540400
+mus | i Y | pmd | mus i Y | mus i 0400 | 550400
+div | Y | mdv | div Y | div 0400 | 560400
+div | i Y | mdv | div i Y | div i 0400 | 570400
+dis | Y | pmd | dis Y | dis 0400 | 560400
+dis | i Y | pmd | dis i Y | dis i 0400 | 570400
+
+# --- Memory reference: control
+jmp | Y | std | jmp Y | jmp 0100 | 600100
+jmp | i Y | std | jmp i Y | jmp i 0100 | 610100
+jsp | Y | std | jsp Y | jsp 0100 | 620100
+jsp | i Y | std | jsp i Y | jsp i 0100 | 630100
+
+# --- Augmented: law (code 70 = +N, 71 = -N)
+law | N | std | law N | law 5 | 700005
+law | i N | std | law-N (law with the indirect bit) | law i 5 | 710005
+law | N | std | law N | law 07777 | 707777
+
+# --- Skip group (code 64); members OR together, `i` reverses the sense
+skp | (none) | std | skp | skp | 640000
+skp | raw field | std | skp Y | skp 03000 | 643000
+sza | - | std | sza | sza | 640100
+spa | - | std | spa | spa | 640200
+sma | - | std | sma | sma | 640400
+szo | - | std | szo | szo | 641000
+spi | - | std | spi | spi | 642000
+szf | f (1-7) | std | szf f (64 000f) | szf 1 | 640001
+szf | f (1-7) | std | szf f (64 000f) | szf 7 | 640007
+szs | s (1-7) | std | szs s (64 00s0) | szs 1 | 640010
+szs | s (1-7) | std | szs s (64 00s0) | szs 7 | 640070
+sza | i | std | sza with bit 5 (reversed sense) | sza i | 650100
+sza | combined | std | inclusive OR of skips | sza sma | 640500
+szo | combined | std | handbook's "Address 3000" example | szo spi | 643000
+szs | combined | std | szs s and szf f together | szs 2 szf 3 | 640023
+
+# --- Shift group (code 66); count n = n ones in bits 9-17
+ral | n (1-9) | std | ral n (66 1) | ral 1 | 661001
+ral | n (1-9) | std | ral n | ral 9 | 661777
+ril | n | std | ril n (66 2) | ril 2 | 662003
+rcl | n | std | rcl n (66 3) | rcl 3 | 663007
+sal | n | std | sal n (66 5) | sal 1 | 665001
+sil | n | std | sil n (66 6) | sil 4 | 666017
+scl | n | std | scl n (66 7) | scl 5 | 667037
+rar | n | std | rar n (67 1) | rar 1 | 671001
+rar | n | std | rar n, handbook "rar 9 = 671777" | rar 9 | 671777
+rir | n | std | rir n (67 2) | rir 6 | 672077
+rcr | n | std | rcr n (67 3) | rcr 7 | 673177
+sar | n | std | sar n (67 5) | sar 8 | 675377
+sir | n | std | sir n (67 6) | sir 1 | 676001
+scr | n | std | scr n (67 7) | scr 2 | 677003
+sft | raw field | std | sft (66) with an explicit word | sft 01001 | 661001
+
+# --- Operate group (code 76); members OR together
+opr | (none) | std | opr | opr | 760000
+opr | raw field | std | opr 3200 (handbook example) | opr 03200 | 763200
+nop | - | std | nop | nop | 760000
+clf | f (1-7) | std | clf f (76 000f) | clf 1 | 760001
+clf | f (1-7) | std | clf f | clf 7 | 760007
+stf | f (1-7) | std | stf f (76 001f) | stf 1 | 760011
+stf | f (1-7) | std | stf f | stf 7 | 760017
+lap | - | std | lap | lap | 760100
+cla | - | std | cla (handbook OCR "cia") | cla | 760200
+hlt | - | std | hlt (handbook OCR "hit") | hlt | 760400
+cma | - | std | cma | cma | 761000
+lat | - | std | lat (includes cla) | lat | 762200
+cli | - | std | cli (handbook OCR "eli") | cli | 764000
+cla | combined | std | cla cma | cla cma | 761200
+cla | combined | std | cla lap (the handbook's "lap with address 300") | cla lap | 760300
+cli | combined | std | cli stf | cli stf 4 | 764014
+
+# --- In-out transfer group (code 72); `i` = in-out wait (bit 5)
+iot | (none) | std | iot | iot | 720000
+iot | i | std | iot 730000 (wait only) | iot i | 730000
+iot | raw field | std | iot Y (any device code) | iot 0175 | 720175
+rpa | - | std | rpa (72 0001) | rpa | 720001
+rpa | i | std | rpa with wait | rpa i | 730001
+rpa | control | std | rpa, bit 6 set (724001) | rpa 04000 | 724001
+rpb | - | std | rpb (72 0002) | rpb | 720002
+rrb | - | std | rrb (72 0030) | rrb | 720030
+ppa | - | std | ppa (72 0005) | ppa | 720005
+ppb | - | std | ppb (72 0006) | ppb | 720006
+tyo | - | std | tyo (72 0003) | tyo | 720003
+tyo | i | std | tyo with wait | tyo i | 730003
+tyi | - | std | tyi (72 0004) | tyi | 720004
+cks | - | std | cks (72 0033) | cks | 720033
+lsm | - | std | lsm (72 0054) | lsm | 720054
+esm | - | std | esm (72 0055) | esm | 720055
+cbs | - | std | cbs (72 0056) | cbs | 720056
+dpy | - | t30 | dpy (72 0007) | dpy | 720007
+lem | - | t15 | lem (720074) | lem | 720074
+eem | - | t15 | eem (724074) | eem | 724074
+
+# --- Optional in-out devices without rcc mnemonics
+# The handbook's IOT tables also list device-specific instructions for optional equipment (light
+# pen, drum, magnetic tape, card reader/punch, line printer, multiple-typewriter control, sixteen-
+# channel sequence break ...): asc cac cad ccr cgo crf cpm dpp dsc dur fib glf gpl gpr gsp icv inr
+# isb lag mcb mcs mel mes mic mrc mrf mri msm mtf muf mwc pac pas prl rac rbc rcb rcc rdk ric rsk
+# rsr scv scw sdb sdf sfc sia sip swc and clrbuf. Several have device-selected fields (k, n, u, x,
+# m, c in the handbook's codes). They are reached with `iot` and an explicit address field (for
+# example `iot 0045` for prl); they are not named mnemonics in rcc.
+
+# --- Undefined / reserved (REJECT)
+# Spare operation codes 00, 12, 14, 36 and 74 halt the machine (handbook p. 66); no mnemonic
+# reaches them. Shift-group subcodes 0 and 4 (660xxx, 664xxx, 670xxx, 674xxx) are not defined,
+# and a shift count of 0 or more than 9 does not exist. `cal i` does not exist (code 17 is jda);
+# skip-group bit 5 is "reverse", shift-group bit 5 selects right vs. left, and operate-group bit 5
+# is not defined, so `i` is rejected on shift and operate instructions. A memory-reference address
+# or law N outside 0-07777 does not fit the 12-bit field. Group members don't combine across
+# groups (`cla sza`), memory reference / law / shift / IOT instructions take one mnemonic, and
+# clf and stf can't share the program-flag field.
+#
+# Rejected forms (last field: REJECT <error text>)
+jms | sibling | pdp7 | PDP-7 jms (not PDP-1) | jms 0100 | REJECT unknown instruction 'jms'
+tad | sibling | pdp8 | PDP-8 tad (not PDP-1) | tad 0100 | REJECT unknown instruction 'tad'
+cll | sibling | pdp7 | PDP-7 cll (no link on PDP-1) | cll | REJECT unknown instruction 'cll'
+isz | sibling | pdp7 | PDP-7 isz (PDP-1 has idx/isp) | isz 0100 | REJECT unknown instruction 'isz'
+lmq | sibling | pdp7 | PDP-7 EAE lmq | lmq | REJECT unknown instruction 'lmq'
+mov | sibling | pdp11 | PDP-11 mov | mov 1, 2 | REJECT comma-separated
+lac | address range | std | 12-bit address | lac 010000 | REJECT outside the 12-bit address field
+dac | address range | std | 12-bit address | dac -1 | REJECT outside the 12-bit address field
+law | range | std | law N is 0-07777 | law 010000 | REJECT use 'law i N'
+law | range | std | negative law | law -5 | REJECT use 'law i N'
+lac | missing address | std | lac Y | lac | REJECT needs an address operand
+jmp | missing address | std | jmp Y | jmp i | REJECT needs an address operand
+cal | i | std | cal requires i = 0 | cal i 0100 | REJECT 'cal i' is 'jda'
+jda | i | std | jda's i is fixed | jda i 0100 | REJECT already has the indirect bit
+lac | i twice | std | one indirect bit | lac i i 0100 | REJECT 'i' appears twice
+lac | combined | std | mref takes one mnemonic | lac dac | REJECT can't combine
+lac | combined | std | mref with a skip | lac sza | REJECT can't combine
+cla | combined | std | operate + skip | cla sza | REJECT can't combine
+sza | combined | std | skip + operate | sza cla | REJECT can't combine
+sza | duplicate | std | member once | sza sza | REJECT appears twice
+ral | combined | std | one shift | ral 1 rar 1 | REJECT can't combine
+ral | count | std | count required | ral | REJECT needs a shift count 1-9
+ral | count | std | count 0 | ral 0 | REJECT shift count 0 is out of range
+rar | count | std | count 10 | rar 10 | REJECT shift count 10 is out of range
+sal | count | std | signed count | sal -1 | REJECT can't be signed
+ral | i | std | bit 5 is the direction | ral i 1 | REJECT has no indirect form
+cma | i | std | operate bit 5 undefined | cma i | REJECT has no indirect form
+cla | operand | std | no operand | cla 5 | REJECT unexpected operand
+sza | operand | std | no operand | sza 0100 | REJECT unexpected operand
+szf | flag | std | flag required | szf | REJECT needs a program flag number 1-7
+szf | flag | std | flag 0 | szf 0 | REJECT program flag 0 is out of range
+clf | flag | std | flag 8 | clf 8 | REJECT program flag 8 is out of range
+stf | flag | std | flag required | stf | REJECT needs a program flag number 1-7
+clf | combined | std | clf + stf share a field | clf 1 stf 2 | REJECT both use the program flag field
+szs | switch | std | switch 8 | szs 8 | REJECT sense switch 8 is out of range
+szs | switch | std | switch required | szs | REJECT needs a sense switch number 1-7
+tyo | combined | std | one IOT | tyo rpa | REJECT can't combine
+tyo | control | std | control bits 6-11 | tyo 5 | REJECT multiple of 0100
+iot | range | std | 12-bit field | iot 010000 | REJECT address field 4096 is out of range
+skp | range | std | 12-bit field | skp 010000 | REJECT address field 4096 is out of range
+i | alone | std | i needs an instruction | i 0100 | REJECT 'i' must follow an instruction
+data | mnemonic | std | mnemonic inside a data word | 5 sza | REJECT can't appear inside a data word
+label | reserved | std | instruction name as label | lac: 0 | REJECT can't be a label
+equate | reserved | std | instruction name as equate | sza = 5 | REJECT can't be redefined
+equate | reserved | std | i as equate | i = 5 | REJECT can't be redefined
+lac | bracket | std | no bracketed addressing | lac [0100] | REJECT '[...]' addressing
+lac | undefined | std | undefined symbol | lac nowhere | REJECT undefined symbol 'nowhere'
+number | octal | std | 8 isn't octal | lac 0108 | REJECT isn't a valid octal number
+number | size | std | 18-bit word | 01000000 | REJECT doesn't fit an 18-bit word

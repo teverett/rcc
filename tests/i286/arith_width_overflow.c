@@ -1,14 +1,7 @@
 // EXPECT: 1
-// Compile-only coverage for --target=i286/i286-dos: every integer width's
-// arithmetic/overflow/wraparound behavior, multiply/divide/modulo at every width
-// including long long, and shift/rotate by both a constant and a variable count.
-// I286Codegen inherits I8086Codegen::generate() unchanged (see
-// src/codegen/x86_8086/I286Codegen.h's own header comment), so this exercises the
-// exact same codegen tests/*.c's shared suite already runs against --target=8086 -
-// not a new code path, just confirming the i286 dialect's own assembler (the only
-// thing that actually differs) still accepts whatever that codegen emits. See
-// docs/known-bugs.md's i286 entry for why there's no CPU-execution check here yet
-// (compile-only: this file's "EXPECT" is not checked by any automated run).
+// --target=i286/i286-dos: every integer width's arithmetic/overflow/wraparound behavior,
+// multiply/divide/modulo at every width including long long, and shift/rotate by both a
+// constant and a variable count, through the i286 assembler.
 unsigned char g_uc = 255;
 unsigned short g_us = 0;
 long g_l = 1000000;

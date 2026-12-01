@@ -43,8 +43,14 @@ program
 // per line, so this grammar doesn't need that extra complexity; a
 // multi-word data declaration is just several consecutive lines
 // instead (see pdp7/Pdp7Backend.cpp's `declareArray`).
+// TMS320C6713 writes a parallel bar (`||`) and a predicate (`[B0]`, `[!A1]`) in front of an
+// instruction; no other target uses either.
 line
-    : label* statement? NEWLINE
+    : label* PARALLEL? predicate? statement? NEWLINE
+    ;
+
+predicate
+    : LBRACKET BANG? IDENT RBRACKET
     ;
 
 label
@@ -67,7 +73,11 @@ statement
     // prefer one reading over the other. The closing ')' here gives
     // it one.
     | 'times' LPAREN count=expr RPAREN mnemonic=(IDENT | NUMBER) (operand (COMMA operand)*)?  # timesStmt
-    | mnemonic=(IDENT | NUMBER) (operand (COMMA operand)*)?                           # instrStmt
+    // A comma may also follow the mnemonic directly: SPARC writes a branch's annul bit as a
+    // `,a` suffix (`ba,a target`), which parses as a leading comma before an operand whose
+    // first syllable is `a`. A backend that has no such suffix sees the same operand list
+    // either way.
+    | mnemonic=(IDENT | NUMBER) (COMMA? operand (COMMA operand)*)?                    # instrStmt
     ;
 
 // `size` is an optional leading bare word ("byte"/"word", whatever a
@@ -77,10 +87,43 @@ statement
 // from the register operand's own width. Every backend that never
 // emits one (every backend before I386Codegen.cpp's own narrower-
 // than-native-int loads/stores) simply never has `size` set; this is
-// purely additive syntax.
+// purely additive syntax. TMS320C6713 writes its functional unit there
+// (`LDW .D2 *B4,B5`, `ADD .L1 A1:A0,...`).
+//
+// The 8086 writes a segment override either before the brackets or
+// inside them (`es:[bx]`, `[es:bx]`), and a far address as
+// `segment:offset` (`jmp 0xF000:0xFFF0`). An `IDENT:IDENT` pair always
+// parses as `pairHi`/`pairLo`, so a far address made of two symbols
+// arrives there.
 operand
-    : size=IDENT? LBRACKET expr RBRACKET
+    : size=IDENT? (segOuter=IDENT COLON)? LBRACKET (segInner=IDENT COLON)? expr RBRACKET
+    | size=IDENT? memRef
+    | size=IDENT? pairHi=IDENT COLON pairLo=IDENT
+    | farAddr
     | expr
+    ;
+
+farAddr
+    : seg=expr COLON off=expr
+    ;
+
+// TMS320C6713's `*` memory operands: `*B4`, `*+B4[2]`, `*-B4[A1]`, `*++B4[2]`, `*B4--[1]`,
+// `*+B14(8)`. `pre` and `post` are the address modification written before or after the base
+// register; `[...]` holds an offset in elements, `(...)` one in bytes.
+memRef
+    : STAR pre=memModifier? base=IDENT post=memIncDec? (LBRACKET scaled=expr RBRACKET | LPAREN bytes=expr RPAREN)?
+    ;
+
+memModifier
+    : PLUS PLUS
+    | MINUS MINUS
+    | PLUS
+    | MINUS
+    ;
+
+memIncDec
+    : PLUS PLUS
+    | MINUS MINUS
     ;
 
 // One or more signed syllables. pdp7's own semantics OR-combine an
@@ -112,7 +155,13 @@ atom
     | LPAREN expr RPAREN
     ;
 
-IDENT   : [A-Za-z_.$][A-Za-z0-9_.$]* ;
+// An optional `/letters` suffix carries an instruction qualifier (Alpha's `addt/sud`,
+// `cvttq/svc`, `addq/v`); `/` appears nowhere else in this grammar. An optional `*`, `*+`, `*-`
+// or `+*` suffix, written with no space, carries PIC18's table-pointer mode (`tblrd*+`,
+// `tblwt+*`); a `*` that does not follow an identifier is the STAR token. A leading `%`
+// carries SPARC's register and operator names (`%o0`, `%fsr`, `%hi`). A trailing `'` names the
+// Z80's alternate register set (`ex af, af'`).
+IDENT   : [A-Za-z_.$%][A-Za-z0-9_.$]* ('/' [A-Za-z]+)? ('*' [+-]? | '+*')? '\''? ;
 // Decimal, pdp7-style octal (leading '0', e.g. its `ion`/`iof` literal
 // instruction words), or 8086-style hex (`0x7C00`).
 NUMBER  : '0x' [0-9a-fA-F]+ | [0-9]+ ;
@@ -126,6 +175,9 @@ LBRACKET : '[' ;
 RBRACKET : ']' ;
 LPAREN   : '(' ;
 RPAREN   : ')' ;
+STAR     : '*' ;
+BANG     : '!' ;
+PARALLEL : '||' ;
 
 COMMENT : ';' ~[\r\n]* -> skip ;
 NEWLINE : '\r'? '\n' ;

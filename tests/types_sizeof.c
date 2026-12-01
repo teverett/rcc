@@ -6,11 +6,7 @@
 // rather than any one target's own concrete byte counts, so this
 // holds the same way on every backend (see tests/run_tests.sh's own
 // header comment: a .c file here means the same thing on every
-// target). Kept short: every sizeof() comparison here is a wide
-// (`unsigned long`) one, and this backend's own boot-sector output
-// (--format=raw) has a hard 512-byte budget - too many of them in
-// one function would overflow it (see I8086Codegen.h's own header
-// comment).
+// target).
 int x;
 int main() {
     if (sizeof(char) != 1) return 0;

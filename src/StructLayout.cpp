@@ -14,12 +14,12 @@ int alignUp(int value, int align) {
 // A member's own alignment: an array member aligns like one element, a
 // struct member (nested or array-of-struct) aligns to its own structAlign.
 int memberAlign(const StructMember &member, const TypeWidths &widths) {
-    if (member.type.base == BaseType::Struct) return member.type.structAlign;
+    if (isStructValue(member.type)) return member.type.structAlign;
     return widthOf(member.type, widths);
 }
 
 int memberElemSize(const StructMember &member, const TypeWidths &widths) {
-    if (member.type.base == BaseType::Struct) return member.type.structSize;
+    if (isStructValue(member.type)) return member.type.structSize;
     return widthOf(member.type, widths);
 }
 

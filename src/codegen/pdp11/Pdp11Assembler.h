@@ -15,32 +15,24 @@ constexpr uint16_t kPdp11CoffMachine = 0x1121;
 // Load/entry address for a linked whole program; matches Pdp11Codegen.cpp's raw-format kBaseAddress.
 constexpr uint32_t kPdp11BaseAddress = 0x1000;
 
-// `kPdp11RelocAbs16`: little-endian 16-bit additive patch, used only by `lea label,Rn`'s
-// PC-immediate extension word (the one place a label is treated as an absolute address).
+// `kPdp11RelocAbs16`: little-endian 16-bit additive patch (an immediate, absolute, index or
+// `dw` word holding a symbol's address).
 constexpr uint16_t kPdp11RelocAbs16 = 1;
-// `kPdp11RelocRel16`: PC-relative extension-word formula `value - siteFinalAddr`, with no +2
-// adjustment (unlike GenericLinker.h's patchRel16). Used by every other bare-label operand,
-// including `jsr label`. A same-object reference never needs this: target and extension-word
-// address are already final zero-based offsets, so their difference needs no base-shift.
+// `kPdp11RelocRel16`: a PC-relative (mode 67/77) extension word. The word holds the constant
+// addend; the linker stores `symbol + addend - (siteFinalAddr + 2)`, the displacement from the
+// PC after the word is fetched.
 constexpr uint16_t kPdp11RelocRel16 = 2;
 
-// A from-scratch, in-process two-pass assembler for exactly the narrow PDP-11 dialect
-// Pdp11Codegen.cpp emits - not a general-purpose MACRO-11 assembler. Parses via the shared
-// grammar/rccasm/RccAsm.g4 grammar. There's no real MACRO-11 `(Rn)`/`#n`/`@#n` syntax: the grammar
-// can't distinguish "(expr)" from "(Rn)", so each addressing mode that can't be a bare
-// register-or-label operand gets its own mnemonic (`ldind`/`stind` for `(Rn)`, `push`/`pop`
-// for `-(SP)`/`(SP)+`, `lea` for a label's address). The one exception is the grammar's
-// `[expr]` bracket syntax, read here as index mode `X(Rn)` (`[Rn+N]`/`[Rn-N]`), used for
-// frame-pointer-relative Local/Param addressing.
+// An in-process two-pass assembler for the PDP-11/70 instruction set with the FP11 floating
+// point processor, in MACRO-11 operand syntax: `Rn`, `(Rn)`/`@Rn`, `(Rn)+`, `@(Rn)+`, `-(Rn)`,
+// `@-(Rn)`, `X(Rn)`, `@X(Rn)` (`@(Rn)` is `@0(Rn)`), `#n`, `@#addr`, `addr` (PC-relative) and
+// `@addr`. FP11 operands name accumulators `ac0`-`ac5` (or `f0`-`f5`). Numbers are decimal,
+// octal with a leading 0, or hex with 0x; `.` is the address of the current instruction.
+// Directives: `org`, `dw`/`.word`, `db`/`.byte`, `even`/`.even`, `name = expr`.
 //
-// A bare label operand (other than `lea`'s source) is PDP-11 relative addressing (mode 067,
-// PC as base), reading/writing the value stored there; `lea`'s source instead means "the
-// label's own address", via PC-relative immediate addressing (mode 027).
-//
-// This project's 16-bit `int` matches the PDP-11 word size, so no `.B`-suffixed byte op is
-// ever emitted.
-//
-// Throws std::runtime_error on any assembly error.
+// Throws std::runtime_error on any assembly error. `__asmline N` lines map the lines after them
+// to C source lines N, N+1, ... (`__asmline 0` ends the mapping), so an error inside an
+// `asm { }` block names its C source line.
 std::string assemblePdp11(const std::string &asmText);
 
 // The separate-compilation entry point: assembles `asmText` (generated with `org 0`) like
@@ -48,9 +40,8 @@ std::string assemblePdp11(const std::string &asmText);
 // error. Returns the format-neutral ObjectFile; never touches a real object-format byte layout.
 ObjectFile assemblePdp11Object(const std::string &asmText);
 
-
 std::string assemblePdp11DebugMap(const std::string &asmText, const std::string &sourcePath,
-                       const std::vector<std::pair<std::string, bool>> &symbols,
-                                     bool allowExternal = false);
+                                  const std::vector<std::pair<std::string, bool>> &symbols,
+                                  bool allowExternal = false);
 
 }  // namespace rcc

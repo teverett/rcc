@@ -1,0 +1,382 @@
+# Microchip PIC16 mid-range (14-bit core) instruction manifest for rcc's pic16 target.
+#
+# Sources: Microchip "PICmicro Mid-Range MCU Family Reference Manual", Section 29 "Instruction
+# Set" (DS31029A), Table 29-1 and the per-instruction encodings in 29.5; and the PIC16F84A data
+# sheet (DS35007B), Table 7-2 "PIC16CXXX Instruction Set". Each expected word below was computed
+# from those published bit fields by a generator independent of PIC16Assembler.cpp, and every one
+# was cross-assembled with gpasm 1.5.2 (gputils, `processor 16f84a`), which agrees on all of them
+# except CLRW (see below).
+#
+# Instruction word: 14 bits, stored as a 16-bit little-endian cell. Fields: f = 7-bit file register
+# address (0-0x7F; bank select comes from STATUS<RP1:RP0>, never from the instruction), d =
+# destination (0/w = W, 1/f = f), b = bit number 0-7, k = 8-bit literal (0-255; -128..-1 is
+# accepted as its two's-complement byte) or 11-bit CALL/GOTO word address (0-0x7FF; the upper PC
+# bits come from PCLATH<4:3>).
+#
+# Don't-care bits: CLRW is 00 0001 0xxx xxxx, emitted as 0x0100 (gpasm and MPASM emit 0x0103;
+# both execute identically). NOP is 00 0000 0xx0 0000, emitted as 0x0000. MOVLW/RETLW have two
+# and ADDLW/SUBLW one don't-care opcode bit, emitted as 0.
+#
+# OPTION and TRIS exist on the mid-range core only for PIC16C5X compatibility; the manual says not
+# to use them in new code but defines them (DS31029A 29.5, encodings 0x0062 and 0x0060|f, f = 5-7).
+# They aren't in the PIC16F84A data sheet's 35-instruction table.
+#
+# Undefined/reserved: every 14-bit word not produced by an entry below is reserved ("Any unused
+# opcode is Reserved", DS31029A 29.2 note 1), e.g. 0x0001-0x0007, 0x000A-0x0061, 0x0068-0x007F.
+# No mnemonic reaches them.
+#
+# Not on this core (REJECT): the enhanced mid-range (PIC16F1xxx) additions (ADDWFC, SUBWFB, LSLF,
+# LSRF, ASRF, MOVIW, MOVWI, ADDFSR, MOVLB, MOVLP, BRW, CALLW, BRA, RESET) and PIC18-only
+# instructions (MOVFF, LFSR, RCALL, MULLW, TBLRD, SETF, ...). The hardware call stack is 8 levels
+# deep; that's a run-time property of the call graph, not of any one instruction, so the assembler
+# doesn't check it.
+#
+# mnemonic | form | variant | real syntax | example | expected word
+
+
+# --- ADDWF
+addwf | f, d | midrange | ADDWF f,d | addwf 0x00, w | 0x0700
+addwf | f, d | midrange | ADDWF f,d | addwf 0x00, f | 0x0780
+addwf | f, d | midrange | ADDWF f,d | addwf 0x25, w | 0x0725
+addwf | f, d | midrange | ADDWF f,d | addwf 0x25, f | 0x07A5
+addwf | f, d | midrange | ADDWF f,d | addwf 0x7f, w | 0x077F
+addwf | f, d | midrange | ADDWF f,d | addwf 0x7f, f | 0x07FF
+addwf | f, d (numeric d) | midrange | ADDWF f,d | addwf 0x25, 0 | 0x0725
+addwf | f, d (numeric d) | midrange | ADDWF f,d | addwf 0x25, 1 | 0x07A5
+
+# --- ANDWF
+andwf | f, d | midrange | ANDWF f,d | andwf 0x00, w | 0x0500
+andwf | f, d | midrange | ANDWF f,d | andwf 0x00, f | 0x0580
+andwf | f, d | midrange | ANDWF f,d | andwf 0x25, w | 0x0525
+andwf | f, d | midrange | ANDWF f,d | andwf 0x25, f | 0x05A5
+andwf | f, d | midrange | ANDWF f,d | andwf 0x7f, w | 0x057F
+andwf | f, d | midrange | ANDWF f,d | andwf 0x7f, f | 0x05FF
+andwf | f, d (numeric d) | midrange | ANDWF f,d | andwf 0x25, 0 | 0x0525
+andwf | f, d (numeric d) | midrange | ANDWF f,d | andwf 0x25, 1 | 0x05A5
+
+# --- COMF
+comf | f, d | midrange | COMF f,d | comf 0x00, w | 0x0900
+comf | f, d | midrange | COMF f,d | comf 0x00, f | 0x0980
+comf | f, d | midrange | COMF f,d | comf 0x25, w | 0x0925
+comf | f, d | midrange | COMF f,d | comf 0x25, f | 0x09A5
+comf | f, d | midrange | COMF f,d | comf 0x7f, w | 0x097F
+comf | f, d | midrange | COMF f,d | comf 0x7f, f | 0x09FF
+comf | f, d (numeric d) | midrange | COMF f,d | comf 0x25, 0 | 0x0925
+comf | f, d (numeric d) | midrange | COMF f,d | comf 0x25, 1 | 0x09A5
+
+# --- DECF
+decf | f, d | midrange | DECF f,d | decf 0x00, w | 0x0300
+decf | f, d | midrange | DECF f,d | decf 0x00, f | 0x0380
+decf | f, d | midrange | DECF f,d | decf 0x25, w | 0x0325
+decf | f, d | midrange | DECF f,d | decf 0x25, f | 0x03A5
+decf | f, d | midrange | DECF f,d | decf 0x7f, w | 0x037F
+decf | f, d | midrange | DECF f,d | decf 0x7f, f | 0x03FF
+decf | f, d (numeric d) | midrange | DECF f,d | decf 0x25, 0 | 0x0325
+decf | f, d (numeric d) | midrange | DECF f,d | decf 0x25, 1 | 0x03A5
+
+# --- DECFSZ
+decfsz | f, d | midrange | DECFSZ f,d | decfsz 0x00, w | 0x0B00
+decfsz | f, d | midrange | DECFSZ f,d | decfsz 0x00, f | 0x0B80
+decfsz | f, d | midrange | DECFSZ f,d | decfsz 0x25, w | 0x0B25
+decfsz | f, d | midrange | DECFSZ f,d | decfsz 0x25, f | 0x0BA5
+decfsz | f, d | midrange | DECFSZ f,d | decfsz 0x7f, w | 0x0B7F
+decfsz | f, d | midrange | DECFSZ f,d | decfsz 0x7f, f | 0x0BFF
+decfsz | f, d (numeric d) | midrange | DECFSZ f,d | decfsz 0x25, 0 | 0x0B25
+decfsz | f, d (numeric d) | midrange | DECFSZ f,d | decfsz 0x25, 1 | 0x0BA5
+
+# --- INCF
+incf | f, d | midrange | INCF f,d | incf 0x00, w | 0x0A00
+incf | f, d | midrange | INCF f,d | incf 0x00, f | 0x0A80
+incf | f, d | midrange | INCF f,d | incf 0x25, w | 0x0A25
+incf | f, d | midrange | INCF f,d | incf 0x25, f | 0x0AA5
+incf | f, d | midrange | INCF f,d | incf 0x7f, w | 0x0A7F
+incf | f, d | midrange | INCF f,d | incf 0x7f, f | 0x0AFF
+incf | f, d (numeric d) | midrange | INCF f,d | incf 0x25, 0 | 0x0A25
+incf | f, d (numeric d) | midrange | INCF f,d | incf 0x25, 1 | 0x0AA5
+
+# --- INCFSZ
+incfsz | f, d | midrange | INCFSZ f,d | incfsz 0x00, w | 0x0F00
+incfsz | f, d | midrange | INCFSZ f,d | incfsz 0x00, f | 0x0F80
+incfsz | f, d | midrange | INCFSZ f,d | incfsz 0x25, w | 0x0F25
+incfsz | f, d | midrange | INCFSZ f,d | incfsz 0x25, f | 0x0FA5
+incfsz | f, d | midrange | INCFSZ f,d | incfsz 0x7f, w | 0x0F7F
+incfsz | f, d | midrange | INCFSZ f,d | incfsz 0x7f, f | 0x0FFF
+incfsz | f, d (numeric d) | midrange | INCFSZ f,d | incfsz 0x25, 0 | 0x0F25
+incfsz | f, d (numeric d) | midrange | INCFSZ f,d | incfsz 0x25, 1 | 0x0FA5
+
+# --- IORWF
+iorwf | f, d | midrange | IORWF f,d | iorwf 0x00, w | 0x0400
+iorwf | f, d | midrange | IORWF f,d | iorwf 0x00, f | 0x0480
+iorwf | f, d | midrange | IORWF f,d | iorwf 0x25, w | 0x0425
+iorwf | f, d | midrange | IORWF f,d | iorwf 0x25, f | 0x04A5
+iorwf | f, d | midrange | IORWF f,d | iorwf 0x7f, w | 0x047F
+iorwf | f, d | midrange | IORWF f,d | iorwf 0x7f, f | 0x04FF
+iorwf | f, d (numeric d) | midrange | IORWF f,d | iorwf 0x25, 0 | 0x0425
+iorwf | f, d (numeric d) | midrange | IORWF f,d | iorwf 0x25, 1 | 0x04A5
+
+# --- MOVF
+movf | f, d | midrange | MOVF f,d | movf 0x00, w | 0x0800
+movf | f, d | midrange | MOVF f,d | movf 0x00, f | 0x0880
+movf | f, d | midrange | MOVF f,d | movf 0x25, w | 0x0825
+movf | f, d | midrange | MOVF f,d | movf 0x25, f | 0x08A5
+movf | f, d | midrange | MOVF f,d | movf 0x7f, w | 0x087F
+movf | f, d | midrange | MOVF f,d | movf 0x7f, f | 0x08FF
+movf | f, d (numeric d) | midrange | MOVF f,d | movf 0x25, 0 | 0x0825
+movf | f, d (numeric d) | midrange | MOVF f,d | movf 0x25, 1 | 0x08A5
+
+# --- RLF
+rlf | f, d | midrange | RLF f,d | rlf 0x00, w | 0x0D00
+rlf | f, d | midrange | RLF f,d | rlf 0x00, f | 0x0D80
+rlf | f, d | midrange | RLF f,d | rlf 0x25, w | 0x0D25
+rlf | f, d | midrange | RLF f,d | rlf 0x25, f | 0x0DA5
+rlf | f, d | midrange | RLF f,d | rlf 0x7f, w | 0x0D7F
+rlf | f, d | midrange | RLF f,d | rlf 0x7f, f | 0x0DFF
+rlf | f, d (numeric d) | midrange | RLF f,d | rlf 0x25, 0 | 0x0D25
+rlf | f, d (numeric d) | midrange | RLF f,d | rlf 0x25, 1 | 0x0DA5
+
+# --- RRF
+rrf | f, d | midrange | RRF f,d | rrf 0x00, w | 0x0C00
+rrf | f, d | midrange | RRF f,d | rrf 0x00, f | 0x0C80
+rrf | f, d | midrange | RRF f,d | rrf 0x25, w | 0x0C25
+rrf | f, d | midrange | RRF f,d | rrf 0x25, f | 0x0CA5
+rrf | f, d | midrange | RRF f,d | rrf 0x7f, w | 0x0C7F
+rrf | f, d | midrange | RRF f,d | rrf 0x7f, f | 0x0CFF
+rrf | f, d (numeric d) | midrange | RRF f,d | rrf 0x25, 0 | 0x0C25
+rrf | f, d (numeric d) | midrange | RRF f,d | rrf 0x25, 1 | 0x0CA5
+
+# --- SUBWF
+subwf | f, d | midrange | SUBWF f,d | subwf 0x00, w | 0x0200
+subwf | f, d | midrange | SUBWF f,d | subwf 0x00, f | 0x0280
+subwf | f, d | midrange | SUBWF f,d | subwf 0x25, w | 0x0225
+subwf | f, d | midrange | SUBWF f,d | subwf 0x25, f | 0x02A5
+subwf | f, d | midrange | SUBWF f,d | subwf 0x7f, w | 0x027F
+subwf | f, d | midrange | SUBWF f,d | subwf 0x7f, f | 0x02FF
+subwf | f, d (numeric d) | midrange | SUBWF f,d | subwf 0x25, 0 | 0x0225
+subwf | f, d (numeric d) | midrange | SUBWF f,d | subwf 0x25, 1 | 0x02A5
+
+# --- SWAPF
+swapf | f, d | midrange | SWAPF f,d | swapf 0x00, w | 0x0E00
+swapf | f, d | midrange | SWAPF f,d | swapf 0x00, f | 0x0E80
+swapf | f, d | midrange | SWAPF f,d | swapf 0x25, w | 0x0E25
+swapf | f, d | midrange | SWAPF f,d | swapf 0x25, f | 0x0EA5
+swapf | f, d | midrange | SWAPF f,d | swapf 0x7f, w | 0x0E7F
+swapf | f, d | midrange | SWAPF f,d | swapf 0x7f, f | 0x0EFF
+swapf | f, d (numeric d) | midrange | SWAPF f,d | swapf 0x25, 0 | 0x0E25
+swapf | f, d (numeric d) | midrange | SWAPF f,d | swapf 0x25, 1 | 0x0EA5
+
+# --- XORWF
+xorwf | f, d | midrange | XORWF f,d | xorwf 0x00, w | 0x0600
+xorwf | f, d | midrange | XORWF f,d | xorwf 0x00, f | 0x0680
+xorwf | f, d | midrange | XORWF f,d | xorwf 0x25, w | 0x0625
+xorwf | f, d | midrange | XORWF f,d | xorwf 0x25, f | 0x06A5
+xorwf | f, d | midrange | XORWF f,d | xorwf 0x7f, w | 0x067F
+xorwf | f, d | midrange | XORWF f,d | xorwf 0x7f, f | 0x06FF
+xorwf | f, d (numeric d) | midrange | XORWF f,d | xorwf 0x25, 0 | 0x0625
+xorwf | f, d (numeric d) | midrange | XORWF f,d | xorwf 0x25, 1 | 0x06A5
+
+# --- CLRF
+clrf | f | midrange | CLRF f | clrf 0x00 | 0x0180
+clrf | f | midrange | CLRF f | clrf 0x25 | 0x01A5
+clrf | f | midrange | CLRF f | clrf 0x7f | 0x01FF
+
+# --- MOVWF
+movwf | f | midrange | MOVWF f | movwf 0x00 | 0x0080
+movwf | f | midrange | MOVWF f | movwf 0x25 | 0x00A5
+movwf | f | midrange | MOVWF f | movwf 0x7f | 0x00FF
+
+# --- CLRW
+clrw | implied | midrange | CLRW | clrw | 0x0100
+
+# --- NOP
+nop | implied | midrange | NOP | nop | 0x0000
+
+# --- CLRWDT
+clrwdt | implied | midrange | CLRWDT | clrwdt | 0x0064
+
+# --- RETFIE
+retfie | implied | midrange | RETFIE | retfie | 0x0009
+
+# --- RETURN
+return | implied | midrange | RETURN | return | 0x0008
+
+# --- SLEEP
+sleep | implied | midrange | SLEEP | sleep | 0x0063
+
+# --- OPTION
+option | implied | midrange | OPTION | option | 0x0062
+
+# --- BCF
+bcf | f, b | midrange | BCF f,b | bcf 0x03, 0 | 0x1003
+bcf | f, b | midrange | BCF f,b | bcf 0x7f, 0 | 0x107F
+bcf | f, b | midrange | BCF f,b | bcf 0x03, 1 | 0x1083
+bcf | f, b | midrange | BCF f,b | bcf 0x03, 2 | 0x1103
+bcf | f, b | midrange | BCF f,b | bcf 0x03, 3 | 0x1183
+bcf | f, b | midrange | BCF f,b | bcf 0x03, 4 | 0x1203
+bcf | f, b | midrange | BCF f,b | bcf 0x03, 5 | 0x1283
+bcf | f, b | midrange | BCF f,b | bcf 0x03, 6 | 0x1303
+bcf | f, b | midrange | BCF f,b | bcf 0x03, 7 | 0x1383
+bcf | f, b | midrange | BCF f,b | bcf 0x7f, 7 | 0x13FF
+
+# --- BSF
+bsf | f, b | midrange | BSF f,b | bsf 0x03, 0 | 0x1403
+bsf | f, b | midrange | BSF f,b | bsf 0x7f, 0 | 0x147F
+bsf | f, b | midrange | BSF f,b | bsf 0x03, 1 | 0x1483
+bsf | f, b | midrange | BSF f,b | bsf 0x03, 2 | 0x1503
+bsf | f, b | midrange | BSF f,b | bsf 0x03, 3 | 0x1583
+bsf | f, b | midrange | BSF f,b | bsf 0x03, 4 | 0x1603
+bsf | f, b | midrange | BSF f,b | bsf 0x03, 5 | 0x1683
+bsf | f, b | midrange | BSF f,b | bsf 0x03, 6 | 0x1703
+bsf | f, b | midrange | BSF f,b | bsf 0x03, 7 | 0x1783
+bsf | f, b | midrange | BSF f,b | bsf 0x7f, 7 | 0x17FF
+
+# --- BTFSC
+btfsc | f, b | midrange | BTFSC f,b | btfsc 0x03, 0 | 0x1803
+btfsc | f, b | midrange | BTFSC f,b | btfsc 0x7f, 0 | 0x187F
+btfsc | f, b | midrange | BTFSC f,b | btfsc 0x03, 1 | 0x1883
+btfsc | f, b | midrange | BTFSC f,b | btfsc 0x03, 2 | 0x1903
+btfsc | f, b | midrange | BTFSC f,b | btfsc 0x03, 3 | 0x1983
+btfsc | f, b | midrange | BTFSC f,b | btfsc 0x03, 4 | 0x1A03
+btfsc | f, b | midrange | BTFSC f,b | btfsc 0x03, 5 | 0x1A83
+btfsc | f, b | midrange | BTFSC f,b | btfsc 0x03, 6 | 0x1B03
+btfsc | f, b | midrange | BTFSC f,b | btfsc 0x03, 7 | 0x1B83
+btfsc | f, b | midrange | BTFSC f,b | btfsc 0x7f, 7 | 0x1BFF
+
+# --- BTFSS
+btfss | f, b | midrange | BTFSS f,b | btfss 0x03, 0 | 0x1C03
+btfss | f, b | midrange | BTFSS f,b | btfss 0x7f, 0 | 0x1C7F
+btfss | f, b | midrange | BTFSS f,b | btfss 0x03, 1 | 0x1C83
+btfss | f, b | midrange | BTFSS f,b | btfss 0x03, 2 | 0x1D03
+btfss | f, b | midrange | BTFSS f,b | btfss 0x03, 3 | 0x1D83
+btfss | f, b | midrange | BTFSS f,b | btfss 0x03, 4 | 0x1E03
+btfss | f, b | midrange | BTFSS f,b | btfss 0x03, 5 | 0x1E83
+btfss | f, b | midrange | BTFSS f,b | btfss 0x03, 6 | 0x1F03
+btfss | f, b | midrange | BTFSS f,b | btfss 0x03, 7 | 0x1F83
+btfss | f, b | midrange | BTFSS f,b | btfss 0x7f, 7 | 0x1FFF
+
+# --- ADDLW
+addlw | k | midrange | ADDLW k | addlw 0 | 0x3E00
+addlw | k | midrange | ADDLW k | addlw 90 | 0x3E5A
+addlw | k | midrange | ADDLW k | addlw 255 | 0x3EFF
+addlw | k (negative, two's complement) | midrange | ADDLW k | addlw -1 | 0x3EFF
+addlw | k (negative, two's complement) | midrange | ADDLW k | addlw -128 | 0x3E80
+
+# --- ANDLW
+andlw | k | midrange | ANDLW k | andlw 0 | 0x3900
+andlw | k | midrange | ANDLW k | andlw 90 | 0x395A
+andlw | k | midrange | ANDLW k | andlw 255 | 0x39FF
+andlw | k (negative, two's complement) | midrange | ANDLW k | andlw -1 | 0x39FF
+andlw | k (negative, two's complement) | midrange | ANDLW k | andlw -128 | 0x3980
+
+# --- IORLW
+iorlw | k | midrange | IORLW k | iorlw 0 | 0x3800
+iorlw | k | midrange | IORLW k | iorlw 90 | 0x385A
+iorlw | k | midrange | IORLW k | iorlw 255 | 0x38FF
+iorlw | k (negative, two's complement) | midrange | IORLW k | iorlw -1 | 0x38FF
+iorlw | k (negative, two's complement) | midrange | IORLW k | iorlw -128 | 0x3880
+
+# --- MOVLW
+movlw | k | midrange | MOVLW k | movlw 0 | 0x3000
+movlw | k | midrange | MOVLW k | movlw 90 | 0x305A
+movlw | k | midrange | MOVLW k | movlw 255 | 0x30FF
+movlw | k (negative, two's complement) | midrange | MOVLW k | movlw -1 | 0x30FF
+movlw | k (negative, two's complement) | midrange | MOVLW k | movlw -128 | 0x3080
+
+# --- RETLW
+retlw | k | midrange | RETLW k | retlw 0 | 0x3400
+retlw | k | midrange | RETLW k | retlw 90 | 0x345A
+retlw | k | midrange | RETLW k | retlw 255 | 0x34FF
+retlw | k (negative, two's complement) | midrange | RETLW k | retlw -1 | 0x34FF
+retlw | k (negative, two's complement) | midrange | RETLW k | retlw -128 | 0x3480
+
+# --- SUBLW
+sublw | k | midrange | SUBLW k | sublw 0 | 0x3C00
+sublw | k | midrange | SUBLW k | sublw 90 | 0x3C5A
+sublw | k | midrange | SUBLW k | sublw 255 | 0x3CFF
+sublw | k (negative, two's complement) | midrange | SUBLW k | sublw -1 | 0x3CFF
+sublw | k (negative, two's complement) | midrange | SUBLW k | sublw -128 | 0x3C80
+
+# --- XORLW
+xorlw | k | midrange | XORLW k | xorlw 0 | 0x3A00
+xorlw | k | midrange | XORLW k | xorlw 90 | 0x3A5A
+xorlw | k | midrange | XORLW k | xorlw 255 | 0x3AFF
+xorlw | k (negative, two's complement) | midrange | XORLW k | xorlw -1 | 0x3AFF
+xorlw | k (negative, two's complement) | midrange | XORLW k | xorlw -128 | 0x3A80
+
+# --- CALL
+call | k (11-bit) | midrange | CALL k | call 0x0 | 0x2000
+call | k (11-bit) | midrange | CALL k | call 0x123 | 0x2123
+call | k (11-bit) | midrange | CALL k | call 0x7ff | 0x27FF
+
+# --- GOTO
+goto | k (11-bit) | midrange | GOTO k | goto 0x0 | 0x2800
+goto | k (11-bit) | midrange | GOTO k | goto 0x123 | 0x2923
+goto | k (11-bit) | midrange | GOTO k | goto 0x7ff | 0x2FFF
+
+# --- TRIS
+tris | f (5-7) | midrange | TRIS f | tris 5 | 0x0065
+tris | f (5-7) | midrange | TRIS f | tris 6 | 0x0066
+tris | f (5-7) | midrange | TRIS f | tris 7 | 0x0067
+
+# --- Rejected: operand forms and values the mid-range core doesn't have
+addwf | f, d: d out of range | illegal | - | addwf 0x20, 2 | REJECT destination must be 'w' or 'f'
+addwf | f, d: d not w/f | illegal | - | addwf 0x20, x | REJECT destination must be 'w' or 'f'
+addwf | missing d | illegal | - | addwf 0x20 | REJECT 'addwf' needs exactly 2 operand(s)
+movf | f out of range | illegal | - | movf 0x80, w | REJECT file address 128 doesn't fit
+movf | negative f | illegal | - | movf -1, w | REJECT file address -1 doesn't fit
+movwf | f out of range | illegal | - | movwf 0x100 | REJECT file address 256 doesn't fit
+movwf | two operands | illegal | - | movwf 0x20, f | REJECT 'movwf' needs exactly 1 operand(s)
+clrf | no operand | illegal | - | clrf | REJECT 'clrf' needs exactly 1 operand(s)
+bsf | b out of range | illegal | - | bsf 0x03, 8 | REJECT bit number 8 must be 0-7
+bcf | negative b | illegal | - | bcf 0x03, -1 | REJECT bit number -1 must be 0-7
+btfss | missing b | illegal | - | btfss 0x03 | REJECT 'btfss' needs exactly 2 operand(s)
+movlw | k out of range | illegal | - | movlw 256 | REJECT literal 256 doesn't fit in a byte
+addlw | k below -128 | illegal | - | addlw -129 | REJECT literal -129 doesn't fit in a byte
+retlw | no operand | illegal | - | retlw | REJECT 'retlw' needs exactly 1 operand(s)
+goto | k out of range | illegal | - | goto 0x800 | REJECT address 2048 is beyond
+call | k out of range | illegal | - | call 4096 | REJECT address 4096 is beyond
+goto | undefined label | illegal | - | goto nowhere | REJECT undefined symbol 'nowhere'
+tris | f below 5 | illegal | - | tris 4 | REJECT 'tris': port 4 must be 5, 6 or 7
+tris | f above 7 | illegal | - | tris 8 | REJECT 'tris': port 8 must be 5, 6 or 7
+nop | operand on implied | illegal | - | nop 1 | REJECT 'nop' takes no operand
+sleep | operand on implied | illegal | - | sleep 0 | REJECT 'sleep' takes no operand
+movf | bracketed operand | illegal | - | movf [0x20], w | REJECT bracketed memory operands
+incf | huge number | illegal | - | incf 99999999999, f | REJECT is too large
+xyzzy | unknown mnemonic | illegal | - | xyzzy | REJECT unsupported instruction 'xyzzy'
+
+# --- Rejected: enhanced mid-range (PIC16F1xxx) instructions
+addwfc | enhanced mid-range | enhanced | - | addwfc 0x20, f | REJECT 'addwfc' belongs to the enhanced mid-range/PIC18
+subwfb | enhanced mid-range | enhanced | - | subwfb 0x20, f | REJECT 'subwfb' belongs to the enhanced mid-range/PIC18
+lslf | enhanced mid-range | enhanced | - | lslf 0x20, f | REJECT 'lslf' belongs to the enhanced mid-range/PIC18
+lsrf | enhanced mid-range | enhanced | - | lsrf 0x20, f | REJECT 'lsrf' belongs to the enhanced mid-range/PIC18
+asrf | enhanced mid-range | enhanced | - | asrf 0x20, f | REJECT 'asrf' belongs to the enhanced mid-range/PIC18
+moviw | enhanced mid-range | enhanced | - | moviw 0 | REJECT 'moviw' belongs to the enhanced mid-range/PIC18
+movwi | enhanced mid-range | enhanced | - | movwi 0 | REJECT 'movwi' belongs to the enhanced mid-range/PIC18
+addfsr | enhanced mid-range | enhanced | - | addfsr 0, 1 | REJECT 'addfsr' belongs to the enhanced mid-range/PIC18
+movlb | enhanced mid-range | enhanced | - | movlb 1 | REJECT 'movlb' belongs to the enhanced mid-range/PIC18
+movlp | enhanced mid-range | enhanced | - | movlp 1 | REJECT 'movlp' belongs to the enhanced mid-range/PIC18
+brw | enhanced mid-range | enhanced | - | brw | REJECT 'brw' belongs to the enhanced mid-range/PIC18
+callw | enhanced mid-range | enhanced | - | callw | REJECT 'callw' belongs to the enhanced mid-range/PIC18
+bra | enhanced mid-range | enhanced | - | bra 0 | REJECT 'bra' belongs to the enhanced mid-range/PIC18
+reset | enhanced mid-range | enhanced | - | reset | REJECT 'reset' belongs to the enhanced mid-range/PIC18
+
+# --- Rejected: PIC18-only instructions
+movff | PIC18 | pic18 | - | movff 0x20, 0x21 | REJECT 'movff' belongs to the enhanced mid-range/PIC18
+lfsr | PIC18 | pic18 | - | lfsr 0, 0x20 | REJECT 'lfsr' belongs to the enhanced mid-range/PIC18
+rcall | PIC18 | pic18 | - | rcall 0 | REJECT 'rcall' belongs to the enhanced mid-range/PIC18
+mullw | PIC18 | pic18 | - | mullw 3 | REJECT 'mullw' belongs to the enhanced mid-range/PIC18
+setf | PIC18 | pic18 | - | setf 0x20 | REJECT 'setf' belongs to the enhanced mid-range/PIC18
+negf | PIC18 | pic18 | - | negf 0x20 | REJECT 'negf' belongs to the enhanced mid-range/PIC18
+cpfseq | PIC18 | pic18 | - | cpfseq 0x20 | REJECT 'cpfseq' belongs to the enhanced mid-range/PIC18
+tstfsz | PIC18 | pic18 | - | tstfsz 0x20 | REJECT 'tstfsz' belongs to the enhanced mid-range/PIC18
+rlncf | PIC18 | pic18 | - | rlncf 0x20, f | REJECT 'rlncf' belongs to the enhanced mid-range/PIC18
+btg | PIC18 | pic18 | - | btg 0x20, 1 | REJECT 'btg' belongs to the enhanced mid-range/PIC18
+tblrd | PIC18 | pic18 | - | tblrd | REJECT 'tblrd' belongs to the enhanced mid-range/PIC18
+daw | PIC18 | pic18 | - | daw | REJECT 'daw' belongs to the enhanced mid-range/PIC18
+bz | PIC18 | pic18 | - | bz 0 | REJECT 'bz' belongs to the enhanced mid-range/PIC18
+
+# --- Rejected: other architectures' mnemonics
+lda | 6502 | foreign | - | lda 0x20 | REJECT unsupported instruction 'lda'
+ldi | AVR | foreign | - | ldi 16, 1 | REJECT unsupported instruction 'ldi'
+mov | 8051 / 8080 | foreign | - | mov a, b | REJECT unsupported instruction 'mov'
+djnz | 8051 | foreign | - | djnz 0x20, 0 | REJECT unsupported instruction 'djnz'
+jmp | AVR / 6502 | foreign | - | jmp 0 | REJECT unsupported instruction 'jmp'

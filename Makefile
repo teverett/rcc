@@ -298,6 +298,7 @@ HAND_SRCS := \
     $(SRC_DIR)/codegen/m6809/M6809Assembler.cpp \
     $(SRC_DIR)/codegen/m6809/M6809Codegen.cpp \
     $(SRC_DIR)/codegen/parrotvm/ParrotVmCodegen.cpp \
+    $(SRC_DIR)/codegen/parrotvm/ParrotVmAsm.cpp \
     $(SRC_DIR)/codegen/vex/VexCodegen.cpp \
     $(SRC_DIR)/codegen/vex/VexAssembler.cpp \
     $(SRC_DIR)/codegen/moarvm/MoarVmCodegen.cpp \
@@ -477,6 +478,10 @@ $(BIN_DIR)/i286_assembler_test: tests/i286_assembler_test.cpp $(SRC_DIR)/codegen
 	@mkdir -p $(BIN_DIR)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/i286_assembler_test.cpp $(SRC_DIR)/codegen/x86_8086/I8086Assembler.cpp $(FILEFORMAT_DIR)/coff/CoffFormat.cpp $(FILEFORMAT_DIR)/elf/ElfFormat.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
 
+$(BIN_DIR)/x86_8086_assembler_test: tests/x86_8086_assembler_test.cpp $(SRC_DIR)/codegen/x86_8086/I8086Assembler.cpp $(SRC_DIR)/codegen/x86_8086/I8086Assembler.h $(FILEFORMAT_DIR)/coff/CoffFormat.cpp $(FILEFORMAT_DIR)/elf/ElfFormat.cpp $(SRC_DIR)/linker/GenericLinker.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/x86_8086_assembler_test.cpp $(SRC_DIR)/codegen/x86_8086/I8086Assembler.cpp $(FILEFORMAT_DIR)/coff/CoffFormat.cpp $(FILEFORMAT_DIR)/elf/ElfFormat.cpp $(SRC_DIR)/linker/GenericLinker.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
 $(BIN_DIR)/m32c_assembler_test: tests/m32c_assembler_test.cpp $(SRC_DIR)/codegen/m32c/M32cAssembler.cpp $(SRC_DIR)/codegen/m32c/M32cAssembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp
 	@mkdir -p $(BIN_DIR)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/m32c_assembler_test.cpp $(SRC_DIR)/codegen/m32c/M32cAssembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
@@ -517,9 +522,10 @@ $(BIN_DIR)/cp1610_assembler_test: tests/cp1610_assembler_test.cpp $(SRC_DIR)/cod
 	@mkdir -p $(BIN_DIR)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/cp1610_assembler_test.cpp $(SRC_DIR)/codegen/cp1610/CP1610Assembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
 
-$(BIN_DIR)/stm8_mul_test: tests/stm8_mul_test.cpp $(SRC_DIR)/codegen/stm8/STM8Assembler.cpp $(SRC_DIR)/codegen/stm8/STM8Assembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp
+# Reads its expected encodings from tests/isa/stm8.txt.
+$(BIN_DIR)/stm8_assembler_test: tests/stm8_assembler_test.cpp $(SRC_DIR)/codegen/stm8/STM8Assembler.cpp $(SRC_DIR)/codegen/stm8/STM8Assembler.h tests/isa/stm8.txt
 	@mkdir -p $(BIN_DIR)
-	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/stm8_mul_test.cpp $(SRC_DIR)/codegen/stm8/STM8Assembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/stm8_assembler_test.cpp $(SRC_DIR)/codegen/stm8/STM8Assembler.cpp $(LDFLAGS) $(LDLIBS) -o $@
 
 $(BIN_DIR)/i8080_in_out_test: tests/i8080_in_out_test.cpp $(SRC_DIR)/codegen/i8080/I8080Assembler.cpp $(SRC_DIR)/codegen/i8080/I8080Assembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp
 	@mkdir -p $(BIN_DIR)
@@ -528,9 +534,15 @@ $(BIN_DIR)/i8080_in_out_test: tests/i8080_in_out_test.cpp $(SRC_DIR)/codegen/i80
 # Unlike every other backend's own unit test, this one exercises a whole Codegen (not just
 # an Assembler) directly against hand-built ir::Program values - no ANTLR grammar dependency
 # at all, so -I$(SRC_DIR) alone is enough, the same as the file-format tests above.
-$(BIN_DIR)/parrotvm_codegen_test: tests/parrotvm_codegen_test.cpp $(SRC_DIR)/codegen/parrotvm/ParrotVmCodegen.cpp $(SRC_DIR)/codegen/parrotvm/ParrotVmCodegen.h $(SRC_DIR)/Type.cpp
+$(BIN_DIR)/parrotvm_codegen_test: tests/parrotvm_codegen_test.cpp $(SRC_DIR)/codegen/parrotvm/ParrotVmCodegen.cpp $(SRC_DIR)/codegen/parrotvm/ParrotVmCodegen.h $(SRC_DIR)/codegen/parrotvm/ParrotVmAsm.cpp $(SRC_DIR)/codegen/parrotvm/ParrotVmAsm.h $(SRC_DIR)/codegen/parrotvm/ParrotOpTable.inc $(SRC_DIR)/Type.cpp
 	@mkdir -p $(BIN_DIR)
-	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) tests/parrotvm_codegen_test.cpp $(SRC_DIR)/codegen/parrotvm/ParrotVmCodegen.cpp $(SRC_DIR)/Type.cpp -o $@
+	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) tests/parrotvm_codegen_test.cpp $(SRC_DIR)/codegen/parrotvm/ParrotVmCodegen.cpp $(SRC_DIR)/codegen/parrotvm/ParrotVmAsm.cpp $(SRC_DIR)/Type.cpp -o $@
+
+# Checks every tests/isa/parrotvm.txt entry against ParrotVmAsm's op resolution, plus invalid
+# instructions it must reject.
+$(BIN_DIR)/parrotvm_asm_test: tests/parrotvm_asm_test.cpp $(SRC_DIR)/codegen/parrotvm/ParrotVmAsm.cpp $(SRC_DIR)/codegen/parrotvm/ParrotVmAsm.h $(SRC_DIR)/codegen/parrotvm/ParrotOpTable.inc tests/isa/parrotvm.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) tests/parrotvm_asm_test.cpp $(SRC_DIR)/codegen/parrotvm/ParrotVmAsm.cpp -o $@
 
 # Same shape as parrotvm_codegen_test above, except its own checks additionally shell out to
 # the real `moar` interpreter wherever it's on PATH (skipping, not failing, when it isn't -
@@ -540,6 +552,167 @@ $(BIN_DIR)/moarvm_codegen_test: tests/moarvm_codegen_test.cpp $(SRC_DIR)/codegen
 	@mkdir -p $(BIN_DIR)
 	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) tests/moarvm_codegen_test.cpp $(SRC_DIR)/codegen/moarvm/MoarVmCodegen.cpp $(SRC_DIR)/codegen/moarvm/MoarVmAssembler.cpp $(SRC_DIR)/Type.cpp -o $@
 
+# Reads its expected encodings from tests/isa/moarvm.txt; MoarVmAssembler is programmatic (no
+# text form), so no ANTLR grammar is linked.
+$(BIN_DIR)/moarvm_assembler_test: tests/moarvm_assembler_test.cpp $(SRC_DIR)/codegen/moarvm/MoarVmAssembler.cpp $(SRC_DIR)/codegen/moarvm/MoarVmAssembler.h tests/isa/moarvm.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) tests/moarvm_assembler_test.cpp $(SRC_DIR)/codegen/moarvm/MoarVmAssembler.cpp -o $@
+
+# Links against the generated ANTLR grammar, like vex_assembler_test below; reads its expected
+# encodings from tests/isa/alpha.txt.
+$(BIN_DIR)/alpha_assembler_test: tests/alpha_assembler_test.cpp $(SRC_DIR)/codegen/alpha/AlphaAssembler.cpp $(SRC_DIR)/codegen/alpha/AlphaAssembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/alpha.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/alpha_assembler_test.cpp $(SRC_DIR)/codegen/alpha/AlphaAssembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like alpha_assembler_test above; reads its expected
+# encodings from tests/isa/mips.txt.
+$(BIN_DIR)/mips_assembler_test: tests/mips_assembler_test.cpp $(SRC_DIR)/codegen/mips/MipsAssembler.cpp $(SRC_DIR)/codegen/mips/MipsAssembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/mips.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/mips_assembler_test.cpp $(SRC_DIR)/codegen/mips/MipsAssembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like mips_assembler_test above; reads its expected
+# encodings from tests/isa/sparc.txt.
+$(BIN_DIR)/sparc_assembler_test: tests/sparc_assembler_test.cpp $(SRC_DIR)/codegen/sparc/SparcAssembler.cpp $(SRC_DIR)/codegen/sparc/SparcAssembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/sparc.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/sparc_assembler_test.cpp $(SRC_DIR)/codegen/sparc/SparcAssembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like mips_assembler_test above; reads its expected
+# encodings from tests/isa/powerpc.txt.
+$(BIN_DIR)/powerpc_assembler_test: tests/powerpc_assembler_test.cpp $(SRC_DIR)/codegen/powerpc/PowerPCAssembler.cpp $(SRC_DIR)/codegen/powerpc/PowerPCAssembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/powerpc.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/powerpc_assembler_test.cpp $(SRC_DIR)/codegen/powerpc/PowerPCAssembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like alpha_assembler_test above; reads its expected
+# encodings from tests/isa/arm.txt.
+$(BIN_DIR)/arm_assembler_test: tests/arm_assembler_test.cpp $(SRC_DIR)/codegen/arm/ArmAssembler.cpp $(SRC_DIR)/codegen/arm/ArmAssembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/arm.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/arm_assembler_test.cpp $(SRC_DIR)/codegen/arm/ArmAssembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like arm_assembler_test above; reads its expected
+# encodings from tests/isa/arm64.txt.
+$(BIN_DIR)/arm64_assembler_test: tests/arm64_assembler_test.cpp $(SRC_DIR)/codegen/arm64/Arm64Assembler.cpp $(SRC_DIR)/codegen/arm64/Arm64Assembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/arm64.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/arm64_assembler_test.cpp $(SRC_DIR)/codegen/arm64/Arm64Assembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like arm64_assembler_test above; reads its expected
+# encodings from tests/isa/armm.txt.
+$(BIN_DIR)/armm_assembler_test: tests/armm_assembler_test.cpp $(SRC_DIR)/codegen/armm/ArmMAssembler.cpp $(SRC_DIR)/codegen/armm/ArmMAssembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/armm.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/armm_assembler_test.cpp $(SRC_DIR)/codegen/armm/ArmMAssembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# The STM32 assembler wraps the ARMv7-M one; reads its expected encodings from tests/isa/stm32.txt.
+$(BIN_DIR)/stm32_assembler_test: tests/stm32_assembler_test.cpp $(SRC_DIR)/codegen/stm32/STM32Assembler.cpp $(SRC_DIR)/codegen/stm32/STM32Assembler.h $(SRC_DIR)/codegen/armm/ArmMAssembler.cpp $(SRC_DIR)/codegen/armm/ArmMAssembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/stm32.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/stm32_assembler_test.cpp $(SRC_DIR)/codegen/stm32/STM32Assembler.cpp $(SRC_DIR)/codegen/armm/ArmMAssembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like armm_assembler_test above; reads its expected
+# encodings from tests/isa/avr.txt.
+$(BIN_DIR)/avr_assembler_test: tests/avr_assembler_test.cpp $(SRC_DIR)/codegen/avr/AVRAssembler.cpp $(SRC_DIR)/codegen/avr/AVRAssembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/avr.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/avr_assembler_test.cpp $(SRC_DIR)/codegen/avr/AVRAssembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like avr_assembler_test above; reads its expected
+# encodings from tests/isa/i8008.txt.
+$(BIN_DIR)/i8008_assembler_test: tests/i8008_assembler_test.cpp $(SRC_DIR)/codegen/i8008/I8008Assembler.cpp $(SRC_DIR)/codegen/i8008/I8008Assembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/i8008.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/i8008_assembler_test.cpp $(SRC_DIR)/codegen/i8008/I8008Assembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like i8008_assembler_test above; reads its expected
+# encodings from tests/isa/pdp1.txt.
+$(BIN_DIR)/pdp1_assembler_test: tests/pdp1_assembler_test.cpp $(SRC_DIR)/codegen/pdp1/Pdp1Assembler.cpp $(SRC_DIR)/codegen/pdp1/Pdp1Assembler.h $(SRC_DIR)/fileformat/Pdp7TapePacking.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/pdp1.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/pdp1_assembler_test.cpp $(SRC_DIR)/codegen/pdp1/Pdp1Assembler.cpp $(SRC_DIR)/fileformat/Pdp7TapePacking.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar and the COFF writer (for object-mode relocations);
+# reads its expected encodings from tests/isa/pdp7.txt.
+$(BIN_DIR)/pdp7_assembler_test: tests/pdp7_assembler_test.cpp $(SRC_DIR)/codegen/pdp7/Pdp7Assembler.cpp $(SRC_DIR)/codegen/pdp7/Pdp7Assembler.h $(SRC_DIR)/fileformat/coff/CoffFormat.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/pdp7.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/pdp7_assembler_test.cpp $(SRC_DIR)/codegen/pdp7/Pdp7Assembler.cpp $(SRC_DIR)/fileformat/coff/CoffFormat.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Self-contained (VaxAssembler.cpp parses its own VAX MACRO syntax, no ANTLR grammar); reads its
+# expected encodings from tests/isa/vax.txt.
+$(BIN_DIR)/vax_assembler_test: tests/vax_assembler_test.cpp $(SRC_DIR)/codegen/vax/VaxAssembler.cpp $(SRC_DIR)/codegen/vax/VaxAssembler.h tests/isa/vax.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/vax_assembler_test.cpp $(SRC_DIR)/codegen/vax/VaxAssembler.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Self-contained (Pdp11Assembler.cpp parses its own MACRO-11 syntax, no ANTLR grammar); reads its
+# expected encodings from tests/isa/pdp11.txt.
+$(BIN_DIR)/pdp11_assembler_test: tests/pdp11_assembler_test.cpp $(SRC_DIR)/codegen/pdp11/Pdp11Assembler.cpp $(SRC_DIR)/codegen/pdp11/Pdp11Assembler.h tests/isa/pdp11.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/pdp11_assembler_test.cpp $(SRC_DIR)/codegen/pdp11/Pdp11Assembler.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like pdp1_assembler_test above; reads its expected
+# encodings from tests/isa/pdp10.txt.
+$(BIN_DIR)/pdp10_assembler_test: tests/pdp10_assembler_test.cpp $(SRC_DIR)/codegen/pdp10/Pdp10Assembler.cpp $(SRC_DIR)/codegen/pdp10/Pdp10Assembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/pdp10.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/pdp10_assembler_test.cpp $(SRC_DIR)/codegen/pdp10/Pdp10Assembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like i8080_assembler_test below; reads its expected
+# encodings from tests/isa/m16c.txt.
+$(BIN_DIR)/m16c_assembler_test: tests/m16c_assembler_test.cpp $(SRC_DIR)/codegen/m16c/M16cAssembler.cpp $(SRC_DIR)/codegen/m16c/M16cAssembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/m16c.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/m16c_assembler_test.cpp $(SRC_DIR)/codegen/m16c/M16cAssembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like m16c_assembler_test above; reads its expected
+# encodings from tests/isa/m65c02.txt.
+$(BIN_DIR)/m65c02_assembler_test: tests/m65c02_assembler_test.cpp $(SRC_DIR)/codegen/m65c02/M65C02Assembler.cpp $(SRC_DIR)/codegen/m65c02/M65C02Assembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/m65c02.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/m65c02_assembler_test.cpp $(SRC_DIR)/codegen/m65c02/M65C02Assembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# M68kAssembler.cpp parses its own Motorola syntax rather than the shared ANTLR grammar, so this
+# only links that one source file; reads its expected encodings from tests/isa/m68k.txt.
+$(BIN_DIR)/m68k_assembler_test: tests/m68k_assembler_test.cpp $(SRC_DIR)/codegen/m68k/M68kAssembler.cpp $(SRC_DIR)/codegen/m68k/M68kAssembler.h tests/isa/m68k.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/m68k_assembler_test.cpp $(SRC_DIR)/codegen/m68k/M68kAssembler.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# MC68328Assembler.cpp wraps M68kAssembler.cpp's 68000 encoder, so this links both; reads its
+# expected encodings from tests/isa/mc68328.txt.
+$(BIN_DIR)/mc68328_assembler_test: tests/mc68328_assembler_test.cpp $(SRC_DIR)/codegen/mc68328/MC68328Assembler.cpp $(SRC_DIR)/codegen/mc68328/MC68328Assembler.h $(SRC_DIR)/codegen/m68k/M68kAssembler.cpp $(SRC_DIR)/codegen/m68k/M68kAssembler.h tests/isa/mc68328.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/mc68328_assembler_test.cpp $(SRC_DIR)/codegen/mc68328/MC68328Assembler.cpp $(SRC_DIR)/codegen/m68k/M68kAssembler.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# MCS51Assembler.cpp parses its own Intel syntax rather than the shared ANTLR grammar, so this only
+# links that one source file; reads its expected encodings from tests/isa/mcs51.txt.
+$(BIN_DIR)/mcs51_assembler_test: tests/mcs51_assembler_test.cpp $(SRC_DIR)/codegen/mcs51/MCS51Assembler.cpp $(SRC_DIR)/codegen/mcs51/MCS51Assembler.h tests/isa/mcs51.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/mcs51_assembler_test.cpp $(SRC_DIR)/codegen/mcs51/MCS51Assembler.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like i8008_assembler_test above; reads its expected
+# encodings from tests/isa/pic16.txt.
+$(BIN_DIR)/pic16_assembler_test: tests/pic16_assembler_test.cpp $(SRC_DIR)/codegen/pic16/PIC16Assembler.cpp $(SRC_DIR)/codegen/pic16/PIC16Assembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/pic16.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/pic16_assembler_test.cpp $(SRC_DIR)/codegen/pic16/PIC16Assembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like i8008_assembler_test above; reads its expected
+# encodings and rejections from tests/isa/tms320c6713.txt.
+$(BIN_DIR)/tms320c6713_assembler_test: tests/tms320c6713_assembler_test.cpp $(SRC_DIR)/codegen/tms320c6713/Tms320C6713Assembler.cpp $(SRC_DIR)/codegen/tms320c6713/Tms320C6713Assembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/tms320c6713.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/tms320c6713_assembler_test.cpp $(SRC_DIR)/codegen/tms320c6713/Tms320C6713Assembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like i8008_assembler_test above; reads its expected
+# encodings from tests/isa/saturn.txt.
+$(BIN_DIR)/saturn_assembler_test: tests/saturn_assembler_test.cpp $(SRC_DIR)/codegen/saturn/SaturnAssembler.cpp $(SRC_DIR)/codegen/saturn/SaturnAssembler.h $(SRC_DIR)/fileformat/coff/CoffFormat.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/saturn.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/saturn_assembler_test.cpp $(SRC_DIR)/codegen/saturn/SaturnAssembler.cpp $(SRC_DIR)/fileformat/coff/CoffFormat.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like i8008_assembler_test above; reads its expected
+# encodings from tests/isa/pic18.txt.
+$(BIN_DIR)/pic18_assembler_test: tests/pic18_assembler_test.cpp $(SRC_DIR)/codegen/pic18/PIC18Assembler.cpp $(SRC_DIR)/codegen/pic18/PIC18Assembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/pic18.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/pic18_assembler_test.cpp $(SRC_DIR)/codegen/pic18/PIC18Assembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like i8008_assembler_test above; reads its expected
+# encodings from tests/isa/i8080.txt.
+$(BIN_DIR)/i8080_assembler_test: tests/i8080_assembler_test.cpp $(SRC_DIR)/codegen/i8080/I8080Assembler.cpp $(SRC_DIR)/codegen/i8080/I8080Assembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/i8080.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/i8080_assembler_test.cpp $(SRC_DIR)/codegen/i8080/I8080Assembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated ANTLR grammar, like i8080_assembler_test above; reads its expected
+# encodings from tests/isa/z80.txt.
+$(BIN_DIR)/z80_assembler_test: tests/z80_assembler_test.cpp $(SRC_DIR)/codegen/z80/Z80Assembler.cpp $(SRC_DIR)/codegen/z80/Z80Assembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/z80.txt
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/z80_assembler_test.cpp $(SRC_DIR)/codegen/z80/Z80Assembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
 # Links against the generated ANTLR grammar (VexAssembler.cpp parses via grammar/rccasm/RccAsm.g4), so
 # it needs the same $(CPPFLAGS)/$(LDFLAGS)/$(LDLIBS) the main binary does - see
 # $(BIN_DIR)/m6809_assembler_test's own comment.
@@ -547,7 +720,7 @@ $(BIN_DIR)/vex_assembler_test: tests/vex_assembler_test.cpp $(SRC_DIR)/codegen/v
 	@mkdir -p $(BIN_DIR)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/vex_assembler_test.cpp $(SRC_DIR)/codegen/vex/VexAssembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
 
-test-hosted-internal: all $(BIN_DIR)/archive_reader_test $(BIN_DIR)/macho_data_test $(BIN_DIR)/cmd_format_test $(BIN_DIR)/colecorom_format_test $(BIN_DIR)/msxrom_format_test $(BIN_DIR)/smsrom_format_test $(BIN_DIR)/decb_format_test $(BIN_DIR)/vectrex_format_test $(BIN_DIR)/intvbin_format_test $(BIN_DIR)/prg_format_test $(BIN_DIR)/atari_exe_format_test $(BIN_DIR)/atari2600_rom_format_test $(BIN_DIR)/nes_rom_format_test $(BIN_DIR)/a5200_rom_format_test $(BIN_DIR)/sna_format_test $(BIN_DIR)/amsdos_format_test $(BIN_DIR)/dfs_format_test $(BIN_DIR)/m6809_assembler_test $(BIN_DIR)/m6502_assembler_test $(BIN_DIR)/m32c_assembler_test $(BIN_DIR)/i486_assembler_test $(BIN_DIR)/i586_assembler_test $(BIN_DIR)/i286_assembler_test $(BIN_DIR)/r32c_assembler_test $(BIN_DIR)/riscv32_assembler_test $(BIN_DIR)/riscv64_assembler_test $(BIN_DIR)/z80_in_out_c_test $(BIN_DIR)/i8080_in_out_test $(BIN_DIR)/tms9900_assembler_test $(BIN_DIR)/z8000_assembler_test $(BIN_DIR)/cp1610_assembler_test $(BIN_DIR)/stm8_mul_test $(BIN_DIR)/parrotvm_codegen_test $(BIN_DIR)/moarvm_codegen_test $(BIN_DIR)/vex_assembler_test
+test-hosted-internal: all $(BIN_DIR)/archive_reader_test $(BIN_DIR)/macho_data_test $(BIN_DIR)/cmd_format_test $(BIN_DIR)/colecorom_format_test $(BIN_DIR)/msxrom_format_test $(BIN_DIR)/smsrom_format_test $(BIN_DIR)/decb_format_test $(BIN_DIR)/vectrex_format_test $(BIN_DIR)/intvbin_format_test $(BIN_DIR)/prg_format_test $(BIN_DIR)/atari_exe_format_test $(BIN_DIR)/atari2600_rom_format_test $(BIN_DIR)/nes_rom_format_test $(BIN_DIR)/a5200_rom_format_test $(BIN_DIR)/sna_format_test $(BIN_DIR)/amsdos_format_test $(BIN_DIR)/dfs_format_test $(BIN_DIR)/m6809_assembler_test $(BIN_DIR)/m6502_assembler_test $(BIN_DIR)/m32c_assembler_test $(BIN_DIR)/i486_assembler_test $(BIN_DIR)/i586_assembler_test $(BIN_DIR)/i286_assembler_test $(BIN_DIR)/x86_8086_assembler_test $(BIN_DIR)/r32c_assembler_test $(BIN_DIR)/riscv32_assembler_test $(BIN_DIR)/riscv64_assembler_test $(BIN_DIR)/z80_in_out_c_test $(BIN_DIR)/i8080_in_out_test $(BIN_DIR)/tms9900_assembler_test $(BIN_DIR)/z8000_assembler_test $(BIN_DIR)/cp1610_assembler_test $(BIN_DIR)/stm8_assembler_test $(BIN_DIR)/parrotvm_codegen_test $(BIN_DIR)/parrotvm_asm_test $(BIN_DIR)/moarvm_codegen_test $(BIN_DIR)/moarvm_assembler_test $(BIN_DIR)/vex_assembler_test $(BIN_DIR)/alpha_assembler_test $(BIN_DIR)/arm_assembler_test $(BIN_DIR)/arm64_assembler_test $(BIN_DIR)/armm_assembler_test $(BIN_DIR)/stm32_assembler_test $(BIN_DIR)/avr_assembler_test $(BIN_DIR)/i8008_assembler_test $(BIN_DIR)/pdp1_assembler_test $(BIN_DIR)/pdp7_assembler_test $(BIN_DIR)/pdp10_assembler_test $(BIN_DIR)/pdp11_assembler_test $(BIN_DIR)/vax_assembler_test $(BIN_DIR)/i8080_assembler_test $(BIN_DIR)/z80_assembler_test $(BIN_DIR)/m16c_assembler_test $(BIN_DIR)/m65c02_assembler_test $(BIN_DIR)/m68k_assembler_test $(BIN_DIR)/mc68328_assembler_test $(BIN_DIR)/mcs51_assembler_test $(BIN_DIR)/mips_assembler_test $(BIN_DIR)/powerpc_assembler_test $(BIN_DIR)/sparc_assembler_test $(BIN_DIR)/pic16_assembler_test $(BIN_DIR)/pic18_assembler_test $(BIN_DIR)/saturn_assembler_test $(BIN_DIR)/tms320c6713_assembler_test
 	$(BIN_DIR)/archive_reader_test
 	$(BIN_DIR)/macho_data_test
 	$(BIN_DIR)/cmd_format_test
@@ -571,21 +744,63 @@ test-hosted-internal: all $(BIN_DIR)/archive_reader_test $(BIN_DIR)/macho_data_t
 	$(BIN_DIR)/i486_assembler_test
 	$(BIN_DIR)/i586_assembler_test
 	$(BIN_DIR)/i286_assembler_test
+	$(BIN_DIR)/x86_8086_assembler_test tests/isa/x86_8086.txt
 	$(BIN_DIR)/r32c_assembler_test
 	$(BIN_DIR)/riscv32_assembler_test $(BIN_DIR)/riscv64_assembler_test
 	$(BIN_DIR)/z80_in_out_c_test
 	$(BIN_DIR)/i8080_in_out_test
-	$(BIN_DIR)/tms9900_assembler_test $(BIN_DIR)/z8000_assembler_test $(BIN_DIR)/cp1610_assembler_test $(BIN_DIR)/stm8_mul_test
+	$(BIN_DIR)/tms9900_assembler_test $(BIN_DIR)/z8000_assembler_test $(BIN_DIR)/cp1610_assembler_test $(BIN_DIR)/stm8_assembler_test
 	$(BIN_DIR)/parrotvm_codegen_test
+	$(BIN_DIR)/parrotvm_asm_test
+	python3 tests/parrotvm_ops_manifest_test.py
 	$(BIN_DIR)/moarvm_codegen_test
+	$(BIN_DIR)/moarvm_assembler_test
+	python3 tests/moarvm_ops_manifest_test.py
 	$(BIN_DIR)/vex_assembler_test
+	$(BIN_DIR)/alpha_assembler_test
+	$(BIN_DIR)/arm_assembler_test
+	$(BIN_DIR)/arm64_assembler_test
+	$(BIN_DIR)/armm_assembler_test
+	$(BIN_DIR)/stm32_assembler_test
+	$(BIN_DIR)/avr_assembler_test
+	$(BIN_DIR)/i8008_assembler_test
+	$(BIN_DIR)/pdp1_assembler_test
+	$(BIN_DIR)/pdp7_assembler_test
+	$(BIN_DIR)/pdp10_assembler_test
+	$(BIN_DIR)/pdp11_assembler_test
+	$(BIN_DIR)/vax_assembler_test
+	$(BIN_DIR)/i8080_assembler_test
+	$(BIN_DIR)/z80_assembler_test
+	$(BIN_DIR)/m16c_assembler_test
+	$(BIN_DIR)/m65c02_assembler_test
+	$(BIN_DIR)/m68k_assembler_test
+	$(BIN_DIR)/mc68328_assembler_test
+	$(BIN_DIR)/mcs51_assembler_test
+	$(BIN_DIR)/mips_assembler_test
+	$(BIN_DIR)/powerpc_assembler_test
+	$(BIN_DIR)/sparc_assembler_test
+	$(BIN_DIR)/pic16_assembler_test
+	$(BIN_DIR)/pic18_assembler_test
+	$(BIN_DIR)/saturn_assembler_test
+	$(BIN_DIR)/tms320c6713_assembler_test
 	python3 tests/m6809_link_test.py $(TARGET)
 	python3 tests/i8080_link_test.py $(TARGET)
+	python3 tests/z80_link_test.py $(TARGET)
+	python3 tests/i8008_link_test.py $(TARGET)
+	python3 tests/m16c_link_test.py $(TARGET)
+	python3 tests/m65c02_link_test.py $(TARGET)
+	python3 tests/m68k_link_test.py $(TARGET)
+	python3 tests/mc68328_link_test.py $(TARGET)
+	python3 tests/mcs51_link_test.py $(TARGET)
+	python3 tests/mips_link_test.py $(TARGET)
+	python3 tests/powerpc_link_test.py $(TARGET)
+	python3 tests/sparc_link_test.py $(TARGET)
 	python3 tests/platform_flag_test.py $(TARGET)
+	python3 tests/dump_output_collision_test.py $(TARGET)
 	python3 tests/hosted_internal_linker_test.py $(TARGET)
 	python3 tests/hosted_linux_linker_test.py $(TARGET)
 
-test: all $(BIN_DIR)/preprocessor_test $(BIN_DIR)/archive_reader_test $(BIN_DIR)/macho_data_test $(BIN_DIR)/cmd_format_test $(BIN_DIR)/colecorom_format_test $(BIN_DIR)/msxrom_format_test $(BIN_DIR)/smsrom_format_test $(BIN_DIR)/decb_format_test $(BIN_DIR)/vectrex_format_test $(BIN_DIR)/intvbin_format_test $(BIN_DIR)/prg_format_test $(BIN_DIR)/atari_exe_format_test $(BIN_DIR)/atari2600_rom_format_test $(BIN_DIR)/nes_rom_format_test $(BIN_DIR)/a5200_rom_format_test $(BIN_DIR)/sna_format_test $(BIN_DIR)/amsdos_format_test $(BIN_DIR)/dfs_format_test $(BIN_DIR)/m6809_assembler_test $(BIN_DIR)/m6502_assembler_test $(BIN_DIR)/m32c_assembler_test $(BIN_DIR)/i486_assembler_test $(BIN_DIR)/i586_assembler_test $(BIN_DIR)/i286_assembler_test $(BIN_DIR)/r32c_assembler_test $(BIN_DIR)/riscv32_assembler_test $(BIN_DIR)/riscv64_assembler_test $(BIN_DIR)/z80_in_out_c_test $(BIN_DIR)/i8080_in_out_test $(BIN_DIR)/tms9900_assembler_test $(BIN_DIR)/z8000_assembler_test $(BIN_DIR)/cp1610_assembler_test $(BIN_DIR)/stm8_mul_test $(BIN_DIR)/parrotvm_codegen_test $(BIN_DIR)/moarvm_codegen_test $(BIN_DIR)/vex_assembler_test $(BIN_DIR)/basic_frontend_test $(BIN_DIR)/pascal_frontend_test $(BIN_DIR)/cfg_builder_test $(BIN_DIR)/dominators_test
+test: all $(BIN_DIR)/preprocessor_test $(BIN_DIR)/archive_reader_test $(BIN_DIR)/macho_data_test $(BIN_DIR)/cmd_format_test $(BIN_DIR)/colecorom_format_test $(BIN_DIR)/msxrom_format_test $(BIN_DIR)/smsrom_format_test $(BIN_DIR)/decb_format_test $(BIN_DIR)/vectrex_format_test $(BIN_DIR)/intvbin_format_test $(BIN_DIR)/prg_format_test $(BIN_DIR)/atari_exe_format_test $(BIN_DIR)/atari2600_rom_format_test $(BIN_DIR)/nes_rom_format_test $(BIN_DIR)/a5200_rom_format_test $(BIN_DIR)/sna_format_test $(BIN_DIR)/amsdos_format_test $(BIN_DIR)/dfs_format_test $(BIN_DIR)/m6809_assembler_test $(BIN_DIR)/m6502_assembler_test $(BIN_DIR)/m32c_assembler_test $(BIN_DIR)/i486_assembler_test $(BIN_DIR)/i586_assembler_test $(BIN_DIR)/i286_assembler_test $(BIN_DIR)/x86_8086_assembler_test $(BIN_DIR)/r32c_assembler_test $(BIN_DIR)/riscv32_assembler_test $(BIN_DIR)/riscv64_assembler_test $(BIN_DIR)/z80_in_out_c_test $(BIN_DIR)/i8080_in_out_test $(BIN_DIR)/tms9900_assembler_test $(BIN_DIR)/z8000_assembler_test $(BIN_DIR)/cp1610_assembler_test $(BIN_DIR)/stm8_assembler_test $(BIN_DIR)/parrotvm_codegen_test $(BIN_DIR)/parrotvm_asm_test $(BIN_DIR)/moarvm_codegen_test $(BIN_DIR)/moarvm_assembler_test $(BIN_DIR)/vex_assembler_test $(BIN_DIR)/alpha_assembler_test $(BIN_DIR)/arm_assembler_test $(BIN_DIR)/arm64_assembler_test $(BIN_DIR)/armm_assembler_test $(BIN_DIR)/stm32_assembler_test $(BIN_DIR)/avr_assembler_test $(BIN_DIR)/i8008_assembler_test $(BIN_DIR)/pdp1_assembler_test $(BIN_DIR)/pdp7_assembler_test $(BIN_DIR)/pdp10_assembler_test $(BIN_DIR)/pdp11_assembler_test $(BIN_DIR)/vax_assembler_test $(BIN_DIR)/i8080_assembler_test $(BIN_DIR)/z80_assembler_test $(BIN_DIR)/m16c_assembler_test $(BIN_DIR)/m65c02_assembler_test $(BIN_DIR)/m68k_assembler_test $(BIN_DIR)/mc68328_assembler_test $(BIN_DIR)/mcs51_assembler_test $(BIN_DIR)/mips_assembler_test $(BIN_DIR)/powerpc_assembler_test $(BIN_DIR)/sparc_assembler_test $(BIN_DIR)/pic16_assembler_test $(BIN_DIR)/pic18_assembler_test $(BIN_DIR)/saturn_assembler_test $(BIN_DIR)/tms320c6713_assembler_test $(BIN_DIR)/basic_frontend_test $(BIN_DIR)/pascal_frontend_test $(BIN_DIR)/cfg_builder_test $(BIN_DIR)/dominators_test
 	$(BIN_DIR)/preprocessor_test
 	$(BIN_DIR)/archive_reader_test
 	$(BIN_DIR)/macho_data_test
@@ -610,31 +825,108 @@ test: all $(BIN_DIR)/preprocessor_test $(BIN_DIR)/archive_reader_test $(BIN_DIR)
 	$(BIN_DIR)/i486_assembler_test
 	$(BIN_DIR)/i586_assembler_test
 	$(BIN_DIR)/i286_assembler_test
+	$(BIN_DIR)/x86_8086_assembler_test tests/isa/x86_8086.txt
 	$(BIN_DIR)/r32c_assembler_test
 	$(BIN_DIR)/riscv32_assembler_test $(BIN_DIR)/riscv64_assembler_test
 	$(BIN_DIR)/z80_in_out_c_test
 	$(BIN_DIR)/i8080_in_out_test
-	$(BIN_DIR)/tms9900_assembler_test $(BIN_DIR)/z8000_assembler_test $(BIN_DIR)/cp1610_assembler_test $(BIN_DIR)/stm8_mul_test
+	$(BIN_DIR)/tms9900_assembler_test $(BIN_DIR)/z8000_assembler_test $(BIN_DIR)/cp1610_assembler_test $(BIN_DIR)/stm8_assembler_test
 	$(BIN_DIR)/parrotvm_codegen_test
+	$(BIN_DIR)/parrotvm_asm_test
+	python3 tests/parrotvm_ops_manifest_test.py
 	$(BIN_DIR)/moarvm_codegen_test
+	$(BIN_DIR)/moarvm_assembler_test
+	python3 tests/moarvm_ops_manifest_test.py
 	$(BIN_DIR)/vex_assembler_test
+	$(BIN_DIR)/alpha_assembler_test
+	$(BIN_DIR)/arm_assembler_test
+	$(BIN_DIR)/arm64_assembler_test
+	$(BIN_DIR)/armm_assembler_test
+	$(BIN_DIR)/stm32_assembler_test
+	$(BIN_DIR)/avr_assembler_test
+	$(BIN_DIR)/i8008_assembler_test
+	$(BIN_DIR)/pdp1_assembler_test
+	$(BIN_DIR)/pdp7_assembler_test
+	$(BIN_DIR)/pdp10_assembler_test
+	$(BIN_DIR)/pdp11_assembler_test
+	$(BIN_DIR)/vax_assembler_test
+	$(BIN_DIR)/i8080_assembler_test
+	$(BIN_DIR)/z80_assembler_test
+	$(BIN_DIR)/m16c_assembler_test
+	$(BIN_DIR)/m65c02_assembler_test
+	$(BIN_DIR)/m68k_assembler_test
+	$(BIN_DIR)/mc68328_assembler_test
+	$(BIN_DIR)/mcs51_assembler_test
+	$(BIN_DIR)/mips_assembler_test
+	$(BIN_DIR)/powerpc_assembler_test
+	$(BIN_DIR)/sparc_assembler_test
+	$(BIN_DIR)/pic16_assembler_test
+	$(BIN_DIR)/pic18_assembler_test
+	$(BIN_DIR)/saturn_assembler_test
+	$(BIN_DIR)/tms320c6713_assembler_test
 	$(BIN_DIR)/basic_frontend_test
 	$(BIN_DIR)/pascal_frontend_test
 	$(BIN_DIR)/cfg_builder_test
 	$(BIN_DIR)/dominators_test
 	python3 tests/qemu_wait_test.py
+	python3 tests/qemu_8086_run_test.py
 	python3 tests/m6809_link_test.py $(TARGET)
 	python3 tests/i8080_link_test.py $(TARGET)
+	python3 tests/z80_link_test.py $(TARGET)
+	python3 tests/i8008_link_test.py $(TARGET)
+	python3 tests/m16c_link_test.py $(TARGET)
+	python3 tests/m65c02_link_test.py $(TARGET)
+	python3 tests/m68k_link_test.py $(TARGET)
+	python3 tests/mc68328_link_test.py $(TARGET)
+	python3 tests/mcs51_link_test.py $(TARGET)
+	python3 tests/mips_link_test.py $(TARGET)
+	python3 tests/powerpc_link_test.py $(TARGET)
+	python3 tests/sparc_link_test.py $(TARGET)
+	python3 tests/pdp10_link_test.py $(TARGET)
+	python3 tests/pdp11_link_test.py $(TARGET)
 	python3 tests/platform_flag_test.py $(TARGET)
+	python3 tests/dump_output_collision_test.py $(TARGET)
 	python3 tests/hosted_internal_linker_test.py $(TARGET)
 	python3 tests/hosted_linux_linker_test.py $(TARGET)
 	python3 tests/pic16_function_pointer_call_test.py $(TARGET)
 	python3 tests/pic16_pic18_extern_function_address_test.py $(TARGET)
 	python3 tests/pic18_narrow_multiply_test.py $(TARGET)
 	python3 tests/m30626fjpfp_alias_test.py $(TARGET)
+	./tests/run_alpha_asm_tests.sh $(TARGET)
+	./tests/run_arm_asm_tests.sh $(TARGET)
+	./tests/run_arm64_asm_tests.sh $(TARGET)
+	./tests/run_armm_asm_tests.sh $(TARGET)
+	./tests/run_stm32_asm_tests.sh $(TARGET)
+	./tests/run_stm8_asm_tests.sh $(TARGET)
+	./tests/run_avr_asm_tests.sh $(TARGET)
+	./tests/run_i8008_asm_tests.sh $(TARGET)
+	./tests/run_pdp1_asm_tests.sh $(TARGET)
+	./tests/run_pdp7_asm_tests.sh $(TARGET)
+	./tests/run_pdp10_asm_tests.sh $(TARGET)
+	./tests/run_pdp11_asm_tests.sh $(TARGET)
+	./tests/run_i8080_asm_tests.sh $(TARGET)
+	./tests/run_z80_asm_tests.sh $(TARGET)
+	./tests/run_i8086_asm_tests.sh $(TARGET)
+	python3 tests/i8086_link_test.py $(TARGET)
+	./tests/run_m16c_asm_tests.sh $(TARGET)
+	./tests/run_m65c02_asm_tests.sh $(TARGET)
+	./tests/run_m68k_asm_tests.sh $(TARGET)
+	./tests/run_mc68328_asm_tests.sh $(TARGET)
+	./tests/run_mcs51_asm_tests.sh $(TARGET)
+	./tests/run_mips_asm_tests.sh $(TARGET)
+	./tests/run_powerpc_asm_tests.sh $(TARGET)
+	./tests/run_sparc_asm_tests.sh $(TARGET)
+	./tests/run_pic16_asm_tests.sh $(TARGET)
+	./tests/run_pic18_asm_tests.sh $(TARGET)
+	./tests/run_saturn_asm_tests.sh $(TARGET)
+	./tests/run_tms320c6713_asm_tests.sh $(TARGET)
 	./tests/run_tests.sh $(TARGET) --target=pdp1
 	./tests/run_tests.sh $(TARGET) --target=pdp7
+	./tests/run_tests.sh $(TARGET) --target=pdp10
 	./tests/run_tests.sh $(TARGET) --target=8086
+	./tests/run_tests.sh $(TARGET) --target=8086-dos
+	./tests/run_tests.sh $(TARGET) --target=i286
+	./tests/run_tests.sh $(TARGET) --target=i286-dos
 	./tests/run_tests.sh $(TARGET) --target=6502
 	./tests/run_tests.sh $(TARGET) --target=65c02
 	./tests/run_tests.sh $(TARGET) --target=68000
@@ -645,9 +937,15 @@ test: all $(BIN_DIR)/preprocessor_test $(BIN_DIR)/archive_reader_test $(BIN_DIR)
 	# emulator is wired into tests/run_tests.sh's check_6809() (see docs/known-bugs.md).
 	./tests/run_tests.sh $(TARGET) --target=8051
 	./tests/run_tests.sh $(TARGET) --target=stm32
+	./tests/run_tests.sh $(TARGET) --target=stm8
+	./tests/run_tests.sh $(TARGET) --target=pic16
+	python3 tests/pic16_link_test.py $(TARGET)
+	./tests/run_tests.sh $(TARGET) --target=pic18
+	python3 tests/pic18_link_test.py $(TARGET)
 	./tests/run_tests.sh $(TARGET) --target=i386
 	./tests/run_tests.sh $(TARGET) --target=i486
 	./tests/run_tests.sh $(TARGET) --target=i586
+	./tests/run_tests.sh $(TARGET) --target=m16c
 	./tests/run_tests.sh $(TARGET) --target=m32c
 	./tests/run_tests.sh $(TARGET) --target=r32c
 	./tests/run_apple2_format_tests.sh $(TARGET)
@@ -675,4 +973,8 @@ test: all $(BIN_DIR)/preprocessor_test $(BIN_DIR)/archive_reader_test $(BIN_DIR)
 	./tests/run_register_tests.sh $(TARGET)
 	./tests/run_float_tests.sh $(TARGET)
 	./tests/run_tests.sh $(TARGET) --target=vex
+	./tests/run_tests.sh $(TARGET) --target=moarvm
+	./tests/run_moarvm_tests.sh $(TARGET)
+	./tests/run_tests.sh $(TARGET) --target=parrotvm
+	./tests/run_parrotvm_tests.sh $(TARGET)
 	$(MAKE) -C examples/vex test

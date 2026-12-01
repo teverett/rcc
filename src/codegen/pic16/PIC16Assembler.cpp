@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -20,7 +21,21 @@ namespace rcc {
 
 namespace {
 
-[[noreturn]] void fail(const std::string &msg) { throw std::runtime_error("PIC16Assembler: " + msg); }
+// `msg` without the "PIC16Assembler: " prefix, so an error inside an asm block can be re-thrown
+// with its C source line in front.
+struct AsmError : std::runtime_error {
+    explicit AsmError(const std::string &m) : std::runtime_error("PIC16Assembler: " + m), msg(m) {}
+    std::string msg;
+};
+
+[[noreturn]] void fail(const std::string &msg) { throw AsmError(msg); }
+
+// A value as written in the source: a negative expression is shown signed rather than as its
+// 32-bit wrapped form.
+std::string shown(uint32_t v) {
+    auto s = static_cast<int32_t>(v);
+    return s < 0 ? std::to_string(s) : std::to_string(v);
+}
 
 // --- Parsing, via the shared grammar/rccasm/RccAsm.g4 -----------------------
 
@@ -39,6 +54,8 @@ struct Line {
     std::string mnemonic;       // Instr
     std::vector<std::vector<Syllable>> operands;
     int debugLine = 0;  // DebugLine
+    int srcLine = 0;    // C source line inside an asm block, else 0
+    std::string text;   // the statement's own text, for error messages
 };
 
 std::string toLower(std::string s) {
@@ -68,12 +85,44 @@ std::vector<Syllable> exprToSyllables(RccAsmParser::ExprContext *ctx) {
     return result;
 }
 
+std::string withSourceLine(int srcLine, const std::string &text, const std::string &msg) {
+    if (srcLine <= 0) return msg;
+    return "line " + std::to_string(srcLine) + ": asm { ... }: " + msg + (text.empty() ? "" : " in '" + text + "'");
+}
+
+// Maps each physical line of the assembly text to its C source line: `__asmline N` makes the
+// following lines N, N+1, ...; `__asmline 0` ends the mapping.
+std::vector<int> sourceLineMap(const std::string &text) {
+    std::vector<int> map{0};
+    std::istringstream in(text);
+    std::string raw;
+    int mapped = 0;
+    while (std::getline(in, raw)) {
+        size_t b = raw.find_first_not_of(" \t");
+        if (b != std::string::npos && raw.compare(b, 9, "__asmline") == 0) {
+            map.push_back(0);
+            mapped = std::atoi(raw.c_str() + b + 9);
+            continue;
+        }
+        map.push_back(mapped);
+        if (mapped > 0) mapped++;
+    }
+    map.push_back(0);
+    return map;
+}
+
 class ThrowingErrorListener : public antlr4::BaseErrorListener {
    public:
+    explicit ThrowingErrorListener(const std::vector<int> &srcLines) : srcLines_(srcLines) {}
     void syntaxError(antlr4::Recognizer *, antlr4::Token *, size_t line, size_t col, const std::string &msg,
                       std::exception_ptr) override {
+        int src = line < srcLines_.size() ? srcLines_[line] : 0;
+        if (src > 0) fail(withSourceLine(src, "", "syntax error: " + msg));
         fail(std::to_string(line) + ":" + std::to_string(col) + ": " + msg);
     }
+
+   private:
+    const std::vector<int> &srcLines_;
 };
 
 std::vector<Syllable> buildOperand(RccAsmParser::OperandContext *ctx) {
@@ -83,7 +132,7 @@ std::vector<Syllable> buildOperand(RccAsmParser::OperandContext *ctx) {
     return exprToSyllables(ctx->expr());
 }
 
-Line buildLine(RccAsmParser::LineContext *ctx) {
+Line buildLine(RccAsmParser::LineContext *ctx, antlr4::ANTLRInputStream &input) {
     Line line;
     for (auto *lbl : ctx->label()) line.labels.push_back(lbl->IDENT()->getText());
 
@@ -92,6 +141,7 @@ Line buildLine(RccAsmParser::LineContext *ctx) {
         line.kind = Line::None;
         return line;
     }
+    line.text = input.getText(antlr4::misc::Interval(stmt->getStart()->getStartIndex(), stmt->getStop()->getStopIndex()));
     if (auto *assign = dynamic_cast<RccAsmParser::AssignStmtContext *>(stmt)) {
         line.kind = Line::Equate;
         line.labels.push_back(assign->IDENT()->getText());
@@ -142,9 +192,11 @@ Line buildLine(RccAsmParser::LineContext *ctx) {
 }
 
 std::vector<Line> parseProgram(const std::string &text) {
+    std::vector<int> srcLines = sourceLineMap(text);
+
     antlr4::ANTLRInputStream input(text);
     RccAsmLexer lexer(&input);
-    ThrowingErrorListener errors;
+    ThrowingErrorListener errors(srcLines);
     lexer.removeErrorListeners();
     lexer.addErrorListener(&errors);
 
@@ -156,7 +208,26 @@ std::vector<Line> parseProgram(const std::string &text) {
     RccAsmParser::ProgramContext *prog = parser.program();
 
     std::vector<Line> lines;
-    for (auto *lineCtx : prog->line()) lines.push_back(buildLine(lineCtx));
+    for (auto *lineCtx : prog->line()) {
+        size_t phys = lineCtx->getStart()->getLine();
+        int srcLine = phys < srcLines.size() ? srcLines[phys] : 0;
+        auto *stmt = lineCtx->statement();
+        if (stmt != nullptr) {
+            auto *instr = dynamic_cast<RccAsmParser::InstrStmtContext *>(stmt);
+            if (instr && toLower(instr->mnemonic->getText()) == "__asmline") continue;
+        }
+        Line line;
+        try {
+            line = buildLine(lineCtx, input);
+        } catch (const AsmError &e) {
+            std::string t = stmt ? input.getText(antlr4::misc::Interval(stmt->getStart()->getStartIndex(),
+                                                                         stmt->getStop()->getStopIndex()))
+                                 : std::string();
+            fail(withSourceLine(srcLine, t, e.msg));
+        }
+        line.srcLine = srcLine;
+        lines.push_back(std::move(line));
+    }
     return lines;
 }
 
@@ -192,6 +263,9 @@ class Assembler {
         classifyLabels(lines);
         stage_ = 1;
         pass(lines);
+        // Checked before pass 2, whose GOTO/CALL range errors an oversized
+        // program would otherwise trip first.
+        if (!allowExternal_) checkProgramSize(codeOffset_);
         stage_ = 2;
         pass(lines);
     }
@@ -239,7 +313,14 @@ class Assembler {
         debugLines_.clear();
         codeOffset_ = 0;
         ramOffset_ = 0;
-        for (const auto &line : lines) processLine(line);
+        for (const auto &line : lines) {
+            try {
+                processLine(line);
+            } catch (const AsmError &e) {
+                if (line.srcLine <= 0) throw;
+                fail(withSourceLine(line.srcLine, line.text, e.msg));
+            }
+        }
     }
 
     void processLine(const Line &line) {
@@ -265,9 +346,9 @@ class Assembler {
                 // This bound only applies in whole-program mode, where
                 // `orgram` starts at `kPIC16RamBase` so `ramOffset_` is
                 // already a real file-register address; in object mode
-                // GenericLinker's data-space layout pass checks this
+                // PIC16LinkerFactory.cpp checks the linked layout
                 // instead.
-                if (stage_ == 2 && !allowExternal_ && ramOffset_ > 0x50) {
+                if (stage_ == 2 && !allowExternal_ && ramOffset_ > kPIC16RamEnd) {
                     fail("file-register space exhausted (PIC16F84A-class GPR bank is 0x0C-0x4F, 68 bytes) - program "
                          "needs too many globals/locals/temporaries for this target");
                 }
@@ -312,10 +393,15 @@ class Assembler {
         if (syl.kind == SylKind::Group) return evalExpr(syl.group);
         if (syl.kind == SylKind::Number) {
             const std::string &t = syl.text;
-            if (t.size() > 2 && t[0] == '0' && (t[1] == 'x' || t[1] == 'X')) {
-                return static_cast<uint32_t>(std::stoul(t.substr(2), nullptr, 16));
+            bool isHex = t.size() > 2 && t[0] == '0' && (t[1] == 'x' || t[1] == 'X');
+            unsigned long long v = 0;
+            try {
+                v = isHex ? std::stoull(t.substr(2), nullptr, 16) : std::stoull(t);
+            } catch (const std::exception &) {
+                fail("number '" + t + "' isn't a valid constant");
             }
-            return static_cast<uint32_t>(std::stoul(t));
+            if (v > 0xFFFFFFFFull) fail("number '" + t + "' is too large");
+            return static_cast<uint32_t>(v);
         }
         auto it = labels_.find(syl.text);
         if (it != labels_.end()) {
@@ -336,7 +422,14 @@ class Assembler {
     // always byte offsets, but `codeOffset_` counts words).
     uint32_t byteOffset() const { return codeOffset_ * 2; }
 
+    // Each word lands at `codeOffset_`, so `org` moves where code goes; a
+    // gap it skips is filled with 0x3FFF, the erased program-memory value.
     void emitWord(uint16_t w) {
+        if (codeOffset_ < words_.size()) {
+            fail("'org' moved the code address back over already-assembled code (word " + std::to_string(codeOffset_) +
+                 ")");
+        }
+        words_.resize(codeOffset_, 0x3FFF);
         words_.push_back(w);
         codeOffset_ += 1;
     }
@@ -351,52 +444,64 @@ class Assembler {
 
     // The "d" destination-select bit shared by every f,d ALU instruction:
     // 0 means result to W, 1 means result back to f.
+    // 0 or 1 may also be written numerically, as the manual's d ∈ [0,1] does.
     uint8_t destBit(const std::vector<Syllable> &operand, const std::string &mnemonic) {
         auto name = asBareIdent(operand);
         if (name && *name == "w") return 0;
         if (name && *name == "f") return 1;
-        fail("'" + mnemonic + "': destination must be 'w' or 'f'");
+        if (operand.size() == 1 && operand[0].kind == SylKind::Number && operand[0].sign == 0) {
+            uint32_t v = evalExpr(operand);
+            if (v <= 1) return static_cast<uint8_t>(v);
+        }
+        fail("'" + mnemonic + "': destination must be 'w' or 'f' (or 0 or 1)");
     }
 
     // A data-space (file-register) address - the FD/FB/movwf/clrf
     // family's "f" operand. In object mode a local reference gets a
     // relocation against "..d", an unresolved one against the external
     // name; the field holds only this object's pre-link offset, and the
-    // bound check is skipped since GenericLinker's layout pass checks the
-    // linked address instead.
+    // bound check is skipped for such a relocated operand, since
+    // PIC16LinkerFactory.cpp checks the linked data layout instead.
     uint8_t fileAddr(const std::vector<Syllable> &operand, const std::string &mnemonic) {
         std::string externalName;
         bool needsBaseShift = false;
         uint32_t v = evalExpr(operand, &externalName, &needsBaseShift);
+        bool relocated = needsBaseShift || !externalName.empty();
         if (stage_ == 2 && allowExternal_) {
             if (needsBaseShift) relocations_.push_back({byteOffset(), "..d", kPIC16RelocData});
             if (!externalName.empty()) relocations_.push_back({byteOffset(), externalName, kPIC16RelocData});
-        } else if (stage_ == 2 && v > 0x7F) {
-            fail("'" + mnemonic + "': file address 0x" + std::to_string(v) +
-                 " doesn't fit this target's 7-bit direct-addressing field");
+        }
+        if (stage_ == 2 && !relocated && v > 0x7F) {
+            fail("'" + mnemonic + "': file address " + shown(v) +
+                 " doesn't fit this target's 7-bit direct-addressing field (0-0x7F)");
         }
         return static_cast<uint8_t>(v & 0x7F);
     }
 
     uint8_t bitNum(const std::vector<Syllable> &operand, const std::string &mnemonic) {
         uint32_t v = evalExpr(operand);
-        if (v > 7) fail("'" + mnemonic + "': bit number must be 0-7");
+        if (v > 7) fail("'" + mnemonic + "': bit number " + shown(v) + " must be 0-7");
         return static_cast<uint8_t>(v);
     }
 
     // An 8-bit literal operand (MOVLW/RETLW/ADDLW/SUBLW/ANDLW/IORLW/
     // XORLW) - usually a plain constant, except when loading a data
     // label's address (`movlw lbl`), patched the same way as fileAddr()'s
-    // "f" field.
+    // "f" field. A negative constant down to -128 is its two's-complement
+    // byte.
     uint8_t literal8(const std::vector<Syllable> &operand, const std::string &mnemonic) {
         std::string externalName;
         bool needsBaseShift = false;
         uint32_t v = evalExpr(operand, &externalName, &needsBaseShift);
+        bool relocated = needsBaseShift || !externalName.empty();
         if (stage_ == 2 && allowExternal_) {
             if (needsBaseShift) relocations_.push_back({byteOffset(), "..d", kPIC16RelocData});
             if (!externalName.empty()) relocations_.push_back({byteOffset(), externalName, kPIC16RelocData});
-        } else if (stage_ == 2 && v > 0xFF) {
-            fail("'" + mnemonic + "': literal 0x" + std::to_string(v) + " doesn't fit in a byte");
+        }
+        auto sv = static_cast<int32_t>(v);
+        bool fits = v <= 0xFF || (sv < 0 && sv >= -128);
+        if (stage_ == 2 && !relocated && !fits) {
+            fail("'" + mnemonic + "': literal " + shown(v) + " doesn't fit in a byte (-128 to 255)");
         }
         return static_cast<uint8_t>(v & 0xFF);
     }
@@ -408,12 +513,14 @@ class Assembler {
         std::string externalName;
         bool needsBaseShift = false;
         uint32_t v = evalExpr(operand, &externalName, &needsBaseShift);
+        bool relocated = needsBaseShift || !externalName.empty();
         if (stage_ == 2 && allowExternal_) {
             if (needsBaseShift) relocations_.push_back({byteOffset(), "..", kPIC16RelocGotoCall});
             if (!externalName.empty()) relocations_.push_back({byteOffset(), externalName, kPIC16RelocGotoCall});
-        } else if (stage_ == 2 && v > 0x7FF) {
-            fail("'" + mnemonic + "': address " + std::to_string(v) +
-                 " is beyond this target's direct 11-bit GOTO/CALL range (2048 words)");
+        }
+        if (stage_ == 2 && !relocated && v > 0x7FF) {
+            fail("'" + mnemonic + "': address " + shown(v) +
+                 " is beyond this target's direct 11-bit GOTO/CALL range (0-0x7FF words)");
         }
         return static_cast<uint16_t>(v & 0x7FF);
     }
@@ -436,7 +543,8 @@ class Assembler {
 
     void encodeInstr(const std::string &mnemonic, const std::vector<std::vector<Syllable>> &ops) {
         static const std::unordered_map<std::string, uint16_t> implied = {
-            {"nop", 0x0000}, {"return", 0x0008}, {"retfie", 0x0009}, {"clrw", 0x0100},
+            {"nop", 0x0000},    {"return", 0x0008}, {"retfie", 0x0009}, {"clrw", 0x0100},
+            {"option", 0x0062}, {"sleep", 0x0063},  {"clrwdt", 0x0064},
         };
         if (auto it = implied.find(mnemonic); it != implied.end()) {
             if (!ops.empty()) fail("'" + mnemonic + "' takes no operand");
@@ -509,12 +617,33 @@ class Assembler {
             return;
         }
 
+        // TRIS f: W -> the TRIS register of port f, only for ports A-C (f = 5-7).
+        if (mnemonic == "tris") {
+            uint32_t f = evalExpr(operandAt(ops, 0, mnemonic, 1));
+            if (f < 5 || f > 7) fail("'tris': port " + shown(f) + " must be 5, 6 or 7 (PORTA-PORTC)");
+            emitWord(static_cast<uint16_t>(0x0060 | f));
+            return;
+        }
+
         if (mnemonic == "goto" || mnemonic == "call") {
             uint16_t k = controlAddr(operandAt(ops, 0, mnemonic, 1), mnemonic);
             emitWord(static_cast<uint16_t>((mnemonic == "goto" ? 0x2800 : 0x2000) | k));
             return;
         }
 
+        // Instructions of the enhanced mid-range (PIC12F1xxx/PIC16F1xxx) and PIC18 cores, which
+        // this 35-instruction mid-range core doesn't have.
+        static const std::unordered_set<std::string> laterCores = {
+            "addwfc", "subwfb", "lslf",  "lsrf",   "asrf",   "moviw", "movwi",  "addfsr", "movlb",  "movlp",
+            "brw",    "callw",  "bra",   "reset",  "movff",  "lfsr",  "rcall",  "mullw",  "mulwf",  "tblrd",
+            "tblwt",  "setf",   "negf",  "cpfseq", "cpfsgt", "cpfslt", "tstfsz", "dcfsnz", "infsnz", "rlncf",
+            "rrncf",  "rlcf",   "rrcf",  "btg",    "daw",    "push",  "pop",    "bz",     "bnz",    "bc",
+            "bnc",    "bn",     "bnn",   "bov",    "bnov",
+        };
+        if (laterCores.count(mnemonic)) {
+            fail("'" + mnemonic + "' belongs to the enhanced mid-range/PIC18 instruction set, not this 35-instruction "
+                 "mid-range core");
+        }
         fail("unsupported instruction '" + mnemonic + "'");
     }
 
@@ -623,6 +752,13 @@ std::string writeDebugMap(const Assembler &a, const std::string &sourcePath,
 }
 
 }  // namespace
+
+void checkProgramSize(size_t words) {
+    if (words > kPIC16ProgramWords) {
+        fail("program memory exhausted: the program needs " + std::to_string(words) +
+             " words, and the PIC16F84A has " + std::to_string(kPIC16ProgramWords));
+    }
+}
 
 std::string assemblePIC16(const std::string &asmText) {
     std::vector<Line> lines = parseProgram(asmText);

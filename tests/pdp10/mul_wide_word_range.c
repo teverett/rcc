@@ -1,13 +1,8 @@
 // EXPECT: 1
 //
-// PDP-10's native word is 36 bits, not 32 (Pdp10Codegen.h's own `typeWidths()`), so a plain
-// `int` here holds values well beyond what a 32-bit-int target could represent without
-// overflow - 100000*100000 (10,000,000,000) doesn't fit in a 32-bit `int` (max ~2.1 billion),
-// but fits comfortably in this target's 36-bit one (max ~34.3 billion). This also exercises
-// `MUL`'s own real placement of the truncated single-length product: confirmed directly
-// against the simulator that it lands in `AC+1`, not `AC` - genMul() copies it back into
-// AC1 afterward, and this checks the full 35-bit-magnitude result survives that round trip.
-// Also checks IDIV recovers the same large value's factors back out exactly.
+// `int` is one 36-bit word here, so 100000*100000 (10,000,000,000) fits without overflow. MUL
+// leaves the single-length product in AC+1, which genMul() copies back to AC1; IDIV must recover
+// the factors.
 int main() {
     int a;
     int b;

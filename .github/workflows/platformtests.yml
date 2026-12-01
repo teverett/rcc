@@ -131,8 +131,8 @@ jobs:
 
       # Each example's own `test` target builds it, then verifies it in
       # whichever simulator (py65, z80-python, qemu-system-m68k,
-      # open-simh's pdp7, dosbox-x) that target has one wired up for - see each
-      # example's own Makefile/README for which. m30626fjpfp-freestanding/
+      # open-simh's pdp7, dosbox-x, tests/m16c_sim.py) that target has one wired up
+      # for - see each example's own Makefile/README for which.
       # 8086-msdos/6809-coco/6809-vectrex/tms9900-ti994a have no emulator
       # wired into this project at all, so their `test` targets only
       # confirm the build output exists.

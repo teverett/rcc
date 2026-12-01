@@ -9,23 +9,23 @@
 
 namespace rcc {
 
-// A from-scratch, in-process two-pass assembler for exactly the narrow Saturn assembly dialect
-// SaturnCodegen.cpp emits.
+// A from-scratch, in-process two-pass assembler for this target's Saturn dialect, used both for
+// SaturnCodegen.cpp's output and for C `asm { }` blocks.
 //
 // This backend models the HP Saturn (the 4-bit/nibble-oriented CPU in the HP48/HP49 calculator
-// series) at a simplified word level rather than its real nibble-addressed one: memory is treated
-// as an array of 32-bit words (8 nibbles each - not a named field on the real chip, just this
-// backend's own "native int" unit) instead of individually addressable nibbles, the same kind of
-// simplification pdp7's backend makes by being word- rather than bit-addressed. Five Saturn-style
-// registers are modeled - `a`/`c`/`b` (general-purpose, real Saturn register letters) and `d0`/`d1`
-// (real Saturn address registers, used here as this backend's stack pointer/frame pointer) - each
-// holding one such 32-bit word. Mnemonics (`goto`/`gosbvl`/`rtn` among them) are chosen to evoke
-// real Saturn assembly, but the encoding below is this backend's own invention, not real Saturn
-// nibble-level machine code; see docs/platforms.md for the full rationale.
+// series) at a simplified word level rather than its real nibble-addressed one: memory is byte
+// addressed and the five registers - `a`/`c`/`b` (general-purpose, real Saturn register
+// letters) and `d0`/`d1` (real Saturn address registers, used here as this backend's stack
+// pointer/frame pointer) - each hold one 32-bit word. Mnemonics (`goto`/`gosbvl`/`rtn` among
+// them) are chosen to evoke real Saturn assembly, but the encoding is this backend's own byte
+// layout, not real Saturn nibble-level machine code; tests/isa/saturn.txt lists every
+// instruction form, its encoding, and the real Saturn instructions that are not modeled.
 //
-// Throws std::runtime_error on any assembly error (undefined symbol, malformed input), since the
-// only input this ever sees is SaturnCodegen's own generated text, so an error here means a bug in
-// that codegen.
+// Every operand is checked: operand counts, register names (including real Saturn registers this
+// model lacks), 32-bit number range, `db`/`dh` value range, shift counts (0-31), duplicate
+// symbols and symbols in places that can't hold an address. Errors throw std::runtime_error; a
+// line inside a C `asm { }` block (marked by `__asmline N` ... `__asmline 0`) is reported as
+// "line N: asm { ... }: <message> in '<statement>'".
 
 // This target's own custom, non-registered COFF machine ID (the real Saturn predates COFF, and
 // was never a COFF target in reality) - exported so SaturnLinkerFactory.cpp can check an input

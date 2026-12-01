@@ -1,9 +1,11 @@
 #include "I8080Assembler.h"
 
 #include <algorithm>
-#include <sstream>
+#include <cctype>
 #include <cstdint>
+#include <cstdlib>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
@@ -19,7 +21,20 @@ namespace rcc {
 
 namespace {
 
-[[noreturn]] void fail(const std::string &msg) { throw std::runtime_error("I8080Assembler: " + msg); }
+// `msg` without the "I8080Assembler: " prefix, so an error inside an asm block can be re-thrown
+// with its C source line in front.
+struct AsmError : std::runtime_error {
+    explicit AsmError(const std::string &m) : std::runtime_error("I8080Assembler: " + m), msg(m) {}
+    std::string msg;
+};
+
+[[noreturn]] void fail(const std::string &msg) { throw AsmError(msg); }
+
+std::string hex(uint32_t v) {
+    std::ostringstream o;
+    o << "0x" << std::hex << v;
+    return o.str();
+}
 
 // --- Parsing, via the shared grammar/rccasm/RccAsm.g4 ----------------------------
 
@@ -34,10 +49,12 @@ struct Syllable {
 struct Line {
     std::vector<std::string> labels;
     enum Kind { None, Org, Db, Dw, Instr, DebugLine } kind = None;
-    int debugLine = 0;  // DebugLine
-    std::vector<std::vector<Syllable>> exprList;  // Org (1) / Db (N) / Dw (N)
-    std::string mnemonic;                          // Instr
-    std::vector<std::vector<Syllable>> operands;   // Instr
+    int debugLine = 0;                              // DebugLine
+    std::vector<std::vector<Syllable>> exprList;    // Org (1) / Db (N) / Dw (N)
+    std::string mnemonic;                           // Instr
+    std::vector<std::vector<Syllable>> operands;    // Instr
+    int srcLine = 0;                                // C source line inside an asm block, else 0
+    std::string text;                               // the statement's own text, for error messages
 };
 
 std::string toLower(std::string s) {
@@ -67,12 +84,44 @@ std::vector<Syllable> exprToSyllables(RccAsmParser::ExprContext *ctx) {
     return result;
 }
 
+std::string withSourceLine(int srcLine, const std::string &text, const std::string &msg) {
+    if (srcLine <= 0) return msg;
+    return "line " + std::to_string(srcLine) + ": asm { ... }: " + msg + (text.empty() ? "" : " in '" + text + "'");
+}
+
+// Maps each physical line of the assembly text to its C source line: `__asmline N` makes the
+// following lines N, N+1, ...; `__asmline 0` ends the mapping.
+std::vector<int> sourceLineMap(const std::string &text) {
+    std::vector<int> map{0};
+    std::istringstream in(text);
+    std::string raw;
+    int mapped = 0;
+    while (std::getline(in, raw)) {
+        size_t b = raw.find_first_not_of(" \t");
+        if (b != std::string::npos && raw.compare(b, 9, "__asmline") == 0) {
+            map.push_back(0);
+            mapped = std::atoi(raw.c_str() + b + 9);
+            continue;
+        }
+        map.push_back(mapped);
+        if (mapped > 0) mapped++;
+    }
+    map.push_back(0);
+    return map;
+}
+
 class ThrowingErrorListener : public antlr4::BaseErrorListener {
    public:
+    explicit ThrowingErrorListener(const std::vector<int> &srcLines) : srcLines_(srcLines) {}
     void syntaxError(antlr4::Recognizer *, antlr4::Token *, size_t line, size_t col, const std::string &msg,
                       std::exception_ptr) override {
+        int src = line < srcLines_.size() ? srcLines_[line] : 0;
+        if (src > 0) fail(withSourceLine(src, "", "syntax error: " + msg));
         fail(std::to_string(line) + ":" + std::to_string(col) + ": " + msg);
     }
+
+   private:
+    const std::vector<int> &srcLines_;
 };
 
 std::vector<Syllable> buildOperand(RccAsmParser::OperandContext *ctx) {
@@ -81,7 +130,7 @@ std::vector<Syllable> buildOperand(RccAsmParser::OperandContext *ctx) {
     return exprToSyllables(ctx->expr());
 }
 
-Line buildLine(RccAsmParser::LineContext *ctx) {
+Line buildLine(RccAsmParser::LineContext *ctx, antlr4::ANTLRInputStream &input) {
     Line line;
     for (auto *lbl : ctx->label()) line.labels.push_back(lbl->IDENT()->getText());
 
@@ -90,6 +139,7 @@ Line buildLine(RccAsmParser::LineContext *ctx) {
         line.kind = Line::None;
         return line;
     }
+    line.text = input.getText(antlr4::misc::Interval(stmt->getStart()->getStartIndex(), stmt->getStop()->getStopIndex()));
     if (dynamic_cast<RccAsmParser::AssignStmtContext *>(stmt)) {
         fail("'='-style equates aren't part of this target's dialect - every 8080 pseudo-register here is a plain "
              "memory label (see I8080Codegen.h), never a fixed compile-time equate");
@@ -103,7 +153,7 @@ Line buildLine(RccAsmParser::LineContext *ctx) {
     std::string mnemonic = toLower(instr->mnemonic->getText());
     if (mnemonic == "org") {
         line.kind = Line::Org;
-        if (instr->operand().empty() || instr->operand(0)->LBRACKET()) fail("'org' needs a plain address operand");
+        if (instr->operand().size() != 1 || instr->operand(0)->LBRACKET()) fail("'org' needs one plain address operand");
         line.exprList.push_back(exprToSyllables(instr->operand(0)->expr()));
         return line;
     }
@@ -112,18 +162,16 @@ Line buildLine(RccAsmParser::LineContext *ctx) {
         for (auto *op : instr->operand()) line.exprList.push_back(buildOperand(op));
         return line;
     }
-    // `dw` - a full little-endian 16-bit data word, resolved like `lxi`/`lhld`/`shld`'s own
-    // 16-bit operand.
+    // `dw` writes a full little-endian 16-bit data word (any 16-bit value, a symbol's address
+    // included).
     if (mnemonic == "dw") {
         line.kind = Line::Dw;
         for (auto *op : instr->operand()) line.exprList.push_back(buildOperand(op));
         return line;
     }
 
-    // "__line N" is a debug-map-only pseudo-op - not a real instruction, so
-    // it's intercepted here the same way "org" is. Emits no byte and doesn't
-    // advance `offset_`; Assembler::processLine() just records (current
-    // address, N) into debugLines_ when it sees one.
+    // "__line N" is a debug-map-only pseudo-op: it emits nothing and records (current address, N)
+    // for the debug map.
     if (mnemonic == "__line") {
         if (instr->operand().empty() || instr->operand(0)->LBRACKET()) {
             fail("__line takes exactly one bare non-negative number");
@@ -144,9 +192,11 @@ Line buildLine(RccAsmParser::LineContext *ctx) {
 }
 
 std::vector<Line> parseProgram(const std::string &text) {
+    std::vector<int> srcLines = sourceLineMap(text);
+
     antlr4::ANTLRInputStream input(text);
     RccAsmLexer lexer(&input);
-    ThrowingErrorListener errors;
+    ThrowingErrorListener errors(srcLines);
     lexer.removeErrorListeners();
     lexer.addErrorListener(&errors);
 
@@ -158,7 +208,26 @@ std::vector<Line> parseProgram(const std::string &text) {
     RccAsmParser::ProgramContext *prog = parser.program();
 
     std::vector<Line> lines;
-    for (auto *lineCtx : prog->line()) lines.push_back(buildLine(lineCtx));
+    for (auto *lineCtx : prog->line()) {
+        size_t phys = lineCtx->getStart()->getLine();
+        int srcLine = phys < srcLines.size() ? srcLines[phys] : 0;
+        auto *stmt = lineCtx->statement();
+        if (stmt != nullptr) {
+            auto *instr = dynamic_cast<RccAsmParser::InstrStmtContext *>(stmt);
+            if (instr && toLower(instr->mnemonic->getText()) == "__asmline") continue;
+        }
+        Line line;
+        try {
+            line = buildLine(lineCtx, input);
+        } catch (const AsmError &e) {
+            std::string t = stmt ? input.getText(antlr4::misc::Interval(stmt->getStart()->getStartIndex(),
+                                                                         stmt->getStop()->getStopIndex()))
+                                 : std::string();
+            fail(withSourceLine(srcLine, t, e.msg));
+        }
+        line.srcLine = srcLine;
+        lines.push_back(std::move(line));
+    }
     return lines;
 }
 
@@ -171,6 +240,11 @@ std::optional<std::string> asBareIdent(const std::vector<Syllable> &operand) {
     return toLower(s.text);
 }
 
+bool isRegisterName(const std::string &name) {
+    static const char *const names[] = {"a", "b", "c", "d", "e", "h", "l", "m", "sp", "psw"};
+    return std::find(std::begin(names), std::end(names), name) != std::end(names);
+}
+
 // One pending fixup that assembleI8080Object() turns into a real ObjRelocation once assembly is
 // done - `byteOffset` into `bytes()`, `symbolName` the reference that couldn't be resolved
 // locally (or the reserved pseudo-symbol ".." for a same-file address's needed base-shift).
@@ -178,6 +252,98 @@ struct Relocation {
     uint32_t byteOffset;
     std::string symbolName;
 };
+
+// --- The instruction table ------------------------------------------------
+//
+// Operand shape of one mnemonic. `opcode` is the whole instruction byte for Implied, and the
+// base the operand's field is ORed into for the others.
+enum class Form {
+    Implied,    // no operand
+    Imm8,       // opcode, 8-bit immediate
+    Addr,       // opcode, 16-bit address (little-endian)
+    Port,       // opcode, 8-bit port number (IN/OUT)
+    Rst,        // 11 NNN 111, NNN = restart vector
+    AluReg,     // 10 PPP SSS - SSS = r/M
+    IncDec,     // 00 DDD 10x - DDD = r/M
+    Mov,        // 01 DDD SSS
+    Mvi,        // 00 DDD 110, imm8
+    Lxi,        // 00 RP0 001, imm16 - RP = b/d/h/sp
+    PairSP,     // 00 RP? ??? - RP = b/d/h/sp (INX/DCX/DAD)
+    PairPSW,    // 11 RP0 ?01 - RP = b/d/h/psw (PUSH/POP)
+    PairBD,     // 000 R? 010 - R = b/d (LDAX/STAX)
+};
+
+size_t operandCount(Form f) {
+    switch (f) {
+        case Form::Implied:
+            return 0;
+        case Form::Mov:
+        case Form::Mvi:
+        case Form::Lxi:
+            return 2;
+        default:
+            return 1;
+    }
+}
+
+struct Encoding {
+    Form form;
+    uint8_t opcode;
+};
+
+const std::unordered_map<std::string, Encoding> &instructionTable() {
+    static const std::unordered_map<std::string, Encoding> table = [] {
+        std::unordered_map<std::string, Encoding> t = {
+            {"nop", {Form::Implied, 0x00}},  {"hlt", {Form::Implied, 0x76}},  {"ei", {Form::Implied, 0xFB}},
+            {"di", {Form::Implied, 0xF3}},   {"rlc", {Form::Implied, 0x07}},  {"rrc", {Form::Implied, 0x0F}},
+            {"ral", {Form::Implied, 0x17}},  {"rar", {Form::Implied, 0x1F}},  {"daa", {Form::Implied, 0x27}},
+            {"cma", {Form::Implied, 0x2F}},  {"stc", {Form::Implied, 0x37}},  {"cmc", {Form::Implied, 0x3F}},
+            {"xchg", {Form::Implied, 0xEB}}, {"xthl", {Form::Implied, 0xE3}}, {"sphl", {Form::Implied, 0xF9}},
+            {"pchl", {Form::Implied, 0xE9}}, {"ret", {Form::Implied, 0xC9}},
+            {"lda", {Form::Addr, 0x3A}},     {"sta", {Form::Addr, 0x32}},     {"lhld", {Form::Addr, 0x2A}},
+            {"shld", {Form::Addr, 0x22}},    {"jmp", {Form::Addr, 0xC3}},     {"call", {Form::Addr, 0xCD}},
+            {"in", {Form::Port, 0xDB}},      {"out", {Form::Port, 0xD3}},     {"rst", {Form::Rst, 0xC7}},
+            {"mov", {Form::Mov, 0x40}},      {"mvi", {Form::Mvi, 0x06}},      {"inr", {Form::IncDec, 0x04}},
+            {"dcr", {Form::IncDec, 0x05}},   {"lxi", {Form::Lxi, 0x01}},      {"inx", {Form::PairSP, 0x03}},
+            {"dcx", {Form::PairSP, 0x0B}},   {"dad", {Form::PairSP, 0x09}},   {"push", {Form::PairPSW, 0xC5}},
+            {"pop", {Form::PairPSW, 0xC1}},  {"ldax", {Form::PairBD, 0x0A}},  {"stax", {Form::PairBD, 0x02}},
+        };
+        const char *alu[] = {"add", "adc", "sub", "sbb", "ana", "xra", "ora", "cmp"};
+        const char *aluImm[] = {"adi", "aci", "sui", "sbi", "ani", "xri", "ori", "cpi"};
+        // CCC: NZ Z NC C PO PE P M = 000..111.
+        const char *cond[] = {"nz", "z", "nc", "c", "po", "pe", "p", "m"};
+        for (int i = 0; i < 8; i++) {
+            auto ccc = static_cast<uint8_t>(i << 3);
+            t[alu[i]] = {Form::AluReg, static_cast<uint8_t>(0x80 | ccc)};
+            t[aluImm[i]] = {Form::Imm8, static_cast<uint8_t>(0xC6 | ccc)};
+            t[std::string("j") + cond[i]] = {Form::Addr, static_cast<uint8_t>(0xC2 | ccc)};
+            t[std::string("c") + cond[i]] = {Form::Addr, static_cast<uint8_t>(0xC4 | ccc)};
+            t[std::string("r") + cond[i]] = {Form::Implied, static_cast<uint8_t>(0xC0 | ccc)};
+        }
+        return t;
+    }();
+    return table;
+}
+
+// Mnemonics of the 8080's relatives that don't exist on the 8080 itself.
+const std::unordered_map<std::string, std::string> &foreignMnemonics() {
+    static const std::unordered_map<std::string, std::string> table = [] {
+        std::unordered_map<std::string, std::string> t;
+        const char *z80[] = {"ld",   "jr",   "djnz", "ex",   "exx",  "im",   "ldi",  "ldir", "ldd",  "lddr",
+                             "cpir", "cpd",  "cpdr", "ini",  "inir", "ind",  "indr", "outi", "otir", "outd",
+                             "otdr", "neg",  "reti", "retn", "rld",  "rrd",  "bit",  "set",  "res",  "rl",
+                             "rr",   "rlca", "rrca", "rla",  "rra",  "sla",  "sra",  "srl",  "sll",  "cpl",
+                             "scf",  "ccf",  "halt", "and",  "or",   "xor",  "inc",  "dec",  "sbc"};
+        for (const char *m : z80) t[m] = "it's a Z80 mnemonic; this target accepts only Intel 8080 mnemonics";
+        for (const char *m : {"rim", "sim"}) t[m] = "it exists only on the 8085";
+        for (const char *m : {"dsub", "arhl", "rdel", "ldhi", "ldsi", "rstv", "shlx", "lhlx", "jnk", "jk", "jnx5",
+                              "jx5"}) {
+            t[m] = "it's an undocumented 8085 instruction";
+        }
+        return t;
+    }();
+    return table;
+}
 
 // --- Two-pass assembly ----------------------------------------------------
 class Assembler {
@@ -195,9 +361,8 @@ class Assembler {
     uint32_t orgBase() const { return orgBase_; }
     const std::unordered_map<std::string, uint32_t> &labels() const { return labels_; }
     const std::vector<Relocation> &relocations() const { return relocations_; }
-    // (address, source line) pairs recorded from every "__line N"
-    // pseudo-op (see Line::DebugLine), in program order - which is also
-    // address order, same as Pdp7Assembler.cpp's own debugLines().
+    // (address, source line) pairs recorded from every "__line N" pseudo-op, in program order
+    // (which is also address order).
     const std::vector<std::pair<uint32_t, int>> &debugLines() const { return debugLines_; }
 
    private:
@@ -207,7 +372,14 @@ class Assembler {
         debugLines_.clear();
         offset_ = 0;
         orgBase_ = 0;
-        for (const auto &line : lines) processLine(line);
+        for (const auto &line : lines) {
+            try {
+                processLine(line);
+            } catch (const AsmError &e) {
+                if (line.srcLine <= 0) throw;
+                fail(withSourceLine(line.srcLine, line.text, e.msg));
+            }
+        }
     }
 
     void processLine(const Line &line) {
@@ -217,114 +389,186 @@ class Assembler {
                 return;
             case Line::Org:
                 orgBase_ = evalExpr(line.exprList.at(0));
+                if (stage_ == 2 && orgBase_ > 0xFFFF) fail("'org' address " + hex(orgBase_) + " is past 0xffff");
                 return;
             case Line::Db:
                 for (const auto &e : line.exprList) emitByteOperand(e);
                 return;
             case Line::Dw:
-                for (const auto &e : line.exprList) emit16(e);
+                for (const auto &e : line.exprList) emit16(e, "dw", Range::Data);
                 return;
             case Line::Instr:
                 encodeInstr(line.mnemonic, line.operands);
                 return;
             case Line::DebugLine:
-                // No byte emitted, `offset_` untouched - this marker just
-                // attributes whatever address the NEXT real instruction
-                // lands at to a source line, same as a label would.
                 if (stage_ == 2) debugLines_.push_back({orgBase_ + offset_, line.debugLine});
                 return;
         }
     }
 
-    // `externalName`/`needsBaseShift`: once `allowExternal_` is set, any local address
-    // reference (not just an external one) needs a relocation here, for the base-shift.
+    // In object mode (`allowExternal_`), any local-address reference, not just an external one,
+    // needs a relocation once linked, since the final load address isn't known yet. Local
+    // addresses count +1 when added and -1 when subtracted, so a difference of two labels is a
+    // plain constant; at most one external symbol may appear, and only added.
     uint32_t evalExpr(const std::vector<Syllable> &syls, std::string *externalName = nullptr,
                        bool *needsBaseShift = nullptr) {
+        int localWeight = 0;
+        std::string external;
+        uint32_t v = evalTerms(syls, false, localWeight, external);
+        if (stage_ == 2 && allowExternal_) {
+            if (localWeight != 0 && localWeight != 1) {
+                fail("this expression combines relocatable addresses in a way the linker can't patch");
+            }
+            if (!external.empty() && localWeight != 0) {
+                fail("this expression adds a local address to external symbol '" + external +
+                     "', which the linker can't patch");
+            }
+        }
+        if (externalName) *externalName = external;
+        if (needsBaseShift) *needsBaseShift = localWeight == 1;
+        return v;
+    }
+
+    uint32_t evalTerms(const std::vector<Syllable> &syls, bool negated, int &localWeight, std::string &external) {
         uint32_t total = 0;
         for (const auto &syl : syls) {
-            bool wasExternal = false, wasLocalAddress = false;
-            uint32_t v = resolveSyllable(syl, &wasExternal, &wasLocalAddress);
-            if (wasExternal && externalName) *externalName = syl.text;
-            if (wasLocalAddress && needsBaseShift) *needsBaseShift = true;
-            if (syl.sign == '-') {
-                total -= v;
-            } else {
+            bool neg = negated != (syl.sign == '-');
+            uint32_t v = 0;
+            if (syl.kind == SylKind::Group) {
+                v = evalTerms(syl.group, neg, localWeight, external);
+                // evalTerms already applied `neg` inside the group.
                 total += v;
+                continue;
             }
+            if (syl.kind == SylKind::Number) {
+                v = parseNumber(syl.text);
+            } else if (auto it = labels_.find(syl.text); it != labels_.end()) {
+                v = it->second;
+                if (allowExternal_) localWeight += neg ? -1 : 1;
+            } else if (stage_ == 2) {
+                if (!allowExternal_) fail("undefined symbol '" + syl.text + "'");
+                if (neg) fail("external symbol '" + syl.text + "' can't be subtracted");
+                if (!external.empty()) {
+                    fail("an expression can refer to only one external symbol ('" + external + "' and '" + syl.text +
+                         "')");
+                }
+                external = syl.text;
+            }
+            total = neg ? total - v : total + v;
         }
         return total;
     }
 
-    uint32_t resolveSyllable(const Syllable &syl, bool *wasExternal = nullptr, bool *wasLocalAddress = nullptr) {
-        if (syl.kind == SylKind::Group) return evalExpr(syl.group);
-        if (syl.kind == SylKind::Number) {
-            const std::string &t = syl.text;
-            if (t.size() > 2 && t[0] == '0' && (t[1] == 'x' || t[1] == 'X')) {
-                return static_cast<uint32_t>(std::stoul(t.substr(2), nullptr, 16));
-            }
-            return static_cast<uint32_t>(std::stoul(t));
+    static uint32_t parseNumber(const std::string &t) {
+        bool isHex = t.size() > 2 && t[0] == '0' && (t[1] == 'x' || t[1] == 'X');
+        unsigned long long v = 0;
+        try {
+            v = std::stoull(isHex ? t.substr(2) : t, nullptr, isHex ? 16 : 10);
+        } catch (const std::out_of_range &) {
+            fail("number '" + t + "' is too large");
         }
-        auto it = labels_.find(syl.text);
-        if (it != labels_.end()) {
-            if (allowExternal_ && wasLocalAddress) *wasLocalAddress = true;
-            return it->second;
-        }
-        if (stage_ == 2) {
-            if (allowExternal_) {
-                if (wasExternal) *wasExternal = true;
-                return 0;
-            }
-            fail("undefined symbol '" + syl.text + "'");
-        }
-        return 0;
+        if (v > 0xFFFFFFFFull) fail("number '" + t + "' is too large");
+        return static_cast<uint32_t>(v);
     }
 
     // --- byte emission --------------------------------------------
 
     void emit8(uint8_t b) {
+        if (stage_ == 2 && orgBase_ + offset_ > 0xFFFF) {
+            fail("address " + hex(orgBase_ + offset_) + " is past the end of the 8080's 64KB address space");
+        }
         bytes_.push_back(b);
         offset_ += 1;
     }
 
+    static bool fitsByte(uint32_t v) {
+        auto s = static_cast<int32_t>(v);
+        return s >= -128 && s <= 255;
+    }
+
     void emitByteOperand(const std::vector<Syllable> &e) {
-        uint32_t v = evalExpr(e);
-        if (stage_ == 2 && v > 0xFF) fail("'db' value doesn't fit in a byte");
-        emit8(static_cast<uint8_t>(v & 0xFF));
-    }
-
-    // imm8 - any instruction's own immediate-byte operand.
-    void emitImm8(const std::vector<Syllable> &e) {
-        uint32_t v = evalExpr(e);
-        emit8(static_cast<uint8_t>(v & 0xFF));
-    }
-
-    // addr16/imm16, and `dw`'s own data word - little-endian, full
-    // 16-bit resolved value, no range check (any symbol in this
-    // program's own 64KB address space is valid here).
-    void emit16(const std::vector<Syllable> &e) {
         std::string externalName;
         bool needsBaseShift = false;
         uint32_t v = evalExpr(e, &externalName, &needsBaseShift);
-        if (stage_ == 2 && allowExternal_) {
-            if (needsBaseShift) relocations_.push_back({offset_, ".."});
-            if (!externalName.empty()) relocations_.push_back({offset_, externalName});
+        if (stage_ == 2) {
+            if (allowExternal_ && (needsBaseShift || !externalName.empty())) {
+                fail("'db': a relocatable address doesn't fit in a byte - use 'dw'");
+            }
+            if (!fitsByte(v)) fail("'db' value doesn't fit in a byte (-128..255)");
+        }
+        emit8(static_cast<uint8_t>(v & 0xFF));
+    }
+
+    // A register name where a value belongs (`mvi a, b`, `jmp h`, `out c`). A label that happens
+    // to share a register's name is still a value.
+    void rejectRegister(const std::vector<Syllable> &e, const std::string &mnemonic, const std::string &what) {
+        if (stage_ != 2) return;
+        auto name = asBareIdent(e);
+        if (!name || !isRegisterName(*name) || labels_.count(e[0].text)) return;
+        fail("'" + mnemonic + "': '" + *name + "' is a register; this operand must be " + what);
+    }
+
+    // An 8-bit immediate: a constant in -128..255. A relocatable address has no single-byte
+    // value the linker can patch, so it's rejected in object mode.
+    void emitImm8(const std::vector<Syllable> &e, const std::string &mnemonic) {
+        std::string externalName;
+        bool needsBaseShift = false;
+        rejectRegister(e, mnemonic, "an 8-bit value");
+        uint32_t v = evalExpr(e, &externalName, &needsBaseShift);
+        if (stage_ == 2) {
+            if (allowExternal_ && (needsBaseShift || !externalName.empty())) {
+                fail("'" + mnemonic + "': a relocatable address doesn't fit in a byte");
+            }
+            if (!fitsByte(v)) {
+                fail("'" + mnemonic + "': immediate " + std::to_string(static_cast<int32_t>(v)) +
+                     " doesn't fit in a byte (-128..255)");
+            }
+        }
+        emit8(static_cast<uint8_t>(v & 0xFF));
+    }
+
+    // Address: a jump/call/load/store target, 0..0xffff. Data: an `lxi`/`dw` value, which may also
+    // be a negative 16-bit constant (-32768..-1).
+    enum class Range { Address, Data };
+
+    void emit16(const std::vector<Syllable> &e, const std::string &mnemonic, Range range) {
+        std::string externalName;
+        bool needsBaseShift = false;
+        rejectRegister(e, mnemonic, range == Range::Address ? "an address" : "a 16-bit value");
+        uint32_t v = evalExpr(e, &externalName, &needsBaseShift);
+        if (stage_ == 2) {
+            auto s = static_cast<int32_t>(v);
+            if (range == Range::Data && (s < -32768 || s > 0xFFFF)) {
+                fail("'" + mnemonic + "': value " + std::to_string(s) + " doesn't fit in 16 bits (-32768..65535)");
+            }
+            if (range == Range::Address && v > 0xFFFF) {
+                fail("'" + mnemonic + "': address " + hex(v) + " is outside the 8080's 64KB address space "
+                     "(0x0000-0xffff)");
+            }
+            if (allowExternal_) {
+                if (needsBaseShift) relocations_.push_back({offset_, ".."});
+                if (!externalName.empty()) relocations_.push_back({offset_, externalName});
+            }
         }
         emit8(static_cast<uint8_t>(v & 0xFF));
         emit8(static_cast<uint8_t>((v >> 8) & 0xFF));
     }
 
-    // --- operand helpers --------------------------------------------
-
-    const std::vector<Syllable> &operandAt(const std::vector<std::vector<Syllable>> &ops, size_t i,
-                                            const std::string &mnemonic, size_t wantCount) {
-        if (ops.size() != wantCount) {
-            fail("'" + mnemonic + "' needs exactly " + std::to_string(wantCount) + " operand(s)");
+    // A port number or restart vector: a plain constant, never a relocatable address.
+    uint32_t constantField(const std::vector<Syllable> &e, const std::string &mnemonic, const std::string &what) {
+        std::string externalName;
+        bool needsBaseShift = false;
+        rejectRegister(e, mnemonic, "a constant " + what);
+        uint32_t v = evalExpr(e, &externalName, &needsBaseShift);
+        if (stage_ == 2 && (needsBaseShift || !externalName.empty())) {
+            fail("'" + mnemonic + "': the " + what + " must be a constant, not an address");
         }
-        return ops[i];
+        return v;
     }
 
-    // The 8080's r/M register field encoding, shared by MOV/MVI/INR/DCR/ADD-family/CMP:
-    // b=0,c=1,d=2,e=3,h=4,l=5,m=6(memory via HL),a=7.
+    // --- operand helpers --------------------------------------------
+
+    // The 8080's r/M register field: b=0,c=1,d=2,e=3,h=4,l=5,m=6 (memory via HL),a=7.
     uint8_t reg8Code(const std::vector<Syllable> &operand, const std::string &mnemonic) {
         auto name = asBareIdent(operand);
         if (!name) fail("'" + mnemonic + "' needs a register name (a/b/c/d/e/h/l/m), not an expression");
@@ -336,153 +580,105 @@ class Assembler {
         return it->second;
     }
 
-    // LXI/DAD/INX/DCX's own register-pair field: b=0 (BC),d=1
-    // (DE),h=2 (HL),sp=3.
-    uint8_t pairCodeBDHSP(const std::vector<Syllable> &operand, const std::string &mnemonic) {
+    // A register-pair field: `names` lists the pairs the instruction accepts, in field order.
+    uint8_t pairCode(const std::vector<Syllable> &operand, const std::string &mnemonic,
+                     const std::vector<std::string> &names) {
+        std::string list;
+        for (const auto &n : names) list += (list.empty() ? "" : "/") + n;
         auto name = asBareIdent(operand);
-        if (!name) fail("'" + mnemonic + "' needs a register pair (b/d/h/sp), not an expression");
-        static const std::unordered_map<std::string, uint8_t> table = {{"b", 0}, {"d", 1}, {"h", 2}, {"sp", 3}};
-        auto it = table.find(*name);
-        if (it == table.end()) fail("'" + mnemonic + "': '" + *name + "' isn't a register pair (b/d/h/sp)");
-        return it->second;
+        if (!name) fail("'" + mnemonic + "' needs a register pair (" + list + "), not an expression");
+        auto it = std::find(names.begin(), names.end(), *name);
+        if (it != names.end()) return static_cast<uint8_t>(it - names.begin());
+        std::string hint;
+        if (*name == "bc" || *name == "de" || *name == "hl" || *name == "af") {
+            hint = " - the 8080 names a pair by its first register (b, d, h) or psw";
+        } else if (mnemonic == "ldax" || mnemonic == "stax") {
+            hint = " - LDAX/STAX address memory only through BC or DE; use MOV r,M/MOV M,r for HL";
+        }
+        fail("'" + mnemonic + "': '" + *name + "' isn't a register pair it accepts (" + list + ")" + hint);
     }
 
-    // PUSH/POP's own register-pair field: b=0,d=1,h=2,psw=3 (the
-    // accumulator+flags pair - not a real register pair anywhere
-    // else).
-    uint8_t pairCodeBDHPSW(const std::vector<Syllable> &operand, const std::string &mnemonic) {
-        auto name = asBareIdent(operand);
-        if (!name) fail("'" + mnemonic + "' needs a register pair (b/d/h/psw), not an expression");
-        static const std::unordered_map<std::string, uint8_t> table = {{"b", 0}, {"d", 1}, {"h", 2}, {"psw", 3}};
-        auto it = table.find(*name);
-        if (it == table.end()) fail("'" + mnemonic + "': '" + *name + "' isn't a register pair (b/d/h/psw)");
-        return it->second;
-    }
-
-    // LDAX/STAX's own register-pair field: b=0 (BC),d=1 (DE) - the
-    // only two pairs the 8080 can ever address 8-bit memory through
-    // besides HL's own M-addressing.
-    uint8_t pairCodeBD(const std::vector<Syllable> &operand, const std::string &mnemonic) {
-        auto name = asBareIdent(operand);
-        if (!name) fail("'" + mnemonic + "' needs a register pair (b/d), not an expression");
-        static const std::unordered_map<std::string, uint8_t> table = {{"b", 0}, {"d", 1}};
-        auto it = table.find(*name);
-        if (it == table.end()) fail("'" + mnemonic + "': '" + *name + "' isn't a register pair (b/d)");
-        return it->second;
-    }
-
-    // The instruction vocabulary I8080Codegen.cpp emits, encoded as standard Intel 8080
-    // opcodes - not every 8080 instruction exists here, only the ones that backend needs.
     void encodeInstr(const std::string &mnemonic, const std::vector<std::vector<Syllable>> &ops) {
-        static const std::unordered_map<std::string, uint8_t> implied = {
-            {"nop", 0x00}, {"rlc", 0x07}, {"rrc", 0x0F}, {"ral", 0x17}, {"rar", 0x1F}, {"cma", 0x2F},
-            {"stc", 0x37}, {"cmc", 0x3F}, {"xchg", 0xEB}, {"ret", 0xC9}, {"ei", 0xFB},  {"di", 0xF3},
-            {"hlt", 0x76}, {"pchl", 0xE9}, {"sphl", 0xF9},
-        };
-        if (auto it = implied.find(mnemonic); it != implied.end()) {
-            if (!ops.empty()) fail("'" + mnemonic + "' takes no operand");
-            emit8(it->second);
-            return;
+        if (auto bad = foreignMnemonics().find(mnemonic); bad != foreignMnemonics().end()) {
+            fail("'" + mnemonic + "' isn't an 8080 instruction - " + bad->second);
+        }
+        auto it = instructionTable().find(mnemonic);
+        if (it == instructionTable().end()) fail("unknown instruction '" + mnemonic + "'");
+        const Encoding &enc = it->second;
+        size_t want = operandCount(enc.form);
+        if (ops.size() != want) {
+            fail("'" + mnemonic + "' takes " + std::to_string(want) + " operand(s), not " + std::to_string(ops.size()));
         }
 
-        if (mnemonic == "lxi") {
-            uint8_t rp = pairCodeBDHSP(operandAt(ops, 0, mnemonic, 2), mnemonic);
-            emit8(static_cast<uint8_t>(0x01 | (rp << 4)));
-            emit16(operandAt(ops, 1, mnemonic, 2));
-            return;
-        }
-        if (mnemonic == "dad" || mnemonic == "inx" || mnemonic == "dcx") {
-            uint8_t rp = pairCodeBDHSP(operandAt(ops, 0, mnemonic, 1), mnemonic);
-            uint8_t base = mnemonic == "dad" ? 0x09 : (mnemonic == "inx" ? 0x03 : 0x0B);
-            emit8(static_cast<uint8_t>(base | (rp << 4)));
-            return;
-        }
-        if (mnemonic == "push" || mnemonic == "pop") {
-            uint8_t rp = pairCodeBDHPSW(operandAt(ops, 0, mnemonic, 1), mnemonic);
-            uint8_t base = mnemonic == "push" ? 0xC5 : 0xC1;
-            emit8(static_cast<uint8_t>(base | (rp << 4)));
-            return;
-        }
-        if (mnemonic == "ldax" || mnemonic == "stax") {
-            uint8_t rp = pairCodeBD(operandAt(ops, 0, mnemonic, 1), mnemonic);
-            uint8_t base = mnemonic == "ldax" ? 0x0A : 0x02;
-            emit8(static_cast<uint8_t>(base | (rp << 4)));
-            return;
-        }
+        static const std::vector<std::string> pairsSP = {"b", "d", "h", "sp"};
+        static const std::vector<std::string> pairsPSW = {"b", "d", "h", "psw"};
+        static const std::vector<std::string> pairsBD = {"b", "d"};
 
-        static const std::unordered_map<std::string, uint8_t> addrOnly = {
-            {"lda", 0x3A}, {"sta", 0x32}, {"lhld", 0x2A}, {"shld", 0x22}, {"jmp", 0xC3}, {"call", 0xCD},
-        };
-        if (auto it = addrOnly.find(mnemonic); it != addrOnly.end()) {
-            emit8(it->second);
-            emit16(operandAt(ops, 0, mnemonic, 1));
-            return;
+        switch (enc.form) {
+            case Form::Implied:
+                emit8(enc.opcode);
+                return;
+            case Form::Imm8:
+                emit8(enc.opcode);
+                emitImm8(ops[0], mnemonic);
+                return;
+            case Form::Addr:
+                emit8(enc.opcode);
+                emit16(ops[0], mnemonic, Range::Address);
+                return;
+            case Form::Port: {
+                uint32_t port = constantField(ops[0], mnemonic, "port number");
+                if (stage_ == 2 && port > 0xFF) {
+                    fail("'" + mnemonic + "': port " + std::to_string(static_cast<int32_t>(port)) +
+                         " is out of range (0-255)");
+                }
+                emit8(enc.opcode);
+                emit8(static_cast<uint8_t>(port & 0xFF));
+                return;
+            }
+            case Form::Rst: {
+                // Accepts either the vector number (0-7) or its address (0, 8, ... 56).
+                uint32_t v = constantField(ops[0], mnemonic, "restart vector");
+                uint32_t n = v;
+                if (v >= 8 && v <= 56 && v % 8 == 0) n = v / 8;
+                if (stage_ == 2 && n > 7) {
+                    fail("'rst': " + std::to_string(static_cast<int32_t>(v)) +
+                         " isn't a restart vector (0-7, or address 0/8/16/.../56)");
+                }
+                emit8(static_cast<uint8_t>(enc.opcode | ((n & 7) << 3)));
+                return;
+            }
+            case Form::AluReg:
+                emit8(static_cast<uint8_t>(enc.opcode | reg8Code(ops[0], mnemonic)));
+                return;
+            case Form::IncDec:
+                emit8(static_cast<uint8_t>(enc.opcode | (reg8Code(ops[0], mnemonic) << 3)));
+                return;
+            case Form::Mov: {
+                uint8_t dst = reg8Code(ops[0], mnemonic);
+                uint8_t src = reg8Code(ops[1], mnemonic);
+                if (dst == 6 && src == 6) fail("'mov m, m' isn't valid - that opcode (0x76) is HLT, not a move");
+                emit8(static_cast<uint8_t>(enc.opcode | (dst << 3) | src));
+                return;
+            }
+            case Form::Mvi:
+                emit8(static_cast<uint8_t>(enc.opcode | (reg8Code(ops[0], mnemonic) << 3)));
+                emitImm8(ops[1], mnemonic);
+                return;
+            case Form::Lxi:
+                emit8(static_cast<uint8_t>(enc.opcode | (pairCode(ops[0], mnemonic, pairsSP) << 4)));
+                emit16(ops[1], mnemonic, Range::Data);
+                return;
+            case Form::PairSP:
+                emit8(static_cast<uint8_t>(enc.opcode | (pairCode(ops[0], mnemonic, pairsSP) << 4)));
+                return;
+            case Form::PairPSW:
+                emit8(static_cast<uint8_t>(enc.opcode | (pairCode(ops[0], mnemonic, pairsPSW) << 4)));
+                return;
+            case Form::PairBD:
+                emit8(static_cast<uint8_t>(enc.opcode | (pairCode(ops[0], mnemonic, pairsBD) << 4)));
+                return;
         }
-        static const std::unordered_map<std::string, uint8_t> condJump = {
-            {"jnz", 0xC2}, {"jz", 0xCA}, {"jnc", 0xD2}, {"jc", 0xDA},
-            {"jpo", 0xE2}, {"jpe", 0xEA}, {"jp", 0xF2}, {"jm", 0xFA},
-        };
-        if (auto it = condJump.find(mnemonic); it != condJump.end()) {
-            emit8(it->second);
-            emit16(operandAt(ops, 0, mnemonic, 1));
-            return;
-        }
-
-        if (mnemonic == "mov") {
-            uint8_t dst = reg8Code(operandAt(ops, 0, mnemonic, 2), mnemonic);
-            uint8_t src = reg8Code(operandAt(ops, 1, mnemonic, 2), mnemonic);
-            if (dst == 6 && src == 6) fail("'mov m,m' isn't valid - that opcode (0x76) is HLT, not a move");
-            emit8(static_cast<uint8_t>(0x40 | (dst << 3) | src));
-            return;
-        }
-        if (mnemonic == "mvi") {
-            uint8_t dst = reg8Code(operandAt(ops, 0, mnemonic, 2), mnemonic);
-            emit8(static_cast<uint8_t>(0x06 | (dst << 3)));
-            emitImm8(operandAt(ops, 1, mnemonic, 2));
-            return;
-        }
-        if (mnemonic == "inr" || mnemonic == "dcr") {
-            uint8_t r = reg8Code(operandAt(ops, 0, mnemonic, 1), mnemonic);
-            emit8(static_cast<uint8_t>((mnemonic == "inr" ? 0x04 : 0x05) | (r << 3)));
-            return;
-        }
-        static const std::unordered_map<std::string, uint8_t> aluReg = {
-            {"add", 0x80}, {"adc", 0x88}, {"sub", 0x90}, {"sbb", 0x98},
-            {"ana", 0xA0}, {"xra", 0xA8}, {"ora", 0xB0}, {"cmp", 0xB8},
-        };
-        if (auto it = aluReg.find(mnemonic); it != aluReg.end()) {
-            uint8_t r = reg8Code(operandAt(ops, 0, mnemonic, 1), mnemonic);
-            emit8(static_cast<uint8_t>(it->second | r));
-            return;
-        }
-        static const std::unordered_map<std::string, uint8_t> aluImm = {
-            {"adi", 0xC6}, {"aci", 0xCE}, {"sui", 0xD6}, {"sbi", 0xDE},
-            {"ani", 0xE6}, {"xri", 0xEE}, {"ori", 0xF6}, {"cpi", 0xFE},
-        };
-        if (auto it = aluImm.find(mnemonic); it != aluImm.end()) {
-            emit8(it->second);
-            emitImm8(operandAt(ops, 0, mnemonic, 1));
-            return;
-        }
-
-        // IN n/OUT n - the real 8080 has no register operand at all here (always the
-        // accumulator), unlike the Z80's later ED-prefixed IN r,(C)/OUT (C),r forms (see
-        // Z80Assembler.cpp's own comment) - so both take a single immediate port operand, no
-        // brackets, matching this dialect's plain-expression-operand convention. No codegen
-        // emits either; only asm{} blocks reaching port-mapped hardware (src/rt/altair/'s
-        // 88-2SIO) need them.
-        if (mnemonic == "in") {
-            emit8(0xDB);
-            emitImm8(operandAt(ops, 0, mnemonic, 1));
-            return;
-        }
-        if (mnemonic == "out") {
-            emit8(0xD3);
-            emitImm8(operandAt(ops, 0, mnemonic, 1));
-            return;
-        }
-
-        fail("unsupported instruction '" + mnemonic + "'");
     }
 
     std::vector<uint8_t> bytes_;

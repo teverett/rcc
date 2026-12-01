@@ -1,0 +1,715 @@
+# AVR instruction manifest for rcc's avr target (ATmega328P, an avr5-class "enhanced" core).
+#
+# Source: Microchip AVR Instruction Set Manual (DS40002198), per-instruction encodings and the
+# "Instruction Set Summary" core-availability tables, cross-checked against the ATmega328P
+# datasheet's instruction set summary. Every expected word below was produced by assembling the
+# real-syntax column with LLVM's llvm-mc (-triple=avr -mcpu=atmega328p) and extracting .text;
+# llvm-mc leaves rjmp/rcall/brbs/brbc/call targets as relocations, so their displacement or word
+# address fields were filled in from the relocation's target (k = (target - (PC + 2)) / 2 for the
+# relative forms, target / 2 for call/jmp).
+#
+# Words are listed in instruction-stream order and stored little-endian; call/jmp/lds/sts are two
+# words, the second a plain 16-bit field.
+#
+# Core variant: the ATmega328P implements the avr5 instruction set - MUL/MULS/MULSU/FMUL*,
+# MOVW, JMP/CALL (16 K words of flash), LPM Rd,Z / LPM Rd,Z+, SPM and BREAK. Not part of this
+# target (marked "out-of-profile" below and rejected with "isn't available on the ATmega328P"):
+# ELPM (needs RAMPZ, parts with more than 64 KB flash), EIJMP/EICALL (need EIND, parts with more
+# than 128 KB flash), SPM Z+, XCH/LAS/LAC/LAT and DES (XMEGA only). The one-word LDS/STS form is
+# AVRrc (reduced-core "tiny") only - on this core the same encoding space is LDD/STD - so lds/sts
+# always assemble to their two-word form.
+#
+# "reserved" entries are forms the manual forbids: an LD/ST/LPM whose data register is half of
+# the pointer pair the same instruction post-increments or pre-decrements (the manual calls the
+# result undefined; llvm-mc assembles them anyway, rcc follows the manual), register-class
+# violations (immediate ALU ops need r16-r31, MULS r16-r31, MULSU/FMUL* r16-r23, ADIW/SBIW
+# r24/r26/r28/r30, MOVW even registers), out-of-range fields, and malformed operands.
+#
+# Dialect spelling (see src/codegen/avr/AVRAssembler.h): X/Y/Z are spelled (r26)/(r28)/(r30);
+# X+ is 'ai (r26)', -X is '-(r26)', Y+q is 'q(r28)'. Immediates may be bare or prefixed 'imm';
+# an 8-bit K accepts -128..255. call/jmp/rjmp/rcall/branch targets are byte addresses (labels or
+# numbers), so they must be even. The dialect has no '.', so a relative branch names its target
+# with an equate placed relative to an 'org'.
+#
+# In examples, '|' separates assembly lines and 'L:' defines a label at that point.
+#
+# mnemonic | form | extension | real syntax | example | expected word(s)
+
+add | rd, rr | base | add r0, r0 | add r0, r0 | 0x0C00
+add | rd, rr | base | add r31, r31 | add r31, r31 | 0x0FFF
+add | rd, rr | base | add r1, r30 | add r1, r30 | 0x0E1E
+add | rd, rr | base | add r30, r1 | add r30, r1 | 0x0DE1
+add | rd, rr | base | add r16, r15 | add r16, r15 | 0x0D0F
+add | rd, rr | base | add r5, r17 | add r5, r17 | 0x0E51
+adc | rd, rr | base | adc r0, r0 | adc r0, r0 | 0x1C00
+adc | rd, rr | base | adc r31, r31 | adc r31, r31 | 0x1FFF
+adc | rd, rr | base | adc r1, r30 | adc r1, r30 | 0x1E1E
+adc | rd, rr | base | adc r30, r1 | adc r30, r1 | 0x1DE1
+adc | rd, rr | base | adc r16, r15 | adc r16, r15 | 0x1D0F
+adc | rd, rr | base | adc r5, r17 | adc r5, r17 | 0x1E51
+sub | rd, rr | base | sub r0, r0 | sub r0, r0 | 0x1800
+sub | rd, rr | base | sub r31, r31 | sub r31, r31 | 0x1BFF
+sub | rd, rr | base | sub r1, r30 | sub r1, r30 | 0x1A1E
+sub | rd, rr | base | sub r30, r1 | sub r30, r1 | 0x19E1
+sub | rd, rr | base | sub r16, r15 | sub r16, r15 | 0x190F
+sub | rd, rr | base | sub r5, r17 | sub r5, r17 | 0x1A51
+sbc | rd, rr | base | sbc r0, r0 | sbc r0, r0 | 0x0800
+sbc | rd, rr | base | sbc r31, r31 | sbc r31, r31 | 0x0BFF
+sbc | rd, rr | base | sbc r1, r30 | sbc r1, r30 | 0x0A1E
+sbc | rd, rr | base | sbc r30, r1 | sbc r30, r1 | 0x09E1
+sbc | rd, rr | base | sbc r16, r15 | sbc r16, r15 | 0x090F
+sbc | rd, rr | base | sbc r5, r17 | sbc r5, r17 | 0x0A51
+and | rd, rr | base | and r0, r0 | and r0, r0 | 0x2000
+and | rd, rr | base | and r31, r31 | and r31, r31 | 0x23FF
+and | rd, rr | base | and r1, r30 | and r1, r30 | 0x221E
+and | rd, rr | base | and r30, r1 | and r30, r1 | 0x21E1
+and | rd, rr | base | and r16, r15 | and r16, r15 | 0x210F
+and | rd, rr | base | and r5, r17 | and r5, r17 | 0x2251
+or | rd, rr | base | or r0, r0 | or r0, r0 | 0x2800
+or | rd, rr | base | or r31, r31 | or r31, r31 | 0x2BFF
+or | rd, rr | base | or r1, r30 | or r1, r30 | 0x2A1E
+or | rd, rr | base | or r30, r1 | or r30, r1 | 0x29E1
+or | rd, rr | base | or r16, r15 | or r16, r15 | 0x290F
+or | rd, rr | base | or r5, r17 | or r5, r17 | 0x2A51
+eor | rd, rr | base | eor r0, r0 | eor r0, r0 | 0x2400
+eor | rd, rr | base | eor r31, r31 | eor r31, r31 | 0x27FF
+eor | rd, rr | base | eor r1, r30 | eor r1, r30 | 0x261E
+eor | rd, rr | base | eor r30, r1 | eor r30, r1 | 0x25E1
+eor | rd, rr | base | eor r16, r15 | eor r16, r15 | 0x250F
+eor | rd, rr | base | eor r5, r17 | eor r5, r17 | 0x2651
+cp | rd, rr | base | cp r0, r0 | cp r0, r0 | 0x1400
+cp | rd, rr | base | cp r31, r31 | cp r31, r31 | 0x17FF
+cp | rd, rr | base | cp r1, r30 | cp r1, r30 | 0x161E
+cp | rd, rr | base | cp r30, r1 | cp r30, r1 | 0x15E1
+cp | rd, rr | base | cp r16, r15 | cp r16, r15 | 0x150F
+cp | rd, rr | base | cp r5, r17 | cp r5, r17 | 0x1651
+cpc | rd, rr | base | cpc r0, r0 | cpc r0, r0 | 0x0400
+cpc | rd, rr | base | cpc r31, r31 | cpc r31, r31 | 0x07FF
+cpc | rd, rr | base | cpc r1, r30 | cpc r1, r30 | 0x061E
+cpc | rd, rr | base | cpc r30, r1 | cpc r30, r1 | 0x05E1
+cpc | rd, rr | base | cpc r16, r15 | cpc r16, r15 | 0x050F
+cpc | rd, rr | base | cpc r5, r17 | cpc r5, r17 | 0x0651
+cpse | rd, rr | base | cpse r0, r0 | cpse r0, r0 | 0x1000
+cpse | rd, rr | base | cpse r31, r31 | cpse r31, r31 | 0x13FF
+cpse | rd, rr | base | cpse r1, r30 | cpse r1, r30 | 0x121E
+cpse | rd, rr | base | cpse r30, r1 | cpse r30, r1 | 0x11E1
+cpse | rd, rr | base | cpse r16, r15 | cpse r16, r15 | 0x110F
+cpse | rd, rr | base | cpse r5, r17 | cpse r5, r17 | 0x1251
+mov | rd, rr | base | mov r0, r0 | mov r0, r0 | 0x2C00
+mov | rd, rr | base | mov r31, r31 | mov r31, r31 | 0x2FFF
+mov | rd, rr | base | mov r1, r30 | mov r1, r30 | 0x2E1E
+mov | rd, rr | base | mov r30, r1 | mov r30, r1 | 0x2DE1
+mov | rd, rr | base | mov r16, r15 | mov r16, r15 | 0x2D0F
+mov | rd, rr | base | mov r5, r17 | mov r5, r17 | 0x2E51
+mul | rd, rr | base | mul r0, r0 | mul r0, r0 | 0x9C00
+mul | rd, rr | base | mul r31, r31 | mul r31, r31 | 0x9FFF
+mul | rd, rr | base | mul r1, r30 | mul r1, r30 | 0x9E1E
+mul | rd, rr | base | mul r30, r1 | mul r30, r1 | 0x9DE1
+mul | rd, rr | base | mul r16, r15 | mul r16, r15 | 0x9D0F
+mul | rd, rr | base | mul r5, r17 | mul r5, r17 | 0x9E51
+lsl | rd (alias of rd, rd) | base | lsl r0 | lsl r0 | 0x0C00
+lsl | rd (alias of rd, rd) | base | lsl r31 | lsl r31 | 0x0FFF
+lsl | rd (alias of rd, rd) | base | lsl r17 | lsl r17 | 0x0F11
+rol | rd (alias of rd, rd) | base | rol r0 | rol r0 | 0x1C00
+rol | rd (alias of rd, rd) | base | rol r31 | rol r31 | 0x1FFF
+rol | rd (alias of rd, rd) | base | rol r17 | rol r17 | 0x1F11
+tst | rd (alias of rd, rd) | base | tst r0 | tst r0 | 0x2000
+tst | rd (alias of rd, rd) | base | tst r31 | tst r31 | 0x23FF
+tst | rd (alias of rd, rd) | base | tst r17 | tst r17 | 0x2311
+clr | rd (alias of rd, rd) | base | clr r0 | clr r0 | 0x2400
+clr | rd (alias of rd, rd) | base | clr r31 | clr r31 | 0x27FF
+clr | rd (alias of rd, rd) | base | clr r17 | clr r17 | 0x2711
+muls | rd, rr (r16-r31) | base | muls r16, r16 | muls r16, r16 | 0x0200
+muls | rd, rr (r16-r31) | base | muls r31, r31 | muls r31, r31 | 0x02FF
+muls | rd, rr (r16-r31) | base | muls r16, r31 | muls r16, r31 | 0x020F
+muls | rd, rr (r16-r31) | base | muls r31, r16 | muls r31, r16 | 0x02F0
+muls | rd, rr (r16-r31) | base | muls r20, r27 | muls r20, r27 | 0x024B
+mulsu | rd, rr (r16-r23) | base | mulsu r16, r16 | mulsu r16, r16 | 0x0300
+mulsu | rd, rr (r16-r23) | base | mulsu r23, r23 | mulsu r23, r23 | 0x0377
+mulsu | rd, rr (r16-r23) | base | mulsu r16, r23 | mulsu r16, r23 | 0x0307
+mulsu | rd, rr (r16-r23) | base | mulsu r23, r16 | mulsu r23, r16 | 0x0370
+mulsu | rd, rr (r16-r23) | base | mulsu r18, r21 | mulsu r18, r21 | 0x0325
+fmul | rd, rr (r16-r23) | base | fmul r16, r16 | fmul r16, r16 | 0x0308
+fmul | rd, rr (r16-r23) | base | fmul r23, r23 | fmul r23, r23 | 0x037F
+fmul | rd, rr (r16-r23) | base | fmul r16, r23 | fmul r16, r23 | 0x030F
+fmul | rd, rr (r16-r23) | base | fmul r23, r16 | fmul r23, r16 | 0x0378
+fmul | rd, rr (r16-r23) | base | fmul r18, r21 | fmul r18, r21 | 0x032D
+fmuls | rd, rr (r16-r23) | base | fmuls r16, r16 | fmuls r16, r16 | 0x0380
+fmuls | rd, rr (r16-r23) | base | fmuls r23, r23 | fmuls r23, r23 | 0x03F7
+fmuls | rd, rr (r16-r23) | base | fmuls r16, r23 | fmuls r16, r23 | 0x0387
+fmuls | rd, rr (r16-r23) | base | fmuls r23, r16 | fmuls r23, r16 | 0x03F0
+fmuls | rd, rr (r16-r23) | base | fmuls r18, r21 | fmuls r18, r21 | 0x03A5
+fmulsu | rd, rr (r16-r23) | base | fmulsu r16, r16 | fmulsu r16, r16 | 0x0388
+fmulsu | rd, rr (r16-r23) | base | fmulsu r23, r23 | fmulsu r23, r23 | 0x03FF
+fmulsu | rd, rr (r16-r23) | base | fmulsu r16, r23 | fmulsu r16, r23 | 0x038F
+fmulsu | rd, rr (r16-r23) | base | fmulsu r23, r16 | fmulsu r23, r16 | 0x03F8
+fmulsu | rd, rr (r16-r23) | base | fmulsu r18, r21 | fmulsu r18, r21 | 0x03AD
+movw | rd, rr (even pairs) | base | movw r0, r0 | movw r0, r0 | 0x0100
+movw | rd, rr (even pairs) | base | movw r30, r30 | movw r30, r30 | 0x01FF
+movw | rd, rr (even pairs) | base | movw r2, r28 | movw r2, r28 | 0x011E
+movw | rd, rr (even pairs) | base | movw r28, r2 | movw r28, r2 | 0x01E1
+movw | rd, rr (even pairs) | base | movw r24, r16 | movw r24, r16 | 0x01C8
+com | rd | base | com r0 | com r0 | 0x9400
+com | rd | base | com r31 | com r31 | 0x95F0
+com | rd | base | com r15 | com r15 | 0x94F0
+com | rd | base | com r16 | com r16 | 0x9500
+neg | rd | base | neg r0 | neg r0 | 0x9401
+neg | rd | base | neg r31 | neg r31 | 0x95F1
+neg | rd | base | neg r15 | neg r15 | 0x94F1
+neg | rd | base | neg r16 | neg r16 | 0x9501
+inc | rd | base | inc r0 | inc r0 | 0x9403
+inc | rd | base | inc r31 | inc r31 | 0x95F3
+inc | rd | base | inc r15 | inc r15 | 0x94F3
+inc | rd | base | inc r16 | inc r16 | 0x9503
+dec | rd | base | dec r0 | dec r0 | 0x940A
+dec | rd | base | dec r31 | dec r31 | 0x95FA
+dec | rd | base | dec r15 | dec r15 | 0x94FA
+dec | rd | base | dec r16 | dec r16 | 0x950A
+asr | rd | base | asr r0 | asr r0 | 0x9405
+asr | rd | base | asr r31 | asr r31 | 0x95F5
+asr | rd | base | asr r15 | asr r15 | 0x94F5
+asr | rd | base | asr r16 | asr r16 | 0x9505
+lsr | rd | base | lsr r0 | lsr r0 | 0x9406
+lsr | rd | base | lsr r31 | lsr r31 | 0x95F6
+lsr | rd | base | lsr r15 | lsr r15 | 0x94F6
+lsr | rd | base | lsr r16 | lsr r16 | 0x9506
+ror | rd | base | ror r0 | ror r0 | 0x9407
+ror | rd | base | ror r31 | ror r31 | 0x95F7
+ror | rd | base | ror r15 | ror r15 | 0x94F7
+ror | rd | base | ror r16 | ror r16 | 0x9507
+swap | rd | base | swap r0 | swap r0 | 0x9402
+swap | rd | base | swap r31 | swap r31 | 0x95F2
+swap | rd | base | swap r15 | swap r15 | 0x94F2
+swap | rd | base | swap r16 | swap r16 | 0x9502
+push | rd | base | push r0 | push r0 | 0x920F
+push | rd | base | push r31 | push r31 | 0x93FF
+push | rd | base | push r15 | push r15 | 0x92FF
+push | rd | base | push r16 | push r16 | 0x930F
+pop | rd | base | pop r0 | pop r0 | 0x900F
+pop | rd | base | pop r31 | pop r31 | 0x91FF
+pop | rd | base | pop r15 | pop r15 | 0x90FF
+pop | rd | base | pop r16 | pop r16 | 0x910F
+ldi | rd, K (r16-r31) | base | ldi r16, 0 | ldi r16, 0 | 0xE000
+ldi | rd, K (r16-r31) | base | ldi r31, 255 | ldi r31, 255 | 0xEFFF
+ldi | rd, K (r16-r31) | base | ldi r20, 90 | ldi r20, 90 | 0xE54A
+ldi | rd, K (r16-r31) | base | ldi r17, 165 | ldi r17, 165 | 0xEA15
+ldi | rd, K (negative K) | base | ldi r18, -1 | ldi r18, -1 | 0xEF2F
+ldi | rd, K (negative K) | base | ldi r18, -128 | ldi r18, -128 | 0xE820
+ldi | rd, imm K | base | ldi r19, 0x3C | ldi r19, imm 0x3C | 0xE33C
+cpi | rd, K (r16-r31) | base | cpi r16, 0 | cpi r16, 0 | 0x3000
+cpi | rd, K (r16-r31) | base | cpi r31, 255 | cpi r31, 255 | 0x3FFF
+cpi | rd, K (r16-r31) | base | cpi r20, 90 | cpi r20, 90 | 0x354A
+cpi | rd, K (r16-r31) | base | cpi r17, 165 | cpi r17, 165 | 0x3A15
+cpi | rd, K (negative K) | base | cpi r18, -1 | cpi r18, -1 | 0x3F2F
+cpi | rd, K (negative K) | base | cpi r18, -128 | cpi r18, -128 | 0x3820
+cpi | rd, imm K | base | cpi r19, 0x3C | cpi r19, imm 0x3C | 0x333C
+subi | rd, K (r16-r31) | base | subi r16, 0 | subi r16, 0 | 0x5000
+subi | rd, K (r16-r31) | base | subi r31, 255 | subi r31, 255 | 0x5FFF
+subi | rd, K (r16-r31) | base | subi r20, 90 | subi r20, 90 | 0x554A
+subi | rd, K (r16-r31) | base | subi r17, 165 | subi r17, 165 | 0x5A15
+subi | rd, K (negative K) | base | subi r18, -1 | subi r18, -1 | 0x5F2F
+subi | rd, K (negative K) | base | subi r18, -128 | subi r18, -128 | 0x5820
+subi | rd, imm K | base | subi r19, 0x3C | subi r19, imm 0x3C | 0x533C
+sbci | rd, K (r16-r31) | base | sbci r16, 0 | sbci r16, 0 | 0x4000
+sbci | rd, K (r16-r31) | base | sbci r31, 255 | sbci r31, 255 | 0x4FFF
+sbci | rd, K (r16-r31) | base | sbci r20, 90 | sbci r20, 90 | 0x454A
+sbci | rd, K (r16-r31) | base | sbci r17, 165 | sbci r17, 165 | 0x4A15
+sbci | rd, K (negative K) | base | sbci r18, -1 | sbci r18, -1 | 0x4F2F
+sbci | rd, K (negative K) | base | sbci r18, -128 | sbci r18, -128 | 0x4820
+sbci | rd, imm K | base | sbci r19, 0x3C | sbci r19, imm 0x3C | 0x433C
+andi | rd, K (r16-r31) | base | andi r16, 0 | andi r16, 0 | 0x7000
+andi | rd, K (r16-r31) | base | andi r31, 255 | andi r31, 255 | 0x7FFF
+andi | rd, K (r16-r31) | base | andi r20, 90 | andi r20, 90 | 0x754A
+andi | rd, K (r16-r31) | base | andi r17, 165 | andi r17, 165 | 0x7A15
+andi | rd, K (negative K) | base | andi r18, -1 | andi r18, -1 | 0x7F2F
+andi | rd, K (negative K) | base | andi r18, -128 | andi r18, -128 | 0x7820
+andi | rd, imm K | base | andi r19, 0x3C | andi r19, imm 0x3C | 0x733C
+ori | rd, K (r16-r31) | base | ori r16, 0 | ori r16, 0 | 0x6000
+ori | rd, K (r16-r31) | base | ori r31, 255 | ori r31, 255 | 0x6FFF
+ori | rd, K (r16-r31) | base | ori r20, 90 | ori r20, 90 | 0x654A
+ori | rd, K (r16-r31) | base | ori r17, 165 | ori r17, 165 | 0x6A15
+ori | rd, K (negative K) | base | ori r18, -1 | ori r18, -1 | 0x6F2F
+ori | rd, K (negative K) | base | ori r18, -128 | ori r18, -128 | 0x6820
+ori | rd, imm K | base | ori r19, 0x3C | ori r19, imm 0x3C | 0x633C
+sbr | rd, K (r16-r31) | base | sbr r16, 0 | sbr r16, 0 | 0x6000
+sbr | rd, K (r16-r31) | base | sbr r31, 255 | sbr r31, 255 | 0x6FFF
+sbr | rd, K (r16-r31) | base | sbr r20, 90 | sbr r20, 90 | 0x654A
+sbr | rd, K (r16-r31) | base | sbr r17, 165 | sbr r17, 165 | 0x6A15
+sbr | rd, K (negative K) | base | sbr r18, -1 | sbr r18, -1 | 0x6F2F
+sbr | rd, K (negative K) | base | sbr r18, -128 | sbr r18, -128 | 0x6820
+sbr | rd, imm K | base | sbr r19, 0x3C | sbr r19, imm 0x3C | 0x633C
+cbr | rd, K (r16-r31) | base | cbr r16, 0 | cbr r16, 0 | 0x7F0F
+cbr | rd, K (r16-r31) | base | cbr r31, 255 | cbr r31, 255 | 0x70F0
+cbr | rd, K (r16-r31) | base | cbr r20, 90 | cbr r20, 90 | 0x7A45
+cbr | rd, K (r16-r31) | base | cbr r17, 165 | cbr r17, 165 | 0x751A
+cbr | rd, imm K | base | cbr r19, 0x3C | cbr r19, imm 0x3C | 0x7C33
+ser | rd (r16-r31) | base | ser r16 | ser r16 | 0xEF0F
+ser | rd (r16-r31) | base | ser r31 | ser r31 | 0xEFFF
+ser | rd (r16-r31) | base | ser r23 | ser r23 | 0xEF7F
+adiw | rd, K (r24/r26/r28/r30, 0-63) | base | adiw r24, 0 | adiw r24, 0 | 0x9600
+adiw | rd, K (r24/r26/r28/r30, 0-63) | base | adiw r26, 63 | adiw r26, 63 | 0x96DF
+adiw | rd, K (r24/r26/r28/r30, 0-63) | base | adiw r28, 21 | adiw r28, 21 | 0x9665
+adiw | rd, K (r24/r26/r28/r30, 0-63) | base | adiw r30, 42 | adiw r30, 42 | 0x96BA
+adiw | rd, imm K | base | adiw r24, 1 | adiw r24, imm 1 | 0x9601
+sbiw | rd, K (r24/r26/r28/r30, 0-63) | base | sbiw r24, 0 | sbiw r24, 0 | 0x9700
+sbiw | rd, K (r24/r26/r28/r30, 0-63) | base | sbiw r26, 63 | sbiw r26, 63 | 0x97DF
+sbiw | rd, K (r24/r26/r28/r30, 0-63) | base | sbiw r28, 21 | sbiw r28, 21 | 0x9765
+sbiw | rd, K (r24/r26/r28/r30, 0-63) | base | sbiw r30, 42 | sbiw r30, 42 | 0x97BA
+sbiw | rd, imm K | base | sbiw r24, 1 | sbiw r24, imm 1 | 0x9701
+in | rd, A (0-63) | base | in r0, 0 | in r0, 0 | 0xB000
+out | A, rr (0-63) | base | out 0, r0 | out 0, r0 | 0xB800
+in | rd, A (0-63) | base | in r31, 63 | in r31, 63 | 0xB7FF
+out | A, rr (0-63) | base | out 63, r31 | out 63, r31 | 0xBFFF
+in | rd, A (0-63) | base | in r16, 61 | in r16, 61 | 0xB70D
+out | A, rr (0-63) | base | out 61, r16 | out 61, r16 | 0xBF0D
+in | rd, A (0-63) | base | in r5, 32 | in r5, 32 | 0xB450
+out | A, rr (0-63) | base | out 32, r5 | out 32, r5 | 0xBC50
+in | rd, imm A | base | in r1, 0x3f | in r1, imm 0x3f | 0xB61F
+sbi | A, b (A 0-31, b 0-7) | base | sbi 0, 0 | sbi 0, 0 | 0x9A00
+sbi | A, b (A 0-31, b 0-7) | base | sbi 31, 7 | sbi 31, 7 | 0x9AFF
+sbi | A, b (A 0-31, b 0-7) | base | sbi 5, 5 | sbi 5, 5 | 0x9A2D
+sbi | A, b (A 0-31, b 0-7) | base | sbi 26, 2 | sbi 26, 2 | 0x9AD2
+cbi | A, b (A 0-31, b 0-7) | base | cbi 0, 0 | cbi 0, 0 | 0x9800
+cbi | A, b (A 0-31, b 0-7) | base | cbi 31, 7 | cbi 31, 7 | 0x98FF
+cbi | A, b (A 0-31, b 0-7) | base | cbi 5, 5 | cbi 5, 5 | 0x982D
+cbi | A, b (A 0-31, b 0-7) | base | cbi 26, 2 | cbi 26, 2 | 0x98D2
+sbic | A, b (A 0-31, b 0-7) | base | sbic 0, 0 | sbic 0, 0 | 0x9900
+sbic | A, b (A 0-31, b 0-7) | base | sbic 31, 7 | sbic 31, 7 | 0x99FF
+sbic | A, b (A 0-31, b 0-7) | base | sbic 5, 5 | sbic 5, 5 | 0x992D
+sbic | A, b (A 0-31, b 0-7) | base | sbic 26, 2 | sbic 26, 2 | 0x99D2
+sbis | A, b (A 0-31, b 0-7) | base | sbis 0, 0 | sbis 0, 0 | 0x9B00
+sbis | A, b (A 0-31, b 0-7) | base | sbis 31, 7 | sbis 31, 7 | 0x9BFF
+sbis | A, b (A 0-31, b 0-7) | base | sbis 5, 5 | sbis 5, 5 | 0x9B2D
+sbis | A, b (A 0-31, b 0-7) | base | sbis 26, 2 | sbis 26, 2 | 0x9BD2
+bst | rd, b (0-7) | base | bst r0, 0 | bst r0, 0 | 0xFA00
+bst | rd, b (0-7) | base | bst r31, 7 | bst r31, 7 | 0xFBF7
+bst | rd, b (0-7) | base | bst r17, 3 | bst r17, 3 | 0xFB13
+bld | rd, b (0-7) | base | bld r0, 0 | bld r0, 0 | 0xF800
+bld | rd, b (0-7) | base | bld r31, 7 | bld r31, 7 | 0xF9F7
+bld | rd, b (0-7) | base | bld r17, 3 | bld r17, 3 | 0xF913
+sbrc | rd, b (0-7) | base | sbrc r0, 0 | sbrc r0, 0 | 0xFC00
+sbrc | rd, b (0-7) | base | sbrc r31, 7 | sbrc r31, 7 | 0xFDF7
+sbrc | rd, b (0-7) | base | sbrc r17, 3 | sbrc r17, 3 | 0xFD13
+sbrs | rd, b (0-7) | base | sbrs r0, 0 | sbrs r0, 0 | 0xFE00
+sbrs | rd, b (0-7) | base | sbrs r31, 7 | sbrs r31, 7 | 0xFFF7
+sbrs | rd, b (0-7) | base | sbrs r17, 3 | sbrs r17, 3 | 0xFF13
+bset | s (0-7) | base | bset 0 | bset 0 | 0x9408
+bset | s (0-7) | base | bset 1 | bset 1 | 0x9418
+bset | s (0-7) | base | bset 2 | bset 2 | 0x9428
+bset | s (0-7) | base | bset 3 | bset 3 | 0x9438
+bset | s (0-7) | base | bset 4 | bset 4 | 0x9448
+bset | s (0-7) | base | bset 5 | bset 5 | 0x9458
+bset | s (0-7) | base | bset 6 | bset 6 | 0x9468
+bset | s (0-7) | base | bset 7 | bset 7 | 0x9478
+bclr | s (0-7) | base | bclr 0 | bclr 0 | 0x9488
+bclr | s (0-7) | base | bclr 1 | bclr 1 | 0x9498
+bclr | s (0-7) | base | bclr 2 | bclr 2 | 0x94A8
+bclr | s (0-7) | base | bclr 3 | bclr 3 | 0x94B8
+bclr | s (0-7) | base | bclr 4 | bclr 4 | 0x94C8
+bclr | s (0-7) | base | bclr 5 | bclr 5 | 0x94D8
+bclr | s (0-7) | base | bclr 6 | bclr 6 | 0x94E8
+bclr | s (0-7) | base | bclr 7 | bclr 7 | 0x94F8
+sec | SREG flag alias | base | sec | sec | 0x9408
+clc | SREG flag alias | base | clc | clc | 0x9488
+sez | SREG flag alias | base | sez | sez | 0x9418
+clz | SREG flag alias | base | clz | clz | 0x9498
+sen | SREG flag alias | base | sen | sen | 0x9428
+cln | SREG flag alias | base | cln | cln | 0x94A8
+sev | SREG flag alias | base | sev | sev | 0x9438
+clv | SREG flag alias | base | clv | clv | 0x94B8
+ses | SREG flag alias | base | ses | ses | 0x9448
+cls | SREG flag alias | base | cls | cls | 0x94C8
+seh | SREG flag alias | base | seh | seh | 0x9458
+clh | SREG flag alias | base | clh | clh | 0x94D8
+set | SREG flag alias | base | set | set | 0x9468
+clt | SREG flag alias | base | clt | clt | 0x94E8
+sei | SREG flag alias | base | sei | sei | 0x9478
+cli | SREG flag alias | base | cli | cli | 0x94F8
+breq | k (-64..63 words) | base | breq .+0 | org 0x1000 | L = 0x1002 | breq L | 0xF001
+breq | k (-64..63 words) | base | breq .+126 | org 0x1000 | L = 0x1080 | breq L | 0xF1F9
+breq | k (-64..63 words) | base | breq .-128 | org 0x1000 | L = 0xf82 | breq L | 0xF201
+breq | k (-64..63 words) | base | breq .+10 | org 0x1000 | L = 0x100c | breq L | 0xF029
+breq | k (-64..63 words) | base | breq .-2 | org 0x1000 | L = 0x1000 | breq L | 0xF3F9
+brne | k (-64..63 words) | base | brne .+0 | org 0x1000 | L = 0x1002 | brne L | 0xF401
+brne | k (-64..63 words) | base | brne .+126 | org 0x1000 | L = 0x1080 | brne L | 0xF5F9
+brne | k (-64..63 words) | base | brne .-128 | org 0x1000 | L = 0xf82 | brne L | 0xF601
+brne | k (-64..63 words) | base | brne .+10 | org 0x1000 | L = 0x100c | brne L | 0xF429
+brne | k (-64..63 words) | base | brne .-2 | org 0x1000 | L = 0x1000 | brne L | 0xF7F9
+brcs | k (-64..63 words) | base | brcs .+0 | org 0x1000 | L = 0x1002 | brcs L | 0xF000
+brcs | k (-64..63 words) | base | brcs .+126 | org 0x1000 | L = 0x1080 | brcs L | 0xF1F8
+brcs | k (-64..63 words) | base | brcs .-128 | org 0x1000 | L = 0xf82 | brcs L | 0xF200
+brcs | k (-64..63 words) | base | brcs .+10 | org 0x1000 | L = 0x100c | brcs L | 0xF028
+brcs | k (-64..63 words) | base | brcs .-2 | org 0x1000 | L = 0x1000 | brcs L | 0xF3F8
+brcc | k (-64..63 words) | base | brcc .+0 | org 0x1000 | L = 0x1002 | brcc L | 0xF400
+brcc | k (-64..63 words) | base | brcc .+126 | org 0x1000 | L = 0x1080 | brcc L | 0xF5F8
+brcc | k (-64..63 words) | base | brcc .-128 | org 0x1000 | L = 0xf82 | brcc L | 0xF600
+brcc | k (-64..63 words) | base | brcc .+10 | org 0x1000 | L = 0x100c | brcc L | 0xF428
+brcc | k (-64..63 words) | base | brcc .-2 | org 0x1000 | L = 0x1000 | brcc L | 0xF7F8
+brsh | k (-64..63 words) | base | brsh .+0 | org 0x1000 | L = 0x1002 | brsh L | 0xF400
+brsh | k (-64..63 words) | base | brsh .+126 | org 0x1000 | L = 0x1080 | brsh L | 0xF5F8
+brsh | k (-64..63 words) | base | brsh .-128 | org 0x1000 | L = 0xf82 | brsh L | 0xF600
+brsh | k (-64..63 words) | base | brsh .+10 | org 0x1000 | L = 0x100c | brsh L | 0xF428
+brsh | k (-64..63 words) | base | brsh .-2 | org 0x1000 | L = 0x1000 | brsh L | 0xF7F8
+brlo | k (-64..63 words) | base | brlo .+0 | org 0x1000 | L = 0x1002 | brlo L | 0xF000
+brlo | k (-64..63 words) | base | brlo .+126 | org 0x1000 | L = 0x1080 | brlo L | 0xF1F8
+brlo | k (-64..63 words) | base | brlo .-128 | org 0x1000 | L = 0xf82 | brlo L | 0xF200
+brlo | k (-64..63 words) | base | brlo .+10 | org 0x1000 | L = 0x100c | brlo L | 0xF028
+brlo | k (-64..63 words) | base | brlo .-2 | org 0x1000 | L = 0x1000 | brlo L | 0xF3F8
+brmi | k (-64..63 words) | base | brmi .+0 | org 0x1000 | L = 0x1002 | brmi L | 0xF002
+brmi | k (-64..63 words) | base | brmi .+126 | org 0x1000 | L = 0x1080 | brmi L | 0xF1FA
+brmi | k (-64..63 words) | base | brmi .-128 | org 0x1000 | L = 0xf82 | brmi L | 0xF202
+brmi | k (-64..63 words) | base | brmi .+10 | org 0x1000 | L = 0x100c | brmi L | 0xF02A
+brmi | k (-64..63 words) | base | brmi .-2 | org 0x1000 | L = 0x1000 | brmi L | 0xF3FA
+brpl | k (-64..63 words) | base | brpl .+0 | org 0x1000 | L = 0x1002 | brpl L | 0xF402
+brpl | k (-64..63 words) | base | brpl .+126 | org 0x1000 | L = 0x1080 | brpl L | 0xF5FA
+brpl | k (-64..63 words) | base | brpl .-128 | org 0x1000 | L = 0xf82 | brpl L | 0xF602
+brpl | k (-64..63 words) | base | brpl .+10 | org 0x1000 | L = 0x100c | brpl L | 0xF42A
+brpl | k (-64..63 words) | base | brpl .-2 | org 0x1000 | L = 0x1000 | brpl L | 0xF7FA
+brge | k (-64..63 words) | base | brge .+0 | org 0x1000 | L = 0x1002 | brge L | 0xF404
+brge | k (-64..63 words) | base | brge .+126 | org 0x1000 | L = 0x1080 | brge L | 0xF5FC
+brge | k (-64..63 words) | base | brge .-128 | org 0x1000 | L = 0xf82 | brge L | 0xF604
+brge | k (-64..63 words) | base | brge .+10 | org 0x1000 | L = 0x100c | brge L | 0xF42C
+brge | k (-64..63 words) | base | brge .-2 | org 0x1000 | L = 0x1000 | brge L | 0xF7FC
+brlt | k (-64..63 words) | base | brlt .+0 | org 0x1000 | L = 0x1002 | brlt L | 0xF004
+brlt | k (-64..63 words) | base | brlt .+126 | org 0x1000 | L = 0x1080 | brlt L | 0xF1FC
+brlt | k (-64..63 words) | base | brlt .-128 | org 0x1000 | L = 0xf82 | brlt L | 0xF204
+brlt | k (-64..63 words) | base | brlt .+10 | org 0x1000 | L = 0x100c | brlt L | 0xF02C
+brlt | k (-64..63 words) | base | brlt .-2 | org 0x1000 | L = 0x1000 | brlt L | 0xF3FC
+brhs | k (-64..63 words) | base | brhs .+0 | org 0x1000 | L = 0x1002 | brhs L | 0xF005
+brhs | k (-64..63 words) | base | brhs .+126 | org 0x1000 | L = 0x1080 | brhs L | 0xF1FD
+brhs | k (-64..63 words) | base | brhs .-128 | org 0x1000 | L = 0xf82 | brhs L | 0xF205
+brhs | k (-64..63 words) | base | brhs .+10 | org 0x1000 | L = 0x100c | brhs L | 0xF02D
+brhs | k (-64..63 words) | base | brhs .-2 | org 0x1000 | L = 0x1000 | brhs L | 0xF3FD
+brhc | k (-64..63 words) | base | brhc .+0 | org 0x1000 | L = 0x1002 | brhc L | 0xF405
+brhc | k (-64..63 words) | base | brhc .+126 | org 0x1000 | L = 0x1080 | brhc L | 0xF5FD
+brhc | k (-64..63 words) | base | brhc .-128 | org 0x1000 | L = 0xf82 | brhc L | 0xF605
+brhc | k (-64..63 words) | base | brhc .+10 | org 0x1000 | L = 0x100c | brhc L | 0xF42D
+brhc | k (-64..63 words) | base | brhc .-2 | org 0x1000 | L = 0x1000 | brhc L | 0xF7FD
+brts | k (-64..63 words) | base | brts .+0 | org 0x1000 | L = 0x1002 | brts L | 0xF006
+brts | k (-64..63 words) | base | brts .+126 | org 0x1000 | L = 0x1080 | brts L | 0xF1FE
+brts | k (-64..63 words) | base | brts .-128 | org 0x1000 | L = 0xf82 | brts L | 0xF206
+brts | k (-64..63 words) | base | brts .+10 | org 0x1000 | L = 0x100c | brts L | 0xF02E
+brts | k (-64..63 words) | base | brts .-2 | org 0x1000 | L = 0x1000 | brts L | 0xF3FE
+brtc | k (-64..63 words) | base | brtc .+0 | org 0x1000 | L = 0x1002 | brtc L | 0xF406
+brtc | k (-64..63 words) | base | brtc .+126 | org 0x1000 | L = 0x1080 | brtc L | 0xF5FE
+brtc | k (-64..63 words) | base | brtc .-128 | org 0x1000 | L = 0xf82 | brtc L | 0xF606
+brtc | k (-64..63 words) | base | brtc .+10 | org 0x1000 | L = 0x100c | brtc L | 0xF42E
+brtc | k (-64..63 words) | base | brtc .-2 | org 0x1000 | L = 0x1000 | brtc L | 0xF7FE
+brvs | k (-64..63 words) | base | brvs .+0 | org 0x1000 | L = 0x1002 | brvs L | 0xF003
+brvs | k (-64..63 words) | base | brvs .+126 | org 0x1000 | L = 0x1080 | brvs L | 0xF1FB
+brvs | k (-64..63 words) | base | brvs .-128 | org 0x1000 | L = 0xf82 | brvs L | 0xF203
+brvs | k (-64..63 words) | base | brvs .+10 | org 0x1000 | L = 0x100c | brvs L | 0xF02B
+brvs | k (-64..63 words) | base | brvs .-2 | org 0x1000 | L = 0x1000 | brvs L | 0xF3FB
+brvc | k (-64..63 words) | base | brvc .+0 | org 0x1000 | L = 0x1002 | brvc L | 0xF403
+brvc | k (-64..63 words) | base | brvc .+126 | org 0x1000 | L = 0x1080 | brvc L | 0xF5FB
+brvc | k (-64..63 words) | base | brvc .-128 | org 0x1000 | L = 0xf82 | brvc L | 0xF603
+brvc | k (-64..63 words) | base | brvc .+10 | org 0x1000 | L = 0x100c | brvc L | 0xF42B
+brvc | k (-64..63 words) | base | brvc .-2 | org 0x1000 | L = 0x1000 | brvc L | 0xF7FB
+brie | k (-64..63 words) | base | brie .+0 | org 0x1000 | L = 0x1002 | brie L | 0xF007
+brie | k (-64..63 words) | base | brie .+126 | org 0x1000 | L = 0x1080 | brie L | 0xF1FF
+brie | k (-64..63 words) | base | brie .-128 | org 0x1000 | L = 0xf82 | brie L | 0xF207
+brie | k (-64..63 words) | base | brie .+10 | org 0x1000 | L = 0x100c | brie L | 0xF02F
+brie | k (-64..63 words) | base | brie .-2 | org 0x1000 | L = 0x1000 | brie L | 0xF3FF
+brid | k (-64..63 words) | base | brid .+0 | org 0x1000 | L = 0x1002 | brid L | 0xF407
+brid | k (-64..63 words) | base | brid .+126 | org 0x1000 | L = 0x1080 | brid L | 0xF5FF
+brid | k (-64..63 words) | base | brid .-128 | org 0x1000 | L = 0xf82 | brid L | 0xF607
+brid | k (-64..63 words) | base | brid .+10 | org 0x1000 | L = 0x100c | brid L | 0xF42F
+brid | k (-64..63 words) | base | brid .-2 | org 0x1000 | L = 0x1000 | brid L | 0xF7FF
+brbs | s, k (s 0-7, k -64..63 words) | base | brbs 0, .+126 | org 0x1000 | L = 0x1080 | brbs 0, L | 0xF1F8
+brbs | s, k (s 0-7, k -64..63 words) | base | brbs 0, .-128 | org 0x1000 | L = 0xf82 | brbs 0, L | 0xF200
+brbs | s, k (s 0-7, k -64..63 words) | base | brbs 1, .+126 | org 0x1000 | L = 0x1080 | brbs 1, L | 0xF1F9
+brbs | s, k (s 0-7, k -64..63 words) | base | brbs 1, .-128 | org 0x1000 | L = 0xf82 | brbs 1, L | 0xF201
+brbs | s, k (s 0-7, k -64..63 words) | base | brbs 2, .+126 | org 0x1000 | L = 0x1080 | brbs 2, L | 0xF1FA
+brbs | s, k (s 0-7, k -64..63 words) | base | brbs 2, .-128 | org 0x1000 | L = 0xf82 | brbs 2, L | 0xF202
+brbs | s, k (s 0-7, k -64..63 words) | base | brbs 3, .+126 | org 0x1000 | L = 0x1080 | brbs 3, L | 0xF1FB
+brbs | s, k (s 0-7, k -64..63 words) | base | brbs 3, .-128 | org 0x1000 | L = 0xf82 | brbs 3, L | 0xF203
+brbs | s, k (s 0-7, k -64..63 words) | base | brbs 4, .+126 | org 0x1000 | L = 0x1080 | brbs 4, L | 0xF1FC
+brbs | s, k (s 0-7, k -64..63 words) | base | brbs 4, .-128 | org 0x1000 | L = 0xf82 | brbs 4, L | 0xF204
+brbs | s, k (s 0-7, k -64..63 words) | base | brbs 5, .+126 | org 0x1000 | L = 0x1080 | brbs 5, L | 0xF1FD
+brbs | s, k (s 0-7, k -64..63 words) | base | brbs 5, .-128 | org 0x1000 | L = 0xf82 | brbs 5, L | 0xF205
+brbs | s, k (s 0-7, k -64..63 words) | base | brbs 6, .+126 | org 0x1000 | L = 0x1080 | brbs 6, L | 0xF1FE
+brbs | s, k (s 0-7, k -64..63 words) | base | brbs 6, .-128 | org 0x1000 | L = 0xf82 | brbs 6, L | 0xF206
+brbs | s, k (s 0-7, k -64..63 words) | base | brbs 7, .+126 | org 0x1000 | L = 0x1080 | brbs 7, L | 0xF1FF
+brbs | s, k (s 0-7, k -64..63 words) | base | brbs 7, .-128 | org 0x1000 | L = 0xf82 | brbs 7, L | 0xF207
+brbc | s, k (s 0-7, k -64..63 words) | base | brbc 0, .+126 | org 0x1000 | L = 0x1080 | brbc 0, L | 0xF5F8
+brbc | s, k (s 0-7, k -64..63 words) | base | brbc 0, .-128 | org 0x1000 | L = 0xf82 | brbc 0, L | 0xF600
+brbc | s, k (s 0-7, k -64..63 words) | base | brbc 1, .+126 | org 0x1000 | L = 0x1080 | brbc 1, L | 0xF5F9
+brbc | s, k (s 0-7, k -64..63 words) | base | brbc 1, .-128 | org 0x1000 | L = 0xf82 | brbc 1, L | 0xF601
+brbc | s, k (s 0-7, k -64..63 words) | base | brbc 2, .+126 | org 0x1000 | L = 0x1080 | brbc 2, L | 0xF5FA
+brbc | s, k (s 0-7, k -64..63 words) | base | brbc 2, .-128 | org 0x1000 | L = 0xf82 | brbc 2, L | 0xF602
+brbc | s, k (s 0-7, k -64..63 words) | base | brbc 3, .+126 | org 0x1000 | L = 0x1080 | brbc 3, L | 0xF5FB
+brbc | s, k (s 0-7, k -64..63 words) | base | brbc 3, .-128 | org 0x1000 | L = 0xf82 | brbc 3, L | 0xF603
+brbc | s, k (s 0-7, k -64..63 words) | base | brbc 4, .+126 | org 0x1000 | L = 0x1080 | brbc 4, L | 0xF5FC
+brbc | s, k (s 0-7, k -64..63 words) | base | brbc 4, .-128 | org 0x1000 | L = 0xf82 | brbc 4, L | 0xF604
+brbc | s, k (s 0-7, k -64..63 words) | base | brbc 5, .+126 | org 0x1000 | L = 0x1080 | brbc 5, L | 0xF5FD
+brbc | s, k (s 0-7, k -64..63 words) | base | brbc 5, .-128 | org 0x1000 | L = 0xf82 | brbc 5, L | 0xF605
+brbc | s, k (s 0-7, k -64..63 words) | base | brbc 6, .+126 | org 0x1000 | L = 0x1080 | brbc 6, L | 0xF5FE
+brbc | s, k (s 0-7, k -64..63 words) | base | brbc 6, .-128 | org 0x1000 | L = 0xf82 | brbc 6, L | 0xF606
+brbc | s, k (s 0-7, k -64..63 words) | base | brbc 7, .+126 | org 0x1000 | L = 0x1080 | brbc 7, L | 0xF5FF
+brbc | s, k (s 0-7, k -64..63 words) | base | brbc 7, .-128 | org 0x1000 | L = 0xf82 | brbc 7, L | 0xF607
+rjmp | k (-2048..2047 words) | base | rjmp .+0 | org 0x1000 | L = 0x1002 | rjmp L | 0xC000
+rjmp | k (-2048..2047 words) | base | rjmp .+4094 | org 0x1000 | L = 0x2000 | rjmp L | 0xC7FF
+rjmp | k (-2048..2047 words) | base | rjmp .-4096 | org 0x1000 | L = 0x2 | rjmp L | 0xC800
+rjmp | k (-2048..2047 words) | base | rjmp .+200 | org 0x1000 | L = 0x10ca | rjmp L | 0xC064
+rjmp | k (-2048..2047 words) | base | rjmp .-2 | org 0x1000 | L = 0x1000 | rjmp L | 0xCFFF
+rcall | k (-2048..2047 words) | base | rcall .+0 | org 0x1000 | L = 0x1002 | rcall L | 0xD000
+rcall | k (-2048..2047 words) | base | rcall .+4094 | org 0x1000 | L = 0x2000 | rcall L | 0xD7FF
+rcall | k (-2048..2047 words) | base | rcall .-4096 | org 0x1000 | L = 0x2 | rcall L | 0xD800
+rcall | k (-2048..2047 words) | base | rcall .+200 | org 0x1000 | L = 0x10ca | rcall L | 0xD064
+rcall | k (-2048..2047 words) | base | rcall .-2 | org 0x1000 | L = 0x1000 | rcall L | 0xDFFF
+breq | backward label | base | nop ; breq .-4 | L: nop | breq L | 0x0000 0xF3F1
+brne | forward label | base | brne .+2 ; nop ; nop | brne L | nop | L: nop | 0xF409 0x0000 0x0000
+rjmp | self loop | base | rjmp .-2 | L: rjmp L | 0xCFFF
+rcall | forward label | base | rcall .+2 ; nop ; nop | rcall L | nop | L: nop | 0xD001 0x0000 0x0000
+jmp | k (byte address, 32 KB flash) | base | jmp 0x0 | jmp 0x0 | 0x940C 0x0000
+jmp | k (byte address, 32 KB flash) | base | jmp 0x2 | jmp 0x2 | 0x940C 0x0001
+jmp | k (byte address, 32 KB flash) | base | jmp 0x1234 | jmp 0x1234 | 0x940C 0x091A
+jmp | k (byte address, 32 KB flash) | base | jmp 0x7ffe | jmp 0x7ffe | 0x940C 0x3FFF
+jmp | label | base | nop ; jmp 0x2 | nop | L: jmp L | 0x0000 0x940C 0x0001
+call | k (byte address, 32 KB flash) | base | call 0x0 | call 0x0 | 0x940E 0x0000
+call | k (byte address, 32 KB flash) | base | call 0x2 | call 0x2 | 0x940E 0x0001
+call | k (byte address, 32 KB flash) | base | call 0x1234 | call 0x1234 | 0x940E 0x091A
+call | k (byte address, 32 KB flash) | base | call 0x7ffe | call 0x7ffe | 0x940E 0x3FFF
+call | label | base | nop ; call 0x2 | nop | L: call L | 0x0000 0x940E 0x0001
+ijmp | no operand | base | ijmp | ijmp | 0x9409
+icall | no operand | base | icall | icall | 0x9509
+ret | no operand | base | ret | ret | 0x9508
+reti | no operand | base | reti | reti | 0x9518
+nop | no operand | base | nop | nop | 0x0000
+sleep | no operand | base | sleep | sleep | 0x9588
+wdr | no operand | base | wdr | wdr | 0x95A8
+break | no operand | base | break | break | 0x9598
+spm | no operand | base | spm | spm | 0x95E8
+ld | rd, X | base | ld r0, X | ld r0, (r26) | 0x900C
+st | X, rr | base | st X, r0 | st (r26), r0 | 0x920C
+ld | rd, X | base | ld r17, X | ld r17, (r26) | 0x911C
+st | X, rr | base | st X, r17 | st (r26), r17 | 0x931C
+ld | rd, X | base | ld r25, X | ld r25, (r26) | 0x919C
+st | X, rr | base | st X, r25 | st (r26), r25 | 0x939C
+ld | rd, X+ | base | ld r0, X+ | ld r0, ai (r26) | 0x900D
+st | X+, rr | base | st X+, r0 | st ai (r26), r0 | 0x920D
+ld | rd, X+ | base | ld r17, X+ | ld r17, ai (r26) | 0x911D
+st | X+, rr | base | st X+, r17 | st ai (r26), r17 | 0x931D
+ld | rd, X+ | base | ld r25, X+ | ld r25, ai (r26) | 0x919D
+st | X+, rr | base | st X+, r25 | st ai (r26), r25 | 0x939D
+ld | rd, -X | base | ld r0, -X | ld r0, -(r26) | 0x900E
+st | -X, rr | base | st -X, r0 | st -(r26), r0 | 0x920E
+ld | rd, -X | base | ld r17, -X | ld r17, -(r26) | 0x911E
+st | -X, rr | base | st -X, r17 | st -(r26), r17 | 0x931E
+ld | rd, -X | base | ld r25, -X | ld r25, -(r26) | 0x919E
+st | -X, rr | base | st -X, r25 | st -(r26), r25 | 0x939E
+ld | rd, Y | base | ld r0, Y | ld r0, (r28) | 0x8008
+st | Y, rr | base | st Y, r0 | st (r28), r0 | 0x8208
+ld | rd, Y | base | ld r17, Y | ld r17, (r28) | 0x8118
+st | Y, rr | base | st Y, r17 | st (r28), r17 | 0x8318
+ld | rd, Y | base | ld r25, Y | ld r25, (r28) | 0x8198
+st | Y, rr | base | st Y, r25 | st (r28), r25 | 0x8398
+ld | rd, Y+ | base | ld r0, Y+ | ld r0, ai (r28) | 0x9009
+st | Y+, rr | base | st Y+, r0 | st ai (r28), r0 | 0x9209
+ld | rd, Y+ | base | ld r17, Y+ | ld r17, ai (r28) | 0x9119
+st | Y+, rr | base | st Y+, r17 | st ai (r28), r17 | 0x9319
+ld | rd, Y+ | base | ld r25, Y+ | ld r25, ai (r28) | 0x9199
+st | Y+, rr | base | st Y+, r25 | st ai (r28), r25 | 0x9399
+ld | rd, -Y | base | ld r0, -Y | ld r0, -(r28) | 0x900A
+st | -Y, rr | base | st -Y, r0 | st -(r28), r0 | 0x920A
+ld | rd, -Y | base | ld r17, -Y | ld r17, -(r28) | 0x911A
+st | -Y, rr | base | st -Y, r17 | st -(r28), r17 | 0x931A
+ld | rd, -Y | base | ld r25, -Y | ld r25, -(r28) | 0x919A
+st | -Y, rr | base | st -Y, r25 | st -(r28), r25 | 0x939A
+ld | rd, Z | base | ld r0, Z | ld r0, (r30) | 0x8000
+st | Z, rr | base | st Z, r0 | st (r30), r0 | 0x8200
+ld | rd, Z | base | ld r17, Z | ld r17, (r30) | 0x8110
+st | Z, rr | base | st Z, r17 | st (r30), r17 | 0x8310
+ld | rd, Z | base | ld r25, Z | ld r25, (r30) | 0x8190
+st | Z, rr | base | st Z, r25 | st (r30), r25 | 0x8390
+ld | rd, Z+ | base | ld r0, Z+ | ld r0, ai (r30) | 0x9001
+st | Z+, rr | base | st Z+, r0 | st ai (r30), r0 | 0x9201
+ld | rd, Z+ | base | ld r17, Z+ | ld r17, ai (r30) | 0x9111
+st | Z+, rr | base | st Z+, r17 | st ai (r30), r17 | 0x9311
+ld | rd, Z+ | base | ld r25, Z+ | ld r25, ai (r30) | 0x9191
+st | Z+, rr | base | st Z+, r25 | st ai (r30), r25 | 0x9391
+ld | rd, -Z | base | ld r0, -Z | ld r0, -(r30) | 0x9002
+st | -Z, rr | base | st -Z, r0 | st -(r30), r0 | 0x9202
+ld | rd, -Z | base | ld r17, -Z | ld r17, -(r30) | 0x9112
+st | -Z, rr | base | st -Z, r17 | st -(r30), r17 | 0x9312
+ld | rd, -Z | base | ld r25, -Z | ld r25, -(r30) | 0x9192
+st | -Z, rr | base | st -Z, r25 | st -(r30), r25 | 0x9392
+ld | rd, X (pointer register as data) | base | ld r26, X | ld r26, (r26) | 0x91AC
+ld | rd, X (pointer register as data) | base | ld r27, X | ld r27, (r26) | 0x91BC
+ld | rd, X (pointer register as data) | base | ld r28, X | ld r28, (r26) | 0x91CC
+ld | rd, X (pointer register as data) | base | ld r29, X | ld r29, (r26) | 0x91DC
+ld | rd, X (pointer register as data) | base | ld r30, X | ld r30, (r26) | 0x91EC
+ld | rd, X (pointer register as data) | base | ld r31, X | ld r31, (r26) | 0x91FC
+ld | rd, Y (pointer register as data) | base | ld r26, Y | ld r26, (r28) | 0x81A8
+ld | rd, Y (pointer register as data) | base | ld r27, Y | ld r27, (r28) | 0x81B8
+ld | rd, Y (pointer register as data) | base | ld r28, Y | ld r28, (r28) | 0x81C8
+ld | rd, Y (pointer register as data) | base | ld r29, Y | ld r29, (r28) | 0x81D8
+ld | rd, Y (pointer register as data) | base | ld r30, Y | ld r30, (r28) | 0x81E8
+ld | rd, Y (pointer register as data) | base | ld r31, Y | ld r31, (r28) | 0x81F8
+ld | rd, Z (pointer register as data) | base | ld r26, Z | ld r26, (r30) | 0x81A0
+ld | rd, Z (pointer register as data) | base | ld r27, Z | ld r27, (r30) | 0x81B0
+ld | rd, Z (pointer register as data) | base | ld r28, Z | ld r28, (r30) | 0x81C0
+ld | rd, Z (pointer register as data) | base | ld r29, Z | ld r29, (r30) | 0x81D0
+ld | rd, Z (pointer register as data) | base | ld r30, Z | ld r30, (r30) | 0x81E0
+ld | rd, Z (pointer register as data) | base | ld r31, Z | ld r31, (r30) | 0x81F0
+ld | rd, X+ (other pair) | base | ld r28, X+ | ld r28, ai (r26) | 0x91CD
+st | X+, rr (other pair) | base | st X+, r28 | st ai (r26), r28 | 0x93CD
+ld | rd, -X (other pair) | base | ld r31, -X | ld r31, -(r26) | 0x91FE
+st | -X, rr (other pair) | base | st -X, r31 | st -(r26), r31 | 0x93FE
+ld | rd, Y+ (other pair) | base | ld r26, Y+ | ld r26, ai (r28) | 0x91A9
+st | Y+, rr (other pair) | base | st Y+, r26 | st ai (r28), r26 | 0x93A9
+ld | rd, -Y (other pair) | base | ld r31, -Y | ld r31, -(r28) | 0x91FA
+st | -Y, rr (other pair) | base | st -Y, r31 | st -(r28), r31 | 0x93FA
+ld | rd, Z+ (other pair) | base | ld r26, Z+ | ld r26, ai (r30) | 0x91A1
+st | Z+, rr (other pair) | base | st Z+, r26 | st ai (r30), r26 | 0x93A1
+ld | rd, -Z (other pair) | base | ld r29, -Z | ld r29, -(r30) | 0x91D2
+st | -Z, rr (other pair) | base | st -Z, r29 | st -(r30), r29 | 0x93D2
+ldd | rd, Y+q (0-63) | base | ldd r0, Y+0 | ldd r0, 0(r28) | 0x8008
+std | Y+q, rr (0-63) | base | std Y+0, r0 | std 0(r28), r0 | 0x8208
+ldd | rd, Y+q (0-63) | base | ldd r31, Y+63 | ldd r31, 63(r28) | 0xADFF
+std | Y+q, rr (0-63) | base | std Y+63, r31 | std 63(r28), r31 | 0xAFFF
+ldd | rd, Y+q (0-63) | base | ldd r16, Y+1 | ldd r16, 1(r28) | 0x8109
+std | Y+q, rr (0-63) | base | std Y+1, r16 | std 1(r28), r16 | 0x8309
+ldd | rd, Y+q (0-63) | base | ldd r5, Y+42 | ldd r5, 42(r28) | 0xA45A
+std | Y+q, rr (0-63) | base | std Y+42, r5 | std 42(r28), r5 | 0xA65A
+ldd | rd, Y+q (0-63) | base | ldd r20, Y+21 | ldd r20, 21(r28) | 0x894D
+std | Y+q, rr (0-63) | base | std Y+21, r20 | std 21(r28), r20 | 0x8B4D
+ldd | rd, Y+q (0-63) | base | ldd r1, Y+32 | ldd r1, 32(r28) | 0xA018
+std | Y+q, rr (0-63) | base | std Y+32, r1 | std 32(r28), r1 | 0xA218
+ldd | rd, Y+q (0-63) | base | ldd r2, Y+8 | ldd r2, 8(r28) | 0x8428
+std | Y+q, rr (0-63) | base | std Y+8, r2 | std 8(r28), r2 | 0x8628
+ldd | rd, Y+q (equate q) | base | ldd r3, Y+9 | q = 9 | ldd r3, q(r28) | 0x8439
+ldd | rd, Z+q (0-63) | base | ldd r0, Z+0 | ldd r0, 0(r30) | 0x8000
+std | Z+q, rr (0-63) | base | std Z+0, r0 | std 0(r30), r0 | 0x8200
+ldd | rd, Z+q (0-63) | base | ldd r31, Z+63 | ldd r31, 63(r30) | 0xADF7
+std | Z+q, rr (0-63) | base | std Z+63, r31 | std 63(r30), r31 | 0xAFF7
+ldd | rd, Z+q (0-63) | base | ldd r16, Z+1 | ldd r16, 1(r30) | 0x8101
+std | Z+q, rr (0-63) | base | std Z+1, r16 | std 1(r30), r16 | 0x8301
+ldd | rd, Z+q (0-63) | base | ldd r5, Z+42 | ldd r5, 42(r30) | 0xA452
+std | Z+q, rr (0-63) | base | std Z+42, r5 | std 42(r30), r5 | 0xA652
+ldd | rd, Z+q (0-63) | base | ldd r20, Z+21 | ldd r20, 21(r30) | 0x8945
+std | Z+q, rr (0-63) | base | std Z+21, r20 | std 21(r30), r20 | 0x8B45
+ldd | rd, Z+q (0-63) | base | ldd r1, Z+32 | ldd r1, 32(r30) | 0xA010
+std | Z+q, rr (0-63) | base | std Z+32, r1 | std 32(r30), r1 | 0xA210
+ldd | rd, Z+q (0-63) | base | ldd r2, Z+8 | ldd r2, 8(r30) | 0x8420
+std | Z+q, rr (0-63) | base | std Z+8, r2 | std 8(r30), r2 | 0x8620
+ldd | rd, Z+q (equate q) | base | ldd r3, Z+9 | q = 9 | ldd r3, q(r30) | 0x8431
+lds | rd, k (16-bit data address) | base | lds r0, 0x0 | lds r0, 0x0 | 0x9000 0x0000
+sts | k, rr (16-bit data address) | base | sts 0x0, r0 | sts 0x0, r0 | 0x9200 0x0000
+lds | rd, k (16-bit data address) | base | lds r31, 0xffff | lds r31, 0xffff | 0x91F0 0xFFFF
+sts | k, rr (16-bit data address) | base | sts 0xffff, r31 | sts 0xffff, r31 | 0x93F0 0xFFFF
+lds | rd, k (16-bit data address) | base | lds r16, 0x100 | lds r16, 0x100 | 0x9100 0x0100
+sts | k, rr (16-bit data address) | base | sts 0x100, r16 | sts 0x100, r16 | 0x9300 0x0100
+lds | rd, k (16-bit data address) | base | lds r7, 0x8ff | lds r7, 0x8ff | 0x9070 0x08FF
+sts | k, rr (16-bit data address) | base | sts 0x8ff, r7 | sts 0x8ff, r7 | 0x9270 0x08FF
+lds | 32-bit form only (the 16-bit LDS is AVRrc-only) | base | lds r16, 0x40 | lds r16, 0x40 | 0x9100 0x0040
+sts | 32-bit form only (the 16-bit STS is AVRrc-only) | base | sts 0x40, r16 | sts 0x40, r16 | 0x9300 0x0040
+lpm | implied r0, Z | base | lpm | lpm | 0x95C8
+lpm | rd, Z | base | lpm r0, Z | lpm r0, (r30) | 0x9004
+lpm | rd, Z | base | lpm r31, Z | lpm r31, (r30) | 0x91F4
+lpm | rd, Z | base | lpm r16, Z | lpm r16, (r30) | 0x9104
+lpm | rd, Z+ | base | lpm r0, Z+ | lpm r0, ai (r30) | 0x9005
+lpm | rd, Z+ | base | lpm r29, Z+ | lpm r29, ai (r30) | 0x91D5
+lpm | rd, Z+ | base | lpm r16, Z+ | lpm r16, ai (r30) | 0x9105
+elpm | R0 <- (RAMPZ:Z), 0x95D8 on avr51/avr6 | out-of-profile | elpm | elpm | REJECT isn't available on the ATmega328P
+elpm | rd, Z, 0x9006|d on avr51/avr6 | out-of-profile | elpm r0, Z | elpm r0, (r30) | REJECT isn't available on the ATmega328P
+elpm | rd, Z+, 0x9007|d on avr51/avr6 | out-of-profile | elpm r0, Z+ | elpm r0, ai (r30) | REJECT isn't available on the ATmega328P
+eijmp | EIND:Z, 0x9419 on avr6 | out-of-profile | eijmp | eijmp | REJECT isn't available on the ATmega328P
+eicall | EIND:Z, 0x9519 on avr6 | out-of-profile | eicall | eicall | REJECT isn't available on the ATmega328P
+spm | Z+, 0x95F8 on XMEGA | out-of-profile | spm Z+ | spm ai (r30) | REJECT isn't available on the ATmega328P
+xch | Z, rd, 0x9204|d on XMEGA AU | out-of-profile | xch Z, r1 | xch (r30), r1 | REJECT isn't available on the ATmega328P
+las | Z, rd, 0x9205|d on XMEGA AU | out-of-profile | las Z, r1 | las (r30), r1 | REJECT isn't available on the ATmega328P
+lac | Z, rd, 0x9206|d on XMEGA AU | out-of-profile | lac Z, r1 | lac (r30), r1 | REJECT isn't available on the ATmega328P
+lat | Z, rd, 0x9207|d on XMEGA AU | out-of-profile | lat Z, r1 | lat (r30), r1 | REJECT isn't available on the ATmega328P
+des | K, 0x940B|K<<4 on XMEGA | out-of-profile | des 3 | des 3 | REJECT isn't available on the ATmega328P
+ld | destination/source is half of the auto-modified pointer | reserved | ld r26, X+ | ld r26, ai (r26) | REJECT is undefined
+ld | destination/source is half of the auto-modified pointer | reserved | ld r27, X+ | ld r27, ai (r26) | REJECT is undefined
+ld | destination/source is half of the auto-modified pointer | reserved | ld r26, -X | ld r26, -(r26) | REJECT is undefined
+ld | destination/source is half of the auto-modified pointer | reserved | ld r27, -X | ld r27, -(r26) | REJECT is undefined
+ld | destination/source is half of the auto-modified pointer | reserved | ld r28, Y+ | ld r28, ai (r28) | REJECT is undefined
+ld | destination/source is half of the auto-modified pointer | reserved | ld r29, -Y | ld r29, -(r28) | REJECT is undefined
+ld | destination/source is half of the auto-modified pointer | reserved | ld r30, Z+ | ld r30, ai (r30) | REJECT is undefined
+ld | destination/source is half of the auto-modified pointer | reserved | ld r31, -Z | ld r31, -(r30) | REJECT is undefined
+st | destination/source is half of the auto-modified pointer | reserved | st X+, r26 | st ai (r26), r26 | REJECT is undefined
+st | destination/source is half of the auto-modified pointer | reserved | st -X, r27 | st -(r26), r27 | REJECT is undefined
+st | destination/source is half of the auto-modified pointer | reserved | st Y+, r29 | st ai (r28), r29 | REJECT is undefined
+st | destination/source is half of the auto-modified pointer | reserved | st -Y, r28 | st -(r28), r28 | REJECT is undefined
+st | destination/source is half of the auto-modified pointer | reserved | st Z+, r30 | st ai (r30), r30 | REJECT is undefined
+st | destination/source is half of the auto-modified pointer | reserved | st -Z, r31 | st -(r30), r31 | REJECT is undefined
+lpm | destination/source is half of the auto-modified pointer | reserved | lpm r30, Z+ | lpm r30, ai (r30) | REJECT is undefined
+lpm | destination/source is half of the auto-modified pointer | reserved | lpm r31, Z+ | lpm r31, ai (r30) | REJECT is undefined
+ldi | K is 8 bits | reserved | ldi r16, 256 | ldi r16, 256 | REJECT out of range -128..255
+ldi | K is 8 bits | reserved | ldi r16, -129 | ldi r16, -129 | REJECT out of range -128..255
+ldi | rd is r16-r31 | reserved | ldi r15, 1 | ldi r15, 1 | REJECT must be r16-r31
+andi | rd is r16-r31 | reserved | andi r5, 1 | andi r5, 1 | REJECT must be r16-r31
+ori | rd is r16-r31 | reserved | ori r0, 1 | ori r0, 1 | REJECT must be r16-r31
+cpi | rd is r16-r31 | reserved | cpi r1, 1 | cpi r1, 1 | REJECT must be r16-r31
+subi | rd is r16-r31 | reserved | subi r2, 1 | subi r2, 1 | REJECT must be r16-r31
+sbci | rd is r16-r31 | reserved | sbci r3, 1 | sbci r3, 1 | REJECT must be r16-r31
+sbr | rd is r16-r31 | reserved | sbr r4, 1 | sbr r4, 1 | REJECT must be r16-r31
+cbr | rd is r16-r31 | reserved | cbr r6, 1 | cbr r6, 1 | REJECT must be r16-r31
+ser | rd is r16-r31 | reserved | ser r15 | ser r15 | REJECT must be r16-r31
+adiw | rd is r24/r26/r28/r30 | reserved | adiw r25, 1 | adiw r25, 1 | REJECT must be r24, r26, r28 or r30
+adiw | rd is r24/r26/r28/r30 | reserved | adiw r22, 1 | adiw r22, 1 | REJECT must be r24, r26, r28 or r30
+sbiw | rd is r24/r26/r28/r30 | reserved | sbiw r16, 1 | sbiw r16, 1 | REJECT must be r24, r26, r28 or r30
+adiw | K is 0-63 | reserved | adiw r24, 64 | adiw r24, 64 | REJECT out of range 0..63
+sbiw | K is 0-63 | reserved | sbiw r24, -1 | sbiw r24, -1 | REJECT out of range 0..63
+muls | registers are r16-r31 | reserved | muls r15, r16 | muls r15, r16 | REJECT must be r16-r31
+muls | registers are r16-r31 | reserved | muls r16, r0 | muls r16, r0 | REJECT must be r16-r31
+mulsu | registers are r16-r23 | reserved | mulsu r24, r16 | mulsu r24, r16 | REJECT must be r16-r23
+fmul | registers are r16-r23 | reserved | fmul r16, r24 | fmul r16, r24 | REJECT must be r16-r23
+fmuls | registers are r16-r23 | reserved | fmuls r15, r16 | fmuls r15, r16 | REJECT must be r16-r23
+fmulsu | registers are r16-r23 | reserved | fmulsu r16, r31 | fmulsu r16, r31 | REJECT must be r16-r23
+movw | registers are even | reserved | movw r1, r2 | movw r1, r2 | REJECT must be even-numbered
+movw | registers are even | reserved | movw r2, r3 | movw r2, r3 | REJECT must be even-numbered
+in | A is 0-63 | reserved | in r0, 64 | in r0, 64 | REJECT out of range 0..63
+out | A is 0-63 | reserved | out 64, r0 | out 64, r0 | REJECT out of range 0..63
+sbi | A is 0-31 | reserved | sbi 32, 0 | sbi 32, 0 | REJECT out of range 0..31
+cbi | b is 0-7 | reserved | cbi 0, 8 | cbi 0, 8 | REJECT out of range 0..7
+sbic | A is 0-31 | reserved | sbic 0x3f, 0 | sbic 0x3f, 0 | REJECT out of range 0..31
+sbis | b is 0-7 | reserved | sbis 0, 9 | sbis 0, 9 | REJECT out of range 0..7
+bst | b is 0-7 | reserved | bst r0, 8 | bst r0, 8 | REJECT out of range 0..7
+bld | b is 0-7 | reserved | bld r0, 8 | bld r0, 8 | REJECT out of range 0..7
+sbrc | b is 0-7 | reserved | sbrc r0, 8 | sbrc r0, 8 | REJECT out of range 0..7
+sbrs | b is 0-7 | reserved | sbrs r0, -1 | sbrs r0, -1 | REJECT out of range 0..7
+bset | s is 0-7 | reserved | bset 8 | bset 8 | REJECT out of range 0..7
+bclr | s is 0-7 | reserved | bclr 8 | bclr 8 | REJECT out of range 0..7
+brbs | s is 0-7 | reserved | brbs 8, .+0 | brbs 8, L | L: nop | REJECT out of range 0..7
+brbc | s is 0-7 | reserved | brbc 8, .+0 | brbc 8, L | L: nop | REJECT out of range 0..7
+ldd | q is 0-63 | reserved | ldd r0, Y+64 | ldd r0, 64(r28) | REJECT out of range 0..63
+std | q is 0-63 | reserved | std Z+64, r0 | std 64(r30), r0 | REJECT out of range 0..63
+ldd | X has no displacement form | reserved | ldd r0, X+1 | ldd r0, 1(r26) | REJECT only Y (r28) or Z (r30)
+ldd | needs a displacement | reserved | ldd r0, Y | ldd r0, (r28) | REJECT needs a displacement
+std | needs a displacement | reserved | std Z, r0 | std (r30), r0 | REJECT needs a displacement
+ld | displacement needs ldd | reserved | ld r0, Y+1 | ld r0, 1(r28) | REJECT use 'ldd'
+st | displacement needs std | reserved | st Y+1, r0 | st 1(r28), r0 | REJECT use 'std'
+ld | only X/Y/Z are pointers | reserved | ld r0, r27 | ld r0, (r27) | REJECT only X (r26), Y (r28) or Z (r30)
+ld | pointer operand required | reserved | ld r0, r1 | ld r0, r1 | REJECT needs an X/Y/Z pointer operand
+st | pointer operand required | reserved | st r1, r0 | st r1, r0 | REJECT needs an X/Y/Z pointer operand
+lpm | lpm reads only through Z | reserved | lpm r0, X | lpm r0, (r26) | REJECT only through Z (r30)
+lpm | lpm has no pre-decrement | reserved | lpm r0, -Z | lpm r0, -(r30) | REJECT only through Z (r30)
+lds | k is 16 bits | reserved | lds r0, 0x10000 | lds r0, 0x10000 | REJECT out of range 0..65535
+sts | k is 16 bits | reserved | sts 0x10000, r0 | sts 0x10000, r0 | REJECT out of range 0..65535
+jmp | target past the 32 KB flash | reserved | jmp 0x8000 | jmp 0x8000 | REJECT outside the ATmega328P's 32 KB flash
+call | target past the 32 KB flash | reserved | call 0x10000 | call 0x10000 | REJECT outside the ATmega328P's 32 KB flash
+jmp | target is word-aligned | reserved | jmp 0x101 | jmp 0x101 | REJECT must be word-aligned
+rjmp | k is -2048..2047 words | reserved | rjmp .+4096 | org 0x1000 | L = 0x2002 | rjmp L | REJECT out of range (-2048..2047 words)
+rcall | k is -2048..2047 words | reserved | rcall .-4098 | org 0x1000 | L = 0 | rcall L | REJECT out of range (-2048..2047 words)
+rjmp | target is word-aligned | reserved | rjmp .+1 | L = 3 | rjmp L | REJECT must be word-aligned
+breq | k is -64..63 words | reserved | breq .+128 | org 0x1000 | L = 0x1082 | breq L | REJECT out of range (-64..63 words)
+brne | k is -64..63 words | reserved | brne .-130 | org 0x1000 | L = 0xF80 | brne L | REJECT out of range (-64..63 words)
+brbs | k is -64..63 words | reserved | brbs 0, .+128 | org 0x1000 | L = 0x1082 | brbs 0, L | REJECT out of range (-64..63 words)
+frob | unknown mnemonic | reserved | frob r0 | frob r0 | REJECT unknown instruction 'frob'
+add | too few operands | reserved | add r0 | add r0 | REJECT 'add' takes 'rd, rr'
+add | too many operands | reserved | add r0, r1, r2 | add r0, r1, r2 | REJECT 'add' takes 'rd, rr'
+add | immediate where a register is needed | reserved | add r0, 1 | add r0, 1 | REJECT 'add' takes 'rd, rr'
+inc | too many operands | reserved | inc r0, r1 | inc r0, r1 | REJECT 'inc' takes 'rd'
+nop | takes no operand | reserved | nop r0 | nop r0 | REJECT 'nop' takes no operands
+ret | takes no operand | reserved | ret 1 | ret 1 | REJECT 'ret' takes no operands
+ldi | register where an immediate is needed | reserved | ldi r16, r17 | ldi r16, r17 | REJECT 'ldi' takes 'rd, K'
+sbi | too few operands | reserved | sbi 5 | sbi 5 | REJECT 'sbi' takes 'A, b'
+brbs | missing s | reserved | brbs .+0 | brbs L | L: nop | REJECT 'brbs' takes 's, k'
+rjmp | register target | reserved | rjmp r0 | rjmp r0 | REJECT 'rjmp' takes 'k'
+lds | immediate prefix on an address | reserved | lds r0, 5 | lds r0, imm 5 | REJECT 'lds' takes 'rd, k'
+lsl | alias takes one register | reserved | lsl r0, r1 | lsl r0, r1 | REJECT 'lsl' takes 'rd'
+add | register out of range | reserved | add r32, r0 | add r32, r0 | REJECT 'add' takes 'rd, rr'

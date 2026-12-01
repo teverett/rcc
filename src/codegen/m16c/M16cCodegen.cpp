@@ -1,5 +1,6 @@
 #include "M16cCodegen.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <stdexcept>
 
@@ -19,19 +20,25 @@ namespace {
 constexpr uint32_t kBaseAddress = 0x0400;
 // Initial stack pointer, comfortably above the loaded program and its data.
 constexpr uint32_t kInitialSp = 0xE000;
+
+// The condition that is true exactly when `cond` is false.
+std::string inverseJump(const std::string &j) {
+    static const std::map<std::string, std::string> inv = {
+        {"jeq", "jne"}, {"jne", "jeq"}, {"jlt", "jge"}, {"jge", "jlt"},   {"jle", "jgt"},
+        {"jgt", "jle"}, {"jltu", "jgeu"}, {"jgeu", "jltu"}, {"jleu", "jgtu"}, {"jgtu", "jleu"}};
+    return inv.at(j);
+}
 }  // namespace
 
-void M16cCodegen::declareTemp(const std::string &lbl) { trailer_.push_back(lbl + ": dw 0"); }
-
-// A literal element's decimal text, or a symbol element's label text.
-std::string M16cCodegen::arrayElemText(const ir::ArrayInitElem &e) {
-    if (!e.isSymbol) return std::to_string(static_cast<int>(static_cast<uint16_t>(e.value)));
-    return e.slot ? label(e.slot) : label(e.func);
+// A real Jcnd only reaches -127..+128 bytes, so a branch to an arbitrary label hops over a
+// `jmp` (which the assembler sizes to reach anywhere) on the inverse condition.
+void M16cCodegen::emitJcc(const std::string &jcc, const std::string &target) {
+    std::string skip = newLabel();
+    emit(inverseJump(jcc), skip);
+    emit("jmp", target);
+    emitLabel(skip);
 }
 
-// `elemType`'s width picks `db` (`char` array, one byte per element) vs `dw`
-// (every other array - a `long`/`long long` array element still only
-// occupies one native word, see genIndex()).
 void M16cCodegen::declareArray(const std::string &lbl, const std::vector<ir::ArrayInitElem> &values, Type elemType) {
     if (values.empty()) return;
     const char *directive = widthOfType(elemType) == 1 ? "db" : "dw";
@@ -44,6 +51,12 @@ void M16cCodegen::declareArray(const std::string &lbl, const std::vector<ir::Arr
     trailer_.push_back(line.str());
 }
 
+// A literal element's decimal text, or a symbol element's label text.
+std::string M16cCodegen::arrayElemText(const ir::ArrayInitElem &e) {
+    if (!e.isSymbol) return std::to_string(static_cast<int>(static_cast<uint16_t>(e.value)));
+    return e.slot ? label(e.slot) : label(e.func);
+}
+
 // Stores arrayInit into `slot`'s frame slots; re-run on every call since a
 // Local's storage (unlike a Global's static trailer) isn't pre-set. An
 // element's address is `i` strides above element 0's, the array's lowest.
@@ -53,7 +66,8 @@ void M16cCodegen::genLocalArrayInit(const ir::Slot *slot) {
     for (size_t i = 0; i < slot->arrayInit.size(); i++) {
         emit("mov.w", cat(arrayElemText(slot->arrayInit[i]), ",r0"));
         int off = ir::localLowOffset(*slot, typeWidths()) - stride * static_cast<int>(i);
-        emit((isChar ? "movb" : "mov.w"), cat("r0,[fb-", off, "]"));
+        std::string mem = fbMem(-off);
+        emit((isChar ? "mov.b" : "mov.w"), cat((isChar ? "r0l," : "r0,"), mem));
     }
 }
 
@@ -77,8 +91,8 @@ std::string M16cCodegen::generate(const ir::Program &prog, bool objectMode) {
     { emitRaw(cat("org ", (objectMode ? 0 : kBaseAddress))); emitRaw(""); }
     if (!objectMode) {
         emitLabel("_start");
-        emit("mov.w", cat(kInitialSp, ",sp"));
-        emit("jsr.w", label(mainFn));
+        emit("ldc", cat(kInitialSp, ",sp"));
+        emit("jsr.a", label(mainFn));
         { emitLabel("halt"); emit("jmp", "halt"); emitRaw(""); }
     }
     flush(mainFn ? mainFn->sourceFile : std::string());
@@ -96,25 +110,21 @@ std::string M16cCodegen::generate(const ir::Program &prog, bool objectMode) {
         const std::string lbl = label(slot.get());
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (slot->type.base == BaseType::Struct) {
-            // No struct initializer exists in this subset, so this is
-            // always zero-filled; reuses declareArray's own element-list
-            // emission rather than the word-pair logic below, which
-            // assumes an even byte count - a struct's size isn't
-            // necessarily even.
+        } else if (isStructValue(slot->type)) {
+            // No struct initializer exists in this subset, so this is always
+            // zero-filled, one byte per element (a struct's size isn't
+            // necessarily even).
             declareArray(lbl, std::vector<ir::ArrayInitElem>(slot->type.structSize), Type{BaseType::Char, false});
         } else {
             long v = slot->hasInit ? slot->initValue : 0;
             int w = widthOfType(slot->type);
             if (w <= 2) {
                 const char *directive = w == 1 ? "db" : "dw";
-                trailer_.push_back(lbl + ": " + directive + " " +
-                                    std::to_string(static_cast<int>(static_cast<uint16_t>(v))) + "  ; " +
-                                    slot->sourceName);
+                int value = w == 1 ? static_cast<int>(static_cast<uint8_t>(v)) : static_cast<int>(static_cast<uint16_t>(v));
+                trailer_.push_back(lbl + ": " + directive + " " + std::to_string(value) + "  ; " + slot->sourceName);
             } else {
-                // No 32-/64-bit data directive in this dialect, so a
-                // `long`/`long long` global's words are emitted individually
-                // (least significant first, matching wideWordOperand()).
+                // A `long`/`long long` global's words, least significant first
+                // (matching wideWordOperand()).
                 auto uv = static_cast<unsigned long>(v);
                 std::ostringstream line;
                 line << lbl << ": dw ";
@@ -141,13 +151,12 @@ void M16cCodegen::genFunction(const ir::FunctionBody &fn) {
     lastDebugLine_ = 0;
     if (debugMapEnabled_) debugSymbols_.push_back({label(fn.func), /*isFunc=*/true});
     emitLabel(label(fn.func));
-    emit("push.w", "fb");
-    emit("mov.w", "sp,fb");
-    if (fn.func->frameSize > 0) emit("sub.w", cat(fn.func->frameSize, ",sp"));
+    // ENTER pushes FB, points FB at it and reserves up to 255 bytes of locals.
+    int frame = fn.func->frameSize;
+    emit("enter", frame <= 255 ? frame : 0);
+    if (frame > 255) emit("add.w", cat(-frame, ",sp"));
     genStmt(*fn.body);
-    emit("mov.w", "fb,sp");
-    emit("pop.w", "fb");
-    { emit("rts"); emitRaw(""); }
+    { emit("exitd"); emitRaw(""); }
 }
 
 void M16cCodegen::genStmt(const ir::Stmt &s) {
@@ -162,7 +171,7 @@ void M16cCodegen::genStmt(const ir::Stmt &s) {
             testTruthy(*s.cond);
             std::string Lelse = s.elseStmt ? newLabel() : "";
             std::string Ldone = newLabel();
-            emit("jeq", (s.elseStmt ? Lelse : Ldone));
+            emitJcc("jeq", (s.elseStmt ? Lelse : Ldone));
             genStmt(*s.thenStmt);
             if (s.elseStmt) {
                 emit("jmp", Ldone);
@@ -178,7 +187,7 @@ void M16cCodegen::genStmt(const ir::Stmt &s) {
             emitLabel(Lstart);
             genExpr(*s.cond);
             testTruthy(*s.cond);
-            emit("jeq", Lend);
+            emitJcc("jeq", Lend);
             loopLabels_.push_back({Lcont, Lend});
             genStmt(*s.loopBody);
             loopLabels_.pop_back();
@@ -202,18 +211,14 @@ void M16cCodegen::genStmt(const ir::Stmt &s) {
             if (s.initOrReturnOrExpr) {
                 genExpr(*s.initOrReturnOrExpr);
                 // A wide value sits on the stack (LSW on top); pop it into
-                // r0(LSW)..r(words-1)(MSW) before the epilogue's `mov.w
-                // fb,sp` discards this call's whole frame.
+                // r0(LSW)..r(words-1)(MSW) before EXITD discards this call's
+                // whole frame.
                 if (isWide(s.initOrReturnOrExpr->type)) {
                     int words = wordCountOf(s.initOrReturnOrExpr->type);
                     for (int i = 0; i < words; i++) emit("pop.w", cat("r", i));
                 }
             }
-            // Inlined frame teardown, since genFunction()'s own epilogue
-            // never runs for this early-exit path.
-            emit("mov.w", "fb,sp");
-            emit("pop.w", "fb");
-            emit("rts");
+            emit("exitd");
             return;
         }
         case ir::StmtKind::LocalDecl: {
@@ -224,7 +229,7 @@ void M16cCodegen::genStmt(const ir::Stmt &s) {
                 if (isWide(s.declSlot->type)) {
                     genWideStore(s.declSlot, wordCountOf(s.declSlot->type));
                 } else {
-                    storeOperand(frameOperand(s.declSlot), s.declSlot->type);
+                    storeOperand(operandOf(s.declSlot), s.declSlot->type);
                 }
             }
             return;
@@ -236,8 +241,11 @@ void M16cCodegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
-            emitRaw(s.asmText);
-            if (!s.asmText.empty() && s.asmText.back() != '\n') emitRaw("");
+            // `__asmline` lets M16cAssembler.cpp report an error inside the block against its C
+            // source line (the block's first text line is on s.line).
+            emit("__asmline", s.line);
+            emitVerbatim(s.asmText);
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {
@@ -276,12 +284,27 @@ void M16cCodegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::Assign: {
-            if (e.lhs) {  // slot[idx] = rhs - never wide (see genIndex()'s comment)
+            if (e.lhs) {  // slot[idx] = rhs
                 genIndexAddr(e.slot, *e.lhs);  // a0 = target address
                 emit("push.w", "a0");
                 genExpr(*e.rhs);
+                if (isWideScalar(e.slot->type)) {
+                    int words = wordCountOf(e.slot->type);
+                    emit("mov.w", cat("[sp+", (2 * words), "],a0"));
+                    for (int i = 0; i < words; i++) {
+                        emit("pop.w", "r0");
+                        emit("mov.w", "r0,[a0]");
+                        if (i + 1 < words) emit("add.w", "2,a0");
+                    }
+                    emit("add.w", "2,sp");  // discard the saved address
+                    return;
+                }
                 emit("pop.w", "a0");
-                emit((widthOfType(e.slot->type) == 1 ? "stb" : "st"), "r0,a0");
+                if (widthOfType(e.slot->type) == 1) {
+                    emit("mov.b", "r0l,[a0]");
+                } else {
+                    emit("mov.w", "r0,[a0]");
+                }
                 return;
             }
             if (isWide(e.slot->type)) {
@@ -299,9 +322,7 @@ void M16cCodegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::DerefAssign: {
-            // Stores through at e.type's width. A wide pointee has no
-            // `[a0+N]` offset addressing (this dialect's `ld`/`st` only
-            // address through a0 with no displacement), so each word is
+            // Stores through at e.type's width; a wide pointee's words are
             // stored through a0 one at a time, advancing it 2 bytes between
             // words.
             genExpr(*e.lhs);  // r0 = pointer value
@@ -313,23 +334,27 @@ void M16cCodegen::genExpr(const ir::Expr &e) {
                 emit("mov.w", cat("[sp+", (2 * words), "],a0"));
                 for (int i = 0; i < words; i++) {
                     emit("pop.w", "r0");
-                    emit("st", "r0,a0");
+                    emit("mov.w", "r0,[a0]");
                     if (i + 1 < words) emit("add.w", "2,a0");
                 }
                 emit("add.w", "2,sp");  // discard the now-read saved address word
                 return;
             }
             emit("pop.w", "a0");
-            emit((widthOfType(e.type) == 1 ? "stb" : "st"), "r0,a0");
+            if (widthOfType(e.type) == 1) {
+                emit("mov.b", "r0l,[a0]");
+            } else {
+                emit("mov.w", "r0,[a0]");
+            }
             return;
         }
         case ir::ExprKind::CompoundAssign: {
-            if (e.lhs) {  // slot[idx] op= rhs - never wide, same limitation as indexed Assign above
+            if (e.lhs) {  // slot[idx] op= rhs (never wide: the front end rejects a wide compound assignment)
                 genIndexAddr(e.slot, *e.lhs);  // a0 = target address
                 genCompoundThroughA0(e);
                 return;
             }
-            genExpr(*e.rhs);              // r0 = rhs
+            genExpr(*e.rhs);         // r0 = rhs
             emit("mov.w", "r0,r1");  // r1 = rhs
             loadOperand(operandOf(e.slot), e.type);  // r0 = old
             if (e.yieldOld) emit("push.w", "r0");
@@ -350,7 +375,7 @@ void M16cCodegen::genExpr(const ir::Expr &e) {
             testTruthy(*e.lhs);
             std::string Lelse = newLabel();
             std::string Ldone = newLabel();
-            emit("jeq", Lelse);
+            emitJcc("jeq", Lelse);
             genExpr(*e.rhs);
             emit("jmp", Ldone);
             emitLabel(Lelse);
@@ -372,24 +397,29 @@ void M16cCodegen::genExpr(const ir::Expr &e) {
                 genExpr(*e.rhs);  // r0 = pointer value
                 emit("mov.w", "r0,a0");
                 if (isWide(e.type)) {
-                    // Pushes MSW first .. LSW last (ending on top); each word
-                    // read through a0 one at a time (no `[a0+N]` form exists).
+                    // Pushes MSW first .. LSW last (ending on top).
                     int words = wordCountOf(e.type);
                     if (words > 1) emit("add.w", cat((2 * (words - 1)), ",a0"));
                     for (int i = words - 1; i >= 0; i--) {
-                        emit("ld", "a0,r0");
+                        emit("mov.w", "[a0],r0");
                         emit("push.w", "r0");
                         if (i > 0) emit("sub.w", "2,a0");
                     }
                     return;
                 }
-                emit((widthOfType(e.type) == 1 ? "ldb" : "ld"), "a0,r0");
-                if (widthOfType(e.type) == 1 && e.type.isUnsigned) emit("and.w", "0x00FF,r0");
+                if (widthOfType(e.type) == 1) {
+                    emit("mov.b", "[a0],r0l");
+                    extendR0l(e.type);
+                } else {
+                    emit("mov.w", "[a0],r0");
+                }
             } else if (e.op == "~") {
                 genExpr(*e.rhs);
-                emit("not.w", "r0");
                 if (isWide(e.rhs->type)) {
-                    for (int i = 1; i < wordCountOf(e.rhs->type); i++) emit("not.w", cat("[sp+", (2 * i), "]"));
+                    emit("stc", "sp,a1");
+                    for (int i = 0; i < wordCountOf(e.rhs->type); i++) emit("not.w", cat("[a1+", (2 * i), "]"));
+                } else {
+                    emit("not.w", "r0");
                 }
             } else {  // "&"
                 genAddrOf(*e.rhs);
@@ -398,11 +428,10 @@ void M16cCodegen::genExpr(const ir::Expr &e) {
         }
         case ir::ExprKind::Call: {
             // Arguments are pushed last-declared first, so argument 0 ends
-            // up closest to the return address `jsr.w` is about to push
-            // (matching frameOperand()'s `fb+4` for paramIndex 0). A wide
-            // argument pushes its own `words` words directly; a narrow one
-            // is pushed here from r0. The caller cleans the pushed words
-            // back off afterward.
+            // up closest to the 3-byte return address JSR pushes (matching
+            // frameOperand()'s `fb+5` for paramIndex 0). A wide argument
+            // pushes its own `words` words directly; a narrow one is pushed
+            // here from r0. The caller cleans the pushed words back off.
             int totalWords = 0;
             for (size_t i = e.args.size(); i-- > 0;) {
                 genExpr(*e.args[i]);
@@ -413,30 +442,24 @@ void M16cCodegen::genExpr(const ir::Expr &e) {
                     totalWords += 1;
                 }
             }
-            emit("jsr.w", label(e.func));
+            emit("jsr.a", label(e.func));
             if (totalWords > 0) emit("add.w", cat((2 * totalWords), ",sp"));
             if (isWide(e.type)) {
                 // The callee left its wide return value in r0(LSW)..
                 // r(words-1)(MSW) (see genStmt()'s Return case); push it
                 // back as this expression's result, LSW on top.
                 int words = wordCountOf(e.type);
-                for (int i = words - 1; i >= 0; i--) {
-                    { emit("mov.w", cat("r", i, ",r0")); emit("push.w", "r0"); }
-                }
+                for (int i = words - 1; i >= 0; i--) emit("push.w", cat("r", i));
             }
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // The real `JSRI.W` indirect-call instruction fetches the entry
-            // address from the WORD stored at its operand (not the operand
-            // address itself), so the callee's address (just computed into
-            // r0) is spilled to a temp cell first, then `jsri.w` points at
-            // that cell.
+            // JSRI.A jumps to the 20-bit address in A1A0; a function pointer
+            // is a 16-bit address, so A1 (the high half) is zero.
             genExpr(*e.lhs);  // r0 = the callee's own entry address
-            std::string T = allocTemp();
-            declareTemp(T);
-            emit("mov.w", cat("r0,", T));
-            emit("jsri.w", T);
+            emit("mov.w", "r0,a0");
+            emit("mov.w", "0,a1");
+            emit("jsri.a", "a1a0");
             return;
         }
         case ir::ExprKind::Binary: {
@@ -457,7 +480,7 @@ void M16cCodegen::genExpr(const ir::Expr &e) {
 }
 
 // Leaves slot[idxExpr]'s effective address in `A0`. `slot->arraySize > 0`
-// means a compile-time-known base (loaded via `lea`); otherwise `slot` is a
+// means a compile-time-known base (taken with MOVA); otherwise `slot` is a
 // plain pointer variable, so the base comes from reading its stored value.
 //
 // Both a Global and a Local array's elements sit at increasing addresses as
@@ -465,31 +488,45 @@ void M16cCodegen::genExpr(const ir::Expr &e) {
 // lowest address), so indexing is always base-plus-scaled-index.
 void M16cCodegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr) {
     genExpr(idxExpr);  // r0 = index
-    int shift = elemShift(slot->type);
-    if (shift > 0) emit("shl.w", cat(shift, ",r0"));  // r0 *= widthOf(slot->type) (a power of two)
+    int width = widthOfType(slot->type);
+    if (width > 1 && (width & (width - 1)) == 0) {
+        emit("shl.w", cat(elemShift(slot->type), ",r0"));
+    } else if (width > 1) {
+        emit("mul.w", cat(width, ",r0"));  // low word of r2r0 = index * width
+    }
     if (slot->arraySize > 0) {
-        emit("lea", cat(operandOf(slot), ",a0"));
-        emit("add.w", "r0,a0");
+        emit("mova", cat(operandOf(slot), ",a0"));
     } else {
         emit("mov.w", cat(operandOf(slot), ",a0"));
-        emit("add.w", "r0,a0");
     }
+    emit("add.w", "r0,a0");
 }
 
-// A `char` array element is one byte (`ldb`); every other array element
-// still only reads one native word (`ld`) regardless of its real width - a
-// known gap for `long`/`long long` array elements (genIndexAddr() scales the
-// index correctly, but a multi-word element's remaining words are never
-// read/written); scalars of every width work fully.
+// A `char` element is one byte; a `long`/`long long` one is pushed word by
+// word, most significant first, like any other wide value.
 void M16cCodegen::genIndex(const ir::Expr &e) {
     genIndexAddr(e.slot, *e.lhs);
-    emit((widthOfType(e.slot->type) == 1 ? "ldb" : "ld"), "a0,r0");
-    if (widthOfType(e.slot->type) == 1 && e.slot->type.isUnsigned) emit("and.w", "0x00FF,r0");
+    if (isWideScalar(e.slot->type)) {
+        int words = wordCountOf(e.slot->type);
+        emit("add.w", cat((2 * (words - 1)), ",a0"));
+        for (int i = words - 1; i >= 0; i--) {
+            emit("mov.w", "[a0],r0");
+            emit("push.w", "r0");
+            if (i > 0) emit("sub.w", "2,a0");
+        }
+        return;
+    }
+    if (widthOfType(e.slot->type) == 1) {
+        emit("mov.b", "[a0],r0l");
+        extendR0l(e.slot->type);
+    } else {
+        emit("mov.w", "[a0],r0");
+    }
 }
 
 void M16cCodegen::genAddrOf(const ir::Expr &operand) {
     if (operand.kind == ir::ExprKind::Var) {
-        emit("lea", cat(operandOf(operand.slot), ",r0"));
+        emit("mova", cat(operandOf(operand.slot), ",r0"));
         return;
     }
     if (operand.kind == ir::ExprKind::Index) {
@@ -498,7 +535,7 @@ void M16cCodegen::genAddrOf(const ir::Expr &operand) {
         return;
     }
     if (operand.kind == ir::ExprKind::Func) {
-        emit("lea", cat(label(operand.func), ",r0"));
+        emit("mova", cat(label(operand.func), ",r0"));
         return;
     }
     err(operand.line, "internal: unhandled addressable-operand kind");
@@ -581,68 +618,40 @@ void M16cCodegen::genBinary(const ir::Expr &e) {
     genCompare(op, *e.lhs, *e.rhs, isUnsigned);
 }
 
-// Real variable-count hardware shift: `SHL.W` for a left shift or unsigned
-// right shift, `SHA.W` (sign-preserving) for a signed right shift - its
-// signed count convention (negative = right) is why `isLeft` only decides
-// whether to `NEG.W` the count, not which instruction to use.
+// SHL/SHA by R1H: the count is signed (positive = left, negative = right), so
+// `>>` negates it; SHA keeps the sign bit for a signed right shift.
 void M16cCodegen::genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned) {
     genExpr(lhs);
     emit("push.w", "r0");
     genExpr(rhs);
-    emit("mov.w", "r0,r1");  // r1 = shift count
-    emit("pop.w", "r0");     // r0 = value to shift
-    if (!isLeft) emit("neg.w", "r1");
-    emit(((isLeft || isUnsigned) ? "shl.w" : "sha.w"), "r1,r0");
+    emit("mov.b", "r0l,r1h");  // r1h = shift count
+    emit("pop.w", "r0");       // r0 = value to shift
+    if (!isLeft) emit("neg.b", "r1h");
+    emit(((isLeft || isUnsigned) ? "shl.w" : "sha.w"), "r1h,r0");
 }
 
-// `MUL.W`'s low result word is identical whether the operands are signed or
+// MUL.W's low result word is identical whether the operands are signed or
 // unsigned, so this one routine serves both.
 void M16cCodegen::genMul(const ir::Expr &lhs, const ir::Expr &rhs) {
     genExpr(lhs);
     emit("push.w", "r0");
     genExpr(rhs);
-    emit("pop.w", "r1");      // r1 = lhs, r0 = rhs
-    emit("mul.w", "r1,r0");   // r2:r0 = r0 * r1 = rhs * lhs (high word:low word)
+    emit("pop.w", "r1");     // r1 = lhs, r0 = rhs
+    emit("mul.w", "r1,r0");  // r2:r0 = r0 * r1 (high word:low word)
 }
 
-// `DIVU.W` only divides unsigned magnitudes, so a signed division/modulo
-// records each operand's sign, negates to a non-negative magnitude, divides,
-// then restores the quotient's sign (negative iff the signs disagreed) and
-// the remainder's sign (always the dividend's, matching C's
-// truncate-toward-zero convention).
+// DIVU.W/DIV.W divide R2R0 by a 16-bit divisor into quotient R0 and
+// remainder R2. DIV.W truncates toward zero and gives the remainder the
+// dividend's sign, matching C; EXTS.W sign-extends the dividend into R2R0.
 void M16cCodegen::genDivModCore(bool wantRemainder, bool isUnsigned) {
     if (isUnsigned) {
         emit("mov.w", "0,r2");
-        emit("divu.w", "r1,r0");  // r0 = quotient, r2 = remainder
-        if (wantRemainder) emit("mov.w", "r2,r0");
-        return;
+        emit("divu.w", "r1");
+    } else {
+        emit("exts.w", "r0");
+        emit("div.w", "r1");
     }
-    std::string Ld = newLabel(), Lr = newLabel();
-    emit("mov.w", "0,r3");  // r3 = dividend-negative flag
-    { emit("cmp.w", "0,r0"); emit("jge", Ld); }
-    { emit("neg.w", "r0"); emit("mov.w", "1,r3"); }
-    emitLabel(Ld);
-    emit("push.w", "r3");   // stash the dividend-negative flag across the divisor's own sign check
-    emit("mov.w", "0,r3");  // r3 = divisor-negative flag
-    { emit("cmp.w", "0,r1"); emit("jge", Lr); }
-    { emit("neg.w", "r1"); emit("mov.w", "1,r3"); }
-    emitLabel(Lr);
-    emit("mov.w", "0,r2");
-    emit("divu.w", "r1,r0");  // r0 = |quotient|, r2 = |remainder|
-    std::string Lskip = newLabel();
-    if (wantRemainder) {
-        emit("mov.w", "r2,r0");
-        emit("pop.w", "r3");  // r3 = dividend-negative flag (divisor's sign doesn't affect the remainder)
-        { emit("cmp.w", "0,r3"); emit("jeq", Lskip); }
-        emit("neg.w", "r0");
-        emitLabel(Lskip);
-        return;
-    }
-    emit("xor.w", "r3,[sp]");  // [sp] (dividend-negative) ^= r3 (divisor-negative) -> quotient-negative
-    emit("pop.w", "r3");
-    { emit("cmp.w", "0,r3"); emit("jeq", Lskip); }
-    emit("neg.w", "r0");
-    emitLabel(Lskip);
+    if (wantRemainder) emit("mov.w", "r2,r0");
 }
 
 void M16cCodegen::genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder, bool isUnsigned) {
@@ -665,13 +674,14 @@ void M16cCodegen::genCompare(const std::string &op, const ir::Expr &lhs, const i
 }
 
 // `CMP.W src,dst` sets flags for `dst - src`, so `cmp.w r0,r1` (r0=rhs,
-// r1=lhs) computes `lhs - rhs` with no further sign/overflow fixup needed.
+// r1=lhs) computes `lhs - rhs`. The true label is only four bytes past the
+// Jcnd, well within its reach.
 void M16cCodegen::emitCompare(const ir::Expr &lhs, const ir::Expr &rhs, const std::string &jumpIfTrue) {
     genExpr(lhs);
     emit("push.w", "r0");
     genExpr(rhs);
-    emit("pop.w", "r1");      // r1 = lhs, r0 = rhs
-    emit("cmp.w", "r0,r1");   // flags = r1 - r0 = lhs - rhs
+    emit("pop.w", "r1");     // r1 = lhs, r0 = rhs
+    emit("cmp.w", "r0,r1");  // flags = r1 - r0 = lhs - rhs
     std::string Ltrue = newLabel(), Ldone = newLabel();
     emit(jumpIfTrue, Ltrue);
     { emit("mov.w", "0,r0"); emit("jmp", Ldone); }
@@ -685,8 +695,9 @@ void M16cCodegen::testTruthy(const ir::Expr &e) {
         return;
     }
     int words = wordCountOf(e.type);
-    emit("mov.w", "[sp],r0");
-    for (int i = 1; i < words; i++) emit("or.w", cat("[sp+", (2 * i), "],r0"));
+    emit("stc", "sp,a1");
+    emit("mov.w", "[a1],r0");
+    for (int i = 1; i < words; i++) emit("or.w", cat("[a1+", (2 * i), "],r0"));
     emit("add.w", cat((2 * words), ",sp"));
     emit("cmp.w", "0,r0");
 }
@@ -695,10 +706,10 @@ void M16cCodegen::genLogicalAnd(const ir::Expr &lhs, const ir::Expr &rhs) {
     std::string Lfalse = newLabel(), Ltrue = newLabel(), Ldone = newLabel();
     genExpr(lhs);
     testTruthy(lhs);
-    emit("jeq", Lfalse);
+    emitJcc("jeq", Lfalse);
     genExpr(rhs);
     testTruthy(rhs);
-    emit("jeq", Lfalse);
+    emitJcc("jeq", Lfalse);
     { emitLabel(Ltrue); emit("mov.w", "1,r0"); emit("jmp", Ldone); }
     { emitLabel(Lfalse); emit("mov.w", "0,r0"); }
     emitLabel(Ldone);
@@ -708,10 +719,10 @@ void M16cCodegen::genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs) {
     std::string Lfalse = newLabel(), Ltrue = newLabel(), Ldone = newLabel();
     genExpr(lhs);
     testTruthy(lhs);
-    emit("jne", Ltrue);
+    emitJcc("jne", Ltrue);
     genExpr(rhs);
     testTruthy(rhs);
-    emit("jne", Ltrue);
+    emitJcc("jne", Ltrue);
     { emitLabel(Lfalse); emit("mov.w", "0,r0"); emit("jmp", Ldone); }
     { emitLabel(Ltrue); emit("mov.w", "1,r0"); }
     emitLabel(Ldone);
@@ -727,12 +738,20 @@ void M16cCodegen::genLogicalNot(const ir::Expr &rhs) {
     emitLabel(Ldone);
 }
 
-// `movb` into a register destination always sign-extends to 16 bits, so an
-// unsigned `char` has to mask the high byte back off afterward.
+// Widens the byte just loaded into r0l to all of r0: EXTS.B sign-extends a
+// signed `char`, clearing r0h zero-extends an unsigned one.
+void M16cCodegen::extendR0l(Type type) {
+    if (type.isUnsigned) {
+        emit("mov.b", "0,r0h");
+    } else {
+        emit("exts.b", "r0l");
+    }
+}
+
 void M16cCodegen::loadOperand(const std::string &mem, Type type) {
     if (widthOfType(type) == 1) {
-        emit("movb", cat(mem, ",r0"));
-        if (type.isUnsigned) emit("and.w", "0x00FF,r0");
+        emit("mov.b", cat(mem, ",r0l"));
+        extendR0l(type);
     } else {
         emit("mov.w", cat(mem, ",r0"));
     }
@@ -740,7 +759,7 @@ void M16cCodegen::loadOperand(const std::string &mem, Type type) {
 
 void M16cCodegen::storeOperand(const std::string &mem, Type type) {
     if (widthOfType(type) == 1) {
-        emit("movb", cat("r0,", mem));
+        emit("mov.b", cat("r0l,", mem));
     } else {
         emit("mov.w", cat("r0,", mem));
     }
@@ -748,11 +767,7 @@ void M16cCodegen::storeOperand(const std::string &mem, Type type) {
 
 void M16cCodegen::narrowR0To(Type to) {
     if (widthOfType(to) != 1) return;  // a native word: r0 already holds the full value
-    if (to.isUnsigned) {
-        emit("and.w", "0x00FF,r0");
-        return;
-    }
-    emit("movb", "r0,r0");  // narrow to the low byte, then (register dest) sign-extend back up
+    extendR0l(to);
 }
 
 void M16cCodegen::genCompoundOp(const std::string &op, Type type) {
@@ -779,8 +794,9 @@ void M16cCodegen::genCompoundOp(const std::string &op, Type type) {
         return;
     }
     // "<<" or ">>" - same signed-count convention as genShift().
-    if (op != "<<") emit("neg.w", "r1");
-    emit(((op == "<<" || isUnsigned) ? "shl.w" : "sha.w"), "r1,r0");
+    emit("mov.b", "r1l,r1h");
+    if (op != "<<") emit("neg.b", "r1h");
+    emit(((op == "<<" || isUnsigned) ? "shl.w" : "sha.w"), "r1h,r0");
 }
 
 // `e.rhs`'s evaluation can recursively reach codegen that clobbers r0-r3, so
@@ -788,27 +804,39 @@ void M16cCodegen::genCompoundOp(const std::string &op, Type type) {
 // touches `a0`.
 void M16cCodegen::genCompoundThroughA0(const ir::Expr &e) {
     emit("push.w", "a0");    // stash address across rhs's own evaluation
-    genExpr(*e.rhs);               // r0 = rhs
+    genExpr(*e.rhs);         // r0 = rhs
     emit("mov.w", "r0,r1");  // r1 = rhs
     emit("pop.w", "a0");     // a0 restored
-    emit((widthOfType(e.type) == 1 ? "ldb" : "ld"), "a0,r0");  // r0 = old
-    if (widthOfType(e.type) == 1 && e.type.isUnsigned) emit("and.w", "0x00FF,r0");
+    bool isByte = widthOfType(e.type) == 1;
+    if (isByte) {
+        emit("mov.b", "[a0],r0l");  // r0 = old
+        extendR0l(e.type);
+    } else {
+        emit("mov.w", "[a0],r0");
+    }
     if (e.yieldOld) emit("push.w", "r0");  // stash old - this expr's own result
-    genCompoundOp(e.op, e.type);  // r0 = new (raw), using r0=old, r1=rhs
+    genCompoundOp(e.op, e.type);           // r0 = new (raw), using r0=old, r1=rhs
     narrowR0To(e.type);
-    emit((widthOfType(e.type) == 1 ? "stb" : "st"), "r0,a0");
+    emit((isByte ? "mov.b" : "mov.w"), (isByte ? "r0l,[a0]" : "r0,[a0]"));
     if (e.yieldOld) emit("pop.w", "r0");  // r0 = old (final result)
 }
 
-std::string M16cCodegen::wideWordOperand(const ir::Slot *slot, int wordIndex) const {
+// `[fb+offset]` when the displacement fits dsp:8[FB] (-128..127); otherwise
+// points a1 at FB+offset first and addresses through it.
+std::string M16cCodegen::fbMem(int offset) {
+    if (offset >= -128 && offset <= 127) return offset < 0 ? cat("[fb", offset, "]") : cat("[fb+", offset, "]");
+    emit("stc", "fb,a1");
+    emit("add.w", cat(offset, ",a1"));
+    return "[a1+0]";
+}
+
+std::string M16cCodegen::wideWordOperand(const ir::Slot *slot, int wordIndex) {
     int off = 2 * wordIndex;
     if (slot->kind == ir::SlotKind::Global) {
         return off == 0 ? label(slot) : (label(slot) + "+" + std::to_string(off));
     }
-    if (slot->kind == ir::SlotKind::Param) {
-        return "[fb+" + std::to_string(slot->frameOffset + off) + "]";
-    }
-    return "[fb-" + std::to_string(slot->frameOffset + off) + "]";
+    if (slot->kind == ir::SlotKind::Param) return fbMem(slot->frameOffset + kParamBias + off);
+    return fbMem(-ir::localLowOffset(*slot, typeWidths()) + off);
 }
 
 void M16cCodegen::genWideLoad(const ir::Slot *slot, int words) {
@@ -822,8 +850,7 @@ void M16cCodegen::genWideLoadLiteral(long value, int words) {
     auto uv = static_cast<unsigned long>(value);
     for (int i = words - 1; i >= 0; i--) {
         int shiftedWord = static_cast<int>((uv >> (16 * i)) & 0xFFFF);
-        emit("mov.w", cat(shiftedWord, ",r0"));
-        emit("push.w", "r0");
+        emit("push.w", shiftedWord);
     }
 }
 
@@ -837,13 +864,15 @@ void M16cCodegen::genWideStore(const ir::Slot *slot, int words) {
 // Word 0 is a plain `add.w`/`sub.w` (sets the carry/borrow flag), each later
 // word folds that flag in via `adc.w`/`sbb.w`. Writing every result word
 // over lhs's slot, then discarding rhs's now-stale block, leaves lhs's
-// block - holding the result - as the new stack top.
+// block - holding the result - as the new stack top. Only MOV can address
+// [sp+n], so a1 holds a copy of SP for the memory-to-memory operations.
 void M16cCodegen::genWideAdd(const ir::Expr &lhs, const ir::Expr &rhs, bool isAdd, int words) {
     genExpr(lhs);
     genExpr(rhs);
+    emit("stc", "sp,a1");
     for (int i = 0; i < words; i++) {
-        std::string rhsOperand = "[sp+" + std::to_string(2 * i) + "]";
-        std::string lhsOperand = "[sp+" + std::to_string(2 * words + 2 * i) + "]";
+        std::string rhsOperand = "[a1+" + std::to_string(2 * i) + "]";
+        std::string lhsOperand = "[a1+" + std::to_string(2 * words + 2 * i) + "]";
         const char *mnemonic = i == 0 ? (isAdd ? "add.w" : "sub.w") : (isAdd ? "adc.w" : "sbb.w");
         emit(mnemonic, cat(rhsOperand, ",", lhsOperand));
     }
@@ -851,18 +880,20 @@ void M16cCodegen::genWideAdd(const ir::Expr &lhs, const ir::Expr &rhs, bool isAd
 }
 
 void M16cCodegen::genWideNegate(int words) {
-    for (int i = 0; i < words; i++) emit("not.w", cat("[sp+", (2 * i), "]"));
-    emit("add.w", "1,[sp+0]");
-    for (int i = 1; i < words; i++) emit("adc.w", cat("0,[sp+", (2 * i), "]"));
+    emit("stc", "sp,a1");
+    for (int i = 0; i < words; i++) emit("not.w", cat("[a1+", (2 * i), "]"));
+    emit("add.w", "1,[a1]");
+    for (int i = 1; i < words; i++) emit("adc.w", cat("0,[a1+", (2 * i), "]"));
 }
 
 void M16cCodegen::genWideBitwise(const ir::Expr &lhs, const ir::Expr &rhs, const std::string &op, int words) {
     genExpr(lhs);
     genExpr(rhs);
     const char *mnemonic = op == "&" ? "and.w" : op == "|" ? "or.w" : "xor.w";
+    emit("stc", "sp,a1");
     for (int i = 0; i < words; i++) {
-        std::string rhsOperand = "[sp+" + std::to_string(2 * i) + "]";
-        std::string lhsOperand = "[sp+" + std::to_string(2 * words + 2 * i) + "]";
+        std::string rhsOperand = "[a1+" + std::to_string(2 * i) + "]";
+        std::string lhsOperand = "[a1+" + std::to_string(2 * words + 2 * i) + "]";
         emit(mnemonic, cat(rhsOperand, ",", lhsOperand));
     }
     emit("add.w", cat((2 * words), ",sp"));
@@ -873,29 +904,30 @@ void M16cCodegen::genWideBitwise(const ir::Expr &lhs, const ir::Expr &rhs, const
 // comparison uses the signed jump when the type is signed - lower words,
 // once reached, compare a pure magnitude.
 void M16cCodegen::genWideCompare(const std::string &op, const ir::Expr &lhs, const ir::Expr &rhs, bool isUnsigned,
-                                   int words) {
+                                 int words) {
     genExpr(lhs);
     genExpr(rhs);
+    emit("stc", "sp,a1");
     std::string Ltrue = newLabel(), Lfalse = newLabel(), Ldone = newLabel();
     if (op == "==" || op == "!=") {
         for (int i = words - 1; i >= 0; i--) {
-            std::string lhsOperand = "[sp+" + std::to_string(2 * words + 2 * i) + "]";
-            std::string rhsOperand = "[sp+" + std::to_string(2 * i) + "]";
+            std::string lhsOperand = "[a1+" + std::to_string(2 * words + 2 * i) + "]";
+            std::string rhsOperand = "[a1+" + std::to_string(2 * i) + "]";
             emit("cmp.w", cat(rhsOperand, ",", lhsOperand));
-            emit("jne", (op == "==" ? Lfalse : Ltrue));
+            emitJcc("jne", (op == "==" ? Lfalse : Ltrue));
         }
         emit("jmp", (op == "==" ? Ltrue : Lfalse));
     } else {
         std::string signedJ = op == "<" ? "jlt" : op == "<=" ? "jle" : op == ">" ? "jgt" : "jge";
         std::string unsignedJ = op == "<" ? "jltu" : op == "<=" ? "jleu" : op == ">" ? "jgtu" : "jgeu";
         for (int i = words - 1; i >= 0; i--) {
-            std::string lhsOperand = "[sp+" + std::to_string(2 * words + 2 * i) + "]";
-            std::string rhsOperand = "[sp+" + std::to_string(2 * i) + "]";
+            std::string lhsOperand = "[a1+" + std::to_string(2 * words + 2 * i) + "]";
+            std::string rhsOperand = "[a1+" + std::to_string(2 * i) + "]";
             std::string Lcontinue = newLabel();
             emit("cmp.w", cat(rhsOperand, ",", lhsOperand));
             emit("jeq", Lcontinue);
             bool useSigned = (i == words - 1) && !isUnsigned;
-            emit((useSigned ? signedJ : unsignedJ), Ltrue);
+            emitJcc((useSigned ? signedJ : unsignedJ), Ltrue);
             emit("jmp", Lfalse);
             emitLabel(Lcontinue);
         }
@@ -907,45 +939,45 @@ void M16cCodegen::genWideCompare(const std::string &op, const ir::Expr &lhs, con
     emit("add.w", cat((4 * words), ",sp"));  // release both operand blocks
 }
 
-// `SHL.W`/`SHA.W` only shift one native word at a time, so this loops one
-// bit at a time, chaining the bit that crosses a word boundary through the
-// carry flag via `ROL.W`/`ROR.W`.
+// SHL/SHA only shift one word (or the R2R0/R3R1 pair) at a time, so this
+// loops one bit at a time, chaining the bit that crosses a word boundary
+// through the carry flag via ROLC/RORC.
 void M16cCodegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned, int words) {
-    genExpr(lhs);                // pushes `words` words
-    emit("push.w", "r1");  // reserve a slot to stash the shift count
-    genExpr(rhs);                // r0 = shift count (already promoted to a plain int)
+    genExpr(lhs);           // pushes `words` words
+    emit("push.w", "r1");   // reserve a slot to stash the shift count
+    genExpr(rhs);           // r0 = shift count (already promoted to a plain int)
     emit("mov.w", "r0,[sp]");
+    emit("stc", "sp,a1");
     std::string Lloop = newLabel(), Ldone = newLabel();
     emitLabel(Lloop);
-    { emit("cmp.w", "0,[sp]"); emit("jeq", Ldone); }
+    { emit("cmp.w", "0,[a1]"); emitJcc("jeq", Ldone); }
     if (isLeft) {
-        emit("clc");
-        for (int i = 0; i < words; i++) emit("rol.w", cat("[sp+", (2 + 2 * i), "]"));
+        emit("fclr", "c");
+        for (int i = 0; i < words; i++) emit("rolc.w", cat("[a1+", (2 + 2 * i), "]"));
     } else {
         if (isUnsigned) {
-            emit("clc");
+            emit("fclr", "c");
         } else {
-            // Seed the carry from the top word's current sign bit instead of
-            // clearing it, so the first `ror.w` rotates that sign bit back
-            // into the vacated top bit.
-            std::string topWord = "[sp+" + std::to_string(2 + 2 * (words - 1)) + "]";
+            // Seed the carry from the top word's sign bit instead of clearing
+            // it, so the first RORC rotates that sign bit back into the
+            // vacated top bit.
+            std::string topWord = "[a1+" + std::to_string(2 + 2 * (words - 1)) + "]";
             std::string Lneg = newLabel(), Lcdone = newLabel();
             { emit("cmp.w", cat("0,", topWord)); emit("jlt", Lneg); }
-            { emit("clc"); emit("jmp", Lcdone); }
-            { emitLabel(Lneg); emit("stc"); }
+            { emit("fclr", "c"); emit("jmp", Lcdone); }
+            { emitLabel(Lneg); emit("fset", "c"); }
             emitLabel(Lcdone);
         }
-        for (int i = words - 1; i >= 0; i--) emit("ror.w", cat("[sp+", (2 + 2 * i), "]"));
+        for (int i = words - 1; i >= 0; i--) emit("rorc.w", cat("[a1+", (2 + 2 * i), "]"));
     }
-    emit("sub.w", "1,[sp]");
+    emit("add.w", "-1,[a1]");
     emit("jmp", Lloop);
     emitLabel(Ldone);
     emit("pop.w", "r1");  // discard the shift-count slot; the `words`-word result stays on top
 }
 
-// Not implemented: `MUL.W`/`DIVU.W` only widen one native word to two, and
-// this project has no simulator to verify a hand-written multi-word
-// multiply/divide against.
+// Not implemented: MUL.W/DIVU.W only widen one native word to two, and a
+// multi-word multiply/divide routine isn't written for this target yet.
 void M16cCodegen::genWideMul(const ir::Expr &lhs, const ir::Expr &rhs, int) {
     err(lhs.line, "multiplying two 'long'/'long long' values isn't supported on this target yet - "
                   "see M16cCodegen.cpp's own genWideMul() comment");
@@ -965,66 +997,62 @@ void M16cCodegen::genConvert(const ir::Expr &e) {
     bool toWide = isWide(to);
     if (!fromWide && !toWide) {
         genExpr(*e.lhs);  // r0
-        if (widthOfType(to) == 1) {
-            if (to.isUnsigned) {
-                emit("and.w", "0x00FF,r0");
-            } else {
-                emit("movb", "r0,r0");  // narrow to the low byte, then (register dest) sign-extend back up
-            }
-        }
+        if (widthOfType(to) == 1) extendR0l(to);
         return;
     }
     if (fromWide && !toWide) {
         int words = wordCountOf(from);
-        genExpr(*e.lhs);                 // pushes `words` words
+        genExpr(*e.lhs);           // pushes `words` words
         emit("mov.w", "[sp],r0");  // the low word is this type's own truncated value
         emit("add.w", cat((2 * words), ",sp"));
-        if (widthOfType(to) == 1) {
-            emit((to.isUnsigned ? "and.w 0x00FF,r0\n" : "movb r0,r0\n"));
-        }
+        if (widthOfType(to) == 1) extendR0l(to);
         return;
     }
+    // The result's high words sit deepest on the stack, so the fill words go
+    // in before the value's own words.
     if (!fromWide && toWide) {
         int toWords = wordCountOf(to);
         genExpr(*e.lhs);  // r0 = the native-width value, already correctly sign/zero-extended to 16 bits
-        emit("push.w", "r0");
         if (from.isUnsigned) {
-            for (int i = 1; i < toWords; i++) { emit("mov.w", "0,r0"); emit("push.w", "r0"); }
+            for (int i = 1; i < toWords; i++) emit("push.w", "0");
         } else {
             genSignFillWord();  // r1 = 0xFFFF if r0 is negative, else 0
             for (int i = 1; i < toWords; i++) emit("push.w", "r1");
         }
+        emit("push.w", "r0");
         return;
     }
-    // fromWide && toWide: pad/truncate word count, preserving sign.
+    // fromWide && toWide: the low words survive; the high ones are dropped or
+    // sign/zero-filled. The kept words pass through r0..r3.
     int fromWords = wordCountOf(from);
     int toWords = wordCountOf(to);
     genExpr(*e.lhs);
-    if (toWords > fromWords) {
-        emit("mov.w", cat("[sp+", (2 * (fromWords - 1)), "],r0"));
-        if (from.isUnsigned) {
-            emit("mov.w", "0,r1");
-        } else {
-            genSignFillWord();
-        }
-        for (int i = 0; i < toWords - fromWords; i++) emit("push.w", "r1");
-    } else if (toWords < fromWords) {
+    if (toWords == fromWords) return;
+    int kept = std::min(fromWords, toWords);
+    for (int i = 0; i < kept; i++) emit("pop.w", cat("r", i));
+    if (toWords < fromWords) {
         emit("add.w", cat((2 * (fromWords - toWords)), ",sp"));
+    } else {
+        if (from.isUnsigned) {
+            emit("mov.w", "0,a0");
+        } else {
+            emit("mov.w", cat("r", kept - 1, ",a0"));
+            emit("sha.w", "-8,a0");
+            emit("sha.w", "-7,a0");
+        }
+        for (int i = 0; i < toWords - fromWords; i++) emit("push.w", "a0");
     }
+    for (int i = kept - 1; i >= 0; i--) emit("push.w", cat("r", i));
 }
 
-// No dedicated widen-with-sign instruction exists on this target, so this
-// branches on the sign once and reuses the result for every extra word.
+// EXTS.W sign-extends r0 into r2r0, leaving r0's sign fill in r2.
 void M16cCodegen::genSignFillWord() {
-    std::string Lneg = newLabel(), Ldone = newLabel();
-    { emit("cmp.w", "0,r0"); emit("jlt", Lneg); }
-    { emit("mov.w", "0,r1"); emit("jmp", Ldone); }
-    { emitLabel(Lneg); emit("mov.w", "0xFFFF,r1"); }
-    emitLabel(Ldone);
+    emit("exts.w", "r0");
+    emit("mov.w", "r2,r1");
 }
 
 std::optional<std::string> M16cCodegen::assembleInProcess(const std::string &asmText,
-                                                           const std::string &format) const {
+                                                          const std::string &format) const {
     if (format == "raw") return assembleM16c(asmText);
     if (auto kind = fileFormatKindFromName(format)) {
         ObjectFile obj = assembleM16cObject(asmText);
@@ -1034,20 +1062,19 @@ std::optional<std::string> M16cCodegen::assembleInProcess(const std::string &asm
 }
 
 std::optional<std::string> M16cCodegen::debugMap(const std::string &asmText, const std::string &format,
-        const std::string &sourcePath) const {
+                                                 const std::string &sourcePath) const {
     (void)format;
     return assembleM16cDebugMap(asmText, sourcePath, debugSymbols_);
 }
 
 std::optional<std::string> M16cCodegen::debugMapPreLink(const std::string &asmText,
-                                                    const std::string &sourcePath) const {
+                                                        const std::string &sourcePath) const {
     return assembleM16cDebugMap(asmText, sourcePath, debugSymbols_, /*allowExternal=*/true);
 }
 
 // Only emits a marker when `debugMapEnabled_` (set via setDebugMapEnabled(),
 // before generate() runs) and `line` actually differs from the last one
-// emitted - see Pdp7Codegen.cpp's identical emitSourceLine(), which this
-// mirrors exactly.
+// emitted - see Pdp7Codegen.cpp's identical emitSourceLine().
 void M16cCodegen::emitSourceLine(int line) {
     if (!debugMapEnabled_ || line == 0 || line == lastDebugLine_) return;
     emitRaw(cat("__line ", line));

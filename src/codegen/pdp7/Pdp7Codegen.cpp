@@ -71,7 +71,7 @@ bool stmtRulesOutLeaf(const ir::Stmt *s, bool allowCalls) {
     // one word anyway).
     if (s->kind == ir::StmtKind::LocalDecl && s->declSlot &&
         (s->declSlot->arraySize > 0 || slotIsWide(s->declSlot) ||
-         s->declSlot->type.base == BaseType::Struct)) {
+         isStructValue(s->declSlot->type))) {
         return true;
     }
     // An `asm{...}` block references Param/Local only via ordinary
@@ -138,7 +138,7 @@ bool stmtAlwaysReturns(const ir::Stmt *s) {
 
 bool Pdp7Codegen::computeIsLeaf(const ir::Function *fn, const ir::Stmt *body) {
     for (const ir::Slot *p : fn->params) {
-        if (p->arraySize > 0 || slotIsWide(p) || p->type.base == BaseType::Struct) return false;
+        if (p->arraySize > 0 || slotIsWide(p) || isStructValue(p->type)) return false;
     }
     return !stmtRulesOutLeaf(body, fn->isNonRecursive);
 }
@@ -149,7 +149,7 @@ bool Pdp7Codegen::computeIsLeaf(const ir::Function *fn, const ir::Stmt *body) {
 bool Pdp7Codegen::usesStaticCell(const ir::Slot *slot) const {
     return !currentFunctionIsLeaf_ && currentFunctionCallsSafe_ && (slot->isRegister || slot->isConst) &&
            (slot->kind == ir::SlotKind::Local || slot->kind == ir::SlotKind::Param) &&
-           slot->arraySize == 0 && !slotIsWide(slot) && slot->type.base != BaseType::Struct;
+           slot->arraySize == 0 && !slotIsWide(slot) && !isStructValue(slot->type);
 }
 
 bool Pdp7Codegen::isLocalReadExpensive(const ir::Slot *slot, const ir::Function *fn, const ir::Stmt *body) const {
@@ -175,7 +175,7 @@ bool Pdp7Codegen::isLocalReadExpensive(const ir::Slot *slot, const ir::Function 
     // full frame reload - caching here would only add the new temp's
     // own write, strictly worse, never better.
     if (!callsSafe) return false;
-    bool shapeEligible = slot->arraySize == 0 && !slotIsWide(slot) && slot->type.base != BaseType::Struct;
+    bool shapeEligible = slot->arraySize == 0 && !slotIsWide(slot) && !isStructValue(slot->type);
     if (!shapeEligible) return false;
     bool alreadyStatic = slot->isRegister || slot->isConst;
     return !alreadyStatic;  // already cheap on its own; nothing to gain from caching it again
@@ -1585,9 +1585,11 @@ void Pdp7Codegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
-            // Verbatim passthrough - the text between the braces goes
-            // straight into the generated assembly, unmodified.
+            // The text between the braces goes into the generated assembly unmodified;
+            // `__asmline` lets Pdp7Assembler.cpp report an error inside it against its C line.
+            emitRaw(cat("__asmline ", s.line));
             emitVerbatim(s.asmText);
+            emitRaw("__asmline 0");
             return;
         }
         case ir::StmtKind::Label: {

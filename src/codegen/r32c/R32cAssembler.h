@@ -28,10 +28,8 @@ constexpr uint16_t kR32cRelocAbs32 = 1;
 // (see R32cAssembler.cpp's own top-of-file comment for exactly which
 // mnemonic groups are covered and which real R32C instruction families are
 // deliberately left out). Its byte encoding is this project's own invention
-// (not real R32C object code - see M16cAssembler.cpp's header comment for
-// why this project takes that approach for the whole M16C/M32C/R32C
-// lineage), but every mnemonic is a real R32C instruction used for its real
-// hardware effect.
+// (not real R32C object code), but every mnemonic is a real R32C instruction
+// used for its real hardware effect.
 //
 // R32C is Renesas's own successor to the M32C, extending that family's
 // addressing rather than its register file: this dialect keeps the exact

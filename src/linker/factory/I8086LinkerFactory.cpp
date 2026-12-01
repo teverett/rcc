@@ -29,19 +29,16 @@ constexpr const char *kEntryAsm =
     "    jmp _hang\n";
 
 // `--target=8086-dos`: a real MS-DOS `.com` program. DOS's own loader already made
-// CS=DS=ES=SS the one segment this process gets (the PSP) and gave it a valid stack
-// before ever reaching `_entry`, so unlike kEntryAsm above there's no segment/stack
-// setup at all - just call main and exit via `INT 21h` function `4Ch`. This dialect's
-// `mov` has no `ah` register to load just the function number into (I8086Assembler.cpp
-// has none at all), so AX is reloaded wholesale with `0x4C00`: function 4Ch, exit code
-// 0 - main's own return value doesn't survive as a real DOS exit code this way, only up
-// until this mov.
+// CS=DS=ES=SS the one segment this process gets (the PSP) and gave it a valid stack before
+// ever reaching `_entry`, so unlike kEntryAsm above there's no segment/stack setup at all -
+// just call main and exit via `INT 21h` function `4Ch`, whose return code (AL) is the low
+// byte of main's return value.
 constexpr const char *kDosEntryAsm =
     "BITS 16\n"
     "ORG 0\n"
     "_entry:\n"
     "    call fn_main\n"
-    "    mov ax, 0x4C00\n"
+    "    mov ah, 0x4C\n"
     "    int 0x21\n";
 }  // namespace
 

@@ -1,574 +1,1004 @@
 #include "MCS51Assembler.h"
 
 #include <algorithm>
-#include <sstream>
+#include <cctype>
+#include <cstdlib>
 #include <cstdint>
+#include <sstream>
 #include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
-
-#include "ANTLRInputStream.h"
-#include "BaseErrorListener.h"
-#include "CommonTokenStream.h"
-#include "RccAsmLexer.h"
-#include "RccAsmParser.h"
 
 namespace rcc {
 
 namespace {
 
+struct AsmError {
+    std::string msg;
+};
+
+[[noreturn]] void bad(const std::string &msg) { throw AsmError{msg}; }
 [[noreturn]] void fail(const std::string &msg) { throw std::runtime_error("MCS51Assembler: " + msg); }
 
-// --- Parsing, via the shared grammar/rccasm/RccAsm.g4; nothing here is specific to the 8051.
-
-enum class SylKind { Number, Symbol, Group };
-struct Syllable {
-    char sign = 0;
-    SylKind kind;
-    std::string text;
-    std::vector<Syllable> group;
-};
-
-struct Line {
-    std::vector<std::string> labels;
-    // `Xdata` reserves `exprList`'s byte count in XDATA for every
-    // attached label, instead of emitting CODE bytes.
-    enum Kind { None, Equate, Org, Instr, Xdata, DebugLine } kind = None;
-    int debugLine = 0;  // DebugLine
-    std::string equateName;                      // Equate
-    std::vector<std::vector<Syllable>> exprList;  // Equate (1)/Org (1)/Xdata (1, the byte count)
-    std::string mnemonic;                         // Instr
-    std::vector<std::vector<Syllable>> operands;  // Instr
-};
-
-std::string toLower(std::string s) {
+std::string lower(std::string s) {
     for (char &c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
 }
 
-std::vector<Syllable> exprToSyllables(RccAsmParser::ExprContext *ctx) {
-    std::vector<Syllable> result;
-    for (auto *syl : ctx->syllable()) {
-        char sign = 0;
-        if (auto *s = syl->sign()) sign = s->PLUS() ? '+' : '-';
-        auto *atom = syl->atom();
-        if (atom->expr() != nullptr) {
-            Syllable g;
-            g.sign = sign;
-            g.kind = SylKind::Group;
-            g.group = exprToSyllables(atom->expr());
-            result.push_back(std::move(g));
-        } else if (atom->NUMBER()) {
-            result.push_back({sign, SylKind::Number, atom->NUMBER()->getText(), {}});
-        } else {
-            result.push_back({sign, SylKind::Symbol, atom->IDENT()->getText(), {}});
-        }
-    }
-    if (result.empty()) fail("empty expression");
-    return result;
+std::string trim(const std::string &s) {
+    size_t b = s.find_first_not_of(" \t\r");
+    if (b == std::string::npos) return "";
+    size_t e = s.find_last_not_of(" \t\r");
+    return s.substr(b, e - b + 1);
 }
 
-class ThrowingErrorListener : public antlr4::BaseErrorListener {
-   public:
-    void syntaxError(antlr4::Recognizer *, antlr4::Token *, size_t line, size_t col, const std::string &msg,
-                      std::exception_ptr) override {
-        fail(std::to_string(line) + ":" + std::to_string(col) + ": " + msg);
-    }
+std::string hex4(uint32_t v) {
+    static const char *digits = "0123456789ABCDEF";
+    std::string s = "0x";
+    for (int sh = 12; sh >= 0; sh -= 4) s += digits[(v >> sh) & 0xF];
+    return s;
+}
+
+bool isIdentStart(char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_'; }
+bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+
+// --- Predefined names ------------------------------------------------------
+
+const std::unordered_map<std::string, uint8_t> &sfrBytes() {
+    static const std::unordered_map<std::string, uint8_t> m = {
+        {"acc", 0xE0},  {"b", 0xF0},      {"psw", 0xD0},    {"sp", 0x81},   {"dpl", 0x82},  {"dph", 0x83},
+        {"p0", 0x80},   {"p1", 0x90},     {"p2", 0xA0},     {"p3", 0xB0},   {"ie", 0xA8},   {"ip", 0xB8},
+        {"tcon", 0x88}, {"tmod", 0x89},   {"tl0", 0x8A},    {"tl1", 0x8B},  {"th0", 0x8C},  {"th1", 0x8D},
+        {"scon", 0x98}, {"sbuf", 0x99},   {"pcon", 0x87},   {"t2con", 0xC8}, {"rcap2l", 0xCA}, {"rcap2h", 0xCB},
+        {"tl2", 0xCC},  {"th2", 0xCD},    {"ar0", 0x00},    {"ar1", 0x01},  {"ar2", 0x02},  {"ar3", 0x03},
+        {"ar4", 0x04},  {"ar5", 0x05},    {"ar6", 0x06},    {"ar7", 0x07},
+    };
+    return m;
+}
+
+const std::unordered_map<std::string, uint8_t> &sfrBits() {
+    static const std::unordered_map<std::string, uint8_t> m = {
+        {"cy", 0xD7},   {"ac", 0xD6},    {"f0", 0xD5},   {"rs1", 0xD4},   {"rs0", 0xD3},  {"ov", 0xD2},
+        {"p", 0xD0},    {"ea", 0xAF},    {"et2", 0xAD},  {"es", 0xAC},    {"et1", 0xAB},  {"ex1", 0xAA},
+        {"et0", 0xA9},  {"ex0", 0xA8},   {"pt2", 0xBD},  {"ps", 0xBC},    {"pt1", 0xBB},  {"px1", 0xBA},
+        {"pt0", 0xB9},  {"px0", 0xB8},   {"tf1", 0x8F},  {"tr1", 0x8E},   {"tf0", 0x8D},  {"tr0", 0x8C},
+        {"ie1", 0x8B},  {"it1", 0x8A},   {"ie0", 0x89},  {"it0", 0x88},   {"sm0", 0x9F},  {"sm1", 0x9E},
+        {"sm2", 0x9D},  {"ren", 0x9C},   {"tb8", 0x9B},  {"rb8", 0x9A},   {"ti", 0x99},   {"ri", 0x98},
+        {"rd", 0xB7},   {"wr", 0xB6},    {"t1", 0xB5},   {"t0", 0xB4},    {"int1", 0xB3}, {"int0", 0xB2},
+        {"txd", 0xB1},  {"rxd", 0xB0},   {"tf2", 0xCF},  {"exf2", 0xCE},  {"rclk", 0xCD}, {"tclk", 0xCC},
+        {"exen2", 0xCB}, {"tr2", 0xCA},  {"c_t2", 0xC9}, {"cp_rl2", 0xC8}, {"t2", 0x90},  {"t2ex", 0x91},
+    };
+    return m;
+}
+
+bool isRegisterName(const std::string &l) {
+    if (l == "a" || l == "ab" || l == "c" || l == "dptr" || l == "pc") return true;
+    return l.size() == 2 && l[0] == 'r' && l[1] >= '0' && l[1] <= '7';
+}
+
+bool isReservedName(const std::string &name) {
+    std::string l = lower(name);
+    return isRegisterName(l) || sfrBytes().count(l) || sfrBits().count(l);
+}
+
+// --- Expressions -----------------------------------------------------------
+
+struct Tok {
+    enum Kind { Num, Ident, Op, Dollar } kind;
+    std::string text;
+    int64_t value = 0;
 };
 
-std::vector<Syllable> buildOperand(RccAsmParser::OperandContext *ctx) {
-    if (ctx->LBRACKET()) fail("bracketed memory operands aren't part of this target's dialect");
-    return exprToSyllables(ctx->expr());
+int64_t parseNumber(const std::string &t) {
+    std::string l = lower(t);
+    auto digitsIn = [&](const std::string &s, int base) {
+        if (s.empty()) bad("malformed number '" + t + "'");
+        int64_t v = 0;
+        for (char c : s) {
+            int d = std::isdigit(static_cast<unsigned char>(c)) ? c - '0' : (c >= 'a' && c <= 'f') ? c - 'a' + 10 : 99;
+            if (d >= base) bad("malformed number '" + t + "'");
+            v = v * base + d;
+            if (v > 0xFFFFFFFFLL) bad("number '" + t + "' is too large");
+        }
+        return v;
+    };
+    if (l.size() > 2 && l[0] == '0' && l[1] == 'x') return digitsIn(l.substr(2), 16);
+    if (l.size() > 1 && l.back() == 'h') return digitsIn(l.substr(0, l.size() - 1), 16);
+    if (l.size() > 2 && l[0] == '0' && l[1] == 'b') return digitsIn(l.substr(2), 2);
+    return digitsIn(l, 10);
 }
 
-Line buildLine(RccAsmParser::LineContext *ctx) {
+std::vector<Tok> tokenize(const std::string &s) {
+    std::vector<Tok> out;
+    size_t i = 0;
+    while (i < s.size()) {
+        char c = s[i];
+        if (c == ' ' || c == '\t') {
+            i++;
+        } else if (std::isdigit(static_cast<unsigned char>(c))) {
+            size_t j = i;
+            while (j < s.size() && isIdentChar(s[j])) j++;
+            std::string t = s.substr(i, j - i);
+            out.push_back({Tok::Num, t, parseNumber(t)});
+            i = j;
+        } else if (isIdentStart(c)) {
+            size_t j = i;
+            while (j < s.size() && isIdentChar(s[j])) j++;
+            out.push_back({Tok::Ident, s.substr(i, j - i)});
+            i = j;
+        } else if (c == '\'') {
+            if (i + 2 >= s.size() || s[i + 2] != '\'') bad("malformed character literal");
+            out.push_back({Tok::Num, s.substr(i, 3), static_cast<unsigned char>(s[i + 1])});
+            i += 3;
+        } else if (c == '$') {
+            out.push_back({Tok::Dollar, "$"});
+            i++;
+        } else if (c == '+' || c == '-' || c == '(' || c == ')' || c == '~' || c == '.') {
+            out.push_back({Tok::Op, std::string(1, c)});
+            i++;
+        } else {
+            bad(std::string("unexpected character '") + c + "'");
+        }
+    }
+    if (out.empty()) bad("missing expression");
+    return out;
+}
+
+// A relocatable value: `Code`/`Data` are offsets from this object's own CODE/XDATA base (object
+// mode only), `Ext` an undefined symbol the linker resolves. `sym` names the label a `Code` value
+// came from, for a relocation that must be made against the label itself.
+enum class Rel { Abs, Code, Data, Ext };
+struct Val {
+    int64_t v = 0;
+    Rel rel = Rel::Abs;
+    std::string sym;
+};
+
+// --- Lines -----------------------------------------------------------------
+
+enum class OpKind { A, AB, C, Dptr, Rn, IndRi, IndDptr, IndADptr, IndAPc, Imm, NotBit, Expr, Str };
+
+struct Operand {
+    OpKind kind = OpKind::Expr;
+    int reg = 0;
+    std::vector<Tok> expr;
+    std::string text;
+};
+
+struct Line {
+    std::vector<std::string> labels;
+    enum Kind { None, Equate, Org, Instr, Xdata, DebugLine } kind = None;
+    int debugLine = 0;
+    std::string equateName;
+    std::string mnemonic;
+    std::vector<Operand> operands;
+    std::string text;
+    int srcLine = 0;
+};
+
+std::string stripComment(const std::string &raw) {
+    bool quote = false;
+    for (size_t i = 0; i < raw.size(); i++) {
+        char c = raw[i];
+        if (c == '"') quote = !quote;
+        if (!quote && c == '\'' && i + 2 < raw.size() && raw[i + 2] == '\'') {
+            i += 2;
+            continue;
+        }
+        if (!quote && c == ';') return raw.substr(0, i);
+    }
+    return raw;
+}
+
+std::vector<std::string> splitOperands(const std::string &s) {
+    std::vector<std::string> out;
+    int depth = 0;
+    bool quote = false;
+    std::string cur;
+    for (size_t i = 0; i < s.size(); i++) {
+        char c = s[i];
+        if (c == '"') quote = !quote;
+        if (!quote && c == '\'' && i + 2 < s.size() && s[i + 2] == '\'') {
+            cur += s.substr(i, 3);
+            i += 2;
+            continue;
+        }
+        if (!quote && c == '(') depth++;
+        if (!quote && c == ')') depth--;
+        if (!quote && depth == 0 && c == ',') {
+            out.push_back(trim(cur));
+            cur.clear();
+            continue;
+        }
+        cur += c;
+    }
+    if (quote) bad("unterminated string");
+    out.push_back(trim(cur));
+    for (const auto &o : out) {
+        if (o.empty()) bad("empty operand");
+    }
+    return out;
+}
+
+Operand parseOperand(const std::string &text) {
+    Operand op;
+    op.text = text;
+    std::string l = lower(text);
+    if (l == "a") op.kind = OpKind::A;
+    else if (l == "ab") op.kind = OpKind::AB;
+    else if (l == "c") op.kind = OpKind::C;
+    else if (l == "dptr") op.kind = OpKind::Dptr;
+    else if (l == "pc") bad("'pc' is only an operand of '@a+pc'");
+    else if (l.size() == 2 && l[0] == 'r' && l[1] >= '0' && l[1] <= '7') {
+        op.kind = OpKind::Rn;
+        op.reg = l[1] - '0';
+    } else if (l[0] == '@') {
+        std::string r;
+        for (char c : l.substr(1)) {
+            if (c != ' ' && c != '\t') r += c;
+        }
+        if (r == "r0" || r == "r1") {
+            op.kind = OpKind::IndRi;
+            op.reg = r[1] - '0';
+        } else if (r == "dptr") {
+            op.kind = OpKind::IndDptr;
+        } else if (r == "a+dptr") {
+            op.kind = OpKind::IndADptr;
+        } else if (r == "a+pc") {
+            op.kind = OpKind::IndAPc;
+        } else {
+            bad("invalid indirect operand '" + text + "' (only @r0, @r1, @dptr, @a+dptr and @a+pc exist)");
+        }
+    } else if (l[0] == '#') {
+        op.kind = OpKind::Imm;
+        op.expr = tokenize(text.substr(1));
+    } else if (l[0] == '/') {
+        op.kind = OpKind::NotBit;
+        op.expr = tokenize(text.substr(1));
+    } else if (l[0] == '"') {
+        if (l.size() < 2 || l.back() != '"') bad("unterminated string");
+        op.kind = OpKind::Str;
+    } else {
+        op.kind = OpKind::Expr;
+        op.expr = tokenize(text);
+    }
+    return op;
+}
+
+Line parseLine(const std::string &raw) {
     Line line;
-    for (auto *lbl : ctx->label()) line.labels.push_back(lbl->IDENT()->getText());
-
-    auto *stmt = ctx->statement();
-    if (stmt == nullptr) {
-        line.kind = Line::None;
-        return line;
+    std::string s = trim(stripComment(raw));
+    line.text = s;
+    for (;;) {
+        size_t i = 0;
+        if (s.empty() || !isIdentStart(s[0])) break;
+        while (i < s.size() && isIdentChar(s[i])) i++;
+        size_t j = i;
+        while (j < s.size() && (s[j] == ' ' || s[j] == '\t')) j++;
+        if (j >= s.size() || s[j] != ':') break;
+        std::string name = s.substr(0, i);
+        if (isReservedName(name)) bad("'" + name + "' is a predefined name and can't be a label");
+        line.labels.push_back(name);
+        s = trim(s.substr(j + 1));
     }
-    // A compile-time symbol=value binding, no bytes emitted - used for
-    // the backend's fixed internal-RAM pseudo-registers.
-    if (auto *assign = dynamic_cast<RccAsmParser::AssignStmtContext *>(stmt)) {
+    if (s.empty()) return line;
+
+    size_t i = 0;
+    while (i < s.size() && (isIdentChar(s[i]) || s[i] == '.')) i++;
+    if (i == 0) bad("expected a mnemonic");
+    std::string first = s.substr(0, i);
+    std::string rest = trim(s.substr(i));
+
+    std::string restLower = lower(rest);
+    bool isEquate = (!rest.empty() && rest[0] == '=') ||
+                    (restLower.compare(0, 3, "equ") == 0 && (rest.size() == 3 || rest[3] == ' ' || rest[3] == '\t'));
+    if (isEquate) {
+        if (!isIdentStart(first[0]) || first.find('.') != std::string::npos) bad("bad equate name '" + first + "'");
+        if (isReservedName(first)) bad("'" + first + "' is a predefined name and can't be redefined");
+        if (!line.labels.empty()) bad("an equate can't also carry a label");
         line.kind = Line::Equate;
-        line.equateName = assign->lhs->getText();
-        line.exprList.push_back(exprToSyllables(assign->rhs));
+        line.equateName = first;
+        Operand op;
+        op.text = trim(rest.substr(rest[0] == '=' ? 1 : 3));
+        op.expr = tokenize(op.text);
+        line.operands.push_back(op);
         return line;
     }
-    if (dynamic_cast<RccAsmParser::TimesStmtContext *>(stmt)) {
-        fail("'times' isn't part of this target's dialect");
-    }
-    auto *instr = dynamic_cast<RccAsmParser::InstrStmtContext *>(stmt);
-    if (!instr) fail("internal: unhandled statement alternative");
 
-    std::string mnemonic = toLower(instr->mnemonic->getText());
-    if (mnemonic == "org") {
+    line.mnemonic = lower(first);
+    if (!rest.empty()) {
+        for (const auto &o : splitOperands(rest)) line.operands.push_back(parseOperand(o));
+    }
+    if (line.mnemonic == "org") {
         line.kind = Line::Org;
-        if (instr->operand().empty() || instr->operand(0)->LBRACKET()) fail("'org' needs a plain address operand");
-        line.exprList.push_back(exprToSyllables(instr->operand(0)->expr()));
-        return line;
-    }
-    if (mnemonic == "xdata") {
+    } else if (line.mnemonic == "xdata") {
         line.kind = Line::Xdata;
-        if (instr->operand().size() != 1 || instr->operand(0)->LBRACKET()) {
-            fail("'xdata' needs exactly one operand (a byte count)");
-        }
-        line.exprList.push_back(exprToSyllables(instr->operand(0)->expr()));
-        return line;
-    }
-
-    // "__line N" is a debug-map-only pseudo-op - not a real instruction, so
-    // it's intercepted here the same way "org" is. Emits no byte and doesn't
-    // advance `offset_`; Assembler::processLine() just records (current
-    // address, N) into debugLines_ when it sees one.
-    if (mnemonic == "__line") {
-        if (instr->operand().empty() || instr->operand(0)->LBRACKET()) {
-            fail("__line takes exactly one bare non-negative number");
-        }
-        std::vector<Syllable> syls = exprToSyllables(instr->operand(0)->expr());
-        if (syls.size() != 1 || syls[0].kind != SylKind::Number || syls[0].sign != 0) {
-            fail("__line takes exactly one bare non-negative number");
+    } else if (line.mnemonic == "__line") {
+        if (line.operands.size() != 1 || line.operands[0].expr.size() != 1 || line.operands[0].expr[0].kind != Tok::Num) {
+            bad("__line takes exactly one bare non-negative number");
         }
         line.kind = Line::DebugLine;
-        line.debugLine = std::stoi(syls[0].text);
-        return line;
+        line.debugLine = static_cast<int>(line.operands[0].expr[0].value);
+    } else {
+        line.kind = Line::Instr;
     }
-
-    line.kind = Line::Instr;
-    line.mnemonic = mnemonic;
-    for (auto *op : instr->operand()) line.operands.push_back(buildOperand(op));
     return line;
 }
 
+std::string withSourceLine(int srcLine, const std::string &text, const std::string &msg) {
+    std::string where = text.empty() ? "" : " in '" + text + "'";
+    if (srcLine <= 0) return msg + where;
+    return "line " + std::to_string(srcLine) + ": asm { ... }: " + msg + where;
+}
+
+// `__asmline N` makes the following lines C source lines N, N+1, ...; `__asmline 0` ends it.
 std::vector<Line> parseProgram(const std::string &text) {
-    antlr4::ANTLRInputStream input(text);
-    RccAsmLexer lexer(&input);
-    ThrowingErrorListener errors;
-    lexer.removeErrorListeners();
-    lexer.addErrorListener(&errors);
-
-    antlr4::CommonTokenStream tokens(&lexer);
-    RccAsmParser parser(&tokens);
-    parser.removeErrorListeners();
-    parser.addErrorListener(&errors);
-
-    RccAsmParser::ProgramContext *prog = parser.program();
-
     std::vector<Line> lines;
-    for (auto *lineCtx : prog->line()) lines.push_back(buildLine(lineCtx));
+    std::istringstream in(text);
+    std::string raw;
+    int mapped = 0;
+    while (std::getline(in, raw)) {
+        std::string t = trim(raw);
+        if (t.compare(0, 9, "__asmline") == 0 && (t.size() == 9 || std::isspace(static_cast<unsigned char>(t[9])))) {
+            mapped = std::atoi(t.c_str() + 9);
+            continue;
+        }
+        int src = mapped;
+        if (mapped > 0) mapped++;
+        Line line;
+        try {
+            line = parseLine(raw);
+        } catch (const AsmError &e) {
+            fail(withSourceLine(src, trim(stripComment(raw)), e.msg));
+        }
+        line.srcLine = src;
+        lines.push_back(std::move(line));
+    }
     return lines;
 }
 
-// A pending fixup, turned into a real ObjRelocation once assembly is
-// done. Only ever against `kMCS51RelocAbs16`, so no `kind` field.
 struct Relocation {
     uint32_t byteOffset;
     std::string symbolName;
+    uint16_t kind;
+};
+
+struct Sym {
+    int64_t value;
+    Rel rel;
 };
 
 // --- Two-pass assembly ----------------------------------------------------
 //
-// Instruction size is fixed by mnemonic alone, so pass 1 and pass 2
-// run identical encoding logic; `labels_` isn't reset between passes
-// since pass 1 already resolves every value correctly.
+// Every instruction's size follows from its mnemonic and operand shapes alone, never from an
+// operand's value, so pass 1 only has to collect label addresses for pass 2.
 class Assembler {
    public:
-    // `allowExternal` is object mode: an undefined CODE-space label in
-    // an LJMP/LCALL target becomes a relocation instead of a hard
-    // error, and every resolved local label used there also gets a
-    // relocation against the pseudo-symbol ".." (see emitAbsOperand()).
-    explicit Assembler(bool allowExternal) : allowExternal_(allowExternal) {}
+    explicit Assembler(bool objectMode) : objectMode_(objectMode) {}
 
     void run(const std::vector<Line> &lines) {
-        stage_ = 1;
-        pass(lines);
-        stage_ = 2;
-        pass(lines);
+        for (stage_ = 1; stage_ <= 2; stage_++) {
+            bytes_.clear();
+            relocations_.clear();
+            debugLines_.clear();
+            defined_.clear();
+            offset_ = 0;
+            orgBase_ = 0;
+            dataCursor_ = 0;
+            for (const auto &line : lines) {
+                try {
+                    processLine(line);
+                } catch (const AsmError &e) {
+                    fail(withSourceLine(line.srcLine, line.text, e.msg));
+                }
+            }
+        }
     }
 
     const std::vector<uint8_t> &bytes() const { return bytes_; }
     uint32_t orgBase() const { return orgBase_; }
-    const std::unordered_map<std::string, uint32_t> &labels() const { return labels_; }
+    std::unordered_map<std::string, uint32_t> codeLabels() const {
+        std::unordered_map<std::string, uint32_t> out;
+        for (const auto &[name, s] : syms_) {
+            if (labelNames_.count(name)) out[name] = static_cast<uint32_t>(s.value);
+        }
+        return out;
+    }
     const std::vector<Relocation> &relocations() const { return relocations_; }
-    // (address, source line) pairs recorded from every "__line N"
-    // pseudo-op (see Line::DebugLine), in program order - which is also
-    // address order, same as Pdp7Assembler.cpp's own debugLines().
     const std::vector<std::pair<uint32_t, int>> &debugLines() const { return debugLines_; }
-    // Total XDATA usage in bytes, the sum of every `xdata <count>`
-    // directive; becomes `ObjectFile::dataSize`.
     uint32_t dataSize() const { return dataCursor_; }
     const std::unordered_map<std::string, uint32_t> &dataLabels() const { return dataLabels_; }
 
    private:
-    void pass(const std::vector<Line> &lines) {
-        bytes_.clear();
-        relocations_.clear();
-        debugLines_.clear();
-        offset_ = 0;
-        orgBase_ = 0;
-        dataCursor_ = 0;
-        for (const auto &line : lines) processLine(line);
+    void define(const std::string &name, int64_t value, Rel rel, bool isLabel) {
+        if (!defined_.insert(name).second) bad("symbol '" + name + "' is defined more than once");
+        syms_[name] = {value, rel};
+        if (isLabel) labelNames_.insert(name);
     }
 
     void processLine(const Line &line) {
-        // An `xdata` line's label(s) bind into `dataLabels_` instead
-        // of the default CODE-space `labels_`.
         if (line.kind != Line::Xdata) {
-            for (const auto &lbl : line.labels) labels_[lbl] = orgBase_ + offset_;
+            for (const auto &lbl : line.labels) define(lbl, orgBase_ + offset_, objectMode_ ? Rel::Code : Rel::Abs, true);
         }
+        instrStart_ = orgBase_ + offset_;
         switch (line.kind) {
             case Line::None:
                 return;
-            case Line::Equate:
-                labels_[line.equateName] = evalExpr(line.exprList.at(0));
+            case Line::Equate: {
+                Val v = eval(line.operands[0].expr, false);
+                define(line.equateName, v.v, v.rel, false);
                 return;
-            case Line::Org:
-                orgBase_ = evalExpr(line.exprList.at(0));
+            }
+            case Line::Org: {
+                if (line.operands.size() != 1 || line.operands[0].kind != OpKind::Expr) bad("'org' needs one address");
+                if (offset_ != 0) bad("'org' must come before any code");
+                Val v = eval(line.operands[0].expr, false);
+                if (v.rel != Rel::Abs || v.v < 0 || v.v > 0xFFFF) bad("'org' needs a fixed address 0-0xFFFF");
+                orgBase_ = static_cast<uint32_t>(v.v);
                 return;
-            case Line::Instr:
-                encodeInstr(line.mnemonic, line.operands);
-                return;
+            }
             case Line::DebugLine:
-                // No byte emitted, `offset_` untouched - this marker just
-                // attributes whatever address the NEXT real instruction
-                // lands at to a source line, same as a label would.
                 if (stage_ == 2) debugLines_.push_back({orgBase_ + offset_, line.debugLine});
                 return;
             case Line::Xdata: {
-                uint32_t count = evalExpr(line.exprList.at(0));
-                for (const auto &lbl : line.labels) dataLabels_[lbl] = dataCursor_;
-                dataCursor_ += count;
+                if (line.operands.size() != 1 || line.operands[0].kind != OpKind::Expr) bad("'xdata' needs one byte count");
+                Val v = eval(line.operands[0].expr, false);
+                if (v.rel != Rel::Abs || v.v < 0 || v.v > 0x10000) bad("'xdata' needs a fixed byte count");
+                for (const auto &lbl : line.labels) {
+                    if (!defined_.insert(lbl).second) bad("symbol '" + lbl + "' is defined more than once");
+                    dataLabels_[lbl] = dataCursor_;
+                }
+                dataCursor_ += static_cast<uint32_t>(v.v);
                 return;
             }
+            case Line::Instr:
+                encode(line.mnemonic, line.operands);
+                return;
         }
     }
 
-    // `externalName`/`needsBaseShift` are only passed by
-    // emitAbsOperand(); other operand kinds never resolve a
-    // relocatable CODE-space address, so they leave both null.
-    uint32_t evalExpr(const std::vector<Syllable> &syls, std::string *externalName = nullptr,
-                       bool *needsBaseShift = nullptr) {
-        uint32_t total = 0;
-        for (const auto &syl : syls) {
-            bool wasExternal = false, wasLocalAddress = false;
-            uint32_t v = resolveSyllable(syl, &wasExternal, &wasLocalAddress);
-            if (wasExternal && externalName) *externalName = syl.text;
-            if (wasLocalAddress && needsBaseShift) *needsBaseShift = true;
-            if (syl.sign == '-') {
-                total -= v;
-            } else {
-                total += v;
+    // --- expression evaluation ------------------------------------------
+
+    Val lookup(const std::string &name, bool bitCtx) {
+        if (auto it = syms_.find(name); it != syms_.end()) {
+            Val v{it->second.value, it->second.rel, it->second.rel == Rel::Code ? name : ""};
+            return v;
+        }
+        if (auto it = dataLabels_.find(name); it != dataLabels_.end()) {
+            return {it->second, objectMode_ ? Rel::Data : Rel::Abs, ""};
+        }
+        std::string l = lower(name);
+        if (auto it = sfrBytes().find(l); it != sfrBytes().end()) return {it->second, Rel::Abs, ""};
+        if (bitCtx) {
+            if (auto it = sfrBits().find(l); it != sfrBits().end()) return {it->second, Rel::Abs, ""};
+        }
+        if (isRegisterName(l)) bad("register '" + name + "' can't be used in an expression here");
+        if (stage_ == 1) return {0, Rel::Abs, ""};
+        if (objectMode_) return {0, Rel::Ext, name};
+        bad("undefined symbol '" + name + "'");
+    }
+
+    struct Parser {
+        Assembler &a;
+        const std::vector<Tok> &t;
+        size_t i;
+        bool bitCtx;
+
+        bool atOp(char c) const { return i < t.size() && t[i].kind == Tok::Op && t[i].text[0] == c; }
+
+        Val primary() {
+            if (i >= t.size()) bad("incomplete expression");
+            const Tok &k = t[i++];
+            if (k.kind == Tok::Num) return {k.value, Rel::Abs, ""};
+            if (k.kind == Tok::Dollar) return {a.instrStart_, a.objectMode_ ? Rel::Code : Rel::Abs, ""};
+            if (k.kind == Tok::Ident) return a.lookup(k.text, bitCtx && t.size() == 1);
+            if (k.text == "(") {
+                Val v = sum();
+                if (!atOp(')')) bad("missing ')'");
+                i++;
+                return v;
             }
+            bad("unexpected '" + k.text + "'");
         }
-        return total;
-    }
 
-    // Decimal or `0x`-prefixed hex; shared by both CODE- and
-    // XDATA-space resolution.
-    static uint32_t parseNumber(const std::string &t) {
-        if (t.size() > 2 && t[0] == '0' && (t[1] == 'x' || t[1] == 'X')) {
-            return static_cast<uint32_t>(std::stoul(t.substr(2), nullptr, 16));
-        }
-        return static_cast<uint32_t>(std::stoul(t));
-    }
-
-    uint32_t resolveSyllable(const Syllable &syl, bool *wasExternal = nullptr, bool *wasLocalAddress = nullptr) {
-        if (syl.kind == SylKind::Group) return evalExpr(syl.group);
-        if (syl.kind == SylKind::Number) return parseNumber(syl.text);
-        auto it = labels_.find(syl.text);
-        if (it != labels_.end()) {
-            // Only emitAbsOperand() tracks `wasLocalAddress`, and only
-            // for a real CODE-space (function/branch) label, never a
-            // pseudo-register equate.
-            if (allowExternal_ && wasLocalAddress) *wasLocalAddress = true;
-            return it->second;
-        }
-        if (stage_ == 2) {
-            if (allowExternal_) {
-                if (wasExternal) *wasExternal = true;
-                return 0;
+        Val unary() {
+            if (atOp('-') || atOp('+') || atOp('~')) {
+                char c = t[i++].text[0];
+                Val v = unary();
+                if (c == '+') return v;
+                if (v.rel != Rel::Abs) bad("can't negate or complement a relocatable address");
+                v.v = c == '-' ? -v.v : ~v.v;
+                return v;
             }
-            fail("undefined symbol '" + syl.text + "'");
+            return primary();
         }
-        return 0;
-    }
 
-    // XDATA-space counterpart of evalExpr(), resolving against
-    // `dataLabels_`. Never deferred as an external reference: an
-    // `xdata` directive is only ever emitted for a variable this file
-    // itself defines, so an undefined symbol here is always a bug,
-    // never something the linker could resolve later.
-    uint32_t evalDataExpr(const std::vector<Syllable> &syls) {
-        uint32_t total = 0;
-        for (const auto &syl : syls) {
-            uint32_t v = resolveDataSyllable(syl);
-            if (syl.sign == '-') {
-                total -= v;
-            } else {
-                total += v;
+        Val sum() {
+            Val v = unary();
+            while (atOp('+') || atOp('-')) {
+                char c = t[i++].text[0];
+                Val r = unary();
+                if (c == '+') {
+                    if (v.rel != Rel::Abs && r.rel != Rel::Abs) bad("can't add two relocatable addresses");
+                    if (v.rel == Rel::Abs) {
+                        r.v += v.v;
+                        v = r;
+                    } else {
+                        v.v += r.v;
+                    }
+                } else if (r.rel == Rel::Abs) {
+                    v.v -= r.v;
+                } else if (v.rel == r.rel && (v.rel == Rel::Code || v.rel == Rel::Data)) {
+                    v = {v.v - r.v, Rel::Abs, ""};
+                } else {
+                    bad("can't subtract a relocatable address from a value in a different space");
+                }
             }
+            return v;
         }
-        return total;
+    };
+
+    Val eval(const std::vector<Tok> &toks, bool bitCtx) {
+        Parser p{*this, toks, 0, bitCtx};
+        Val v = p.sum();
+        if (p.i != toks.size()) bad("unexpected '" + toks[p.i].text + "' in expression");
+        return v;
     }
 
-    uint32_t resolveDataSyllable(const Syllable &syl) {
-        if (syl.kind == SylKind::Group) return evalDataExpr(syl.group);
-        if (syl.kind == SylKind::Number) return parseNumber(syl.text);
-        auto it = dataLabels_.find(syl.text);
-        if (it != dataLabels_.end()) return it->second;
-        if (stage_ == 2) {
-            fail("internal: '" + syl.text + "' has no XDATA address - an 'xdata' directive should have been "
-                 "emitted for it before any code referencing it");
-        }
-        return 0;
-    }
-
-    // --- byte emission --------------------------------------------
+    // --- operand fields ----------------------------------------------------
 
     void emit8(uint8_t b) {
         bytes_.push_back(b);
-        offset_ += 1;
+        offset_++;
     }
 
-    // A direct-RAM address operand (0-255): every pseudo-register
-    // equate and real SFR name resolves to one of these.
-    void emitDirectOperand(const std::vector<Syllable> &e) {
-        uint32_t v = evalExpr(e);
-        if (stage_ == 2 && v > 0xFF) fail("direct-address operand doesn't fit in a byte");
-        emit8(static_cast<uint8_t>(v & 0xFF));
+    int64_t absValue(const Val &v, const char *what) {
+        if (v.rel == Rel::Abs) return v.v;
+        if (v.rel == Rel::Ext) bad("undefined symbol '" + v.sym + "' can't be " + what);
+        bad(std::string("a relocatable address can't be ") + what);
     }
 
-    // An immediate 8-bit operand; always a plain literal <256, never a label.
-    void emitImm8Operand(const std::vector<Syllable> &e) {
-        uint32_t v = evalExpr(e);
-        if (stage_ == 2 && v > 0xFF) fail("immediate operand doesn't fit in a byte");
-        emit8(static_cast<uint8_t>(v & 0xFF));
+    uint8_t direct(const Operand &op) {
+        int64_t v = absValue(eval(op.expr, false), "a direct address");
+        if (stage_ == 2 && (v < 0 || v > 0xFF)) bad("direct address " + std::to_string(v) + " is out of range 0-255");
+        return static_cast<uint8_t>(v);
     }
 
-    // `mov dptr,#imm16`'s operand: the only instruction given an
-    // XDATA-space symbol (optionally `+<constant>` for an array
-    // element), emitted high byte first (real 8051 encoding order).
-    // In object mode this always also gets a relocation against the
-    // pseudo-symbol "..d", even for a same-file reference.
-    void emitDataPtrOperand(const std::vector<Syllable> &e) {
-        uint32_t v = evalDataExpr(e);
-        if (stage_ == 2 && allowExternal_) {
-            relocations_.push_back({offset_, "..d"});
+    uint8_t imm8(const Operand &op) {
+        int64_t v = absValue(eval(op.expr, false), "an 8-bit immediate");
+        if (stage_ == 2 && (v < -128 || v > 0xFF)) bad("immediate " + std::to_string(v) + " doesn't fit in 8 bits");
+        return static_cast<uint8_t>(v);
+    }
+
+    // A bit operand: a bit name, a raw bit address 0-255, or `byte.n` on a bit-addressable byte
+    // (0x20-0x2F, whose bits are 0x00-0x7F, or an SFR whose address is a multiple of 8).
+    uint8_t bit(const Operand &op) {
+        const auto &t = op.expr;
+        if (t.size() >= 3 && t[t.size() - 2].kind == Tok::Op && t[t.size() - 2].text == "." &&
+            t.back().kind == Tok::Num) {
+            std::vector<Tok> byteToks(t.begin(), t.end() - 2);
+            int64_t n = t.back().value;
+            int64_t byte = absValue(eval(byteToks, false), "a bit address");
+            if (n > 7) bad("bit number " + std::to_string(n) + " is out of range 0-7");
+            if (stage_ == 1) return 0;
+            if (byte >= 0x20 && byte <= 0x2F) return static_cast<uint8_t>((byte - 0x20) * 8 + n);
+            if (byte >= 0x80 && byte <= 0xFF && byte % 8 == 0) return static_cast<uint8_t>(byte + n);
+            bad("byte address " + std::to_string(byte) + " isn't bit-addressable");
         }
-        emit8(static_cast<uint8_t>((v >> 8) & 0xFF));
-        emit8(static_cast<uint8_t>(v & 0xFF));
-    }
-
-    // `ljmp`/`lcall`'s absolute CODE-space operand, high byte first. A
-    // locally-resolved label still needs this object's base added
-    // once linked (the ".." pseudo-symbol); an undefined one is
-    // deferred to the linker entirely.
-    void emitAbsOperand(const std::vector<Syllable> &e) {
-        std::string externalName;
-        bool needsBaseShift = false;
-        uint32_t v = evalExpr(e, &externalName, &needsBaseShift);
-        if (stage_ == 2 && allowExternal_) {
-            if (needsBaseShift) relocations_.push_back({offset_, ".."});
-            if (!externalName.empty()) relocations_.push_back({offset_, externalName});
+        for (const auto &k : t) {
+            if (k.kind == Tok::Op && k.text == ".") bad("malformed bit operand '" + op.text + "'");
         }
-        emit8(static_cast<uint8_t>((v >> 8) & 0xFF));
-        emit8(static_cast<uint8_t>(v & 0xFF));
-    }
-
-    // A short conditional branch's signed rel8 operand. safeBranch()/
-    // safeDjnz() guarantee the target is always the next instruction,
-    // so an out-of-range result here can only mean a codegen bug.
-    void emitRelOperand(const std::vector<Syllable> &target) {
-        uint32_t endAddr = orgBase_ + offset_ + 1;  // right after the opcode (+ any direct/imm byte already emitted)
-        uint32_t targetAddr = evalExpr(target);
-        int32_t rel = static_cast<int32_t>(targetAddr) - static_cast<int32_t>(endAddr);
-        if (stage_ == 2 && (rel < -128 || rel > 127)) {
-            fail("internal: branch target out of range");
+        if (t.size() == 1 && t[0].kind == Tok::Ident && !syms_.count(t[0].text) &&
+            sfrBytes().count(lower(t[0].text)) && !sfrBits().count(lower(t[0].text))) {
+            bad("'" + t[0].text + "' is a byte address; name one of its bits as " + t[0].text + ".N");
         }
-        emit8(static_cast<uint8_t>(static_cast<int8_t>(rel)));
+        int64_t v = absValue(eval(t, true), "a bit address");
+        if (stage_ == 2 && (v < 0 || v > 0xFF)) bad("bit address " + std::to_string(v) + " is out of range 0-255");
+        return static_cast<uint8_t>(v);
     }
 
-    // Not a general 8051 encoder: only the mnemonic/operand-shape
-    // combinations MCS51Codegen.cpp emits.
-    void encodeInstr(const std::string &mnemonic, const std::vector<std::vector<Syllable>> &ops) {
-        auto one = [&]() -> const std::vector<Syllable> & {
-            if (ops.size() != 1) fail("'" + mnemonic + "' needs exactly one operand");
-            return ops[0];
-        };
-        auto two = [&]() -> const std::vector<std::vector<Syllable>> & {
-            if (ops.size() != 2) fail("'" + mnemonic + "' needs exactly two operands");
-            return ops;
-        };
+    // A 16-bit big-endian field. In object mode a CODE/XDATA label is relocated against this
+    // object's base ("..", "..d") and an undefined symbol against its own name.
+    void field16(const Val &v, bool isAddress) {
+        if (v.rel == Rel::Abs) {
+            if (stage_ == 2 && (v.v < (isAddress ? 0 : -32768) || v.v > 0xFFFF)) {
+                bad(std::string(isAddress ? "address " : "immediate ") + std::to_string(v.v) +
+                    (isAddress ? " is out of range 0-0xFFFF" : " doesn't fit in 16 bits"));
+            }
+        } else if (stage_ == 2) {
+            const std::string &name = v.rel == Rel::Code ? ".." : v.rel == Rel::Data ? "..d" : v.sym;
+            relocations_.push_back({offset_, name, kMCS51RelocAbs16});
+        }
+        uint16_t f = static_cast<uint16_t>(v.v);
+        emit8(static_cast<uint8_t>(f >> 8));
+        emit8(static_cast<uint8_t>(f & 0xFF));
+    }
 
-        static const std::unordered_map<std::string, uint8_t> implied = {
-            {"ret", 0x22},    {"reti", 0x32},  {"nop", 0x00},    {"clra", 0xE4},   {"cpla", 0xF4},
-            {"clrc", 0xC3},   {"rla", 0x23},   {"rra", 0x03},    {"rlca", 0x33},   {"rrca", 0x13},
-            {"mul", 0xA4},    {"div", 0x84},   {"incdptr", 0xA3}, {"movxr", 0xE0}, {"movxw", 0xF0},
-            {"movc", 0x93},   {"jmpadptr", 0x73},
+    // Signed displacement from the end of the instruction (`rel` is always its last byte).
+    void rel8(const Operand &op) {
+        if (op.kind != OpKind::Expr) bad("branch target must be an address");
+        Val v = eval(op.expr, false);
+        if (v.rel == Rel::Ext) bad("branch target '" + v.sym + "' must be defined in this object");
+        if (objectMode_ && v.rel != Rel::Code && stage_ == 2) bad("branch target must be a label in this object");
+        int64_t disp = v.v - (static_cast<int64_t>(orgBase_) + offset_ + 1);
+        if (stage_ == 2 && (disp < -128 || disp > 127)) {
+            bad("branch target is " + std::to_string(disp) + " bytes away, outside the -128..127 range");
+        }
+        emit8(static_cast<uint8_t>(static_cast<int8_t>(stage_ == 2 ? disp : 0)));
+    }
+
+    // AJMP/ACALL: the target must share the 2K page of the following instruction's address.
+    void addr11(uint8_t opBase, const Operand &op) {
+        if (op.kind != OpKind::Expr) bad("target must be an address");
+        Val v = eval(op.expr, false);
+        int64_t next = static_cast<int64_t>(orgBase_) + offset_ + 2;
+        if (v.rel == Rel::Abs || stage_ == 1) {
+            if (objectMode_ && v.rel == Rel::Abs && stage_ == 2) {
+                bad("a fixed target address can't be reached by an 11-bit jump from relocatable code; use ljmp/lcall");
+            }
+            if (stage_ == 2 && (v.v < 0 || v.v > 0xFFFF)) bad("address " + std::to_string(v.v) + " is out of range");
+            if (stage_ == 2 && (v.v & 0xF800) != (next & 0xF800)) {
+                bad("target " + std::to_string(v.v) + " is outside the 2K page of the next instruction (" +
+                    std::to_string(next & 0xF800) + "-" + std::to_string((next & 0xF800) + 0x7FF) + ")");
+            }
+            emit8(static_cast<uint8_t>(((v.v >> 8) & 7) << 5 | opBase));
+            emit8(static_cast<uint8_t>(v.v & 0xFF));
+            return;
+        }
+        if (v.rel == Rel::Data) bad("target must be a CODE address");
+        if (v.sym.empty()) bad("an 11-bit jump in relocatable code needs a label target");
+        int64_t addend = v.rel == Rel::Code ? v.v - syms_.at(v.sym).value : v.v;
+        if (addend < 0 || addend > 0x7FF) bad("target offset is out of range for an 11-bit address");
+        relocations_.push_back({offset_, v.sym, kMCS51RelocAddr11});
+        emit8(static_cast<uint8_t>(((addend >> 8) & 7) << 5 | opBase));
+        emit8(static_cast<uint8_t>(addend & 0xFF));
+    }
+
+    // --- instructions ------------------------------------------------------
+
+    void encode(const std::string &m, const std::vector<Operand> &o) {
+        size_t n = o.size();
+        auto count = [&](size_t want) {
+            if (n != want) {
+                bad("'" + m + "' takes " + std::to_string(want) + " operand" + (want == 1 ? "" : "s") + ", got " +
+                    std::to_string(n));
+            }
         };
-        if (auto it = implied.find(mnemonic); it != implied.end()) {
-            if (!ops.empty()) fail("'" + mnemonic + "' takes no operand");
+        auto k = [&](size_t i) { return o[i].kind; };
+
+        static const std::unordered_map<std::string, uint8_t> implied = {{"nop", 0x00}, {"ret", 0x22}, {"reti", 0x32}};
+        if (auto it = implied.find(m); it != implied.end()) {
+            count(0);
             emit8(it->second);
             return;
         }
-        // SETB/CLR on EA (the global interrupt-enable bit, IE.7 =
-        // 0xAF), the one bit address this dialect needs; spelled out
-        // as fixed-encoding mnemonics rather than exposing general
-        // bit-address operand syntax.
-        static const std::unordered_map<std::string, std::pair<uint8_t, uint8_t>> fixedBit = {
-            {"setea", {0xD2, 0xAF}}, {"clrea", {0xC2, 0xAF}},
-        };
-        if (auto it = fixedBit.find(mnemonic); it != fixedBit.end()) {
-            if (!ops.empty()) fail("'" + mnemonic + "' takes no operand");
-            emit8(it->second.first);
-            emit8(it->second.second);
-            return;
-        }
-        static const std::unordered_map<std::string, uint8_t> direct = {
-            {"mova", 0xE5}, {"movd", 0xF5}, {"incd", 0x05}, {"decd", 0x15}, {"add", 0x25},
-            {"addc", 0x35}, {"subb", 0x95}, {"anl", 0x55},  {"orl", 0x45},  {"xrl", 0x65},
-            {"push", 0xC0}, {"pop", 0xD0},
-        };
-        if (auto it = direct.find(mnemonic); it != direct.end()) {
+        static const std::unordered_map<std::string, uint8_t> accOnly = {
+            {"rr", 0x03}, {"rrc", 0x13}, {"rl", 0x23}, {"rlc", 0x33}, {"swap", 0xC4}, {"da", 0xD4}};
+        if (auto it = accOnly.find(m); it != accOnly.end()) {
+            count(1);
+            if (k(0) != OpKind::A) bad("'" + m + "' only operates on the accumulator 'a'");
             emit8(it->second);
-            emitDirectOperand(one());
             return;
         }
-        static const std::unordered_map<std::string, uint8_t> imm8 = {
-            {"movai", 0x74}, {"addi", 0x24}, {"addci", 0x34}, {"subbi", 0x94}, {"anli", 0x54}, {"orli", 0x44},
-            {"xrli", 0x64},
-        };
-        if (auto it = imm8.find(mnemonic); it != imm8.end()) {
+        if (m == "mul" || m == "div") {
+            count(1);
+            if (k(0) != OpKind::AB) bad("'" + m + "' only takes 'ab'");
+            emit8(m == "mul" ? 0xA4 : 0x84);
+            return;
+        }
+        if (m == "ajmp" || m == "acall") {
+            count(1);
+            addr11(m == "ajmp" ? 0x01 : 0x11, o[0]);
+            return;
+        }
+        if (m == "ljmp" || m == "lcall" || m == "call" || m == "jmp") {
+            count(1);
+            if (m == "jmp" && k(0) == OpKind::IndADptr) {
+                emit8(0x73);
+                return;
+            }
+            if (k(0) != OpKind::Expr) badMode(m);
+            emit8((m == "ljmp" || m == "jmp") ? 0x02 : 0x12);
+            field16(eval(o[0].expr, false), true);
+            return;
+        }
+        static const std::unordered_map<std::string, uint8_t> relOnly = {
+            {"jc", 0x40}, {"jnc", 0x50}, {"jz", 0x60}, {"jnz", 0x70}, {"sjmp", 0x80}};
+        if (auto it = relOnly.find(m); it != relOnly.end()) {
+            count(1);
             emit8(it->second);
-            emitImm8Operand(one());
+            rel8(o[0]);
             return;
         }
-        // `MOV DPL,direct`/`MOV DPH,direct`: real direct-to-direct
-        // `MOV` (0x85) encodes source first, destination second. DPL
-        // is SFR 0x82, DPH is 0x83.
-        if (mnemonic == "movdpl" || mnemonic == "movdph") {
-            emit8(0x85);
-            emitDirectOperand(one());
-            emit8(mnemonic == "movdpl" ? 0x82 : 0x83);
-            return;
-        }
-        // A general direct-to-direct `MOV dst,src` (0x85): moves one
-        // pseudo-register to another without going through the
-        // accumulator.
-        if (mnemonic == "movdd") {
-            const auto &o = two();
-            emit8(0x85);
-            emitDirectOperand(o[1]);  // src first (real hardware encoding order)
-            emitDirectOperand(o[0]);  // dst second
-            return;
-        }
-        if (mnemonic == "movdptr") {
-            emit8(0x90);
-            emitDataPtrOperand(one());
-            return;
-        }
-        // Same `MOV DPTR,#data16` encoding as `movdptr` (0x90), but
-        // with a CODE-space operand instead of an XDATA-space one -
-        // used when a function's address is needed as a plain 16-bit
-        // value rather than something to jump/call to.
-        if (mnemonic == "movdptrc") {
-            emit8(0x90);
-            emitAbsOperand(one());
-            return;
-        }
-        if (mnemonic == "movdi") {  // MOV direct,#imm
-            const auto &o = two();
-            emit8(0x75);
-            emitDirectOperand(o[0]);
-            emitImm8Operand(o[1]);
-            return;
-        }
-        static const std::unordered_map<std::string, uint8_t> abs16 = {
-            {"ljmp", 0x02},
-            {"lcall", 0x12},
-        };
-        if (auto it = abs16.find(mnemonic); it != abs16.end()) {
+        static const std::unordered_map<std::string, uint8_t> bitRel = {{"jbc", 0x10}, {"jb", 0x20}, {"jnb", 0x30}};
+        if (auto it = bitRel.find(m); it != bitRel.end()) {
+            count(2);
+            if (k(0) != OpKind::Expr) badMode(m);
             emit8(it->second);
-            emitAbsOperand(one());
+            emit8(bit(o[0]));
+            rel8(o[1]);
             return;
         }
-        static const std::unordered_map<std::string, uint8_t> rel = {
-            {"jz", 0x60}, {"jnz", 0x70}, {"jc", 0x40}, {"jnc", 0x50},
-        };
-        if (auto it = rel.find(mnemonic); it != rel.end()) {
-            emit8(it->second);
-            emitRelOperand(one());
+        if (m == "inc" || m == "dec") {
+            count(1);
+            uint8_t base = m == "inc" ? 0x00 : 0x10;
+            switch (k(0)) {
+                case OpKind::A: emit8(base + 0x04); return;
+                case OpKind::Expr: emit8(base + 0x05); emit8(direct(o[0])); return;
+                case OpKind::IndRi: emit8(static_cast<uint8_t>(base + 0x06 + o[0].reg)); return;
+                case OpKind::Rn: emit8(static_cast<uint8_t>(base + 0x08 + o[0].reg)); return;
+                case OpKind::Dptr:
+                    if (m == "inc") {
+                        emit8(0xA3);
+                        return;
+                    }
+                    bad("'dec dptr' doesn't exist; only 'inc dptr' does");
+                default: badMode(m);
+            }
+        }
+        static const std::unordered_map<std::string, uint8_t> alu = {
+            {"add", 0x20}, {"addc", 0x30}, {"orl", 0x40}, {"anl", 0x50}, {"xrl", 0x60}, {"subb", 0x90}};
+        if (auto it = alu.find(m); it != alu.end()) {
+            count(2);
+            uint8_t base = it->second;
+            bool logic = m == "orl" || m == "anl" || m == "xrl";
+            if (k(0) == OpKind::A) {
+                switch (k(1)) {
+                    case OpKind::Imm: emit8(base + 0x04); emit8(imm8(o[1])); return;
+                    case OpKind::Expr: emit8(base + 0x05); emit8(direct(o[1])); return;
+                    case OpKind::IndRi: emit8(static_cast<uint8_t>(base + 0x06 + o[1].reg)); return;
+                    case OpKind::Rn: emit8(static_cast<uint8_t>(base + 0x08 + o[1].reg)); return;
+                    default: badMode(m);
+                }
+            }
+            if (logic && k(0) == OpKind::Expr) {
+                if (k(1) == OpKind::A) {
+                    emit8(base + 0x02);
+                    emit8(direct(o[0]));
+                    return;
+                }
+                if (k(1) == OpKind::Imm) {
+                    emit8(base + 0x03);
+                    emit8(direct(o[0]));
+                    emit8(imm8(o[1]));
+                    return;
+                }
+                badMode(m);
+            }
+            if (k(0) == OpKind::C && (m == "orl" || m == "anl")) {
+                if (k(1) == OpKind::Expr) {
+                    emit8(m == "orl" ? 0x72 : 0x82);
+                    emit8(bit(o[1]));
+                    return;
+                }
+                if (k(1) == OpKind::NotBit) {
+                    emit8(m == "orl" ? 0xA0 : 0xB0);
+                    emit8(bit(o[1]));
+                    return;
+                }
+                badMode(m);
+            }
+            if (logic) badMode(m);
+            bad("'" + m + "' needs the accumulator 'a' as its destination");
+        }
+        if (m == "mov") {
+            count(2);
+            encodeMov(o[0], o[1]);
             return;
         }
-        // `JB bit,rel`/`JNB bit,rel` on the two fixed bits tested:
-        // ACC.7 (0xE7, sign bit) and PSW.OV (0xD2, overflow).
-        static const std::unordered_map<std::string, std::pair<uint8_t, uint8_t>> fixedBitBranch = {
-            {"jbacc7", {0x20, 0xE7}}, {"jnbacc7", {0x30, 0xE7}}, {"jbov", {0x20, 0xD2}}, {"jnbov", {0x30, 0xD2}},
-        };
-        if (auto it = fixedBitBranch.find(mnemonic); it != fixedBitBranch.end()) {
-            emit8(it->second.first);
-            emit8(it->second.second);
-            emitRelOperand(one());
+        if (m == "movc") {
+            count(2);
+            if (k(0) == OpKind::A && k(1) == OpKind::IndADptr) return emit8(0x93);
+            if (k(0) == OpKind::A && k(1) == OpKind::IndAPc) return emit8(0x83);
+            bad("'movc' only reads 'a,@a+dptr' or 'a,@a+pc'");
+        }
+        if (m == "movx") {
+            count(2);
+            if (k(0) == OpKind::A && k(1) == OpKind::IndDptr) return emit8(0xE0);
+            if (k(0) == OpKind::A && k(1) == OpKind::IndRi) return emit8(static_cast<uint8_t>(0xE2 + o[1].reg));
+            if (k(0) == OpKind::IndDptr && k(1) == OpKind::A) return emit8(0xF0);
+            if (k(0) == OpKind::IndRi && k(1) == OpKind::A) return emit8(static_cast<uint8_t>(0xF2 + o[0].reg));
+            bad("'movx' moves between 'a' and external memory at @dptr, @r0 or @r1 only");
+        }
+        if (m == "push" || m == "pop") {
+            count(1);
+            if (k(0) == OpKind::A) bad("'" + m + " a' doesn't exist; use '" + m + " acc' (direct address 0xE0)");
+            if (k(0) != OpKind::Expr) bad("'" + m + "' only takes a direct address");
+            emit8(m == "push" ? 0xC0 : 0xD0);
+            emit8(direct(o[0]));
             return;
         }
-        if (mnemonic == "djnz") {
-            const auto &o = two();
-            emit8(0xD5);
-            emitDirectOperand(o[0]);
-            emitRelOperand(o[1]);
+        if (m == "xch") {
+            count(2);
+            if (k(0) != OpKind::A) bad("'xch' needs 'a' as its first operand");
+            switch (k(1)) {
+                case OpKind::Expr: emit8(0xC5); emit8(direct(o[1])); return;
+                case OpKind::IndRi: emit8(static_cast<uint8_t>(0xC6 + o[1].reg)); return;
+                case OpKind::Rn: emit8(static_cast<uint8_t>(0xC8 + o[1].reg)); return;
+                default: badMode(m);
+            }
+        }
+        if (m == "xchd") {
+            count(2);
+            if (k(0) != OpKind::A || k(1) != OpKind::IndRi) bad("'xchd' only takes 'a,@r0' or 'a,@r1'");
+            emit8(static_cast<uint8_t>(0xD6 + o[1].reg));
             return;
         }
-        // CJNE isn't emitted by codegen itself (compares use a
-        // SUBB-chain idiom instead), but stays part of the dialect
-        // for `asm`-escape use.
-        if (mnemonic == "cjnei") {  // CJNE A,#imm,rel
-            const auto &o = two();
-            emit8(0xB4);
-            emitImm8Operand(o[0]);
-            emitRelOperand(o[1]);
+        if (m == "clr" || m == "cpl" || m == "setb") {
+            count(1);
+            uint8_t bitOp = m == "clr" ? 0xC2 : m == "cpl" ? 0xB2 : 0xD2;
+            switch (k(0)) {
+                case OpKind::A:
+                    if (m == "setb") bad("'setb a' doesn't exist; use 'mov a,#0xff' or name a bit as acc.N");
+                    emit8(m == "clr" ? 0xE4 : 0xF4);
+                    return;
+                case OpKind::C: emit8(bitOp + 1); return;
+                case OpKind::Expr: emit8(bitOp); emit8(bit(o[0])); return;
+                default: badMode(m);
+            }
+        }
+        if (m == "cjne") {
+            count(3);
+            switch (k(0)) {
+                case OpKind::A:
+                    if (k(1) == OpKind::Imm) {
+                        emit8(0xB4);
+                        emit8(imm8(o[1]));
+                    } else if (k(1) == OpKind::Expr) {
+                        emit8(0xB5);
+                        emit8(direct(o[1]));
+                    } else {
+                        badMode(m);
+                    }
+                    break;
+                case OpKind::IndRi:
+                case OpKind::Rn:
+                    if (k(1) != OpKind::Imm) bad("'cjne' compares @ri or rn only against an immediate");
+                    emit8(static_cast<uint8_t>((k(0) == OpKind::IndRi ? 0xB6 : 0xB8) + o[0].reg));
+                    emit8(imm8(o[1]));
+                    break;
+                default: badMode(m);
+            }
+            rel8(o[2]);
             return;
         }
-        if (mnemonic == "cjne") {  // CJNE A,direct,rel
-            const auto &o = two();
-            emit8(0xB5);
-            emitDirectOperand(o[0]);
-            emitRelOperand(o[1]);
+        if (m == "djnz") {
+            count(2);
+            if (k(0) == OpKind::Rn) {
+                emit8(static_cast<uint8_t>(0xD8 + o[0].reg));
+            } else if (k(0) == OpKind::Expr) {
+                emit8(0xD5);
+                emit8(direct(o[0]));
+            } else {
+                bad("'djnz' counts down a register rn or a direct address");
+            }
+            rel8(o[1]);
             return;
         }
-        fail("unsupported instruction '" + mnemonic + "'");
+        if (m == "db") {
+            if (n == 0) count(1);
+            for (const auto &op : o) {
+                if (op.kind == OpKind::Str) {
+                    for (size_t i = 1; i + 1 < op.text.size(); i++) emit8(static_cast<uint8_t>(op.text[i]));
+                } else if (op.kind == OpKind::Expr) {
+                    emit8(imm8(op));
+                } else {
+                    badMode(m);
+                }
+            }
+            return;
+        }
+        if (m == "dw") {
+            if (n == 0) count(1);
+            for (const auto &op : o) {
+                if (op.kind != OpKind::Expr) badMode(m);
+                field16(eval(op.expr, false), false);
+            }
+            return;
+        }
+        if (m == "ds") {
+            count(1);
+            if (k(0) != OpKind::Expr) badMode(m);
+            int64_t c = absValue(eval(o[0].expr, false), "a byte count");
+            if (c < 0 || c > 0x10000) bad("'ds' byte count is out of range");
+            for (int64_t i = 0; i < c; i++) emit8(0);
+            return;
+        }
+        bad("unknown instruction '" + m + "'");
     }
 
+    [[noreturn]] static void badMode(const std::string &m) { bad("invalid addressing mode for '" + m + "'"); }
+
+    void encodeMov(const Operand &d, const Operand &s) {
+        switch (d.kind) {
+            case OpKind::A:
+                switch (s.kind) {
+                    case OpKind::Imm: emit8(0x74); emit8(imm8(s)); return;
+                    case OpKind::Rn: emit8(static_cast<uint8_t>(0xE8 + s.reg)); return;
+                    case OpKind::IndRi: emit8(static_cast<uint8_t>(0xE6 + s.reg)); return;
+                    case OpKind::Expr: {
+                        uint8_t a = direct(s);
+                        if (stage_ == 2 && a == 0xE0) bad("'mov a,acc' isn't a valid instruction");
+                        emit8(0xE5);
+                        emit8(a);
+                        return;
+                    }
+                    case OpKind::IndDptr:
+                    case OpKind::IndADptr:
+                        bad("external/code memory isn't reachable by 'mov'; use movx or movc");
+                    default: badMode("mov");
+                }
+            case OpKind::Rn:
+                switch (s.kind) {
+                    case OpKind::A: emit8(static_cast<uint8_t>(0xF8 + d.reg)); return;
+                    case OpKind::Imm: emit8(static_cast<uint8_t>(0x78 + d.reg)); emit8(imm8(s)); return;
+                    case OpKind::Expr: emit8(static_cast<uint8_t>(0xA8 + d.reg)); emit8(direct(s)); return;
+                    case OpKind::Rn: bad("'mov rn,rn' doesn't exist; move through 'a' or use a direct address (ar0-ar7)");
+                    default: badMode("mov");
+                }
+            case OpKind::IndRi:
+                switch (s.kind) {
+                    case OpKind::A: emit8(static_cast<uint8_t>(0xF6 + d.reg)); return;
+                    case OpKind::Imm: emit8(static_cast<uint8_t>(0x76 + d.reg)); emit8(imm8(s)); return;
+                    case OpKind::Expr: emit8(static_cast<uint8_t>(0xA6 + d.reg)); emit8(direct(s)); return;
+                    default: badMode("mov");
+                }
+            case OpKind::Dptr:
+                if (s.kind != OpKind::Imm) bad("'mov dptr' only loads a 16-bit immediate '#value'");
+                emit8(0x90);
+                field16(eval(s.expr, false), false);
+                return;
+            case OpKind::C:
+                if (s.kind != OpKind::Expr) badMode("mov");
+                emit8(0xA2);
+                emit8(bit(s));
+                return;
+            case OpKind::Expr:
+                switch (s.kind) {
+                    case OpKind::C: emit8(0x92); emit8(bit(d)); return;
+                    case OpKind::A: emit8(0xF5); emit8(direct(d)); return;
+                    case OpKind::Imm: emit8(0x75); emit8(direct(d)); emit8(imm8(s)); return;
+                    case OpKind::Rn: emit8(static_cast<uint8_t>(0x88 + s.reg)); emit8(direct(d)); return;
+                    case OpKind::IndRi: emit8(static_cast<uint8_t>(0x86 + s.reg)); emit8(direct(d)); return;
+                    case OpKind::Expr: {
+                        uint8_t src = direct(s);
+                        uint8_t dst = direct(d);
+                        emit8(0x85);
+                        emit8(src);
+                        emit8(dst);
+                        return;
+                    }
+                    default: badMode("mov");
+                }
+            case OpKind::Imm: bad("an immediate can't be a destination");
+            default: badMode("mov");
+        }
+    }
+
+    bool objectMode_;
+    int stage_ = 1;
+    std::vector<uint8_t> bytes_;
     std::vector<Relocation> relocations_;
     std::vector<std::pair<uint32_t, int>> debugLines_;
-    bool allowExternal_;
-    std::vector<uint8_t> bytes_;
-    std::unordered_map<std::string, uint32_t> labels_;
+    std::unordered_map<std::string, Sym> syms_;
+    std::unordered_set<std::string> labelNames_;
+    std::unordered_set<std::string> defined_;
     uint32_t offset_ = 0;
     uint32_t orgBase_ = 0;
-    // XDATA-space label table and cursor, independent of
-    // `labels_`/`offset_`/`orgBase_`; `dataCursor_` only advances via
-    // an `xdata <count>` directive, never instruction byte emission.
+    int64_t instrStart_ = 0;
     std::unordered_map<std::string, uint32_t> dataLabels_;
     uint32_t dataCursor_ = 0;
-    int stage_ = 1;
 };
 
-// Builds the format-neutral ObjectFile from a completed object-mode
-// Assembler: every `dataLabels_` entry becomes an `isData=true`
-// symbol instead of a CODE-space one, and `dataCursor_` becomes
-// `ObjectFile::dataSize`.
 ObjectFile buildObjectFile(const Assembler &a) {
     ObjectFile obj;
     obj.machineType = kMCS51CoffMachine;
-    const auto &bytesVec = a.bytes();
-    obj.textBytes.assign(bytesVec.begin(), bytesVec.end());
+    obj.textBytes.assign(a.bytes().begin(), a.bytes().end());
     obj.dataSize = a.dataSize();
 
-    for (const auto &kv : a.labels()) {
+    for (const auto &kv : a.codeLabels()) {
         obj.symbols.push_back({kv.first, kv.second - a.orgBase(), /*isDefined=*/true});
     }
     for (const auto &kv : a.dataLabels()) {
@@ -577,37 +1007,27 @@ ObjectFile buildObjectFile(const Assembler &a) {
     std::sort(obj.symbols.begin(), obj.symbols.end(),
               [](const ObjSymbol &x, const ObjSymbol &y) { return x.name < y.name; });
 
-    std::unordered_map<std::string, bool> known;
-    for (const auto &s : obj.symbols) known[s.name] = true;
+    std::unordered_set<std::string> known;
+    for (const auto &s : obj.symbols) known.insert(s.name);
     for (const auto &r : a.relocations()) {
-        if (!known.count(r.symbolName)) {
-            obj.symbols.push_back({r.symbolName, 0, /*isDefined=*/false});
-            known[r.symbolName] = true;
-        }
-        obj.relocations.push_back({r.byteOffset, r.symbolName, kMCS51RelocAbs16});
+        if (known.insert(r.symbolName).second) obj.symbols.push_back({r.symbolName, 0, /*isDefined=*/false});
+        obj.relocations.push_back({r.byteOffset, r.symbolName, r.kind});
     }
     return obj;
 }
 
-// Plain-text FILE/SYM/LINE debug map (see Pdp7Assembler.cpp's own
-// writeDebugMap(), which this mirrors - minus any RELATIVE-flag/base-shift
-// handling, since labels() already holds plain final addresses for a
-// whole-program org <realBase> compile). `symbols` is the exact
-// (label, isFunc) list the codegen's own debugSymbols_ collects, not a
-// prefix guess over every label this assembler ever sees.
+// Plain-text FILE/SYM/LINE debug map; `symbols` is the codegen's own (label, isFunc) list.
 std::string writeDebugMap(const Assembler &a, const std::string &sourcePath,
-                           const std::vector<std::pair<std::string, bool>> &symbols) {
+                          const std::vector<std::pair<std::string, bool>> &symbols) {
     std::ostringstream out;
     out << "FILE 1 " << sourcePath << "\n";
     std::vector<std::pair<std::string, bool>> sorted = symbols;
     std::sort(sorted.begin(), sorted.end());
+    auto code = a.codeLabels();
     for (const auto &[name, isFunc] : sorted) {
-        // A Global's own "xdata N" reservation binds into dataLabels_, not
-        // the ordinary code-address labels_ every FUNC symbol resolves
-        // through - see this file's own "xdata" interception in buildLine().
-        auto it = a.labels().find(name);
-        uint32_t addr = (it != a.labels().end()) ? it->second : a.dataLabels().at(name);
-        std::string bare = name.substr(isFunc ? 3 : 2);  // strip "fn_"/"g_" - see label()
+        auto it = code.find(name);
+        uint32_t addr = (it != code.end()) ? it->second : a.dataLabels().at(name);
+        std::string bare = name.substr(isFunc ? 3 : 2);  // strip "fn_"/"g_"
         out << "SYM " << addr << " " << bare << " " << (isFunc ? "FUNC" : "DATA") << "\n";
     }
     for (const auto &[addr, line] : a.debugLines()) {
@@ -619,27 +1039,35 @@ std::string writeDebugMap(const Assembler &a, const std::string &sourcePath,
 }  // namespace
 
 std::string assembleMCS51(const std::string &asmText) {
-    std::vector<Line> lines = parseProgram(asmText);
-    Assembler assembler(/*allowExternal=*/false);
-    assembler.run(lines);
+    Assembler assembler(/*objectMode=*/false);
+    assembler.run(parseProgram(asmText));
     const auto &bytes = assembler.bytes();
     return std::string(bytes.begin(), bytes.end());
 }
 
 std::string assembleMCS51DebugMap(const std::string &asmText, const std::string &sourcePath,
-                       const std::vector<std::pair<std::string, bool>> &symbols,
-                                     bool allowExternal) {
-    std::vector<Line> lines = parseProgram(asmText);
-    Assembler assembler(/*allowExternal=*/allowExternal);
-    assembler.run(lines);
+                                  const std::vector<std::pair<std::string, bool>> &symbols, bool allowExternal) {
+    Assembler assembler(allowExternal);
+    assembler.run(parseProgram(asmText));
     return writeDebugMap(assembler, sourcePath, symbols);
 }
 
 ObjectFile assembleMCS51Object(const std::string &asmText) {
-    std::vector<Line> lines = parseProgram(asmText);
-    Assembler assembler(/*allowExternal=*/true);
-    assembler.run(lines);
+    Assembler assembler(/*objectMode=*/true);
+    assembler.run(parseProgram(asmText));
     return buildObjectFile(assembler);
+}
+
+void patchMCS51Addr11(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t siteFinalAddr) {
+    uint32_t addend = static_cast<uint32_t>((image[siteOffset] >> 5) << 8 | image[siteOffset + 1]);
+    uint32_t target = value + addend;
+    uint32_t next = siteFinalAddr + 2;
+    if (target > 0xFFFF || (target & 0xF800) != (next & 0xF800)) {
+        throw std::runtime_error("MCS51 link: ajmp/acall at " + hex4(siteFinalAddr) + " can't reach " + hex4(target) +
+                                 " - it lies outside that instruction's 2K page; use ljmp/lcall");
+    }
+    image[siteOffset] = static_cast<uint8_t>((image[siteOffset] & 0x1F) | ((target >> 8) & 7) << 5);
+    image[siteOffset + 1] = static_cast<uint8_t>(target & 0xFF);
 }
 
 }  // namespace rcc

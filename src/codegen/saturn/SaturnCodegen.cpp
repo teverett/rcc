@@ -188,7 +188,10 @@ void SaturnCodegen::emitEpilogueAndReturn(bool hasValue, Type retType) {
         // into named cells first and push them back once the real frame is gone.
         for (int i = 0; i < chunks; i++) {
             std::string cell = "__retvalW" + std::to_string(i);
-            trailer_.push_back(cell + ": dw 0");
+            if (i >= retvalCellsDeclared_) {
+                trailer_.push_back(cell + ": dw 0");
+                retvalCellsDeclared_ = i + 1;
+            }
             emit("pop", "a");
             emit("st", cat("[", cell, "], a"));
             retCells.push_back(cell);
@@ -493,7 +496,11 @@ void SaturnCodegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            // `__asmline` lets SaturnAssembler.cpp report an error inside the block against its
+            // C source line.
+            emit("__asmline", s.line);
             emitVerbatim(s.asmText);
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {
@@ -805,7 +812,8 @@ void SaturnCodegen::genExpr(const ir::Expr &e) {
         case ir::ExprKind::FloatLit:
             err(e.line, "float/double is not supported on this target (floatSupport() == None)");
         case ir::ExprKind::IntLit: {
-            emit("mov", cat("a, ", e.intValue));
+            bool fits = e.intValue >= INT32_MIN && e.intValue <= static_cast<long>(UINT32_MAX);
+            emit("mov", cat("a, ", fits ? e.intValue : static_cast<long>(static_cast<uint32_t>(e.intValue))));
             return;
         }
         case ir::ExprKind::Var: {
@@ -961,7 +969,11 @@ void SaturnCodegen::combineInPlace(const ir::Expr &e, const std::string &dst, co
         emit("gosbvl", "__mul32");
         if (dst != "a") emit("mov", cat(dst, ", a"));
     } else if (op == "/" || op == "%") {
-        bool isUnsigned = e.type.isUnsigned;
+        // `x op= y` with an unsigned int `y` divides unsigned even though the IR has already
+        // converted `y` to `x`'s type.
+        bool rhsUnsigned = e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs &&
+                           e.rhs->lhs->type.isUnsigned && widthOfType(e.rhs->lhs->type) >= 4;
+        bool isUnsigned = e.type.isUnsigned || rhsUnsigned;
         emit("st", cat("[__dm_a], ", dst));
         emit("st", cat("[__dm_b], ", rhsReg));
         if (dst != "c") emit("mov", cat("c, ", dst));
@@ -1046,8 +1058,7 @@ void SaturnCodegen::popWideToAddress(Type type) {
 
 void SaturnCodegen::pushWideLiteral(Type type, long value) {
     int chunks = chunkCount(type);
-    // Each chunk is a 32-bit slice of `value`'s own two's-complement pattern - an arithmetic
-    // right shift sign-extends correctly even past the host `long`'s own width.
+    // Each chunk is a 32-bit slice of `value`'s two's-complement pattern.
     for (int i = chunks - 1; i >= 0; i--) {
         long chunkVal = (value >> (32 * i)) & 0xFFFFFFFFL;
         emit("mov", cat("a, ", chunkVal));
@@ -1252,15 +1263,52 @@ void SaturnCodegen::genWideCompare(const std::string &op, int chunks, bool isUns
     emitLabel(Ldone);
 }
 
-// Multiply and divide/modulo are not implemented for a wide operand: a genuine multi-chunk
-// multiply/divide needs the ripple-carry machinery above nested inside its own shift-and-add/
-// compare-shift-subtract loop, and this backend's software `__mul32`/`__udivmod32` routines are
-// only verified for a single 32-bit chunk - the same scope decision pdp7 makes (see
-// Pdp7Codegen.cpp's own genWideMulDivErr()).
-void SaturnCodegen::genWideMulDivErr(int line, const std::string &opName) {
-    err(line, "'" + opName + "' on a 'long'/'long long' operand isn't supported on this backend "
-                              "(no verified multi-chunk multiply/divide routine - see "
-                              "SaturnCodegen.cpp's own genWideMulDivErr() comment)");
+// Wide multiply, divide/modulo and shifts run in the shared runtime's 64-bit routines
+// (saturnRuntimeAsm()), which take their operands in fixed memory cells: the left operand in
+// __w_x0/__w_x1, the right one in __w_y0/__w_y1 (a shift count in __w_n), low word first. Both
+// operands are fully evaluated (and pushed) before any cell is written, so a nested wide
+// operation or a call inside an operand can't clobber them.
+void SaturnCodegen::genWideRuntimeOp(const ir::Expr &e) {
+    const std::string &op = e.op;
+    bool isShift = op == "<<" || op == ">>";
+    genWideExpr(*e.lhs);
+    if (isShift) {
+        if (isWide(e.rhs->type)) {
+            genWideExpr(*e.rhs);
+            emit("pop", "a");
+            for (int i = 1; i < chunkCount(e.rhs->type); i++) emit("pop", "c");
+        } else {
+            genExpr(*e.rhs);
+        }
+        emit("st", "[__w_n], a");
+    } else {
+        genWideExpr(*e.rhs);
+        emit("pop", "a");
+        emit("st", "[__w_y0], a");
+        emit("pop", "a");
+        emit("st", "[__w_y1], a");
+    }
+    emit("pop", "a");
+    emit("st", "[__w_x0], a");
+    emit("pop", "a");
+    emit("st", "[__w_x1], a");
+    bool isUnsigned = e.type.isUnsigned;
+    std::string routine, result;
+    if (op == "*") {
+        routine = "__mul64";
+        result = "__w_r";
+    } else if (op == "/" || op == "%") {
+        routine = isUnsigned ? "__udivmod64" : "__sdivmod64";
+        result = op == "/" ? "__w_q" : "__w_r";
+    } else {
+        routine = op == "<<" ? "__shl64" : isUnsigned ? "__shr64" : "__sar64";
+        result = "__w_x";
+    }
+    emit("gosbvl", routine);
+    emit("ld", cat("a, [", result, "1]"));
+    emit("push", "a");
+    emit("ld", cat("a, [", result, "0]"));
+    emit("push", "a");
 }
 
 void SaturnCodegen::genWideExpr(const ir::Expr &e) {
@@ -1497,9 +1545,11 @@ void SaturnCodegen::genWideExpr(const ir::Expr &e) {
                 genWideBitwise(op, chunkCount(e.type));
                 return;
             }
-            if (op == "*") genWideMulDivErr(e.line, "*");
-            if (op == "/") genWideMulDivErr(e.line, "/");
-            if (op == "%") genWideMulDivErr(e.line, "%");
+            if (op == "*" || op == "/" || op == "%" || op == "<<" || op == ">>") {
+                if (chunkCount(e.type) != 2) err(e.line, "internal: wide '" + op + "' needs a 64-bit operand");
+                genWideRuntimeOp(e);
+                return;
+            }
             err(e.line, "internal: binary '" + op + "' on a wide ('long'/'long long') value isn't "
                                                       "supported on this backend");
         }
@@ -1592,6 +1642,253 @@ __udivmod32_done:
     pop d1
     st  [__dm_a], c
     mov a, b
+    rtn
+
+; 64-bit operands and results, low word first. __w_x is the left operand (and a shift's
+; result), __w_y the right operand, __w_n a shift count, __w_r the product or remainder, __w_q
+; the quotient; __w_sx/__w_sq hold the dividend's and the quotient's signs for __sdivmod64.
+__w_x0: dw 0
+__w_x1: dw 0
+__w_y0: dw 0
+__w_y1: dw 0
+__w_r0: dw 0
+__w_r1: dw 0
+__w_q0: dw 0
+__w_q1: dw 0
+__w_n: dw 0
+__w_sx: dw 0
+__w_sq: dw 0
+
+; Shifts the 64-bit value at [c] left by one, shifting `b` (0 or 1) in at the bottom; leaves
+; the bit shifted out of the top in `b`.
+__w_shl1:
+    ld  a, [c]
+    push a
+    shl a, 1
+    or  a, b
+    st  [c], a
+    pop a
+    shr a, 31
+    ld  b, [c+4]
+    push b
+    shl b, 1
+    or  b, a
+    st  [c+4], b
+    pop b
+    shr b, 31
+    rtn
+
+; Shifts the 64-bit value at [c] right by one, shifting `b` (0 or 1) in at the top.
+__w_shr1:
+    ld  a, [c+4]
+    push a
+    shr a, 1
+    shl b, 31
+    or  a, b
+    st  [c+4], a
+    pop a
+    shl a, 31
+    ld  b, [c]
+    shr b, 1
+    or  b, a
+    st  [c], b
+    rtn
+
+; Negates (two's complement) the 64-bit value at [c].
+__w_neg:
+    ld  a, [c]
+    ld  b, [c+4]
+    not b
+    neg a
+    cmp a, 0
+    jne __w_neg_nocarry
+    inc b
+__w_neg_nocarry:
+    st  [c], a
+    st  [c+4], b
+    rtn
+
+; __w_r = __w_x * __w_y, truncated to 64 bits (the same bit pattern signed or unsigned).
+; Shift-and-add: __w_x shifts left and __w_y right (both consumed), adding __w_x into the
+; result for each set bit of __w_y.
+__mul64:
+    st  [__w_r0], 0
+    st  [__w_r1], 0
+__mul64_loop:
+    ld  a, [__w_y0]
+    ld  b, [__w_y1]
+    or  a, b
+    cmp a, 0
+    je  __mul64_done
+    ld  a, [__w_y0]
+    and a, 1
+    cmp a, 0
+    je  __mul64_skip
+    ld  a, [__w_r0]
+    ld  b, [__w_x0]
+    add a, b
+    st  [__w_r0], a
+    ld  c, [__w_r1]
+    cmp a, b
+    jae __mul64_nocarry
+    inc c
+__mul64_nocarry:
+    ld  b, [__w_x1]
+    add c, b
+    st  [__w_r1], c
+__mul64_skip:
+    mov c, __w_x0
+    mov b, 0
+    gosbvl __w_shl1
+    mov c, __w_y0
+    mov b, 0
+    gosbvl __w_shr1
+    goto __mul64_loop
+__mul64_done:
+    rtn
+
+; __w_q = __w_x / __w_y and __w_r = __w_x % __w_y, unsigned (__w_x is consumed). Restoring
+; long division, one quotient bit per iteration; `d1` (saved and restored) counts the 64
+; iterations.
+__udivmod64:
+    push d1
+    st  [__w_r0], 0
+    st  [__w_r1], 0
+    st  [__w_q0], 0
+    st  [__w_q1], 0
+    mov d1, 64
+__udivmod64_loop:
+    cmp d1, 0
+    je  __udivmod64_done
+    dec d1
+    mov c, __w_x0
+    mov b, 0
+    gosbvl __w_shl1
+    mov c, __w_r0
+    gosbvl __w_shl1
+    mov c, __w_q0
+    mov b, 0
+    gosbvl __w_shl1
+    ld  a, [__w_r1]
+    ld  b, [__w_y1]
+    cmp a, b
+    jb  __udivmod64_loop
+    ja  __udivmod64_sub
+    ld  a, [__w_r0]
+    ld  b, [__w_y0]
+    cmp a, b
+    jb  __udivmod64_loop
+__udivmod64_sub:
+    ld  a, [__w_r0]
+    ld  b, [__w_y0]
+    ld  c, [__w_r1]
+    cmp a, b
+    jae __udivmod64_noborrow
+    dec c
+__udivmod64_noborrow:
+    sub a, b
+    st  [__w_r0], a
+    ld  b, [__w_y1]
+    sub c, b
+    st  [__w_r1], c
+    ld  a, [__w_q0]
+    or  a, 1
+    st  [__w_q0], a
+    goto __udivmod64_loop
+__udivmod64_done:
+    pop d1
+    rtn
+
+; Signed __udivmod64: divides the magnitudes, then negates the quotient when the operands'
+; signs differ and the remainder when the dividend is negative (C's truncating division).
+__sdivmod64:
+    ld  a, [__w_x1]
+    shr a, 31
+    st  [__w_sx], a
+    ld  b, [__w_y1]
+    shr b, 31
+    xor a, b
+    st  [__w_sq], a
+    ld  a, [__w_sx]
+    cmp a, 0
+    je  __sdivmod64_xpos
+    mov c, __w_x0
+    gosbvl __w_neg
+__sdivmod64_xpos:
+    ld  a, [__w_y1]
+    shr a, 31
+    cmp a, 0
+    je  __sdivmod64_ypos
+    mov c, __w_y0
+    gosbvl __w_neg
+__sdivmod64_ypos:
+    gosbvl __udivmod64
+    ld  a, [__w_sq]
+    cmp a, 0
+    je  __sdivmod64_qpos
+    mov c, __w_q0
+    gosbvl __w_neg
+__sdivmod64_qpos:
+    ld  a, [__w_sx]
+    cmp a, 0
+    je  __sdivmod64_rpos
+    mov c, __w_r0
+    gosbvl __w_neg
+__sdivmod64_rpos:
+    rtn
+
+; __w_x <<= __w_n, __w_x >>= __w_n (logical) and __w_x >>= __w_n (arithmetic); the count is
+; taken modulo 64.
+__shl64:
+    ld  a, [__w_n]
+    and a, 63
+    st  [__w_n], a
+__shl64_loop:
+    ld  a, [__w_n]
+    cmp a, 0
+    je  __shl64_done
+    dec a
+    st  [__w_n], a
+    mov c, __w_x0
+    mov b, 0
+    gosbvl __w_shl1
+    goto __shl64_loop
+__shl64_done:
+    rtn
+
+__shr64:
+    ld  a, [__w_n]
+    and a, 63
+    st  [__w_n], a
+__shr64_loop:
+    ld  a, [__w_n]
+    cmp a, 0
+    je  __shr64_done
+    dec a
+    st  [__w_n], a
+    mov c, __w_x0
+    mov b, 0
+    gosbvl __w_shr1
+    goto __shr64_loop
+__shr64_done:
+    rtn
+
+__sar64:
+    ld  a, [__w_n]
+    and a, 63
+    st  [__w_n], a
+__sar64_loop:
+    ld  a, [__w_n]
+    cmp a, 0
+    je  __sar64_done
+    dec a
+    st  [__w_n], a
+    ld  b, [__w_x1]
+    shr b, 31
+    mov c, __w_x0
+    gosbvl __w_shr1
+    goto __sar64_loop
+__sar64_done:
     rtn
 )ASM";
 }

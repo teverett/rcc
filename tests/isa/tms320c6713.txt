@@ -1,0 +1,1169 @@
+# TMS320C6713 (TI C67x) instruction manifest for rcc's tms320c6713 target.
+#
+# Source: TMS320C67x/C67x+ DSP CPU and Instruction Set Reference Guide, SPRU733A (Texas
+# Instruments, November 2006): Table B-1 (instruction to functional unit mapping), chapter 3
+# (one page per instruction, with its opfield table and operand types), Table 3-21 (control
+# registers) and appendices C-G (.D, .L, .M, .S and no-unit opcode maps, Table C-3 address
+# modes). The C6713 is a C67x, not a C67x+: the instructions SPRU733A marks "C67x+ only"
+# (ADDSP/ADDDP/SUBSP/SUBDP on .S, MPYSPDP, MPYSP2DP) are listed as rejected below, as are C64x
+# instructions, registers A16-A31/B16-B31, predicate A0 and the .D1T2-style unit spellings.
+#
+# Every expected word below was also disassembled with GNU objdump 2.47 (-b binary -m tic6x)
+# as an independent check: mnemonic, unit, registers, constants, address mode, byte offset and
+# branch target all agree. objdump shows the pseudo-operations as the instruction they encode
+# (MV as ADD 0 / ADD .D 0, NEG as SUB 0, NOT as XOR -1, ZERO as SUB r,r,r, SUB r,cst as ADD
+# -cst, CMPGT r,x as CMPLT x,r and the reverse, MVKL as MVK), which are the opfields SPRU733A's
+# MV, NEG, NOT and ZERO pages give.
+#
+# Syntax is TI's: `ADD (.unit) src1, src2, dst` with the destination last, `LDW *mem, dst`,
+# `STW src, *mem`, `[B0]`/`[!B0]` predicates before the mnemonic, register pairs written
+# odd:even (`B1:B0`), and a unit written as its own word (`ADD .L2X A4,B5,B3`) or glued to the
+# mnemonic (`ADD.L2`). A unit may be omitted; the assembler then uses the first unit and form
+# in SPRU733A's order that takes the operands. The destination register picks the side; an X
+# unit (cross path) lets one source come from the other register file.
+#
+# Instruction words are little-endian 32-bit, p bit (bit 0) always 0: every instruction is its
+# own execute packet, so VLIW parallel packets (`||`) are rejected. Fields: creg<31:29> z<28>
+# dst<27:23> src2<22:18> src1<17:13> x<12>, then the unit's opfield and format bits, s<1>.
+# Branches: cst21 = (label - PCE1) >> 2, where PCE1 is the address of the 32-byte fetch packet
+# holding the branch. Examples assemble at address 0 unless they say otherwise.
+#
+# In examples, '|' separates assembly lines and 'L:' defines a label at that point.
+#
+# mnemonic | form | unit | example | expected word(s), or REJECT <error text>
+# --- .L/.S/.M/.D "1 or 2 sources" forms (SPRU733A appendices C-F), one entry per opfield, per side, with and without the cross path
+abs | xr r | .L | abs .L2 b4,b3 | 0190035a
+abs | xr r | .L | abs .L2X a4,b3 | 0190135a
+abs | xr r | .L | abs .L1 a4,a3 | 01900358
+abs | xr r | .L | abs .L1X b4,a3 | 01901358
+abs | l l | .L | abs .L2 b7:b6,b1:b0 | 0018071a
+abs | l l | .L | abs .L1 a7:a6,a1:a0 | 00180718
+absdp | dps dp | .S | absdp .S2 b9:b8,b13:b12 | 06250b22
+absdp | dps dp | .S | absdp .S1 a9:a8,a13:a12 | 06250b20
+abssp | xr r | .S | abssp .S2 b4,b3 | 01900f22
+abssp | xr r | .S | abssp .S2X a4,b3 | 01901f22
+abssp | xr r | .S | abssp .S1 a4,a3 | 01900f20
+abssp | xr r | .S | abssp .S1X b4,a3 | 01901f20
+add | r xr r | .L | add .L2 b4,b5,b3 | 0194807a
+add | r xr r | .L | add .L2X b4,a5,b3 | 0194907a
+add | r xr r | .L | add .L1 a4,a5,a3 | 01948078
+add | r xr r | .L | add .L1X a4,b5,a3 | 01949078
+add | r xr l | .L | add .L2 b4,b5,b1:b0 | 0014847a
+add | r xr l | .L | add .L2X b4,a5,b1:b0 | 0014947a
+add | r xr l | .L | add .L1 a4,a5,a1:a0 | 00148478
+add | r xr l | .L | add .L1X a4,b5,a1:a0 | 00149478
+add | xr l l | .L | add .L2 b4,b9:b8,b1:b0 | 0020843a
+add | xr l l | .L | add .L2X a4,b9:b8,b1:b0 | 0020943a
+add | xr l l | .L | add .L1 a4,a9:a8,a1:a0 | 00208438
+add | xr l l | .L | add .L1X b4,a9:a8,a1:a0 | 00209438
+add | s5 xr r | .L | add .L2 -16,b5,b3 | 0196005a
+add | s5 xr r | .L | add .L2 15,b5,b3 | 0195e05a
+add | s5 xr r | .L | add .L2X -16,a5,b3 | 0196105a
+add | s5 xr r | .L | add .L1 -16,a5,a3 | 01960058
+add | s5 xr r | .L | add .L1X -16,b5,a3 | 01961058
+add | s5 l l | .L | add .L2 -16,b9:b8,b1:b0 | 0022041a
+add | s5 l l | .L | add .L2 15,b9:b8,b1:b0 | 0021e41a
+add | s5 l l | .L | add .L1 -16,a9:a8,a1:a0 | 00220418
+add | r xr r | .S | add .S2 b4,b5,b3 | 019481e2
+add | r xr r | .S | add .S2X b4,a5,b3 | 019491e2
+add | r xr r | .S | add .S1 a4,a5,a3 | 019481e0
+add | r xr r | .S | add .S1X a4,b5,a3 | 019491e0
+add | s5 xr r | .S | add .S2 -16,b5,b3 | 019601a2
+add | s5 xr r | .S | add .S2 15,b5,b3 | 0195e1a2
+add | s5 xr r | .S | add .S2X -16,a5,b3 | 019611a2
+add | s5 xr r | .S | add .S1 -16,a5,a3 | 019601a0
+add | s5 xr r | .S | add .S1X -16,b5,a3 | 019611a0
+add | r r r | .D | add .D2 b4,b5,b3 | 0190a842
+add | r r r | .D | add .D1 a4,a5,a3 | 0190a840
+add | r u5 r | .D | add .D2 b4,0,b3 | 01900942
+add | r u5 r | .D | add .D2 b4,31,b3 | 0193e942
+add | r u5 r | .D | add .D1 a4,0,a3 | 01900940
+addab | r r r | .D | addab .D2 b4,b5,b3 | 0190b842
+addab | r r r | .D | addab .D1 a4,a5,a3 | 0190b840
+addab | r u5 r | .D | addab .D2 b4,0,b3 | 01901942
+addab | r u5 r | .D | addab .D2 b4,31,b3 | 0193f942
+addab | r u5 r | .D | addab .D1 a4,0,a3 | 01901940
+addad | r r r | .D | addad .D2 b4,b5,b3 | 0190be42
+addad | r r r | .D | addad .D1 a4,a5,a3 | 0190be40
+addad | r u5 r | .D | addad .D2 b4,0,b3 | 01901ec2
+addad | r u5 r | .D | addad .D2 b4,31,b3 | 0193fec2
+addad | r u5 r | .D | addad .D1 a4,0,a3 | 01901ec0
+addah | r r r | .D | addah .D2 b4,b5,b3 | 0190ba42
+addah | r r r | .D | addah .D1 a4,a5,a3 | 0190ba40
+addah | r u5 r | .D | addah .D2 b4,0,b3 | 01901b42
+addah | r u5 r | .D | addah .D2 b4,31,b3 | 0193fb42
+addah | r u5 r | .D | addah .D1 a4,0,a3 | 01901b40
+addaw | r r r | .D | addaw .D2 b4,b5,b3 | 0190bc42
+addaw | r r r | .D | addaw .D1 a4,a5,a3 | 0190bc40
+addaw | r u5 r | .D | addaw .D2 b4,0,b3 | 01901d42
+addaw | r u5 r | .D | addaw .D2 b4,31,b3 | 0193fd42
+addaw | r u5 r | .D | addaw .D1 a4,0,a3 | 01901d40
+adddp | dp xdp dp | .L | adddp .L2 b9:b8,b11:b10,b13:b12 | 0629031a
+adddp | dp xdp dp | .L | adddp .L2X b9:b8,a11:a10,b13:b12 | 0629131a
+adddp | dp xdp dp | .L | adddp .L1 a9:a8,a11:a10,a13:a12 | 06290318
+adddp | dp xdp dp | .L | adddp .L1X a9:a8,b11:b10,a13:a12 | 06291318
+addsp | r xr r | .L | addsp .L2 b4,b5,b3 | 0194821a
+addsp | r xr r | .L | addsp .L2X b4,a5,b3 | 0194921a
+addsp | r xr r | .L | addsp .L1 a4,a5,a3 | 01948218
+addsp | r xr r | .L | addsp .L1X a4,b5,a3 | 01949218
+addu | r xr l | .L | addu .L2 b4,b5,b1:b0 | 0014857a
+addu | r xr l | .L | addu .L2X b4,a5,b1:b0 | 0014957a
+addu | r xr l | .L | addu .L1 a4,a5,a1:a0 | 00148578
+addu | r xr l | .L | addu .L1X a4,b5,a1:a0 | 00149578
+addu | xr l l | .L | addu .L2 b4,b9:b8,b1:b0 | 0020853a
+addu | xr l l | .L | addu .L2X a4,b9:b8,b1:b0 | 0020953a
+addu | xr l l | .L | addu .L1 a4,a9:a8,a1:a0 | 00208538
+addu | xr l l | .L | addu .L1X b4,a9:a8,a1:a0 | 00209538
+add2 | r xr r | .S | add2 .S2 b4,b5,b3 | 01948062
+add2 | r xr r | .S | add2 .S2X b4,a5,b3 | 01949062
+add2 | r xr r | .S | add2 .S1 a4,a5,a3 | 01948060
+add2 | r xr r | .S | add2 .S1X a4,b5,a3 | 01949060
+and | r xr r | .L | and .L2 b4,b5,b3 | 01948f7a
+and | r xr r | .L | and .L2X b4,a5,b3 | 01949f7a
+and | r xr r | .L | and .L1 a4,a5,a3 | 01948f78
+and | r xr r | .L | and .L1X a4,b5,a3 | 01949f78
+and | s5 xr r | .L | and .L2 -16,b5,b3 | 01960f5a
+and | s5 xr r | .L | and .L2 15,b5,b3 | 0195ef5a
+and | s5 xr r | .L | and .L2X -16,a5,b3 | 01961f5a
+and | s5 xr r | .L | and .L1 -16,a5,a3 | 01960f58
+and | s5 xr r | .L | and .L1X -16,b5,a3 | 01961f58
+and | r xr r | .S | and .S2 b4,b5,b3 | 019487e2
+and | r xr r | .S | and .S2X b4,a5,b3 | 019497e2
+and | r xr r | .S | and .S1 a4,a5,a3 | 019487e0
+and | r xr r | .S | and .S1X a4,b5,a3 | 019497e0
+and | s5 xr r | .S | and .S2 -16,b5,b3 | 019607a2
+and | s5 xr r | .S | and .S2 15,b5,b3 | 0195e7a2
+and | s5 xr r | .S | and .S2X -16,a5,b3 | 019617a2
+and | s5 xr r | .S | and .S1 -16,a5,a3 | 019607a0
+and | s5 xr r | .S | and .S1X -16,b5,a3 | 019617a0
+clr | xr r r | .S | clr .S2 b4,b5,b3 | 0190afe2
+clr | xr r r | .S | clr .S2X a4,b5,b3 | 0190bfe2
+clr | xr r r | .S | clr .S1 a4,a5,a3 | 0190afe0
+clr | xr r r | .S | clr .S1X b4,a5,a3 | 0190bfe0
+cmpeq | r xr r | .L | cmpeq .L2 b4,b5,b3 | 01948a7a
+cmpeq | r xr r | .L | cmpeq .L2X b4,a5,b3 | 01949a7a
+cmpeq | r xr r | .L | cmpeq .L1 a4,a5,a3 | 01948a78
+cmpeq | r xr r | .L | cmpeq .L1X a4,b5,a3 | 01949a78
+cmpeq | s5 xr r | .L | cmpeq .L2 -16,b5,b3 | 01960a5a
+cmpeq | s5 xr r | .L | cmpeq .L2 15,b5,b3 | 0195ea5a
+cmpeq | s5 xr r | .L | cmpeq .L2X -16,a5,b3 | 01961a5a
+cmpeq | s5 xr r | .L | cmpeq .L1 -16,a5,a3 | 01960a58
+cmpeq | s5 xr r | .L | cmpeq .L1X -16,b5,a3 | 01961a58
+cmpeq | xr l r | .L | cmpeq .L2 b4,b9:b8,b3 | 01a08a3a
+cmpeq | xr l r | .L | cmpeq .L2X a4,b9:b8,b3 | 01a09a3a
+cmpeq | xr l r | .L | cmpeq .L1 a4,a9:a8,a3 | 01a08a38
+cmpeq | xr l r | .L | cmpeq .L1X b4,a9:a8,a3 | 01a09a38
+cmpeq | s5 l r | .L | cmpeq .L2 -16,b9:b8,b3 | 01a20a1a
+cmpeq | s5 l r | .L | cmpeq .L2 15,b9:b8,b3 | 01a1ea1a
+cmpeq | s5 l r | .L | cmpeq .L1 -16,a9:a8,a3 | 01a20a18
+cmpeqdp | dp xdp r | .S | cmpeqdp .S2 b9:b8,b11:b10,b3 | 01a90a22
+cmpeqdp | dp xdp r | .S | cmpeqdp .S2X b9:b8,a11:a10,b3 | 01a91a22
+cmpeqdp | dp xdp r | .S | cmpeqdp .S1 a9:a8,a11:a10,a3 | 01a90a20
+cmpeqdp | dp xdp r | .S | cmpeqdp .S1X a9:a8,b11:b10,a3 | 01a91a20
+cmpeqsp | r xr r | .S | cmpeqsp .S2 b4,b5,b3 | 01948e22
+cmpeqsp | r xr r | .S | cmpeqsp .S2X b4,a5,b3 | 01949e22
+cmpeqsp | r xr r | .S | cmpeqsp .S1 a4,a5,a3 | 01948e20
+cmpeqsp | r xr r | .S | cmpeqsp .S1X a4,b5,a3 | 01949e20
+cmpgt | r xr r | .L | cmpgt .L2 b4,b5,b3 | 019488fa
+cmpgt | r xr r | .L | cmpgt .L2X b4,a5,b3 | 019498fa
+cmpgt | r xr r | .L | cmpgt .L1 a4,a5,a3 | 019488f8
+cmpgt | r xr r | .L | cmpgt .L1X a4,b5,a3 | 019498f8
+cmpgt | s5 xr r | .L | cmpgt .L2 -16,b5,b3 | 019608da
+cmpgt | s5 xr r | .L | cmpgt .L2 15,b5,b3 | 0195e8da
+cmpgt | s5 xr r | .L | cmpgt .L2X -16,a5,b3 | 019618da
+cmpgt | s5 xr r | .L | cmpgt .L1 -16,a5,a3 | 019608d8
+cmpgt | s5 xr r | .L | cmpgt .L1X -16,b5,a3 | 019618d8
+cmpgt | xr l r | .L | cmpgt .L2 b4,b9:b8,b3 | 01a088ba
+cmpgt | xr l r | .L | cmpgt .L2X a4,b9:b8,b3 | 01a098ba
+cmpgt | xr l r | .L | cmpgt .L1 a4,a9:a8,a3 | 01a088b8
+cmpgt | xr l r | .L | cmpgt .L1X b4,a9:a8,a3 | 01a098b8
+cmpgt | s5 l r | .L | cmpgt .L2 -16,b9:b8,b3 | 01a2089a
+cmpgt | s5 l r | .L | cmpgt .L2 15,b9:b8,b3 | 01a1e89a
+cmpgt | s5 l r | .L | cmpgt .L1 -16,a9:a8,a3 | 01a20898
+cmpgt | xr r r | .L | cmpgt .L2 b4,b5,b3 | 019488fa
+cmpgt | xr r r | .L | cmpgt .L2X a4,b5,b3 | 0190bafa
+cmpgt | xr r r | .L | cmpgt .L1 a4,a5,a3 | 019488f8
+cmpgt | xr r r | .L | cmpgt .L1X b4,a5,a3 | 0190baf8
+cmpgt | xr s5 r | .L | cmpgt .L2 b4,-16,b3 | 01920ada
+cmpgt | xr s5 r | .L | cmpgt .L2 b4,15,b3 | 0191eada
+cmpgt | xr s5 r | .L | cmpgt .L2X a4,-16,b3 | 01921ada
+cmpgt | xr s5 r | .L | cmpgt .L1 a4,-16,a3 | 01920ad8
+cmpgt | xr s5 r | .L | cmpgt .L1X b4,-16,a3 | 01921ad8
+cmpgt | l xr r | .L | cmpgt .L2 b7:b6,b5,b3 | 0198aaba
+cmpgt | l xr r | .L | cmpgt .L2X b7:b6,a5,b3 | 0198baba
+cmpgt | l xr r | .L | cmpgt .L1 a7:a6,a5,a3 | 0198aab8
+cmpgt | l xr r | .L | cmpgt .L1X a7:a6,b5,a3 | 0198bab8
+cmpgt | l s5 r | .L | cmpgt .L2 b7:b6,-16,b3 | 019a0a9a
+cmpgt | l s5 r | .L | cmpgt .L2 b7:b6,15,b3 | 0199ea9a
+cmpgt | l s5 r | .L | cmpgt .L1 a7:a6,-16,a3 | 019a0a98
+cmpgtdp | dp xdp r | .S | cmpgtdp .S2 b9:b8,b11:b10,b3 | 01a90a62
+cmpgtdp | dp xdp r | .S | cmpgtdp .S2X b9:b8,a11:a10,b3 | 01a91a62
+cmpgtdp | dp xdp r | .S | cmpgtdp .S1 a9:a8,a11:a10,a3 | 01a90a60
+cmpgtdp | dp xdp r | .S | cmpgtdp .S1X a9:a8,b11:b10,a3 | 01a91a60
+cmpgtsp | r xr r | .S | cmpgtsp .S2 b4,b5,b3 | 01948e62
+cmpgtsp | r xr r | .S | cmpgtsp .S2X b4,a5,b3 | 01949e62
+cmpgtsp | r xr r | .S | cmpgtsp .S1 a4,a5,a3 | 01948e60
+cmpgtsp | r xr r | .S | cmpgtsp .S1X a4,b5,a3 | 01949e60
+cmpgtu | r xr r | .L | cmpgtu .L2 b4,b5,b3 | 019489fa
+cmpgtu | r xr r | .L | cmpgtu .L2X b4,a5,b3 | 019499fa
+cmpgtu | r xr r | .L | cmpgtu .L1 a4,a5,a3 | 019489f8
+cmpgtu | r xr r | .L | cmpgtu .L1X a4,b5,a3 | 019499f8
+cmpgtu | u4 xr r | .L | cmpgtu .L2 0,b5,b3 | 019409da
+cmpgtu | u4 xr r | .L | cmpgtu .L2 15,b5,b3 | 0195e9da
+cmpgtu | u4 xr r | .L | cmpgtu .L2X 0,a5,b3 | 019419da
+cmpgtu | u4 xr r | .L | cmpgtu .L1 0,a5,a3 | 019409d8
+cmpgtu | u4 xr r | .L | cmpgtu .L1X 0,b5,a3 | 019419d8
+cmpgtu | xr l r | .L | cmpgtu .L2 b4,b9:b8,b3 | 01a089ba
+cmpgtu | xr l r | .L | cmpgtu .L2X a4,b9:b8,b3 | 01a099ba
+cmpgtu | xr l r | .L | cmpgtu .L1 a4,a9:a8,a3 | 01a089b8
+cmpgtu | xr l r | .L | cmpgtu .L1X b4,a9:a8,a3 | 01a099b8
+cmpgtu | u4 l r | .L | cmpgtu .L2 0,b9:b8,b3 | 01a0099a
+cmpgtu | u4 l r | .L | cmpgtu .L2 15,b9:b8,b3 | 01a1e99a
+cmpgtu | u4 l r | .L | cmpgtu .L1 0,a9:a8,a3 | 01a00998
+cmplt | r xr r | .L | cmplt .L2 b4,b5,b3 | 01948afa
+cmplt | r xr r | .L | cmplt .L2X b4,a5,b3 | 01949afa
+cmplt | r xr r | .L | cmplt .L1 a4,a5,a3 | 01948af8
+cmplt | r xr r | .L | cmplt .L1X a4,b5,a3 | 01949af8
+cmplt | s5 xr r | .L | cmplt .L2 -16,b5,b3 | 01960ada
+cmplt | s5 xr r | .L | cmplt .L2 15,b5,b3 | 0195eada
+cmplt | s5 xr r | .L | cmplt .L2X -16,a5,b3 | 01961ada
+cmplt | s5 xr r | .L | cmplt .L1 -16,a5,a3 | 01960ad8
+cmplt | s5 xr r | .L | cmplt .L1X -16,b5,a3 | 01961ad8
+cmplt | xr l r | .L | cmplt .L2 b4,b9:b8,b3 | 01a08aba
+cmplt | xr l r | .L | cmplt .L2X a4,b9:b8,b3 | 01a09aba
+cmplt | xr l r | .L | cmplt .L1 a4,a9:a8,a3 | 01a08ab8
+cmplt | xr l r | .L | cmplt .L1X b4,a9:a8,a3 | 01a09ab8
+cmplt | s5 l r | .L | cmplt .L2 -16,b9:b8,b3 | 01a20a9a
+cmplt | s5 l r | .L | cmplt .L2 15,b9:b8,b3 | 01a1ea9a
+cmplt | s5 l r | .L | cmplt .L1 -16,a9:a8,a3 | 01a20a98
+cmplt | xr r r | .L | cmplt .L2 b4,b5,b3 | 01948afa
+cmplt | xr r r | .L | cmplt .L2X a4,b5,b3 | 0190b8fa
+cmplt | xr r r | .L | cmplt .L1 a4,a5,a3 | 01948af8
+cmplt | xr r r | .L | cmplt .L1X b4,a5,a3 | 0190b8f8
+cmplt | xr s5 r | .L | cmplt .L2 b4,-16,b3 | 019208da
+cmplt | xr s5 r | .L | cmplt .L2 b4,15,b3 | 0191e8da
+cmplt | xr s5 r | .L | cmplt .L2X a4,-16,b3 | 019218da
+cmplt | xr s5 r | .L | cmplt .L1 a4,-16,a3 | 019208d8
+cmplt | xr s5 r | .L | cmplt .L1X b4,-16,a3 | 019218d8
+cmplt | l xr r | .L | cmplt .L2 b7:b6,b5,b3 | 0198a8ba
+cmplt | l xr r | .L | cmplt .L2X b7:b6,a5,b3 | 0198b8ba
+cmplt | l xr r | .L | cmplt .L1 a7:a6,a5,a3 | 0198a8b8
+cmplt | l xr r | .L | cmplt .L1X a7:a6,b5,a3 | 0198b8b8
+cmplt | l s5 r | .L | cmplt .L2 b7:b6,-16,b3 | 019a089a
+cmplt | l s5 r | .L | cmplt .L2 b7:b6,15,b3 | 0199e89a
+cmplt | l s5 r | .L | cmplt .L1 a7:a6,-16,a3 | 019a0898
+cmpltdp | dp xdp r | .S | cmpltdp .S2 b9:b8,b11:b10,b3 | 01a90aa2
+cmpltdp | dp xdp r | .S | cmpltdp .S2X b9:b8,a11:a10,b3 | 01a91aa2
+cmpltdp | dp xdp r | .S | cmpltdp .S1 a9:a8,a11:a10,a3 | 01a90aa0
+cmpltdp | dp xdp r | .S | cmpltdp .S1X a9:a8,b11:b10,a3 | 01a91aa0
+cmpltsp | r xr r | .S | cmpltsp .S2 b4,b5,b3 | 01948ea2
+cmpltsp | r xr r | .S | cmpltsp .S2X b4,a5,b3 | 01949ea2
+cmpltsp | r xr r | .S | cmpltsp .S1 a4,a5,a3 | 01948ea0
+cmpltsp | r xr r | .S | cmpltsp .S1X a4,b5,a3 | 01949ea0
+cmpltu | r xr r | .L | cmpltu .L2 b4,b5,b3 | 01948bfa
+cmpltu | r xr r | .L | cmpltu .L2X b4,a5,b3 | 01949bfa
+cmpltu | r xr r | .L | cmpltu .L1 a4,a5,a3 | 01948bf8
+cmpltu | r xr r | .L | cmpltu .L1X a4,b5,a3 | 01949bf8
+cmpltu | u4 xr r | .L | cmpltu .L2 0,b5,b3 | 01940bda
+cmpltu | u4 xr r | .L | cmpltu .L2 15,b5,b3 | 0195ebda
+cmpltu | u4 xr r | .L | cmpltu .L2X 0,a5,b3 | 01941bda
+cmpltu | u4 xr r | .L | cmpltu .L1 0,a5,a3 | 01940bd8
+cmpltu | u4 xr r | .L | cmpltu .L1X 0,b5,a3 | 01941bd8
+cmpltu | xr l r | .L | cmpltu .L2 b4,b9:b8,b3 | 01a08bba
+cmpltu | xr l r | .L | cmpltu .L2X a4,b9:b8,b3 | 01a09bba
+cmpltu | xr l r | .L | cmpltu .L1 a4,a9:a8,a3 | 01a08bb8
+cmpltu | xr l r | .L | cmpltu .L1X b4,a9:a8,a3 | 01a09bb8
+cmpltu | u4 l r | .L | cmpltu .L2 0,b9:b8,b3 | 01a00b9a
+cmpltu | u4 l r | .L | cmpltu .L2 15,b9:b8,b3 | 01a1eb9a
+cmpltu | u4 l r | .L | cmpltu .L1 0,a9:a8,a3 | 01a00b98
+dpint | dps r | .L | dpint .L2 b9:b8,b3 | 01a5011a
+dpint | dps r | .L | dpint .L1 a9:a8,a3 | 01a50118
+dpsp | dps r | .L | dpsp .L2 b9:b8,b3 | 01a5013a
+dpsp | dps r | .L | dpsp .L1 a9:a8,a3 | 01a50138
+dptrunc | dps r | .L | dptrunc .L2 b9:b8,b3 | 01a5003a
+dptrunc | dps r | .L | dptrunc .L1 a9:a8,a3 | 01a50038
+ext | xr r r | .S | ext .S2 b4,b5,b3 | 0190abe2
+ext | xr r r | .S | ext .S2X a4,b5,b3 | 0190bbe2
+ext | xr r r | .S | ext .S1 a4,a5,a3 | 0190abe0
+ext | xr r r | .S | ext .S1X b4,a5,a3 | 0190bbe0
+extu | xr r r | .S | extu .S2 b4,b5,b3 | 0190aae2
+extu | xr r r | .S | extu .S2X a4,b5,b3 | 0190bae2
+extu | xr r r | .S | extu .S1 a4,a5,a3 | 0190aae0
+extu | xr r r | .S | extu .S1X b4,a5,a3 | 0190bae0
+intdp | xr dp | .L | intdp .L2 b4,b13:b12 | 0610073a
+intdp | xr dp | .L | intdp .L2X a4,b13:b12 | 0610173a
+intdp | xr dp | .L | intdp .L1 a4,a13:a12 | 06100738
+intdp | xr dp | .L | intdp .L1X b4,a13:a12 | 06101738
+intdpu | xr dp | .L | intdpu .L2 b4,b13:b12 | 0610077a
+intdpu | xr dp | .L | intdpu .L2X a4,b13:b12 | 0610177a
+intdpu | xr dp | .L | intdpu .L1 a4,a13:a12 | 06100778
+intdpu | xr dp | .L | intdpu .L1X b4,a13:a12 | 06101778
+intsp | xr r | .L | intsp .L2 b4,b3 | 0190095a
+intsp | xr r | .L | intsp .L2X a4,b3 | 0190195a
+intsp | xr r | .L | intsp .L1 a4,a3 | 01900958
+intsp | xr r | .L | intsp .L1X b4,a3 | 01901958
+intspu | xr r | .L | intspu .L2 b4,b3 | 0190093a
+intspu | xr r | .L | intspu .L2X a4,b3 | 0190193a
+intspu | xr r | .L | intspu .L1 a4,a3 | 01900938
+intspu | xr r | .L | intspu .L1X b4,a3 | 01901938
+lmbd | r xr r | .L | lmbd .L2 b4,b5,b3 | 01948d7a
+lmbd | r xr r | .L | lmbd .L2X b4,a5,b3 | 01949d7a
+lmbd | r xr r | .L | lmbd .L1 a4,a5,a3 | 01948d78
+lmbd | r xr r | .L | lmbd .L1X a4,b5,a3 | 01949d78
+lmbd | s5 xr r | .L | lmbd .L2 -16,b5,b3 | 01960d5a
+lmbd | s5 xr r | .L | lmbd .L2 15,b5,b3 | 0195ed5a
+lmbd | s5 xr r | .L | lmbd .L2X -16,a5,b3 | 01961d5a
+lmbd | s5 xr r | .L | lmbd .L1 -16,a5,a3 | 01960d58
+lmbd | s5 xr r | .L | lmbd .L1X -16,b5,a3 | 01961d58
+mpy | r xr r | .M | mpy .M2 b4,b5,b3 | 01948c82
+mpy | r xr r | .M | mpy .M2X b4,a5,b3 | 01949c82
+mpy | r xr r | .M | mpy .M1 a4,a5,a3 | 01948c80
+mpy | r xr r | .M | mpy .M1X a4,b5,a3 | 01949c80
+mpy | s5 xr r | .M | mpy .M2 -16,b5,b3 | 01960c02
+mpy | s5 xr r | .M | mpy .M2 15,b5,b3 | 0195ec02
+mpy | s5 xr r | .M | mpy .M2X -16,a5,b3 | 01961c02
+mpy | s5 xr r | .M | mpy .M1 -16,a5,a3 | 01960c00
+mpy | s5 xr r | .M | mpy .M1X -16,b5,a3 | 01961c00
+mpydp | dp xdp dp | .M | mpydp .M2 b9:b8,b11:b10,b13:b12 | 06290702
+mpydp | dp xdp dp | .M | mpydp .M2X b9:b8,a11:a10,b13:b12 | 06291702
+mpydp | dp xdp dp | .M | mpydp .M1 a9:a8,a11:a10,a13:a12 | 06290700
+mpydp | dp xdp dp | .M | mpydp .M1X a9:a8,b11:b10,a13:a12 | 06291700
+mpyh | r xr r | .M | mpyh .M2 b4,b5,b3 | 01948082
+mpyh | r xr r | .M | mpyh .M2X b4,a5,b3 | 01949082
+mpyh | r xr r | .M | mpyh .M1 a4,a5,a3 | 01948080
+mpyh | r xr r | .M | mpyh .M1X a4,b5,a3 | 01949080
+mpyhl | r xr r | .M | mpyhl .M2 b4,b5,b3 | 01948482
+mpyhl | r xr r | .M | mpyhl .M2X b4,a5,b3 | 01949482
+mpyhl | r xr r | .M | mpyhl .M1 a4,a5,a3 | 01948480
+mpyhl | r xr r | .M | mpyhl .M1X a4,b5,a3 | 01949480
+mpyhlu | r xr r | .M | mpyhlu .M2 b4,b5,b3 | 01948782
+mpyhlu | r xr r | .M | mpyhlu .M2X b4,a5,b3 | 01949782
+mpyhlu | r xr r | .M | mpyhlu .M1 a4,a5,a3 | 01948780
+mpyhlu | r xr r | .M | mpyhlu .M1X a4,b5,a3 | 01949780
+mpyhslu | r xr r | .M | mpyhslu .M2 b4,b5,b3 | 01948582
+mpyhslu | r xr r | .M | mpyhslu .M2X b4,a5,b3 | 01949582
+mpyhslu | r xr r | .M | mpyhslu .M1 a4,a5,a3 | 01948580
+mpyhslu | r xr r | .M | mpyhslu .M1X a4,b5,a3 | 01949580
+mpyhsu | r xr r | .M | mpyhsu .M2 b4,b5,b3 | 01948182
+mpyhsu | r xr r | .M | mpyhsu .M2X b4,a5,b3 | 01949182
+mpyhsu | r xr r | .M | mpyhsu .M1 a4,a5,a3 | 01948180
+mpyhsu | r xr r | .M | mpyhsu .M1X a4,b5,a3 | 01949180
+mpyhu | r xr r | .M | mpyhu .M2 b4,b5,b3 | 01948382
+mpyhu | r xr r | .M | mpyhu .M2X b4,a5,b3 | 01949382
+mpyhu | r xr r | .M | mpyhu .M1 a4,a5,a3 | 01948380
+mpyhu | r xr r | .M | mpyhu .M1X a4,b5,a3 | 01949380
+mpyhuls | r xr r | .M | mpyhuls .M2 b4,b5,b3 | 01948682
+mpyhuls | r xr r | .M | mpyhuls .M2X b4,a5,b3 | 01949682
+mpyhuls | r xr r | .M | mpyhuls .M1 a4,a5,a3 | 01948680
+mpyhuls | r xr r | .M | mpyhuls .M1X a4,b5,a3 | 01949680
+mpyhus | r xr r | .M | mpyhus .M2 b4,b5,b3 | 01948282
+mpyhus | r xr r | .M | mpyhus .M2X b4,a5,b3 | 01949282
+mpyhus | r xr r | .M | mpyhus .M1 a4,a5,a3 | 01948280
+mpyhus | r xr r | .M | mpyhus .M1X a4,b5,a3 | 01949280
+mpyi | r xr r | .M | mpyi .M2 b4,b5,b3 | 01948202
+mpyi | r xr r | .M | mpyi .M2X b4,a5,b3 | 01949202
+mpyi | r xr r | .M | mpyi .M1 a4,a5,a3 | 01948200
+mpyi | r xr r | .M | mpyi .M1X a4,b5,a3 | 01949200
+mpyi | s5 xr r | .M | mpyi .M2 -16,b5,b3 | 01960302
+mpyi | s5 xr r | .M | mpyi .M2 15,b5,b3 | 0195e302
+mpyi | s5 xr r | .M | mpyi .M2X -16,a5,b3 | 01961302
+mpyi | s5 xr r | .M | mpyi .M1 -16,a5,a3 | 01960300
+mpyi | s5 xr r | .M | mpyi .M1X -16,b5,a3 | 01961300
+mpyid | r xr dp | .M | mpyid .M2 b4,b5,b13:b12 | 06148402
+mpyid | r xr dp | .M | mpyid .M2X b4,a5,b13:b12 | 06149402
+mpyid | r xr dp | .M | mpyid .M1 a4,a5,a13:a12 | 06148400
+mpyid | r xr dp | .M | mpyid .M1X a4,b5,a13:a12 | 06149400
+mpyid | s5 xr dp | .M | mpyid .M2 -16,b5,b13:b12 | 06160602
+mpyid | s5 xr dp | .M | mpyid .M2 15,b5,b13:b12 | 0615e602
+mpyid | s5 xr dp | .M | mpyid .M2X -16,a5,b13:b12 | 06161602
+mpyid | s5 xr dp | .M | mpyid .M1 -16,a5,a13:a12 | 06160600
+mpyid | s5 xr dp | .M | mpyid .M1X -16,b5,a13:a12 | 06161600
+mpylh | r xr r | .M | mpylh .M2 b4,b5,b3 | 01948882
+mpylh | r xr r | .M | mpylh .M2X b4,a5,b3 | 01949882
+mpylh | r xr r | .M | mpylh .M1 a4,a5,a3 | 01948880
+mpylh | r xr r | .M | mpylh .M1X a4,b5,a3 | 01949880
+mpylhu | r xr r | .M | mpylhu .M2 b4,b5,b3 | 01948b82
+mpylhu | r xr r | .M | mpylhu .M2X b4,a5,b3 | 01949b82
+mpylhu | r xr r | .M | mpylhu .M1 a4,a5,a3 | 01948b80
+mpylhu | r xr r | .M | mpylhu .M1X a4,b5,a3 | 01949b80
+mpylshu | r xr r | .M | mpylshu .M2 b4,b5,b3 | 01948982
+mpylshu | r xr r | .M | mpylshu .M2X b4,a5,b3 | 01949982
+mpylshu | r xr r | .M | mpylshu .M1 a4,a5,a3 | 01948980
+mpylshu | r xr r | .M | mpylshu .M1X a4,b5,a3 | 01949980
+mpyluhs | r xr r | .M | mpyluhs .M2 b4,b5,b3 | 01948a82
+mpyluhs | r xr r | .M | mpyluhs .M2X b4,a5,b3 | 01949a82
+mpyluhs | r xr r | .M | mpyluhs .M1 a4,a5,a3 | 01948a80
+mpyluhs | r xr r | .M | mpyluhs .M1X a4,b5,a3 | 01949a80
+mpysp | r xr r | .M | mpysp .M2 b4,b5,b3 | 01948e02
+mpysp | r xr r | .M | mpysp .M2X b4,a5,b3 | 01949e02
+mpysp | r xr r | .M | mpysp .M1 a4,a5,a3 | 01948e00
+mpysp | r xr r | .M | mpysp .M1X a4,b5,a3 | 01949e00
+mpysu | r xr r | .M | mpysu .M2 b4,b5,b3 | 01948d82
+mpysu | r xr r | .M | mpysu .M2X b4,a5,b3 | 01949d82
+mpysu | r xr r | .M | mpysu .M1 a4,a5,a3 | 01948d80
+mpysu | r xr r | .M | mpysu .M1X a4,b5,a3 | 01949d80
+mpysu | s5 xr r | .M | mpysu .M2 -16,b5,b3 | 01960f02
+mpysu | s5 xr r | .M | mpysu .M2 15,b5,b3 | 0195ef02
+mpysu | s5 xr r | .M | mpysu .M2X -16,a5,b3 | 01961f02
+mpysu | s5 xr r | .M | mpysu .M1 -16,a5,a3 | 01960f00
+mpysu | s5 xr r | .M | mpysu .M1X -16,b5,a3 | 01961f00
+mpyu | r xr r | .M | mpyu .M2 b4,b5,b3 | 01948f82
+mpyu | r xr r | .M | mpyu .M2X b4,a5,b3 | 01949f82
+mpyu | r xr r | .M | mpyu .M1 a4,a5,a3 | 01948f80
+mpyu | r xr r | .M | mpyu .M1X a4,b5,a3 | 01949f80
+mpyus | r xr r | .M | mpyus .M2 b4,b5,b3 | 01948e82
+mpyus | r xr r | .M | mpyus .M2X b4,a5,b3 | 01949e82
+mpyus | r xr r | .M | mpyus .M1 a4,a5,a3 | 01948e80
+mpyus | r xr r | .M | mpyus .M1X a4,b5,a3 | 01949e80
+mv | xr r | .L | mv .L2 b4,b3 | 0190005a
+mv | xr r | .L | mv .L2X a4,b3 | 0190105a
+mv | xr r | .L | mv .L1 a4,a3 | 01900058
+mv | xr r | .L | mv .L1X b4,a3 | 01901058
+mv | l l | .L | mv .L2 b7:b6,b1:b0 | 0018041a
+mv | l l | .L | mv .L1 a7:a6,a1:a0 | 00180418
+mv | xr r | .S | mv .S2 b4,b3 | 019001a2
+mv | xr r | .S | mv .S2X a4,b3 | 019011a2
+mv | xr r | .S | mv .S1 a4,a3 | 019001a0
+mv | xr r | .S | mv .S1X b4,a3 | 019011a0
+mv | r r | .D | mv .D2 b4,b3 | 01900942
+mv | r r | .D | mv .D1 a4,a3 | 01900940
+neg | xr r | .L | neg .L2 b4,b3 | 019000da
+neg | xr r | .L | neg .L2X a4,b3 | 019010da
+neg | xr r | .L | neg .L1 a4,a3 | 019000d8
+neg | xr r | .L | neg .L1X b4,a3 | 019010d8
+neg | l l | .L | neg .L2 b7:b6,b1:b0 | 0018049a
+neg | l l | .L | neg .L1 a7:a6,a1:a0 | 00180498
+neg | xr r | .S | neg .S2 b4,b3 | 019005a2
+neg | xr r | .S | neg .S2X a4,b3 | 019015a2
+neg | xr r | .S | neg .S1 a4,a3 | 019005a0
+neg | xr r | .S | neg .S1X b4,a3 | 019015a0
+norm | xr r | .L | norm .L2 b4,b3 | 01900c7a
+norm | xr r | .L | norm .L2X a4,b3 | 01901c7a
+norm | xr r | .L | norm .L1 a4,a3 | 01900c78
+norm | xr r | .L | norm .L1X b4,a3 | 01901c78
+norm | l r | .L | norm .L2 b7:b6,b3 | 01980c1a
+norm | l r | .L | norm .L1 a7:a6,a3 | 01980c18
+not | xr r | .L | not .L2 b4,b3 | 0193edda
+not | xr r | .L | not .L2X a4,b3 | 0193fdda
+not | xr r | .L | not .L1 a4,a3 | 0193edd8
+not | xr r | .L | not .L1X b4,a3 | 0193fdd8
+not | xr r | .S | not .S2 b4,b3 | 0193e2a2
+not | xr r | .S | not .S2X a4,b3 | 0193f2a2
+not | xr r | .S | not .S1 a4,a3 | 0193e2a0
+not | xr r | .S | not .S1X b4,a3 | 0193f2a0
+or | r xr r | .L | or .L2 b4,b5,b3 | 01948ffa
+or | r xr r | .L | or .L2X b4,a5,b3 | 01949ffa
+or | r xr r | .L | or .L1 a4,a5,a3 | 01948ff8
+or | r xr r | .L | or .L1X a4,b5,a3 | 01949ff8
+or | s5 xr r | .L | or .L2 -16,b5,b3 | 01960fda
+or | s5 xr r | .L | or .L2 15,b5,b3 | 0195efda
+or | s5 xr r | .L | or .L2X -16,a5,b3 | 01961fda
+or | s5 xr r | .L | or .L1 -16,a5,a3 | 01960fd8
+or | s5 xr r | .L | or .L1X -16,b5,a3 | 01961fd8
+or | r xr r | .S | or .S2 b4,b5,b3 | 019486e2
+or | r xr r | .S | or .S2X b4,a5,b3 | 019496e2
+or | r xr r | .S | or .S1 a4,a5,a3 | 019486e0
+or | r xr r | .S | or .S1X a4,b5,a3 | 019496e0
+or | s5 xr r | .S | or .S2 -16,b5,b3 | 019606a2
+or | s5 xr r | .S | or .S2 15,b5,b3 | 0195e6a2
+or | s5 xr r | .S | or .S2X -16,a5,b3 | 019616a2
+or | s5 xr r | .S | or .S1 -16,a5,a3 | 019606a0
+or | s5 xr r | .S | or .S1X -16,b5,a3 | 019616a0
+rcpdp | dps dp | .S | rcpdp .S2 b9:b8,b13:b12 | 06250b62
+rcpdp | dps dp | .S | rcpdp .S1 a9:a8,a13:a12 | 06250b60
+rcpsp | xr r | .S | rcpsp .S2 b4,b3 | 01900f62
+rcpsp | xr r | .S | rcpsp .S2X a4,b3 | 01901f62
+rcpsp | xr r | .S | rcpsp .S1 a4,a3 | 01900f60
+rcpsp | xr r | .S | rcpsp .S1X b4,a3 | 01901f60
+rsqrdp | dps dp | .S | rsqrdp .S2 b9:b8,b13:b12 | 06250ba2
+rsqrdp | dps dp | .S | rsqrdp .S1 a9:a8,a13:a12 | 06250ba0
+rsqrsp | xr r | .S | rsqrsp .S2 b4,b3 | 01900fa2
+rsqrsp | xr r | .S | rsqrsp .S2X a4,b3 | 01901fa2
+rsqrsp | xr r | .S | rsqrsp .S1 a4,a3 | 01900fa0
+rsqrsp | xr r | .S | rsqrsp .S1X b4,a3 | 01901fa0
+sadd | r xr r | .L | sadd .L2 b4,b5,b3 | 0194827a
+sadd | r xr r | .L | sadd .L2X b4,a5,b3 | 0194927a
+sadd | r xr r | .L | sadd .L1 a4,a5,a3 | 01948278
+sadd | r xr r | .L | sadd .L1X a4,b5,a3 | 01949278
+sadd | xr l l | .L | sadd .L2 b4,b9:b8,b1:b0 | 0020863a
+sadd | xr l l | .L | sadd .L2X a4,b9:b8,b1:b0 | 0020963a
+sadd | xr l l | .L | sadd .L1 a4,a9:a8,a1:a0 | 00208638
+sadd | xr l l | .L | sadd .L1X b4,a9:a8,a1:a0 | 00209638
+sadd | s5 xr r | .L | sadd .L2 -16,b5,b3 | 0196025a
+sadd | s5 xr r | .L | sadd .L2 15,b5,b3 | 0195e25a
+sadd | s5 xr r | .L | sadd .L2X -16,a5,b3 | 0196125a
+sadd | s5 xr r | .L | sadd .L1 -16,a5,a3 | 01960258
+sadd | s5 xr r | .L | sadd .L1X -16,b5,a3 | 01961258
+sadd | s5 l l | .L | sadd .L2 -16,b9:b8,b1:b0 | 0022061a
+sadd | s5 l l | .L | sadd .L2 15,b9:b8,b1:b0 | 0021e61a
+sadd | s5 l l | .L | sadd .L1 -16,a9:a8,a1:a0 | 00220618
+sat | l r | .L | sat .L2 b7:b6,b3 | 0198081a
+sat | l r | .L | sat .L1 a7:a6,a3 | 01980818
+set | xr r r | .S | set .S2 b4,b5,b3 | 0190aee2
+set | xr r r | .S | set .S2X a4,b5,b3 | 0190bee2
+set | xr r r | .S | set .S1 a4,a5,a3 | 0190aee0
+set | xr r r | .S | set .S1X b4,a5,a3 | 0190bee0
+shl | xr r r | .S | shl .S2 b4,b5,b3 | 0190ace2
+shl | xr r r | .S | shl .S2X a4,b5,b3 | 0190bce2
+shl | xr r r | .S | shl .S1 a4,a5,a3 | 0190ace0
+shl | xr r r | .S | shl .S1X b4,a5,a3 | 0190bce0
+shl | l r l | .S | shl .S2 b7:b6,b5,b1:b0 | 0018ac62
+shl | l r l | .S | shl .S1 a7:a6,a5,a1:a0 | 0018ac60
+shl | xr r l | .S | shl .S2 b4,b5,b1:b0 | 0010a4e2
+shl | xr r l | .S | shl .S2X a4,b5,b1:b0 | 0010b4e2
+shl | xr r l | .S | shl .S1 a4,a5,a1:a0 | 0010a4e0
+shl | xr r l | .S | shl .S1X b4,a5,a1:a0 | 0010b4e0
+shl | xr u5 r | .S | shl .S2 b4,0,b3 | 01900ca2
+shl | xr u5 r | .S | shl .S2 b4,31,b3 | 0193eca2
+shl | xr u5 r | .S | shl .S2X a4,0,b3 | 01901ca2
+shl | xr u5 r | .S | shl .S1 a4,0,a3 | 01900ca0
+shl | xr u5 r | .S | shl .S1X b4,0,a3 | 01901ca0
+shl | l u5 l | .S | shl .S2 b7:b6,0,b1:b0 | 00180c22
+shl | l u5 l | .S | shl .S2 b7:b6,31,b1:b0 | 001bec22
+shl | l u5 l | .S | shl .S1 a7:a6,0,a1:a0 | 00180c20
+shl | xr u5 l | .S | shl .S2 b4,0,b1:b0 | 001004a2
+shl | xr u5 l | .S | shl .S2 b4,31,b1:b0 | 0013e4a2
+shl | xr u5 l | .S | shl .S2X a4,0,b1:b0 | 001014a2
+shl | xr u5 l | .S | shl .S1 a4,0,a1:a0 | 001004a0
+shl | xr u5 l | .S | shl .S1X b4,0,a1:a0 | 001014a0
+shr | xr r r | .S | shr .S2 b4,b5,b3 | 0190ade2
+shr | xr r r | .S | shr .S2X a4,b5,b3 | 0190bde2
+shr | xr r r | .S | shr .S1 a4,a5,a3 | 0190ade0
+shr | xr r r | .S | shr .S1X b4,a5,a3 | 0190bde0
+shr | l r l | .S | shr .S2 b7:b6,b5,b1:b0 | 0018ad62
+shr | l r l | .S | shr .S1 a7:a6,a5,a1:a0 | 0018ad60
+shr | xr u5 r | .S | shr .S2 b4,0,b3 | 01900da2
+shr | xr u5 r | .S | shr .S2 b4,31,b3 | 0193eda2
+shr | xr u5 r | .S | shr .S2X a4,0,b3 | 01901da2
+shr | xr u5 r | .S | shr .S1 a4,0,a3 | 01900da0
+shr | xr u5 r | .S | shr .S1X b4,0,a3 | 01901da0
+shr | l u5 l | .S | shr .S2 b7:b6,0,b1:b0 | 00180d22
+shr | l u5 l | .S | shr .S2 b7:b6,31,b1:b0 | 001bed22
+shr | l u5 l | .S | shr .S1 a7:a6,0,a1:a0 | 00180d20
+shru | xr r r | .S | shru .S2 b4,b5,b3 | 0190a9e2
+shru | xr r r | .S | shru .S2X a4,b5,b3 | 0190b9e2
+shru | xr r r | .S | shru .S1 a4,a5,a3 | 0190a9e0
+shru | xr r r | .S | shru .S1X b4,a5,a3 | 0190b9e0
+shru | l r l | .S | shru .S2 b7:b6,b5,b1:b0 | 0018a962
+shru | l r l | .S | shru .S1 a7:a6,a5,a1:a0 | 0018a960
+shru | xr u5 r | .S | shru .S2 b4,0,b3 | 019009a2
+shru | xr u5 r | .S | shru .S2 b4,31,b3 | 0193e9a2
+shru | xr u5 r | .S | shru .S2X a4,0,b3 | 019019a2
+shru | xr u5 r | .S | shru .S1 a4,0,a3 | 019009a0
+shru | xr u5 r | .S | shru .S1X b4,0,a3 | 019019a0
+shru | l u5 l | .S | shru .S2 b7:b6,0,b1:b0 | 00180922
+shru | l u5 l | .S | shru .S2 b7:b6,31,b1:b0 | 001be922
+shru | l u5 l | .S | shru .S1 a7:a6,0,a1:a0 | 00180920
+smpy | r xr r | .M | smpy .M2 b4,b5,b3 | 01948d02
+smpy | r xr r | .M | smpy .M2X b4,a5,b3 | 01949d02
+smpy | r xr r | .M | smpy .M1 a4,a5,a3 | 01948d00
+smpy | r xr r | .M | smpy .M1X a4,b5,a3 | 01949d00
+smpyh | r xr r | .M | smpyh .M2 b4,b5,b3 | 01948102
+smpyh | r xr r | .M | smpyh .M2X b4,a5,b3 | 01949102
+smpyh | r xr r | .M | smpyh .M1 a4,a5,a3 | 01948100
+smpyh | r xr r | .M | smpyh .M1X a4,b5,a3 | 01949100
+smpyhl | r xr r | .M | smpyhl .M2 b4,b5,b3 | 01948502
+smpyhl | r xr r | .M | smpyhl .M2X b4,a5,b3 | 01949502
+smpyhl | r xr r | .M | smpyhl .M1 a4,a5,a3 | 01948500
+smpyhl | r xr r | .M | smpyhl .M1X a4,b5,a3 | 01949500
+smpylh | r xr r | .M | smpylh .M2 b4,b5,b3 | 01948902
+smpylh | r xr r | .M | smpylh .M2X b4,a5,b3 | 01949902
+smpylh | r xr r | .M | smpylh .M1 a4,a5,a3 | 01948900
+smpylh | r xr r | .M | smpylh .M1X a4,b5,a3 | 01949900
+spdp | xr dp | .S | spdp .S2 b4,b13:b12 | 061000a2
+spdp | xr dp | .S | spdp .S2X a4,b13:b12 | 061010a2
+spdp | xr dp | .S | spdp .S1 a4,a13:a12 | 061000a0
+spdp | xr dp | .S | spdp .S1X b4,a13:a12 | 061010a0
+spint | xr r | .L | spint .L2 b4,b3 | 0190015a
+spint | xr r | .L | spint .L2X a4,b3 | 0190115a
+spint | xr r | .L | spint .L1 a4,a3 | 01900158
+spint | xr r | .L | spint .L1X b4,a3 | 01901158
+sptrunc | xr r | .L | sptrunc .L2 b4,b3 | 0190017a
+sptrunc | xr r | .L | sptrunc .L2X a4,b3 | 0190117a
+sptrunc | xr r | .L | sptrunc .L1 a4,a3 | 01900178
+sptrunc | xr r | .L | sptrunc .L1X b4,a3 | 01901178
+sshl | xr r r | .S | sshl .S2 b4,b5,b3 | 0190a8e2
+sshl | xr r r | .S | sshl .S2X a4,b5,b3 | 0190b8e2
+sshl | xr r r | .S | sshl .S1 a4,a5,a3 | 0190a8e0
+sshl | xr r r | .S | sshl .S1X b4,a5,a3 | 0190b8e0
+sshl | xr u5 r | .S | sshl .S2 b4,0,b3 | 019008a2
+sshl | xr u5 r | .S | sshl .S2 b4,31,b3 | 0193e8a2
+sshl | xr u5 r | .S | sshl .S2X a4,0,b3 | 019018a2
+sshl | xr u5 r | .S | sshl .S1 a4,0,a3 | 019008a0
+sshl | xr u5 r | .S | sshl .S1X b4,0,a3 | 019018a0
+ssub | r xr r | .L | ssub .L2 b4,b5,b3 | 019481fa
+ssub | r xr r | .L | ssub .L2X b4,a5,b3 | 019491fa
+ssub | r xr r | .L | ssub .L1 a4,a5,a3 | 019481f8
+ssub | r xr r | .L | ssub .L1X a4,b5,a3 | 019491f8
+ssub | xr r r | .L | ssub .L2 b4,b5,b3 | 019481fa
+ssub | xr r r | .L | ssub .L2X a4,b5,b3 | 019493fa
+ssub | xr r r | .L | ssub .L1 a4,a5,a3 | 019481f8
+ssub | xr r r | .L | ssub .L1X b4,a5,a3 | 019493f8
+ssub | s5 xr r | .L | ssub .L2 -16,b5,b3 | 019601da
+ssub | s5 xr r | .L | ssub .L2 15,b5,b3 | 0195e1da
+ssub | s5 xr r | .L | ssub .L2X -16,a5,b3 | 019611da
+ssub | s5 xr r | .L | ssub .L1 -16,a5,a3 | 019601d8
+ssub | s5 xr r | .L | ssub .L1X -16,b5,a3 | 019611d8
+ssub | s5 l l | .L | ssub .L2 -16,b9:b8,b1:b0 | 0022059a
+ssub | s5 l l | .L | ssub .L2 15,b9:b8,b1:b0 | 0021e59a
+ssub | s5 l l | .L | ssub .L1 -16,a9:a8,a1:a0 | 00220598
+sub | r xr r | .L | sub .L2 b4,b5,b3 | 019480fa
+sub | r xr r | .L | sub .L2X b4,a5,b3 | 019490fa
+sub | r xr r | .L | sub .L1 a4,a5,a3 | 019480f8
+sub | r xr r | .L | sub .L1X a4,b5,a3 | 019490f8
+sub | xr r r | .L | sub .L2 b4,b5,b3 | 019480fa
+sub | xr r r | .L | sub .L2X a4,b5,b3 | 019492fa
+sub | xr r r | .L | sub .L1 a4,a5,a3 | 019480f8
+sub | xr r r | .L | sub .L1X b4,a5,a3 | 019492f8
+sub | r xr l | .L | sub .L2 b4,b5,b1:b0 | 001484fa
+sub | r xr l | .L | sub .L2X b4,a5,b1:b0 | 001494fa
+sub | r xr l | .L | sub .L1 a4,a5,a1:a0 | 001484f8
+sub | r xr l | .L | sub .L1X a4,b5,a1:a0 | 001494f8
+sub | xr r l | .L | sub .L2 b4,b5,b1:b0 | 001484fa
+sub | xr r l | .L | sub .L2X a4,b5,b1:b0 | 001496fa
+sub | xr r l | .L | sub .L1 a4,a5,a1:a0 | 001484f8
+sub | xr r l | .L | sub .L1X b4,a5,a1:a0 | 001496f8
+sub | s5 xr r | .L | sub .L2 -16,b5,b3 | 019600da
+sub | s5 xr r | .L | sub .L2 15,b5,b3 | 0195e0da
+sub | s5 xr r | .L | sub .L2X -16,a5,b3 | 019610da
+sub | s5 xr r | .L | sub .L1 -16,a5,a3 | 019600d8
+sub | s5 xr r | .L | sub .L1X -16,b5,a3 | 019610d8
+sub | s5 l l | .L | sub .L2 -16,b9:b8,b1:b0 | 0022049a
+sub | s5 l l | .L | sub .L2 15,b9:b8,b1:b0 | 0021e49a
+sub | s5 l l | .L | sub .L1 -16,a9:a8,a1:a0 | 00220498
+sub | xr s5n r | .L | sub .L2 b4,16,b3 | 0192005a
+sub | xr s5n r | .L | sub .L2 b4,-15,b3 | 0191e05a
+sub | xr s5n r | .L | sub .L2X a4,16,b3 | 0192105a
+sub | xr s5n r | .L | sub .L1 a4,16,a3 | 01920058
+sub | xr s5n r | .L | sub .L1X b4,16,a3 | 01921058
+sub | l s5n l | .L | sub .L2 b7:b6,16,b1:b0 | 001a041a
+sub | l s5n l | .L | sub .L2 b7:b6,-15,b1:b0 | 0019e41a
+sub | l s5n l | .L | sub .L1 a7:a6,16,a1:a0 | 001a0418
+sub | r xr r | .S | sub .S2 b4,b5,b3 | 019485e2
+sub | r xr r | .S | sub .S2X b4,a5,b3 | 019495e2
+sub | r xr r | .S | sub .S1 a4,a5,a3 | 019485e0
+sub | r xr r | .S | sub .S1X a4,b5,a3 | 019495e0
+sub | s5 xr r | .S | sub .S2 -16,b5,b3 | 019605a2
+sub | s5 xr r | .S | sub .S2 15,b5,b3 | 0195e5a2
+sub | s5 xr r | .S | sub .S2X -16,a5,b3 | 019615a2
+sub | s5 xr r | .S | sub .S1 -16,a5,a3 | 019605a0
+sub | s5 xr r | .S | sub .S1X -16,b5,a3 | 019615a0
+sub | xr s5n r | .S | sub .S2 b4,16,b3 | 019201a2
+sub | xr s5n r | .S | sub .S2 b4,-15,b3 | 0191e1a2
+sub | xr s5n r | .S | sub .S2X a4,16,b3 | 019211a2
+sub | xr s5n r | .S | sub .S1 a4,16,a3 | 019201a0
+sub | xr s5n r | .S | sub .S1X b4,16,a3 | 019211a0
+sub | r r r | .D | sub .D2 b4,b5,b3 | 0190a8c2
+sub | r r r | .D | sub .D1 a4,a5,a3 | 0190a8c0
+sub | r u5 r | .D | sub .D2 b4,0,b3 | 019009c2
+sub | r u5 r | .D | sub .D2 b4,31,b3 | 0193e9c2
+sub | r u5 r | .D | sub .D1 a4,0,a3 | 019009c0
+subab | r r r | .D | subab .D2 b4,b5,b3 | 0190b8c2
+subab | r r r | .D | subab .D1 a4,a5,a3 | 0190b8c0
+subab | r u5 r | .D | subab .D2 b4,0,b3 | 019019c2
+subab | r u5 r | .D | subab .D2 b4,31,b3 | 0193f9c2
+subab | r u5 r | .D | subab .D1 a4,0,a3 | 019019c0
+subah | r r r | .D | subah .D2 b4,b5,b3 | 0190bac2
+subah | r r r | .D | subah .D1 a4,a5,a3 | 0190bac0
+subah | r u5 r | .D | subah .D2 b4,0,b3 | 01901bc2
+subah | r u5 r | .D | subah .D2 b4,31,b3 | 0193fbc2
+subah | r u5 r | .D | subah .D1 a4,0,a3 | 01901bc0
+subaw | r r r | .D | subaw .D2 b4,b5,b3 | 0190bcc2
+subaw | r r r | .D | subaw .D1 a4,a5,a3 | 0190bcc0
+subaw | r u5 r | .D | subaw .D2 b4,0,b3 | 01901dc2
+subaw | r u5 r | .D | subaw .D2 b4,31,b3 | 0193fdc2
+subaw | r u5 r | .D | subaw .D1 a4,0,a3 | 01901dc0
+subc | r xr r | .L | subc .L2 b4,b5,b3 | 0194897a
+subc | r xr r | .L | subc .L2X b4,a5,b3 | 0194997a
+subc | r xr r | .L | subc .L1 a4,a5,a3 | 01948978
+subc | r xr r | .L | subc .L1X a4,b5,a3 | 01949978
+subdp | dp xdp dp | .L | subdp .L2 b9:b8,b11:b10,b13:b12 | 0629033a
+subdp | dp xdp dp | .L | subdp .L2X b9:b8,a11:a10,b13:b12 | 0629133a
+subdp | dp xdp dp | .L | subdp .L1 a9:a8,a11:a10,a13:a12 | 06290338
+subdp | dp xdp dp | .L | subdp .L1X a9:a8,b11:b10,a13:a12 | 06291338
+subdp | xdp dp dp | .L | subdp .L2 b9:b8,b11:b10,b13:b12 | 0629033a
+subdp | xdp dp dp | .L | subdp .L2X a9:a8,b11:b10,b13:b12 | 062913ba
+subdp | xdp dp dp | .L | subdp .L1 a9:a8,a11:a10,a13:a12 | 06290338
+subdp | xdp dp dp | .L | subdp .L1X b9:b8,a11:a10,a13:a12 | 062913b8
+subsp | r xr r | .L | subsp .L2 b4,b5,b3 | 0194823a
+subsp | r xr r | .L | subsp .L2X b4,a5,b3 | 0194923a
+subsp | r xr r | .L | subsp .L1 a4,a5,a3 | 01948238
+subsp | r xr r | .L | subsp .L1X a4,b5,a3 | 01949238
+subsp | xr r r | .L | subsp .L2 b4,b5,b3 | 0194823a
+subsp | xr r r | .L | subsp .L2X a4,b5,b3 | 019492ba
+subsp | xr r r | .L | subsp .L1 a4,a5,a3 | 01948238
+subsp | xr r r | .L | subsp .L1X b4,a5,a3 | 019492b8
+subu | r xr l | .L | subu .L2 b4,b5,b1:b0 | 001485fa
+subu | r xr l | .L | subu .L2X b4,a5,b1:b0 | 001495fa
+subu | r xr l | .L | subu .L1 a4,a5,a1:a0 | 001485f8
+subu | r xr l | .L | subu .L1X a4,b5,a1:a0 | 001495f8
+subu | xr r l | .L | subu .L2 b4,b5,b1:b0 | 001485fa
+subu | xr r l | .L | subu .L2X a4,b5,b1:b0 | 001497fa
+subu | xr r l | .L | subu .L1 a4,a5,a1:a0 | 001485f8
+subu | xr r l | .L | subu .L1X b4,a5,a1:a0 | 001497f8
+sub2 | r xr r | .S | sub2 .S2 b4,b5,b3 | 01948462
+sub2 | r xr r | .S | sub2 .S2X b4,a5,b3 | 01949462
+sub2 | r xr r | .S | sub2 .S1 a4,a5,a3 | 01948460
+sub2 | r xr r | .S | sub2 .S1X a4,b5,a3 | 01949460
+xor | r xr r | .L | xor .L2 b4,b5,b3 | 01948dfa
+xor | r xr r | .L | xor .L2X b4,a5,b3 | 01949dfa
+xor | r xr r | .L | xor .L1 a4,a5,a3 | 01948df8
+xor | r xr r | .L | xor .L1X a4,b5,a3 | 01949df8
+xor | s5 xr r | .L | xor .L2 -16,b5,b3 | 01960dda
+xor | s5 xr r | .L | xor .L2 15,b5,b3 | 0195edda
+xor | s5 xr r | .L | xor .L2X -16,a5,b3 | 01961dda
+xor | s5 xr r | .L | xor .L1 -16,a5,a3 | 01960dd8
+xor | s5 xr r | .L | xor .L1X -16,b5,a3 | 01961dd8
+xor | r xr r | .S | xor .S2 b4,b5,b3 | 019482e2
+xor | r xr r | .S | xor .S2X b4,a5,b3 | 019492e2
+xor | r xr r | .S | xor .S1 a4,a5,a3 | 019482e0
+xor | r xr r | .S | xor .S1X a4,b5,a3 | 019492e0
+xor | s5 xr r | .S | xor .S2 -16,b5,b3 | 019602a2
+xor | s5 xr r | .S | xor .S2 15,b5,b3 | 0195e2a2
+xor | s5 xr r | .S | xor .S2X -16,a5,b3 | 019612a2
+xor | s5 xr r | .S | xor .S1 -16,a5,a3 | 019602a0
+xor | s5 xr r | .S | xor .S1X -16,b5,a3 | 019612a0
+zero | r | .L | zero .L2 b3 | 018c62fa
+zero | r | .L | zero .L1 a3 | 018c62f8
+zero | l | .L | zero .L2 b1:b0 | 000006fa
+zero | l | .L | zero .L1 a1:a0 | 000006f8
+zero | r | .S | zero .S2 b3 | 018c65e2
+zero | r | .S | zero .S1 a3 | 018c65e0
+zero | r | .D | zero .D2 b3 | 018c68c2
+zero | r | .D | zero .D1 a3 | 018c68c0
+# --- MVK/MVKL/MVKH/MVKLH (.S, SPRU733A F.3 "Move constant")
+mvk | scst16, dst | .S | mvk .S2 0,b3 | 0180002a
+mvk | scst16, dst | .S | mvk .S2 -32768,b3 | 01c0002a
+mvk | scst16, dst | .S | mvk .S2 32767,b3 | 01bfffaa
+mvk | scst16, dst | .S | mvk .S2 0xFFFF8000,b3 | 01c0002a
+mvk | scst16, dst | .S | mvk .S1 -1,a3 | 01ffffa8
+mvkl | cst32 low half, dst | .S | mvkl .S2 0x12345678,b3 | 01ab3c2a
+mvkh | cst32 high half, dst | .S | mvkh .S2 0x12345678,b3 | 01891a6a
+mvkl | cst32 low half, dst | .S | mvkl .S2 -1,b3 | 01ffffaa
+mvkh | cst32 high half, dst | .S | mvkh .S2 -1,b3 | 01ffffea
+mvkl | cst32 low half, dst | .S | mvkl .S2 0xFFFF,b3 | 01ffffaa
+mvkh | cst32 high half, dst | .S | mvkh .S2 0xFFFF,b3 | 0180006a
+mvkl | cst32 low half, dst | .S | mvkl .S1 0x12345678,a3 | 01ab3c28
+mvkh | cst32 high half, dst | .S | mvkh .S1 0x12345678,a3 | 01891a68
+mvklh | cst16 into high half, dst | .S | mvklh .S2 0x1234,b3 | 01891a6a
+mvklh | cst16 into high half, dst | .S | mvklh .S2 -32768,b3 | 01c0006a
+mvklh | cst16 into high half, dst | .S | mvklh .S2 65535,b3 | 01ffffea
+# --- ADDK (.S)
+addk | scst16, dst | .S | addk .S2 -32768,b3 | 01c00052
+addk | scst16, dst | .S | addk .S2 32767,b3 | 01bfffd2
+addk | scst16, dst | .S | addk .S2 100,b3 | 01803252
+addk | scst16, dst | .S | addk .S1 -5,a3 | 01fffdd0
+# --- CLR/EXT/EXTU/SET constant forms (.S field format)
+clr | src2, csta, cstb, dst | .S | clr .S2 b4,0,31,b3 | 01901fca
+clr | src2, csta, cstb, dst | .S | clr .S2 b4,31,0,b3 | 0193e0ca
+clr | src2, csta, cstb, dst | .S | clr .S1 a4,8,23,a3 | 019117c8
+ext | src2, csta, cstb, dst | .S | ext .S2 b4,0,31,b3 | 01901f4a
+ext | src2, csta, cstb, dst | .S | ext .S2 b4,31,0,b3 | 0193e04a
+ext | src2, csta, cstb, dst | .S | ext .S1 a4,8,23,a3 | 01911748
+extu | src2, csta, cstb, dst | .S | extu .S2 b4,0,31,b3 | 01901f0a
+extu | src2, csta, cstb, dst | .S | extu .S2 b4,31,0,b3 | 0193e00a
+extu | src2, csta, cstb, dst | .S | extu .S1 a4,8,23,a3 | 01911708
+set | src2, csta, cstb, dst | .S | set .S2 b4,0,31,b3 | 01901f8a
+set | src2, csta, cstb, dst | .S | set .S2 b4,31,0,b3 | 0193e08a
+set | src2, csta, cstb, dst | .S | set .S1 a4,8,23,a3 | 01911788
+# --- B register/IRP/NRP (.S2 only)
+b | register (S2 only) | .S | b .S2 b3 | 000c0362
+b | register (S2 only) | .S | b .S2X a3 | 000c1362
+b | register (S2 only) | .S | b .S2 b15 | 003c0362
+b | IRP (S2 only) | .S | b .S2 irp | 001800e2
+b | NRP (S2 only) | .S | b .S2 nrp | 001c00e2
+# --- MVC (.S2 only; SPRU733A Table 3-21 control registers)
+mvc | control register to register | .S2 | mvc .S2 amr,b3 | 018003e2
+mvc | control register to register | .S2 | mvc .S2 csr,b3 | 018403e2
+mvc | control register to register | .S2 | mvc .S2 ifr,b3 | 018803e2
+mvc | control register to register | .S2 | mvc .S2 ier,b3 | 019003e2
+mvc | control register to register | .S2 | mvc .S2 istp,b3 | 019403e2
+mvc | control register to register | .S2 | mvc .S2 irp,b3 | 019803e2
+mvc | control register to register | .S2 | mvc .S2 nrp,b3 | 019c03e2
+mvc | control register to register | .S2 | mvc .S2 pce1,b3 | 01c003e2
+mvc | control register to register | .S2 | mvc .S2 fadcr,b3 | 01c803e2
+mvc | control register to register | .S2 | mvc .S2 faucr,b3 | 01cc03e2
+mvc | control register to register | .S2 | mvc .S2 fmcr,b3 | 01d003e2
+mvc | register to control register | .S2 | mvc .S2 b4,amr | 001003a2
+mvc | register to control register | .S2 | mvc .S2X a4,amr | 001013a2
+mvc | register to control register | .S2 | mvc .S2 b4,csr | 009003a2
+mvc | register to control register | .S2 | mvc .S2 b4,isr | 011003a2
+mvc | register to control register | .S2 | mvc .S2 b4,icr | 019003a2
+mvc | register to control register | .S2 | mvc .S2 b4,ier | 021003a2
+mvc | register to control register | .S2 | mvc .S2X a4,ier | 021013a2
+mvc | register to control register | .S2 | mvc .S2 b4,istp | 029003a2
+mvc | register to control register | .S2 | mvc .S2 b4,irp | 031003a2
+mvc | register to control register | .S2 | mvc .S2 b4,nrp | 039003a2
+mvc | register to control register | .S2 | mvc .S2 b4,fadcr | 091003a2
+mvc | register to control register | .S2 | mvc .S2 b4,faucr | 099003a2
+mvc | register to control register | .S2 | mvc .S2 b4,fmcr | 0a1003a2
+# --- NOP/IDLE (no unit)
+nop | no operand | none | nop | 00000000
+nop | count 1..9 | none | nop 1 | 00000000
+nop | count 1..9 | none | nop 2 | 00002000
+nop | count 1..9 | none | nop 3 | 00004000
+nop | count 1..9 | none | nop 4 | 00006000
+nop | count 1..9 | none | nop 5 | 00008000
+nop | count 1..9 | none | nop 6 | 0000a000
+nop | count 1..9 | none | nop 7 | 0000c000
+nop | count 1..9 | none | nop 8 | 0000e000
+nop | count 1..9 | none | nop 9 | 00010000
+idle | no operand | none | idle | 0001e000
+# --- Loads and stores (.D; SPRU733A Table C-3 address modes, 15-bit-offset forms on .D2 only)
+ldb | *mem, dst | .D | ldb .D2 *b4,b3 | 019002a6
+ldb | *mem, dst | .D | ldb .D2 *+b4[0],b3 | 019002a6
+ldb | *mem, dst | .D | ldb .D2 *+b4[31],b3 | 0193e2a6
+ldb | *mem, dst | .D | ldb .D2 *-b4[3],b3 | 019060a6
+ldb | *mem, dst | .D | ldb .D2 *++b4[1],b3 | 019032a6
+ldb | *mem, dst | .D | ldb .D2 *--b4[2],b3 | 019050a6
+ldb | *mem, dst | .D | ldb .D2 *b4++[3],b3 | 019076a6
+ldb | *mem, dst | .D | ldb .D2 *b4--[4],b3 | 019094a6
+ldb | *mem, dst | .D | ldb .D2 *++b4,b3 | 019032a6
+ldb | *mem, dst | .D | ldb .D2 *b4++,b3 | 019036a6
+ldb | *mem, dst | .D | ldb .D2 *--b4,b3 | 019030a6
+ldb | *mem, dst | .D | ldb .D2 *b4--,b3 | 019034a6
+ldb | *mem, dst | .D | ldb .D2 *+b4[b5],b3 | 0190aaa6
+ldb | *mem, dst | .D | ldb .D2 *-b4[b5],b3 | 0190a8a6
+ldb | *mem, dst | .D | ldb .D2 *++b4[b5],b3 | 0190baa6
+ldb | *mem, dst | .D | ldb .D2 *--b4[b5],b3 | 0190b8a6
+ldb | *mem, dst | .D | ldb .D2 *b4++[b5],b3 | 0190bea6
+ldb | *mem, dst | .D | ldb .D2 *b4--[b5],b3 | 0190bca6
+ldb | *mem, dst | .D | ldb .D1 *+a4[1],a3 | 01902224
+ldb | *mem, dst | .D | ldb .D2 *+b4[1],a3 | 019022a4
+ldb | *mem, dst | .D | ldb .D1 *+a4[1],b3 | 01902226
+ldb | *mem, dst (byte offset) | .D | ldb .D2 *+b4(5),b3 | 0190a2a6
+ldb | *+B14/B15[ucst15], dst | .D2 | ldb .D2 *+b14[32],b3 | 0180202e
+ldb | *+B14/B15[ucst15], dst | .D2 | ldb .D2 *+b15[32767],a3 | 01ffffac
+ldb | *+B14/B15[ucst15], dst | .D2 | ldb .D2 *+b14(100),b3 | 0180642e
+ldbu | *mem, dst | .D | ldbu .D2 *b4,b3 | 01900296
+ldbu | *mem, dst | .D | ldbu .D2 *+b4[0],b3 | 01900296
+ldbu | *mem, dst | .D | ldbu .D2 *+b4[31],b3 | 0193e296
+ldbu | *mem, dst | .D | ldbu .D2 *-b4[3],b3 | 01906096
+ldbu | *mem, dst | .D | ldbu .D2 *++b4[1],b3 | 01903296
+ldbu | *mem, dst | .D | ldbu .D2 *--b4[2],b3 | 01905096
+ldbu | *mem, dst | .D | ldbu .D2 *b4++[3],b3 | 01907696
+ldbu | *mem, dst | .D | ldbu .D2 *b4--[4],b3 | 01909496
+ldbu | *mem, dst | .D | ldbu .D2 *++b4,b3 | 01903296
+ldbu | *mem, dst | .D | ldbu .D2 *b4++,b3 | 01903696
+ldbu | *mem, dst | .D | ldbu .D2 *--b4,b3 | 01903096
+ldbu | *mem, dst | .D | ldbu .D2 *b4--,b3 | 01903496
+ldbu | *mem, dst | .D | ldbu .D2 *+b4[b5],b3 | 0190aa96
+ldbu | *mem, dst | .D | ldbu .D2 *-b4[b5],b3 | 0190a896
+ldbu | *mem, dst | .D | ldbu .D2 *++b4[b5],b3 | 0190ba96
+ldbu | *mem, dst | .D | ldbu .D2 *--b4[b5],b3 | 0190b896
+ldbu | *mem, dst | .D | ldbu .D2 *b4++[b5],b3 | 0190be96
+ldbu | *mem, dst | .D | ldbu .D2 *b4--[b5],b3 | 0190bc96
+ldbu | *mem, dst | .D | ldbu .D1 *+a4[1],a3 | 01902214
+ldbu | *mem, dst | .D | ldbu .D2 *+b4[1],a3 | 01902294
+ldbu | *mem, dst | .D | ldbu .D1 *+a4[1],b3 | 01902216
+ldbu | *mem, dst (byte offset) | .D | ldbu .D2 *+b4(5),b3 | 0190a296
+ldbu | *+B14/B15[ucst15], dst | .D2 | ldbu .D2 *+b14[32],b3 | 0180201e
+ldbu | *+B14/B15[ucst15], dst | .D2 | ldbu .D2 *+b15[32767],a3 | 01ffff9c
+ldbu | *+B14/B15[ucst15], dst | .D2 | ldbu .D2 *+b14(100),b3 | 0180641e
+ldh | *mem, dst | .D | ldh .D2 *b4,b3 | 019002c6
+ldh | *mem, dst | .D | ldh .D2 *+b4[0],b3 | 019002c6
+ldh | *mem, dst | .D | ldh .D2 *+b4[31],b3 | 0193e2c6
+ldh | *mem, dst | .D | ldh .D2 *-b4[3],b3 | 019060c6
+ldh | *mem, dst | .D | ldh .D2 *++b4[1],b3 | 019032c6
+ldh | *mem, dst | .D | ldh .D2 *--b4[2],b3 | 019050c6
+ldh | *mem, dst | .D | ldh .D2 *b4++[3],b3 | 019076c6
+ldh | *mem, dst | .D | ldh .D2 *b4--[4],b3 | 019094c6
+ldh | *mem, dst | .D | ldh .D2 *++b4,b3 | 019032c6
+ldh | *mem, dst | .D | ldh .D2 *b4++,b3 | 019036c6
+ldh | *mem, dst | .D | ldh .D2 *--b4,b3 | 019030c6
+ldh | *mem, dst | .D | ldh .D2 *b4--,b3 | 019034c6
+ldh | *mem, dst | .D | ldh .D2 *+b4[b5],b3 | 0190aac6
+ldh | *mem, dst | .D | ldh .D2 *-b4[b5],b3 | 0190a8c6
+ldh | *mem, dst | .D | ldh .D2 *++b4[b5],b3 | 0190bac6
+ldh | *mem, dst | .D | ldh .D2 *--b4[b5],b3 | 0190b8c6
+ldh | *mem, dst | .D | ldh .D2 *b4++[b5],b3 | 0190bec6
+ldh | *mem, dst | .D | ldh .D2 *b4--[b5],b3 | 0190bcc6
+ldh | *mem, dst | .D | ldh .D1 *+a4[1],a3 | 01902244
+ldh | *mem, dst | .D | ldh .D2 *+b4[1],a3 | 019022c4
+ldh | *mem, dst | .D | ldh .D1 *+a4[1],b3 | 01902246
+ldh | *mem, dst (byte offset) | .D | ldh .D2 *+b4(10),b3 | 0190a2c6
+ldh | *+B14/B15[ucst15], dst | .D2 | ldh .D2 *+b14[32],b3 | 0180204e
+ldh | *+B14/B15[ucst15], dst | .D2 | ldh .D2 *+b15[32767],a3 | 01ffffcc
+ldh | *+B14/B15[ucst15], dst | .D2 | ldh .D2 *+b14(200),b3 | 0180644e
+ldhu | *mem, dst | .D | ldhu .D2 *b4,b3 | 01900286
+ldhu | *mem, dst | .D | ldhu .D2 *+b4[0],b3 | 01900286
+ldhu | *mem, dst | .D | ldhu .D2 *+b4[31],b3 | 0193e286
+ldhu | *mem, dst | .D | ldhu .D2 *-b4[3],b3 | 01906086
+ldhu | *mem, dst | .D | ldhu .D2 *++b4[1],b3 | 01903286
+ldhu | *mem, dst | .D | ldhu .D2 *--b4[2],b3 | 01905086
+ldhu | *mem, dst | .D | ldhu .D2 *b4++[3],b3 | 01907686
+ldhu | *mem, dst | .D | ldhu .D2 *b4--[4],b3 | 01909486
+ldhu | *mem, dst | .D | ldhu .D2 *++b4,b3 | 01903286
+ldhu | *mem, dst | .D | ldhu .D2 *b4++,b3 | 01903686
+ldhu | *mem, dst | .D | ldhu .D2 *--b4,b3 | 01903086
+ldhu | *mem, dst | .D | ldhu .D2 *b4--,b3 | 01903486
+ldhu | *mem, dst | .D | ldhu .D2 *+b4[b5],b3 | 0190aa86
+ldhu | *mem, dst | .D | ldhu .D2 *-b4[b5],b3 | 0190a886
+ldhu | *mem, dst | .D | ldhu .D2 *++b4[b5],b3 | 0190ba86
+ldhu | *mem, dst | .D | ldhu .D2 *--b4[b5],b3 | 0190b886
+ldhu | *mem, dst | .D | ldhu .D2 *b4++[b5],b3 | 0190be86
+ldhu | *mem, dst | .D | ldhu .D2 *b4--[b5],b3 | 0190bc86
+ldhu | *mem, dst | .D | ldhu .D1 *+a4[1],a3 | 01902204
+ldhu | *mem, dst | .D | ldhu .D2 *+b4[1],a3 | 01902284
+ldhu | *mem, dst | .D | ldhu .D1 *+a4[1],b3 | 01902206
+ldhu | *mem, dst (byte offset) | .D | ldhu .D2 *+b4(10),b3 | 0190a286
+ldhu | *+B14/B15[ucst15], dst | .D2 | ldhu .D2 *+b14[32],b3 | 0180200e
+ldhu | *+B14/B15[ucst15], dst | .D2 | ldhu .D2 *+b15[32767],a3 | 01ffff8c
+ldhu | *+B14/B15[ucst15], dst | .D2 | ldhu .D2 *+b14(200),b3 | 0180640e
+ldw | *mem, dst | .D | ldw .D2 *b4,b3 | 019002e6
+ldw | *mem, dst | .D | ldw .D2 *+b4[0],b3 | 019002e6
+ldw | *mem, dst | .D | ldw .D2 *+b4[31],b3 | 0193e2e6
+ldw | *mem, dst | .D | ldw .D2 *-b4[3],b3 | 019060e6
+ldw | *mem, dst | .D | ldw .D2 *++b4[1],b3 | 019032e6
+ldw | *mem, dst | .D | ldw .D2 *--b4[2],b3 | 019050e6
+ldw | *mem, dst | .D | ldw .D2 *b4++[3],b3 | 019076e6
+ldw | *mem, dst | .D | ldw .D2 *b4--[4],b3 | 019094e6
+ldw | *mem, dst | .D | ldw .D2 *++b4,b3 | 019032e6
+ldw | *mem, dst | .D | ldw .D2 *b4++,b3 | 019036e6
+ldw | *mem, dst | .D | ldw .D2 *--b4,b3 | 019030e6
+ldw | *mem, dst | .D | ldw .D2 *b4--,b3 | 019034e6
+ldw | *mem, dst | .D | ldw .D2 *+b4[b5],b3 | 0190aae6
+ldw | *mem, dst | .D | ldw .D2 *-b4[b5],b3 | 0190a8e6
+ldw | *mem, dst | .D | ldw .D2 *++b4[b5],b3 | 0190bae6
+ldw | *mem, dst | .D | ldw .D2 *--b4[b5],b3 | 0190b8e6
+ldw | *mem, dst | .D | ldw .D2 *b4++[b5],b3 | 0190bee6
+ldw | *mem, dst | .D | ldw .D2 *b4--[b5],b3 | 0190bce6
+ldw | *mem, dst | .D | ldw .D1 *+a4[1],a3 | 01902264
+ldw | *mem, dst | .D | ldw .D2 *+b4[1],a3 | 019022e4
+ldw | *mem, dst | .D | ldw .D1 *+a4[1],b3 | 01902266
+ldw | *mem, dst (byte offset) | .D | ldw .D2 *+b4(20),b3 | 0190a2e6
+ldw | *+B14/B15[ucst15], dst | .D2 | ldw .D2 *+b14[32],b3 | 0180206e
+ldw | *+B14/B15[ucst15], dst | .D2 | ldw .D2 *+b15[32767],a3 | 01ffffec
+ldw | *+B14/B15[ucst15], dst | .D2 | ldw .D2 *+b14(400),b3 | 0180646e
+stb | src, *mem | .D | stb .D2 b3,*b4 | 019002b6
+stb | src, *mem | .D | stb .D2 b3,*+b4[0] | 019002b6
+stb | src, *mem | .D | stb .D2 b3,*+b4[31] | 0193e2b6
+stb | src, *mem | .D | stb .D2 b3,*-b4[3] | 019060b6
+stb | src, *mem | .D | stb .D2 b3,*++b4[1] | 019032b6
+stb | src, *mem | .D | stb .D2 b3,*--b4[2] | 019050b6
+stb | src, *mem | .D | stb .D2 b3,*b4++[3] | 019076b6
+stb | src, *mem | .D | stb .D2 b3,*b4--[4] | 019094b6
+stb | src, *mem | .D | stb .D2 b3,*++b4 | 019032b6
+stb | src, *mem | .D | stb .D2 b3,*b4++ | 019036b6
+stb | src, *mem | .D | stb .D2 b3,*--b4 | 019030b6
+stb | src, *mem | .D | stb .D2 b3,*b4-- | 019034b6
+stb | src, *mem | .D | stb .D2 b3,*+b4[b5] | 0190aab6
+stb | src, *mem | .D | stb .D2 b3,*-b4[b5] | 0190a8b6
+stb | src, *mem | .D | stb .D2 b3,*++b4[b5] | 0190bab6
+stb | src, *mem | .D | stb .D2 b3,*--b4[b5] | 0190b8b6
+stb | src, *mem | .D | stb .D2 b3,*b4++[b5] | 0190beb6
+stb | src, *mem | .D | stb .D2 b3,*b4--[b5] | 0190bcb6
+stb | src, *mem | .D | stb .D1 a3,*+a4[1] | 01902234
+stb | src, *mem | .D | stb .D2 a3,*+b4[1] | 019022b4
+stb | src, *mem | .D | stb .D1 b3,*+a4[1] | 01902236
+stb | src, *mem (byte offset) | .D | stb .D2 b3,*+b4(5) | 0190a2b6
+stb | src, *+B14/B15[ucst15] | .D2 | stb .D2 b3,*+b14[32] | 0180203e
+stb | src, *+B14/B15[ucst15] | .D2 | stb .D2 a3,*+b15[32767] | 01ffffbc
+sth | src, *mem | .D | sth .D2 b3,*b4 | 019002d6
+sth | src, *mem | .D | sth .D2 b3,*+b4[0] | 019002d6
+sth | src, *mem | .D | sth .D2 b3,*+b4[31] | 0193e2d6
+sth | src, *mem | .D | sth .D2 b3,*-b4[3] | 019060d6
+sth | src, *mem | .D | sth .D2 b3,*++b4[1] | 019032d6
+sth | src, *mem | .D | sth .D2 b3,*--b4[2] | 019050d6
+sth | src, *mem | .D | sth .D2 b3,*b4++[3] | 019076d6
+sth | src, *mem | .D | sth .D2 b3,*b4--[4] | 019094d6
+sth | src, *mem | .D | sth .D2 b3,*++b4 | 019032d6
+sth | src, *mem | .D | sth .D2 b3,*b4++ | 019036d6
+sth | src, *mem | .D | sth .D2 b3,*--b4 | 019030d6
+sth | src, *mem | .D | sth .D2 b3,*b4-- | 019034d6
+sth | src, *mem | .D | sth .D2 b3,*+b4[b5] | 0190aad6
+sth | src, *mem | .D | sth .D2 b3,*-b4[b5] | 0190a8d6
+sth | src, *mem | .D | sth .D2 b3,*++b4[b5] | 0190bad6
+sth | src, *mem | .D | sth .D2 b3,*--b4[b5] | 0190b8d6
+sth | src, *mem | .D | sth .D2 b3,*b4++[b5] | 0190bed6
+sth | src, *mem | .D | sth .D2 b3,*b4--[b5] | 0190bcd6
+sth | src, *mem | .D | sth .D1 a3,*+a4[1] | 01902254
+sth | src, *mem | .D | sth .D2 a3,*+b4[1] | 019022d4
+sth | src, *mem | .D | sth .D1 b3,*+a4[1] | 01902256
+sth | src, *mem (byte offset) | .D | sth .D2 b3,*+b4(10) | 0190a2d6
+sth | src, *+B14/B15[ucst15] | .D2 | sth .D2 b3,*+b14[32] | 0180205e
+sth | src, *+B14/B15[ucst15] | .D2 | sth .D2 a3,*+b15[32767] | 01ffffdc
+stw | src, *mem | .D | stw .D2 b3,*b4 | 019002f6
+stw | src, *mem | .D | stw .D2 b3,*+b4[0] | 019002f6
+stw | src, *mem | .D | stw .D2 b3,*+b4[31] | 0193e2f6
+stw | src, *mem | .D | stw .D2 b3,*-b4[3] | 019060f6
+stw | src, *mem | .D | stw .D2 b3,*++b4[1] | 019032f6
+stw | src, *mem | .D | stw .D2 b3,*--b4[2] | 019050f6
+stw | src, *mem | .D | stw .D2 b3,*b4++[3] | 019076f6
+stw | src, *mem | .D | stw .D2 b3,*b4--[4] | 019094f6
+stw | src, *mem | .D | stw .D2 b3,*++b4 | 019032f6
+stw | src, *mem | .D | stw .D2 b3,*b4++ | 019036f6
+stw | src, *mem | .D | stw .D2 b3,*--b4 | 019030f6
+stw | src, *mem | .D | stw .D2 b3,*b4-- | 019034f6
+stw | src, *mem | .D | stw .D2 b3,*+b4[b5] | 0190aaf6
+stw | src, *mem | .D | stw .D2 b3,*-b4[b5] | 0190a8f6
+stw | src, *mem | .D | stw .D2 b3,*++b4[b5] | 0190baf6
+stw | src, *mem | .D | stw .D2 b3,*--b4[b5] | 0190b8f6
+stw | src, *mem | .D | stw .D2 b3,*b4++[b5] | 0190bef6
+stw | src, *mem | .D | stw .D2 b3,*b4--[b5] | 0190bcf6
+stw | src, *mem | .D | stw .D1 a3,*+a4[1] | 01902274
+stw | src, *mem | .D | stw .D2 a3,*+b4[1] | 019022f4
+stw | src, *mem | .D | stw .D1 b3,*+a4[1] | 01902276
+stw | src, *mem (byte offset) | .D | stw .D2 b3,*+b4(20) | 0190a2f6
+stw | src, *+B14/B15[ucst15] | .D2 | stw .D2 b3,*+b14[32] | 0180207e
+stw | src, *+B14/B15[ucst15] | .D2 | stw .D2 a3,*+b15[32767] | 01fffffc
+lddw | *mem, dst pair | .D | lddw .D2 *b4,b7:b6 | 031003e6
+lddw | *mem, dst pair | .D | lddw .D2 *+b4[31],b7:b6 | 0313e3e6
+lddw | *mem, dst pair | .D | lddw .D2 *-b4[3],b7:b6 | 031061e6
+lddw | *mem, dst pair | .D | lddw .D2 *++b4[1],b7:b6 | 031033e6
+lddw | *mem, dst pair | .D | lddw .D2 *b4--[4],b7:b6 | 031095e6
+lddw | *mem, dst pair | .D | lddw .D2 *+b4[b5],b7:b6 | 0310abe6
+lddw | *mem, dst pair | .D | lddw .D2 *b4++[b5],b7:b6 | 0310bfe6
+lddw | *mem, dst pair | .D | lddw .D2 *+b4(16),b7:b6 | 031043e6
+lddw | *mem, dst pair | .D | lddw .D1 *+a4[1],a7:a6 | 03102364
+lddw | *mem, dst pair | .D | lddw .D2 *+b4[1],a7:a6 | 031023e4
+# --- Predication: [creg] / [!creg] with B0, B1, B2, A1, A2
+(predicate) | [creg] instruction | .L | [b0] add .L2 b4,b5,b3 | 2194807a
+(predicate) | [creg] instruction | .L | [!b0] add .L2 b4,b5,b3 | 3194807a
+(predicate) | [creg] instruction | .L | [b1] add .L2 b4,b5,b3 | 4194807a
+(predicate) | [creg] instruction | .L | [!b1] add .L2 b4,b5,b3 | 5194807a
+(predicate) | [creg] instruction | .L | [b2] add .L2 b4,b5,b3 | 6194807a
+(predicate) | [creg] instruction | .L | [!b2] add .L2 b4,b5,b3 | 7194807a
+(predicate) | [creg] instruction | .L | [a1] add .L2 b4,b5,b3 | 8194807a
+(predicate) | [creg] instruction | .L | [!a1] add .L2 b4,b5,b3 | 9194807a
+(predicate) | [creg] instruction | .L | [a2] add .L2 b4,b5,b3 | a194807a
+(predicate) | [creg] instruction | .L | [!a2] add .L2 b4,b5,b3 | b194807a
+(predicate) | [creg] instruction | .D | [b0] ldw .D2 *b4,b3 | 219002e6
+(predicate) | [creg] instruction | .S | [!a1] mvk .S1 5,a3 | 918002a8
+# --- Unit omitted (first listed unit) or glued to the mnemonic
+add | unit omitted or glued | (default) | add b4,b5,b3 | 0194807a
+add | unit omitted or glued | (default) | add a4,a5,a3 | 01948078
+sub | unit omitted or glued | (default) | sub b4,b5,b3 | 019480fa
+and | unit omitted or glued | (default) | and b4,b5,b3 | 01948f7a
+or | unit omitted or glued | (default) | or b4,b5,b3 | 01948ffa
+xor | unit omitted or glued | (default) | xor b4,b5,b3 | 01948dfa
+cmpeq | unit omitted or glued | (default) | cmpeq b4,b5,b3 | 01948a7a
+cmpgtu | unit omitted or glued | (default) | cmpgtu b4,b5,b3 | 019489fa
+shl | unit omitted or glued | (default) | shl b4,b5,b3 | 0190ace2
+shru | unit omitted or glued | (default) | shru b4,b5,b3 | 0190a9e2
+shr | unit omitted or glued | (default) | shr b4,b5,b3 | 0190ade2
+mpy | unit omitted or glued | (default) | mpy b4,b5,b3 | 01948c82
+mpyh | unit omitted or glued | (default) | mpyh b4,b5,b3 | 01948082
+mpyhl | unit omitted or glued | (default) | mpyhl b4,b5,b3 | 01948482
+mpylh | unit omitted or glued | (default) | mpylh b4,b5,b3 | 01948882
+ldw | unit omitted or glued | (default) | ldw *b2,b0 | 000802e6
+stw | unit omitted or glued | (default) | stw b0,*b2 | 000802f6
+mvk | unit omitted or glued | (default) | mvk 5,b3 | 018002aa
+mv | unit omitted or glued | (default) | mv b4,b3 | 0190005a
+add | unit omitted or glued | (default) | add b4,5,b3 | 0190a942
+add | unit omitted or glued | (default) | add.l2 b4,b5,b3 | 0194807a
+ldw | unit omitted or glued | (default) | ldw.d2 *b4,b3 | 019002e6
+# --- Branches to labels (cst21 = (label - PCE1) >> 2, PCE1 = the branch's 32-byte fetch packet), label halves, equates, data
+b | displacement | .S | b .S2 L | nop 5 | L: | 00000112 00008000
+b | displacement | .S | b .S1 L | nop 5 | L: | 00000110 00008000
+b | displacement | .S | nop | nop | nop | b .S2 L | nop 5 | L: | 00000000 00000000 00000000 00000292 00008000
+b | displacement | .S | L: | nop | nop | b .S2 L | 00000000 00000000 00000012
+b | displacement | .S | nop 1 | nop 1 | nop 1 | nop 1 | nop 1 | nop 1 | nop 1 | nop 1 | nop 1 | b .S2 L | L: | 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000112
+b | displacement | .S | [b0] b .S2 L | L: | 20000092
+b | displacement | .S | [!b0] b .S2 L | L: | 30000092
+b | displacement | .S | [a1] b .S1 L | L: | 80000090
+b | displacement | .S | [!a2] b .S2 L | L: | b0000092
+b | displacement | .S | b .S2 0x20 | org 0 | 00000412
+mvkl | label low half | .S | org 0x20000 | mvkl .S2 L,b3 | mvkh .S2 L,b3 | L: | 0180042a 0180016a
+mvkh | label high half | .S | org 0x12345670 | mvkl .S2 L,b3 | mvkh .S2 L,b3 | L: | 01ab3c2a 01891a6a
+mvk | equate | .S | N = 300 | mvk .S2 N,b3 | 0180962a
+db | data byte | - | db 1,255,-128,0 | 0080ff01
+dh | data halfword | - | dh 1,65535,-32768,0 | ffff0001 00008000
+dw | data word | - | dw 1,0xFFFFFFFF,-1,0x12345678 | 00000001 ffffffff ffffffff 12345678
+# --- Rejected: each example must fail to assemble with an error containing the REJECT text
+frob | not a C67x instruction | - | frob b4,b5,b3 | REJECT unknown instruction 'frob'
+add4 | C64x only | - | add4 b4,b5,b3 | REJECT 'add4' is a C64x instruction; the TMS320C6713 is a C67x
+stdw | C64x only | - | stdw b5:b4,*b6 | REJECT 'stdw' is a C64x instruction; the TMS320C6713 is a C67x
+bnop | C64x only | - | bnop b3,5 | REJECT 'bnop' is a C64x instruction; the TMS320C6713 is a C67x
+ldnw | C64x only | - | ldnw *b4,b3 | REJECT 'ldnw' is a C64x instruction; the TMS320C6713 is a C67x
+mpy32 | C64x only | - | mpy32 b4,b5,b3 | REJECT 'mpy32' is a C64x instruction; the TMS320C6713 is a C67x
+addkpc | C64x only | - | addkpc L,b3,4 | L: | REJECT 'addkpc' is a C64x instruction; the TMS320C6713 is a C67x
+dint | C64x only | - | dint | REJECT 'dint' is a C64x instruction; the TMS320C6713 is a C67x
+add | C64x only | - | add b16,b4,b3 | REJECT register 'b16' exists only on the C64x; the TMS320C6713 has A0-A15 and B0-B15
+add | C64x only | - | add a31,b4,b3 | REJECT register 'a31' exists only on the C64x; the TMS320C6713 has A0-A15 and B0-B15
+add | C64x only | - | [a0] add b4,b5,b3 | REJECT predicate register A0 exists only on the C64x; use B0, B1, B2, A1 or A2
+ldw | C64x only | - | ldw .D1T2 *a4,b3 | REJECT unit '.D1T2' is a C64x data-path spelling; use .D1 or .D2
+addsp | C67x+ only | - | addsp .S2 b4,b5,b3 | REJECT 'addsp' on a .S unit is a C67x+ instruction; the TMS320C6713 is a C67x
+adddp | C67x+ only | - | adddp .S2 b5:b4,b7:b6,b9:b8 | REJECT 'adddp' on a .S unit is a C67x+ instruction; the TMS320C6713 is a C67x
+subsp | C67x+ only | - | subsp .S2 b4,b5,b3 | REJECT 'subsp' on a .S unit is a C67x+ instruction; the TMS320C6713 is a C67x
+subdp | C67x+ only | - | subdp .S2 b5:b4,b7:b6,b9:b8 | REJECT 'subdp' on a .S unit is a C67x+ instruction; the TMS320C6713 is a C67x
+mpyspdp | C67x+ only | - | mpyspdp b4,b7:b6,b9:b8 | REJECT 'mpyspdp' is a C67x+ instruction; the TMS320C6713 is a C67x
+mpysp2dp | C67x+ only | - | mpysp2dp b4,b5,b7:b6 | REJECT 'mpysp2dp' is a C67x+ instruction; the TMS320C6713 is a C67x
+mpy | wrong unit or side | - | mpy .L2 b4,b5,b3 | REJECT 'mpy' doesn't execute on a .L unit
+ldw | wrong unit or side | - | ldw .L2 *b4,b3 | REJECT 'ldw' doesn't execute on a .L unit
+b | wrong unit or side | - | b .L2 L | L: | REJECT 'b' doesn't execute on a .L unit
+mvc | wrong unit or side | - | mvc .S1 b4,amr | REJECT 'mvc' executes only on .S2
+b | wrong unit or side | - | b .S1 b3 | REJECT 'b' executes only on .S2
+b | wrong unit or side | - | b .S1 irp | REJECT 'b' executes only on .S2
+add | wrong unit or side | - | add .L1 b4,b5,b3 | REJECT the destination is on the B side, but the unit is .L1
+add | wrong unit or side | - | add .L2 b4,a5,b3 | REJECT an operand comes from the other register file, so the unit must be written .L2X
+add | wrong unit or side | - | add .L2X b4,b5,b3 | REJECT unit .L2X names a cross path no operand uses
+add | wrong unit or side | - | add .L2X a4,a5,b3 | REJECT operand 1 of 'add' must be on the destination's side (only one source per instruction can use the cross path)
+add | wrong unit or side | - | add .D2X b4,b5,b3 | REJECT unit '.D2X': the .D units have no cross path
+ldw | wrong unit or side | - | ldw .D2 *a4,b3 | REJECT base register A4 is on the A side, so the unit must be .D1
+add | operand count | - | add b4,b5 | REJECT 'add' doesn't take 2 operands
+add | operand count | - | add b4,b5,b3,b2 | REJECT 'add' doesn't take 4 operands
+nop | operand count | - | nop 1,2 | REJECT 'nop' takes 1 operand, not 2
+idle | operand count | - | idle 1 | REJECT 'idle' takes 0 operands, not 1
+add | operand count | - | add b4,b5,5 | REJECT no form of 'add' takes these operand types
+mvk | invalid operand | - | mvk b4,b3 | REJECT 'mvk' needs a constant or label as its first operand
+ldw | invalid operand | - | ldw b4,b3 | REJECT 'ldw' needs a '*' memory operand as its first operand
+stw | invalid operand | - | stw *b4,b3 | REJECT 'stw' needs a '*' memory operand as its second operand
+lddw | invalid operand | - | lddw *b4,b3 | REJECT 'lddw' loads into a register pair such as A5:A4
+add | out of range | - | add .L2 16,b4,b3 | REJECT constant 16 is out of range (-16..15) for 'add'
+add | out of range | - | add .L2 -17,b4,b3 | REJECT constant -17 is out of range (-16..15) for 'add'
+add | out of range | - | add .D2 b4,32,b3 | REJECT constant 32 is out of range (0..31) for 'add'
+cmpgtu | out of range | - | cmpgtu 16,b4,b3 | REJECT constant 16 is out of range (0..15) for 'cmpgtu'
+shl | out of range | - | shl b4,32,b3 | REJECT constant 32 is out of range (0..31) for 'shl'
+sub | out of range | - | sub .L2 b4,17,b3 | REJECT constant 17 is out of range (-15..16) for 'sub'
+mvk | out of range | - | mvk 32768,b3 | REJECT constant 32768 is out of MVK's signed 16-bit range; use MVKL and MVKH
+mvk | out of range | - | mvk -32769,b3 | REJECT constant -32769 is out of MVK's signed 16-bit range; use MVKL and MVKH
+mvklh | out of range | - | mvklh 65536,b3 | REJECT constant 65536 doesn't fit MVKLH's 16 bits
+mvkl | out of range | - | mvkl 0x100000000,b3 | REJECT number '0x100000000' doesn't fit in 32 bits
+addk | out of range | - | addk 32768,b3 | REJECT constant 32768 is out of ADDK's signed 16-bit range
+clr | out of range | - | clr b4,32,0,b3 | REJECT 'clr' bit-field constants must be 0..31
+nop | out of range | - | nop 0 | REJECT NOP cycle count 0 is out of range (1..9)
+nop | out of range | - | nop 10 | REJECT NOP cycle count 10 is out of range (1..9)
+ldw | out of range | - | ldw *+b4[32],b3 | REJECT memory offset 32 is out of range (0..31; only '*+B14[...]' and '*+B15[...]' reach 32767)
+ldw | out of range | - | ldw *+b14[32768],b3 | REJECT memory offset 32768 is out of range (0..32767)
+ldw | out of range | - | ldw *-b14[32],b3 | REJECT memory offset 32 is out of range (0..31; only '*+B14[...]' and '*+B15[...]' reach 32767)
+ldw | out of range | - | ldw *+b4(2),b3 | REJECT byte offset 2 is not a multiple of the 4-byte access size
+lddw | out of range | - | lddw *+b14[32],b7:b6 | REJECT 'lddw' has no 15-bit offset form; its offset must be 0..31
+ldw | wrong unit or side | - | ldw .D1 *+b14[40],b3 | REJECT base register B14 is on the B side, so the unit must be .D2
+db | out of range | - | db 256 | REJECT value 256 doesn't fit in 8 bits
+dh | out of range | - | dh 65536 | REJECT value 65536 doesn't fit in 16 bits
+dh | out of range | - | dh -32769 | REJECT value -32769 doesn't fit in 16 bits
+add | wrong unit or side | - | add b4,b5,b0:b1 | REJECT register pair 'b0:b1' must be an odd:even pair on one side, such as A1:A0 or B5:B4
+add | wrong unit or side | - | add b4,b5,b2:b0 | REJECT register pair 'b2:b0' must be an odd:even pair on one side, such as A1:A0 or B5:B4
+add | invalid operand | - | [b3] add b4,b5,b3 | REJECT 'b3' can't be a predicate; use B0, B1, B2, A1 or A2
+nop | invalid operand | - | [b0] nop | REJECT 'nop' can't be predicated
+idle | invalid operand | - | [b0] idle | REJECT 'idle' can't be predicated
+add | invalid operand | - | || add b4,b5,b3 | REJECT parallel execute packets ('||') aren't supported: every instruction is its own execute packet
+mvc | invalid operand | - | mvc b4,ifr | REJECT control register 'ifr' can't be written by MVC
+mvc | invalid operand | - | mvc b4,pce1 | REJECT control register 'pce1' can't be written by MVC
+mvc | invalid operand | - | mvc icr,b3 | REJECT control register 'icr' can't be read by MVC
+mvc | invalid operand | - | mvc isr,b3 | REJECT control register 'isr' can't be read by MVC
+mvc | invalid operand | - | mvc b4,b5 | REJECT 'MVC' needs a control register (AMR, CSR, IFR, ISR, ICR, IER, ISTP, IRP, NRP, PCE1, FADCR, FAUCR, FMCR) as one operand
+mvc | wrong unit or side | - | mvc .S2 amr,a3 | REJECT MVC from a control register writes only the B side (.S2)
+ldw | invalid operand | - | ldw *b4[2],b3 | REJECT an offset needs '+', '-', '++' or '--' in front of the base
+ldw | invalid operand | - | ldw *+b4,b3 | REJECT '*+R' needs an offset in [] or ()
+ldw | wrong unit or side | - | ldw *+b4[a5],b3 | REJECT offset register A5 must be on the same side as base B4
+ldw | invalid operand | - | ldw *+b4(b5),b3 | REJECT a register offset is written in brackets, not parentheses
+L | invalid operand | - | L: | L: | REJECT 'L' is defined more than once
+b3 | invalid operand | - | b3: nop | REJECT 'b3' is a register name and can't be a label
+b | invalid operand | - | b undefined_label | REJECT undefined symbol 'undefined_label'
+add | invalid operand | - | add [b4],b5,b3 | REJECT a bracketed operand isn't part of this target's dialect - memory operands start with '*' (`*B4`, `*+B4[2]`) and a predicate goes before the mnemonic (`[B0] ADD ...`)
+mvk | wrong unit or side | - | mvk b4+1,b3 | REJECT register 'b4' can't be used inside an expression
+mov | not a C67x instruction | - | mov b4,b3 | REJECT unknown instruction 'mov'
+addi | not a C67x instruction | - | addi b3,b3,1 | REJECT unknown instruction 'addi'
+jmp | not a C67x instruction | - | jmp b3 | REJECT unknown instruction 'jmp'
+ld | not a C67x instruction | - | ld a,(hl) | REJECT unknown instruction 'ld'
+bz | not a C67x instruction | - | bz L | L: | REJECT unknown instruction 'bz'
+br | not a C67x instruction | - | br (b3) | REJECT unknown instruction 'br'
+abs | wrong unit or side | - | abs a1:b0,a3:a2 | REJECT register pair 'a1:b0' must be an odd:even pair on one side, such as A1:A0 or B5:B4
+ext | invalid operand | - | ext b4,a5,0,b3 | REJECT 'ext' needs a constant as its second operand
+ext | wrong unit or side | - | ext b4,0,0,a3 | REJECT 'ext' with constants has no cross path; B4 and A3 must be on one side
+mvkh | wrong unit or side | - | mvkh .L2 1,b3 | REJECT 'mvkh' doesn't execute on a .L unit
+nop | wrong unit or side | - | nop .S2 | REJECT 'nop' takes no functional unit
+add | wrong unit or side | - | add .X2 b4,b5,b3 | REJECT unknown functional unit '.X2'
+b | operand count | - | b b3,b4 | REJECT 'b' takes 1 operand, not 2

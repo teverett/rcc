@@ -2,7 +2,6 @@
 
 #include <map>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -23,8 +22,8 @@ namespace rcc {
 //    format itself (see MoarVmAssembler.h), so generate() returns the final binary bytes
 //    directly rather than text for a separate assembler to parse - the same shortcut
 //    ParrotVmCodegen/VexCodegen take for their own textual output, just binary instead of
-//    text. perFileAsm() instead slices a separate human-readable mnemonic log kept purely
-//    for --dump-asm's benefit; it is not re-assemblable and was never meant to be.
+//    text. perFileAsm() instead returns MoarVmAssembler's human-readable per-frame listing,
+//    for --dump-asm; it is not re-assemblable.
 //  - A MoarVM frame (its unit of code - roughly a function activation) has no storage that
 //    automatically persists across separate invocations the way Parrot's named globals do;
 //    reaching that would need real lexical-scope nesting, which is NQP-compiler machinery
@@ -45,7 +44,7 @@ class MoarVmCodegen : public Backend {
     std::string name() const override { return "moarvm"; }
     std::string description() const override { return "MoarVM"; }
     TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8}; }
-    std::string sourceExtension() const override { return ".moarvm"; }
+    std::string sourceExtension() const override { return ".moarvm.lst"; }
     std::vector<std::string> assembledFormats() const override { return {"raw"}; }
     std::optional<std::string> assembleInProcess(const std::string &asmText,
                                                   const std::string &format) const override {
@@ -81,11 +80,14 @@ class MoarVmCodegen : public Backend {
     int genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs);
     void genCondBranch(const ir::Expr &cond, int Lfalse);
     int applyCompoundOp(const ir::Expr &e, int oldVal, int rhsVal);
-    int applyBinOp(const std::string &op, int a, int b, int line);
+    int applyBinOp(const std::string &op, int a, int b, Type type, int line);
+    int unsignedOp(int opcode, int a, int b, bool intResult);
+    long normalizeConst(long v, Type t) const;
+    bool isWideUnsigned(Type t) const;
 
     // `moar` has no own-process way to call back into a host C library, so there is no
-    // runtime library the way a hardware target's src/rt/<machine>/ provides one (see
-    // docs/known-bugs.md) - only one output primitive exists at all, recognized here by
+    // runtime library the way a hardware target's src/rt/<machine>/ provides one - only one
+    // output primitive exists at all, recognized here by
     // name instead of a real call: `extern void moarvm_say(char *s)` walks a NUL-terminated
     // byte string out of `mem` one cell at a time and prints it via MoarVM's own `say` op.
     void genSayBuiltin(int addrReg);
@@ -103,16 +105,15 @@ class MoarVmCodegen : public Backend {
         return static_cast<long>(slot->arraySize > 0 ? slot->arraySize : 1) * widthOfType(slot->type);
     }
 
-    void log(const std::string &line) { log_ << line << '\n'; }
-
     MoarVmAssembler asm_;
-    std::ostringstream log_;
     std::map<std::string, std::string> perFileAsm_;
 
     std::unordered_map<const ir::Function *, int> frameIndices_;
 
     std::unordered_map<const ir::Function *, int> funcIndices_;
     std::vector<const ir::Function *> funcTable_;
+
+    const ir::Function *currentFn_ = nullptr;
 
     // Registers (MoarVmAssembler locals) of the frame currently being generated.
     int memLocal_ = -1;

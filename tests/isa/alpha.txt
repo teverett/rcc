@@ -1,0 +1,750 @@
+# DEC Alpha AXP instruction manifest for rcc's alpha target.
+#
+# Source: Alpha Architecture Reference Manual, 4th edition (Compaq, 2002), chapter 3
+# (instruction formats), chapters 4 (integer, BWX/CIX/MVI/FIX extensions) and
+# Appendix C (opcode and function-code summary); PALcode functions from chapter 6
+# (required CALL_PAL instructions). Every expected word below was also decoded with
+# GNU binutils' Alpha disassembler (objdump -m alpha) as an independent check.
+#
+# Instruction words are little-endian 32-bit. Fields: opcode<31:26>, Ra<25:21>,
+# Rb<20:16>, Memory disp<15:0>, Branch disp<20:0> (words, relative to the updated PC),
+# Operate function<11:5> with literal<20:13>/lit-flag<12>, FP-operate function<15:5>.
+#
+# Extensions: base = always present; BWX = byte/word extension; FIX = FP<->integer
+# move and square root; CIX = count extension; MVI = multimedia. The alpha target
+# models a 21264-class (EV67) CPU, which implements all four.
+#
+# In examples, '|' separates assembly lines and 'L:' defines a label at that point.
+#
+# mnemonic | form | extension | example | expected word(s)
+lda | mem ra,disp(rb) | base | lda t0,8(t1) | 0x20220008
+lda | mem ra,disp(rb) | base | lda t0,-8(sp) | 0x203EFFF8
+lda | mem ra,(rb) | base | lda t0,(t1) | 0x20220000
+lda | mem ra,disp | base | lda t0,32767 | 0x203F7FFF
+ldah | mem ra,disp(rb) | base | ldah t0,8(t1) | 0x24220008
+ldah | mem ra,disp(rb) | base | ldah t0,-8(sp) | 0x243EFFF8
+ldah | mem ra,(rb) | base | ldah t0,(t1) | 0x24220000
+ldah | mem ra,disp | base | ldah t0,32767 | 0x243F7FFF
+ldbu | mem ra,disp(rb) | BWX | ldbu t0,8(t1) | 0x28220008
+ldbu | mem ra,disp(rb) | BWX | ldbu t0,-8(sp) | 0x283EFFF8
+ldbu | mem ra,(rb) | BWX | ldbu t0,(t1) | 0x28220000
+ldbu | mem ra,disp | BWX | ldbu t0,32767 | 0x283F7FFF
+ldq_u | mem ra,disp(rb) | base | ldq_u t0,8(t1) | 0x2C220008
+ldq_u | mem ra,disp(rb) | base | ldq_u t0,-8(sp) | 0x2C3EFFF8
+ldq_u | mem ra,(rb) | base | ldq_u t0,(t1) | 0x2C220000
+ldq_u | mem ra,disp | base | ldq_u t0,32767 | 0x2C3F7FFF
+ldwu | mem ra,disp(rb) | BWX | ldwu t0,8(t1) | 0x30220008
+ldwu | mem ra,disp(rb) | BWX | ldwu t0,-8(sp) | 0x303EFFF8
+ldwu | mem ra,(rb) | BWX | ldwu t0,(t1) | 0x30220000
+ldwu | mem ra,disp | BWX | ldwu t0,32767 | 0x303F7FFF
+stw | mem ra,disp(rb) | BWX | stw t0,8(t1) | 0x34220008
+stw | mem ra,disp(rb) | BWX | stw t0,-8(sp) | 0x343EFFF8
+stw | mem ra,(rb) | BWX | stw t0,(t1) | 0x34220000
+stw | mem ra,disp | BWX | stw t0,32767 | 0x343F7FFF
+stb | mem ra,disp(rb) | BWX | stb t0,8(t1) | 0x38220008
+stb | mem ra,disp(rb) | BWX | stb t0,-8(sp) | 0x383EFFF8
+stb | mem ra,(rb) | BWX | stb t0,(t1) | 0x38220000
+stb | mem ra,disp | BWX | stb t0,32767 | 0x383F7FFF
+stq_u | mem ra,disp(rb) | base | stq_u t0,8(t1) | 0x3C220008
+stq_u | mem ra,disp(rb) | base | stq_u t0,-8(sp) | 0x3C3EFFF8
+stq_u | mem ra,(rb) | base | stq_u t0,(t1) | 0x3C220000
+stq_u | mem ra,disp | base | stq_u t0,32767 | 0x3C3F7FFF
+ldl | mem ra,disp(rb) | base | ldl t0,8(t1) | 0xA0220008
+ldl | mem ra,disp(rb) | base | ldl t0,-8(sp) | 0xA03EFFF8
+ldl | mem ra,(rb) | base | ldl t0,(t1) | 0xA0220000
+ldl | mem ra,disp | base | ldl t0,32767 | 0xA03F7FFF
+ldq | mem ra,disp(rb) | base | ldq t0,8(t1) | 0xA4220008
+ldq | mem ra,disp(rb) | base | ldq t0,-8(sp) | 0xA43EFFF8
+ldq | mem ra,(rb) | base | ldq t0,(t1) | 0xA4220000
+ldq | mem ra,disp | base | ldq t0,32767 | 0xA43F7FFF
+ldl_l | mem ra,disp(rb) | base | ldl_l t0,8(t1) | 0xA8220008
+ldl_l | mem ra,disp(rb) | base | ldl_l t0,-8(sp) | 0xA83EFFF8
+ldl_l | mem ra,(rb) | base | ldl_l t0,(t1) | 0xA8220000
+ldl_l | mem ra,disp | base | ldl_l t0,32767 | 0xA83F7FFF
+ldq_l | mem ra,disp(rb) | base | ldq_l t0,8(t1) | 0xAC220008
+ldq_l | mem ra,disp(rb) | base | ldq_l t0,-8(sp) | 0xAC3EFFF8
+ldq_l | mem ra,(rb) | base | ldq_l t0,(t1) | 0xAC220000
+ldq_l | mem ra,disp | base | ldq_l t0,32767 | 0xAC3F7FFF
+stl | mem ra,disp(rb) | base | stl t0,8(t1) | 0xB0220008
+stl | mem ra,disp(rb) | base | stl t0,-8(sp) | 0xB03EFFF8
+stl | mem ra,(rb) | base | stl t0,(t1) | 0xB0220000
+stl | mem ra,disp | base | stl t0,32767 | 0xB03F7FFF
+stq | mem ra,disp(rb) | base | stq t0,8(t1) | 0xB4220008
+stq | mem ra,disp(rb) | base | stq t0,-8(sp) | 0xB43EFFF8
+stq | mem ra,(rb) | base | stq t0,(t1) | 0xB4220000
+stq | mem ra,disp | base | stq t0,32767 | 0xB43F7FFF
+stl_c | mem ra,disp(rb) | base | stl_c t0,8(t1) | 0xB8220008
+stl_c | mem ra,disp(rb) | base | stl_c t0,-8(sp) | 0xB83EFFF8
+stl_c | mem ra,(rb) | base | stl_c t0,(t1) | 0xB8220000
+stl_c | mem ra,disp | base | stl_c t0,32767 | 0xB83F7FFF
+stq_c | mem ra,disp(rb) | base | stq_c t0,8(t1) | 0xBC220008
+stq_c | mem ra,disp(rb) | base | stq_c t0,-8(sp) | 0xBC3EFFF8
+stq_c | mem ra,(rb) | base | stq_c t0,(t1) | 0xBC220000
+stq_c | mem ra,disp | base | stq_c t0,32767 | 0xBC3F7FFF
+ldf | mem fa,disp(rb) | base | ldf f1,16(t1) | 0x80220010
+ldf | mem fa,disp(rb) | base | ldf f31,-32768(sp) | 0x83FE8000
+ldg | mem fa,disp(rb) | base | ldg f1,16(t1) | 0x84220010
+ldg | mem fa,disp(rb) | base | ldg f31,-32768(sp) | 0x87FE8000
+lds | mem fa,disp(rb) | base | lds f1,16(t1) | 0x88220010
+lds | mem fa,disp(rb) | base | lds f31,-32768(sp) | 0x8BFE8000
+ldt | mem fa,disp(rb) | base | ldt f1,16(t1) | 0x8C220010
+ldt | mem fa,disp(rb) | base | ldt f31,-32768(sp) | 0x8FFE8000
+stf | mem fa,disp(rb) | base | stf f1,16(t1) | 0x90220010
+stf | mem fa,disp(rb) | base | stf f31,-32768(sp) | 0x93FE8000
+stg | mem fa,disp(rb) | base | stg f1,16(t1) | 0x94220010
+stg | mem fa,disp(rb) | base | stg f31,-32768(sp) | 0x97FE8000
+sts | mem fa,disp(rb) | base | sts f1,16(t1) | 0x98220010
+sts | mem fa,disp(rb) | base | sts f31,-32768(sp) | 0x9BFE8000
+stt | mem fa,disp(rb) | base | stt f1,16(t1) | 0x9C220010
+stt | mem fa,disp(rb) | base | stt f31,-32768(sp) | 0x9FFE8000
+trapb | misc (none) | base | trapb | 0x63FF0000
+excb | misc (none) | base | excb | 0x63FF0400
+mb | misc (none) | base | mb | 0x63FF4000
+wmb | misc (none) | base | wmb | 0x63FF4400
+fetch | misc 0(rb) | base | fetch 0(t1) | 0x63E28000
+fetch_m | misc 0(rb) | base | fetch_m 0(t1) | 0x63E2A000
+ecb | misc (rb) | base | ecb (t1) | 0x63E2E800
+wh64 | misc (rb) | base | wh64 (t1) | 0x63E2F800
+wh64en | misc (rb) | base | wh64en (t1) | 0x63E2FC00
+rpcc | misc ra | base | rpcc t0 | 0x603FC000
+rc | misc ra | base | rc t0 | 0x603FE000
+rs | misc ra | base | rs t0 | 0x603FF000
+blbc | branch ra,label | base | L: blbc t0,L | 0xE03FFFFF
+blbc | branch ra,label | base | blbc t0,L | nop | L: | 0xE0200001 0x47FF041F
+beq | branch ra,label | base | L: beq t0,L | 0xE43FFFFF
+beq | branch ra,label | base | beq t0,L | nop | L: | 0xE4200001 0x47FF041F
+blt | branch ra,label | base | L: blt t0,L | 0xE83FFFFF
+blt | branch ra,label | base | blt t0,L | nop | L: | 0xE8200001 0x47FF041F
+ble | branch ra,label | base | L: ble t0,L | 0xEC3FFFFF
+ble | branch ra,label | base | ble t0,L | nop | L: | 0xEC200001 0x47FF041F
+blbs | branch ra,label | base | L: blbs t0,L | 0xF03FFFFF
+blbs | branch ra,label | base | blbs t0,L | nop | L: | 0xF0200001 0x47FF041F
+bne | branch ra,label | base | L: bne t0,L | 0xF43FFFFF
+bne | branch ra,label | base | bne t0,L | nop | L: | 0xF4200001 0x47FF041F
+bge | branch ra,label | base | L: bge t0,L | 0xF83FFFFF
+bge | branch ra,label | base | bge t0,L | nop | L: | 0xF8200001 0x47FF041F
+bgt | branch ra,label | base | L: bgt t0,L | 0xFC3FFFFF
+bgt | branch ra,label | base | bgt t0,L | nop | L: | 0xFC200001 0x47FF041F
+fbeq | branch fa,label | base | L: fbeq f1,L | 0xC43FFFFF
+fblt | branch fa,label | base | L: fblt f1,L | 0xC83FFFFF
+fble | branch fa,label | base | L: fble f1,L | 0xCC3FFFFF
+fbne | branch fa,label | base | L: fbne f1,L | 0xD43FFFFF
+fbge | branch fa,label | base | L: fbge f1,L | 0xD83FFFFF
+fbgt | branch fa,label | base | L: fbgt f1,L | 0xDC3FFFFF
+br | branch label | base | L: br L | 0xC3FFFFFF
+br | branch ra,label | base | L: br t0,L | 0xC03FFFFF
+bsr | branch label | base | L: bsr L | 0xD35FFFFF
+bsr | branch ra,label | base | L: bsr t0,L | 0xD03FFFFF
+jmp | jump ra,(rb) | base | jmp t0,(t1) | 0x68220000
+jmp | jump ra,(rb),hint | base | jmp t0,(t1),5 | 0x68220005
+jsr | jump ra,(rb) | base | jsr t0,(t1) | 0x68224000
+jsr | jump ra,(rb),hint | base | jsr t0,(t1),5 | 0x68224005
+ret | jump ra,(rb) | base | ret t0,(t1) | 0x68228000
+ret | jump ra,(rb),hint | base | ret t0,(t1),5 | 0x68228005
+jsr_coroutine | jump ra,(rb) | base | jsr_coroutine t0,(t1) | 0x6822C000
+jsr_coroutine | jump ra,(rb),hint | base | jsr_coroutine t0,(t1),5 | 0x6822C005
+jmp | jump (rb) | base | jmp (t1) | 0x6BE20000
+jsr | jump (rb) | base | jsr (t12) | 0x6B5B4000
+ret | jump (none) | base | ret | 0x6BFA8001
+jsr_coroutine | jump (none) | base | jsr_coroutine | 0x6B5AC001
+addl | operate ra,rb,rc | base | addl t0,t1,t2 | 0x40220003
+addl | operate ra,#lit,rc | base | addl t0,255,t2 | 0x403FF003
+s4addl | operate ra,rb,rc | base | s4addl t0,t1,t2 | 0x40220043
+s4addl | operate ra,#lit,rc | base | s4addl t0,255,t2 | 0x403FF043
+subl | operate ra,rb,rc | base | subl t0,t1,t2 | 0x40220123
+subl | operate ra,#lit,rc | base | subl t0,255,t2 | 0x403FF123
+s4subl | operate ra,rb,rc | base | s4subl t0,t1,t2 | 0x40220163
+s4subl | operate ra,#lit,rc | base | s4subl t0,255,t2 | 0x403FF163
+cmpbge | operate ra,rb,rc | base | cmpbge t0,t1,t2 | 0x402201E3
+cmpbge | operate ra,#lit,rc | base | cmpbge t0,255,t2 | 0x403FF1E3
+s8addl | operate ra,rb,rc | base | s8addl t0,t1,t2 | 0x40220243
+s8addl | operate ra,#lit,rc | base | s8addl t0,255,t2 | 0x403FF243
+s8subl | operate ra,rb,rc | base | s8subl t0,t1,t2 | 0x40220363
+s8subl | operate ra,#lit,rc | base | s8subl t0,255,t2 | 0x403FF363
+cmpult | operate ra,rb,rc | base | cmpult t0,t1,t2 | 0x402203A3
+cmpult | operate ra,#lit,rc | base | cmpult t0,255,t2 | 0x403FF3A3
+addq | operate ra,rb,rc | base | addq t0,t1,t2 | 0x40220403
+addq | operate ra,#lit,rc | base | addq t0,255,t2 | 0x403FF403
+s4addq | operate ra,rb,rc | base | s4addq t0,t1,t2 | 0x40220443
+s4addq | operate ra,#lit,rc | base | s4addq t0,255,t2 | 0x403FF443
+subq | operate ra,rb,rc | base | subq t0,t1,t2 | 0x40220523
+subq | operate ra,#lit,rc | base | subq t0,255,t2 | 0x403FF523
+s4subq | operate ra,rb,rc | base | s4subq t0,t1,t2 | 0x40220563
+s4subq | operate ra,#lit,rc | base | s4subq t0,255,t2 | 0x403FF563
+cmpeq | operate ra,rb,rc | base | cmpeq t0,t1,t2 | 0x402205A3
+cmpeq | operate ra,#lit,rc | base | cmpeq t0,255,t2 | 0x403FF5A3
+s8addq | operate ra,rb,rc | base | s8addq t0,t1,t2 | 0x40220643
+s8addq | operate ra,#lit,rc | base | s8addq t0,255,t2 | 0x403FF643
+s8subq | operate ra,rb,rc | base | s8subq t0,t1,t2 | 0x40220763
+s8subq | operate ra,#lit,rc | base | s8subq t0,255,t2 | 0x403FF763
+cmpule | operate ra,rb,rc | base | cmpule t0,t1,t2 | 0x402207A3
+cmpule | operate ra,#lit,rc | base | cmpule t0,255,t2 | 0x403FF7A3
+addl/v | operate ra,rb,rc | base | addl/v t0,t1,t2 | 0x40220803
+addl/v | operate ra,#lit,rc | base | addl/v t0,255,t2 | 0x403FF803
+subl/v | operate ra,rb,rc | base | subl/v t0,t1,t2 | 0x40220923
+subl/v | operate ra,#lit,rc | base | subl/v t0,255,t2 | 0x403FF923
+cmplt | operate ra,rb,rc | base | cmplt t0,t1,t2 | 0x402209A3
+cmplt | operate ra,#lit,rc | base | cmplt t0,255,t2 | 0x403FF9A3
+addq/v | operate ra,rb,rc | base | addq/v t0,t1,t2 | 0x40220C03
+addq/v | operate ra,#lit,rc | base | addq/v t0,255,t2 | 0x403FFC03
+subq/v | operate ra,rb,rc | base | subq/v t0,t1,t2 | 0x40220D23
+subq/v | operate ra,#lit,rc | base | subq/v t0,255,t2 | 0x403FFD23
+cmple | operate ra,rb,rc | base | cmple t0,t1,t2 | 0x40220DA3
+cmple | operate ra,#lit,rc | base | cmple t0,255,t2 | 0x403FFDA3
+and | operate ra,rb,rc | base | and t0,t1,t2 | 0x44220003
+and | operate ra,#lit,rc | base | and t0,255,t2 | 0x443FF003
+bic | operate ra,rb,rc | base | bic t0,t1,t2 | 0x44220103
+bic | operate ra,#lit,rc | base | bic t0,255,t2 | 0x443FF103
+cmovlbs | operate ra,rb,rc | base | cmovlbs t0,t1,t2 | 0x44220283
+cmovlbs | operate ra,#lit,rc | base | cmovlbs t0,255,t2 | 0x443FF283
+cmovlbc | operate ra,rb,rc | base | cmovlbc t0,t1,t2 | 0x442202C3
+cmovlbc | operate ra,#lit,rc | base | cmovlbc t0,255,t2 | 0x443FF2C3
+bis | operate ra,rb,rc | base | bis t0,t1,t2 | 0x44220403
+bis | operate ra,#lit,rc | base | bis t0,255,t2 | 0x443FF403
+cmoveq | operate ra,rb,rc | base | cmoveq t0,t1,t2 | 0x44220483
+cmoveq | operate ra,#lit,rc | base | cmoveq t0,255,t2 | 0x443FF483
+cmovne | operate ra,rb,rc | base | cmovne t0,t1,t2 | 0x442204C3
+cmovne | operate ra,#lit,rc | base | cmovne t0,255,t2 | 0x443FF4C3
+ornot | operate ra,rb,rc | base | ornot t0,t1,t2 | 0x44220503
+ornot | operate ra,#lit,rc | base | ornot t0,255,t2 | 0x443FF503
+xor | operate ra,rb,rc | base | xor t0,t1,t2 | 0x44220803
+xor | operate ra,#lit,rc | base | xor t0,255,t2 | 0x443FF803
+cmovlt | operate ra,rb,rc | base | cmovlt t0,t1,t2 | 0x44220883
+cmovlt | operate ra,#lit,rc | base | cmovlt t0,255,t2 | 0x443FF883
+cmovge | operate ra,rb,rc | base | cmovge t0,t1,t2 | 0x442208C3
+cmovge | operate ra,#lit,rc | base | cmovge t0,255,t2 | 0x443FF8C3
+eqv | operate ra,rb,rc | base | eqv t0,t1,t2 | 0x44220903
+eqv | operate ra,#lit,rc | base | eqv t0,255,t2 | 0x443FF903
+cmovle | operate ra,rb,rc | base | cmovle t0,t1,t2 | 0x44220C83
+cmovle | operate ra,#lit,rc | base | cmovle t0,255,t2 | 0x443FFC83
+cmovgt | operate ra,rb,rc | base | cmovgt t0,t1,t2 | 0x44220CC3
+cmovgt | operate ra,#lit,rc | base | cmovgt t0,255,t2 | 0x443FFCC3
+mskbl | operate ra,rb,rc | base | mskbl t0,t1,t2 | 0x48220043
+mskbl | operate ra,#lit,rc | base | mskbl t0,255,t2 | 0x483FF043
+extbl | operate ra,rb,rc | base | extbl t0,t1,t2 | 0x482200C3
+extbl | operate ra,#lit,rc | base | extbl t0,255,t2 | 0x483FF0C3
+insbl | operate ra,rb,rc | base | insbl t0,t1,t2 | 0x48220163
+insbl | operate ra,#lit,rc | base | insbl t0,255,t2 | 0x483FF163
+mskwl | operate ra,rb,rc | base | mskwl t0,t1,t2 | 0x48220243
+mskwl | operate ra,#lit,rc | base | mskwl t0,255,t2 | 0x483FF243
+extwl | operate ra,rb,rc | base | extwl t0,t1,t2 | 0x482202C3
+extwl | operate ra,#lit,rc | base | extwl t0,255,t2 | 0x483FF2C3
+inswl | operate ra,rb,rc | base | inswl t0,t1,t2 | 0x48220363
+inswl | operate ra,#lit,rc | base | inswl t0,255,t2 | 0x483FF363
+mskll | operate ra,rb,rc | base | mskll t0,t1,t2 | 0x48220443
+mskll | operate ra,#lit,rc | base | mskll t0,255,t2 | 0x483FF443
+extll | operate ra,rb,rc | base | extll t0,t1,t2 | 0x482204C3
+extll | operate ra,#lit,rc | base | extll t0,255,t2 | 0x483FF4C3
+insll | operate ra,rb,rc | base | insll t0,t1,t2 | 0x48220563
+insll | operate ra,#lit,rc | base | insll t0,255,t2 | 0x483FF563
+zap | operate ra,rb,rc | base | zap t0,t1,t2 | 0x48220603
+zap | operate ra,#lit,rc | base | zap t0,255,t2 | 0x483FF603
+zapnot | operate ra,rb,rc | base | zapnot t0,t1,t2 | 0x48220623
+zapnot | operate ra,#lit,rc | base | zapnot t0,255,t2 | 0x483FF623
+mskql | operate ra,rb,rc | base | mskql t0,t1,t2 | 0x48220643
+mskql | operate ra,#lit,rc | base | mskql t0,255,t2 | 0x483FF643
+srl | operate ra,rb,rc | base | srl t0,t1,t2 | 0x48220683
+srl | operate ra,#lit,rc | base | srl t0,255,t2 | 0x483FF683
+extql | operate ra,rb,rc | base | extql t0,t1,t2 | 0x482206C3
+extql | operate ra,#lit,rc | base | extql t0,255,t2 | 0x483FF6C3
+sll | operate ra,rb,rc | base | sll t0,t1,t2 | 0x48220723
+sll | operate ra,#lit,rc | base | sll t0,255,t2 | 0x483FF723
+insql | operate ra,rb,rc | base | insql t0,t1,t2 | 0x48220763
+insql | operate ra,#lit,rc | base | insql t0,255,t2 | 0x483FF763
+sra | operate ra,rb,rc | base | sra t0,t1,t2 | 0x48220783
+sra | operate ra,#lit,rc | base | sra t0,255,t2 | 0x483FF783
+mskwh | operate ra,rb,rc | base | mskwh t0,t1,t2 | 0x48220A43
+mskwh | operate ra,#lit,rc | base | mskwh t0,255,t2 | 0x483FFA43
+inswh | operate ra,rb,rc | base | inswh t0,t1,t2 | 0x48220AE3
+inswh | operate ra,#lit,rc | base | inswh t0,255,t2 | 0x483FFAE3
+extwh | operate ra,rb,rc | base | extwh t0,t1,t2 | 0x48220B43
+extwh | operate ra,#lit,rc | base | extwh t0,255,t2 | 0x483FFB43
+msklh | operate ra,rb,rc | base | msklh t0,t1,t2 | 0x48220C43
+msklh | operate ra,#lit,rc | base | msklh t0,255,t2 | 0x483FFC43
+inslh | operate ra,rb,rc | base | inslh t0,t1,t2 | 0x48220CE3
+inslh | operate ra,#lit,rc | base | inslh t0,255,t2 | 0x483FFCE3
+extlh | operate ra,rb,rc | base | extlh t0,t1,t2 | 0x48220D43
+extlh | operate ra,#lit,rc | base | extlh t0,255,t2 | 0x483FFD43
+mskqh | operate ra,rb,rc | base | mskqh t0,t1,t2 | 0x48220E43
+mskqh | operate ra,#lit,rc | base | mskqh t0,255,t2 | 0x483FFE43
+insqh | operate ra,rb,rc | base | insqh t0,t1,t2 | 0x48220EE3
+insqh | operate ra,#lit,rc | base | insqh t0,255,t2 | 0x483FFEE3
+extqh | operate ra,rb,rc | base | extqh t0,t1,t2 | 0x48220F43
+extqh | operate ra,#lit,rc | base | extqh t0,255,t2 | 0x483FFF43
+mull | operate ra,rb,rc | base | mull t0,t1,t2 | 0x4C220003
+mull | operate ra,#lit,rc | base | mull t0,255,t2 | 0x4C3FF003
+mulq | operate ra,rb,rc | base | mulq t0,t1,t2 | 0x4C220403
+mulq | operate ra,#lit,rc | base | mulq t0,255,t2 | 0x4C3FF403
+umulh | operate ra,rb,rc | base | umulh t0,t1,t2 | 0x4C220603
+umulh | operate ra,#lit,rc | base | umulh t0,255,t2 | 0x4C3FF603
+mull/v | operate ra,rb,rc | base | mull/v t0,t1,t2 | 0x4C220803
+mull/v | operate ra,#lit,rc | base | mull/v t0,255,t2 | 0x4C3FF803
+mulq/v | operate ra,rb,rc | base | mulq/v t0,t1,t2 | 0x4C220C03
+mulq/v | operate ra,#lit,rc | base | mulq/v t0,255,t2 | 0x4C3FFC03
+perr | operate ra,rb,rc | MVI | perr t0,t1,t2 | 0x70220623
+minsb8 | operate ra,rb,rc | MVI | minsb8 t0,t1,t2 | 0x70220703
+minsb8 | operate ra,#lit,rc | MVI | minsb8 t0,255,t2 | 0x703FF703
+minsw4 | operate ra,rb,rc | MVI | minsw4 t0,t1,t2 | 0x70220723
+minsw4 | operate ra,#lit,rc | MVI | minsw4 t0,255,t2 | 0x703FF723
+minub8 | operate ra,rb,rc | MVI | minub8 t0,t1,t2 | 0x70220743
+minub8 | operate ra,#lit,rc | MVI | minub8 t0,255,t2 | 0x703FF743
+minuw4 | operate ra,rb,rc | MVI | minuw4 t0,t1,t2 | 0x70220763
+minuw4 | operate ra,#lit,rc | MVI | minuw4 t0,255,t2 | 0x703FF763
+maxub8 | operate ra,rb,rc | MVI | maxub8 t0,t1,t2 | 0x70220783
+maxub8 | operate ra,#lit,rc | MVI | maxub8 t0,255,t2 | 0x703FF783
+maxuw4 | operate ra,rb,rc | MVI | maxuw4 t0,t1,t2 | 0x702207A3
+maxuw4 | operate ra,#lit,rc | MVI | maxuw4 t0,255,t2 | 0x703FF7A3
+maxsb8 | operate ra,rb,rc | MVI | maxsb8 t0,t1,t2 | 0x702207C3
+maxsb8 | operate ra,#lit,rc | MVI | maxsb8 t0,255,t2 | 0x703FF7C3
+maxsw4 | operate ra,rb,rc | MVI | maxsw4 t0,t1,t2 | 0x702207E3
+maxsw4 | operate ra,#lit,rc | MVI | maxsw4 t0,255,t2 | 0x703FF7E3
+sextb | operate rb,rc | BWX | sextb t1,t2 | 0x73E20003
+sextw | operate rb,rc | BWX | sextw t1,t2 | 0x73E20023
+ctpop | operate rb,rc | CIX | ctpop t1,t2 | 0x73E20603
+ctlz | operate rb,rc | CIX | ctlz t1,t2 | 0x73E20643
+cttz | operate rb,rc | CIX | cttz t1,t2 | 0x73E20663
+unpkbw | operate rb,rc | MVI | unpkbw t1,t2 | 0x73E20683
+unpkbl | operate rb,rc | MVI | unpkbl t1,t2 | 0x73E206A3
+pkwb | operate rb,rc | MVI | pkwb t1,t2 | 0x73E206C3
+pklb | operate rb,rc | MVI | pklb t1,t2 | 0x73E206E3
+amask | operate rb,rc | base | amask t1,t2 | 0x47E20C23
+amask | operate #lit,rc | base | amask 7,t2 | 0x47E0FC23
+implver | operate rc | base | implver t2 | 0x47E03D83
+itofs | fp-operate ra,fc | FIX | itofs t0,f2 | 0x503F0082
+itoff | fp-operate ra,fc | FIX | itoff t0,f2 | 0x503F0282
+itoft | fp-operate ra,fc | FIX | itoft t0,f2 | 0x503F0482
+ftoit | operate fa,rc | FIX | ftoit f1,t2 | 0x703F0E03
+ftois | operate fa,rc | FIX | ftois f1,t2 | 0x703F0F03
+adds | fp-operate fa,fb,fc | base | adds f1,f2,f3 | 0x58221003
+adds/c | fp-operate fa,fb,fc | base | adds/c f1,f2,f3 | 0x58220003
+adds/m | fp-operate fa,fb,fc | base | adds/m f1,f2,f3 | 0x58220803
+adds/d | fp-operate fa,fb,fc | base | adds/d f1,f2,f3 | 0x58221803
+adds/u | fp-operate fa,fb,fc | base | adds/u f1,f2,f3 | 0x58223003
+adds/uc | fp-operate fa,fb,fc | base | adds/uc f1,f2,f3 | 0x58222003
+adds/um | fp-operate fa,fb,fc | base | adds/um f1,f2,f3 | 0x58222803
+adds/ud | fp-operate fa,fb,fc | base | adds/ud f1,f2,f3 | 0x58223803
+adds/su | fp-operate fa,fb,fc | base | adds/su f1,f2,f3 | 0x5822B003
+adds/suc | fp-operate fa,fb,fc | base | adds/suc f1,f2,f3 | 0x5822A003
+adds/sum | fp-operate fa,fb,fc | base | adds/sum f1,f2,f3 | 0x5822A803
+adds/sud | fp-operate fa,fb,fc | base | adds/sud f1,f2,f3 | 0x5822B803
+adds/sui | fp-operate fa,fb,fc | base | adds/sui f1,f2,f3 | 0x5822F003
+adds/suic | fp-operate fa,fb,fc | base | adds/suic f1,f2,f3 | 0x5822E003
+adds/suim | fp-operate fa,fb,fc | base | adds/suim f1,f2,f3 | 0x5822E803
+adds/suid | fp-operate fa,fb,fc | base | adds/suid f1,f2,f3 | 0x5822F803
+subs | fp-operate fa,fb,fc | base | subs f1,f2,f3 | 0x58221023
+subs/c | fp-operate fa,fb,fc | base | subs/c f1,f2,f3 | 0x58220023
+subs/m | fp-operate fa,fb,fc | base | subs/m f1,f2,f3 | 0x58220823
+subs/d | fp-operate fa,fb,fc | base | subs/d f1,f2,f3 | 0x58221823
+subs/u | fp-operate fa,fb,fc | base | subs/u f1,f2,f3 | 0x58223023
+subs/uc | fp-operate fa,fb,fc | base | subs/uc f1,f2,f3 | 0x58222023
+subs/um | fp-operate fa,fb,fc | base | subs/um f1,f2,f3 | 0x58222823
+subs/ud | fp-operate fa,fb,fc | base | subs/ud f1,f2,f3 | 0x58223823
+subs/su | fp-operate fa,fb,fc | base | subs/su f1,f2,f3 | 0x5822B023
+subs/suc | fp-operate fa,fb,fc | base | subs/suc f1,f2,f3 | 0x5822A023
+subs/sum | fp-operate fa,fb,fc | base | subs/sum f1,f2,f3 | 0x5822A823
+subs/sud | fp-operate fa,fb,fc | base | subs/sud f1,f2,f3 | 0x5822B823
+subs/sui | fp-operate fa,fb,fc | base | subs/sui f1,f2,f3 | 0x5822F023
+subs/suic | fp-operate fa,fb,fc | base | subs/suic f1,f2,f3 | 0x5822E023
+subs/suim | fp-operate fa,fb,fc | base | subs/suim f1,f2,f3 | 0x5822E823
+subs/suid | fp-operate fa,fb,fc | base | subs/suid f1,f2,f3 | 0x5822F823
+muls | fp-operate fa,fb,fc | base | muls f1,f2,f3 | 0x58221043
+muls/c | fp-operate fa,fb,fc | base | muls/c f1,f2,f3 | 0x58220043
+muls/m | fp-operate fa,fb,fc | base | muls/m f1,f2,f3 | 0x58220843
+muls/d | fp-operate fa,fb,fc | base | muls/d f1,f2,f3 | 0x58221843
+muls/u | fp-operate fa,fb,fc | base | muls/u f1,f2,f3 | 0x58223043
+muls/uc | fp-operate fa,fb,fc | base | muls/uc f1,f2,f3 | 0x58222043
+muls/um | fp-operate fa,fb,fc | base | muls/um f1,f2,f3 | 0x58222843
+muls/ud | fp-operate fa,fb,fc | base | muls/ud f1,f2,f3 | 0x58223843
+muls/su | fp-operate fa,fb,fc | base | muls/su f1,f2,f3 | 0x5822B043
+muls/suc | fp-operate fa,fb,fc | base | muls/suc f1,f2,f3 | 0x5822A043
+muls/sum | fp-operate fa,fb,fc | base | muls/sum f1,f2,f3 | 0x5822A843
+muls/sud | fp-operate fa,fb,fc | base | muls/sud f1,f2,f3 | 0x5822B843
+muls/sui | fp-operate fa,fb,fc | base | muls/sui f1,f2,f3 | 0x5822F043
+muls/suic | fp-operate fa,fb,fc | base | muls/suic f1,f2,f3 | 0x5822E043
+muls/suim | fp-operate fa,fb,fc | base | muls/suim f1,f2,f3 | 0x5822E843
+muls/suid | fp-operate fa,fb,fc | base | muls/suid f1,f2,f3 | 0x5822F843
+divs | fp-operate fa,fb,fc | base | divs f1,f2,f3 | 0x58221063
+divs/c | fp-operate fa,fb,fc | base | divs/c f1,f2,f3 | 0x58220063
+divs/m | fp-operate fa,fb,fc | base | divs/m f1,f2,f3 | 0x58220863
+divs/d | fp-operate fa,fb,fc | base | divs/d f1,f2,f3 | 0x58221863
+divs/u | fp-operate fa,fb,fc | base | divs/u f1,f2,f3 | 0x58223063
+divs/uc | fp-operate fa,fb,fc | base | divs/uc f1,f2,f3 | 0x58222063
+divs/um | fp-operate fa,fb,fc | base | divs/um f1,f2,f3 | 0x58222863
+divs/ud | fp-operate fa,fb,fc | base | divs/ud f1,f2,f3 | 0x58223863
+divs/su | fp-operate fa,fb,fc | base | divs/su f1,f2,f3 | 0x5822B063
+divs/suc | fp-operate fa,fb,fc | base | divs/suc f1,f2,f3 | 0x5822A063
+divs/sum | fp-operate fa,fb,fc | base | divs/sum f1,f2,f3 | 0x5822A863
+divs/sud | fp-operate fa,fb,fc | base | divs/sud f1,f2,f3 | 0x5822B863
+divs/sui | fp-operate fa,fb,fc | base | divs/sui f1,f2,f3 | 0x5822F063
+divs/suic | fp-operate fa,fb,fc | base | divs/suic f1,f2,f3 | 0x5822E063
+divs/suim | fp-operate fa,fb,fc | base | divs/suim f1,f2,f3 | 0x5822E863
+divs/suid | fp-operate fa,fb,fc | base | divs/suid f1,f2,f3 | 0x5822F863
+addt | fp-operate fa,fb,fc | base | addt f1,f2,f3 | 0x58221403
+addt/c | fp-operate fa,fb,fc | base | addt/c f1,f2,f3 | 0x58220403
+addt/m | fp-operate fa,fb,fc | base | addt/m f1,f2,f3 | 0x58220C03
+addt/d | fp-operate fa,fb,fc | base | addt/d f1,f2,f3 | 0x58221C03
+addt/u | fp-operate fa,fb,fc | base | addt/u f1,f2,f3 | 0x58223403
+addt/uc | fp-operate fa,fb,fc | base | addt/uc f1,f2,f3 | 0x58222403
+addt/um | fp-operate fa,fb,fc | base | addt/um f1,f2,f3 | 0x58222C03
+addt/ud | fp-operate fa,fb,fc | base | addt/ud f1,f2,f3 | 0x58223C03
+addt/su | fp-operate fa,fb,fc | base | addt/su f1,f2,f3 | 0x5822B403
+addt/suc | fp-operate fa,fb,fc | base | addt/suc f1,f2,f3 | 0x5822A403
+addt/sum | fp-operate fa,fb,fc | base | addt/sum f1,f2,f3 | 0x5822AC03
+addt/sud | fp-operate fa,fb,fc | base | addt/sud f1,f2,f3 | 0x5822BC03
+addt/sui | fp-operate fa,fb,fc | base | addt/sui f1,f2,f3 | 0x5822F403
+addt/suic | fp-operate fa,fb,fc | base | addt/suic f1,f2,f3 | 0x5822E403
+addt/suim | fp-operate fa,fb,fc | base | addt/suim f1,f2,f3 | 0x5822EC03
+addt/suid | fp-operate fa,fb,fc | base | addt/suid f1,f2,f3 | 0x5822FC03
+subt | fp-operate fa,fb,fc | base | subt f1,f2,f3 | 0x58221423
+subt/c | fp-operate fa,fb,fc | base | subt/c f1,f2,f3 | 0x58220423
+subt/m | fp-operate fa,fb,fc | base | subt/m f1,f2,f3 | 0x58220C23
+subt/d | fp-operate fa,fb,fc | base | subt/d f1,f2,f3 | 0x58221C23
+subt/u | fp-operate fa,fb,fc | base | subt/u f1,f2,f3 | 0x58223423
+subt/uc | fp-operate fa,fb,fc | base | subt/uc f1,f2,f3 | 0x58222423
+subt/um | fp-operate fa,fb,fc | base | subt/um f1,f2,f3 | 0x58222C23
+subt/ud | fp-operate fa,fb,fc | base | subt/ud f1,f2,f3 | 0x58223C23
+subt/su | fp-operate fa,fb,fc | base | subt/su f1,f2,f3 | 0x5822B423
+subt/suc | fp-operate fa,fb,fc | base | subt/suc f1,f2,f3 | 0x5822A423
+subt/sum | fp-operate fa,fb,fc | base | subt/sum f1,f2,f3 | 0x5822AC23
+subt/sud | fp-operate fa,fb,fc | base | subt/sud f1,f2,f3 | 0x5822BC23
+subt/sui | fp-operate fa,fb,fc | base | subt/sui f1,f2,f3 | 0x5822F423
+subt/suic | fp-operate fa,fb,fc | base | subt/suic f1,f2,f3 | 0x5822E423
+subt/suim | fp-operate fa,fb,fc | base | subt/suim f1,f2,f3 | 0x5822EC23
+subt/suid | fp-operate fa,fb,fc | base | subt/suid f1,f2,f3 | 0x5822FC23
+mult | fp-operate fa,fb,fc | base | mult f1,f2,f3 | 0x58221443
+mult/c | fp-operate fa,fb,fc | base | mult/c f1,f2,f3 | 0x58220443
+mult/m | fp-operate fa,fb,fc | base | mult/m f1,f2,f3 | 0x58220C43
+mult/d | fp-operate fa,fb,fc | base | mult/d f1,f2,f3 | 0x58221C43
+mult/u | fp-operate fa,fb,fc | base | mult/u f1,f2,f3 | 0x58223443
+mult/uc | fp-operate fa,fb,fc | base | mult/uc f1,f2,f3 | 0x58222443
+mult/um | fp-operate fa,fb,fc | base | mult/um f1,f2,f3 | 0x58222C43
+mult/ud | fp-operate fa,fb,fc | base | mult/ud f1,f2,f3 | 0x58223C43
+mult/su | fp-operate fa,fb,fc | base | mult/su f1,f2,f3 | 0x5822B443
+mult/suc | fp-operate fa,fb,fc | base | mult/suc f1,f2,f3 | 0x5822A443
+mult/sum | fp-operate fa,fb,fc | base | mult/sum f1,f2,f3 | 0x5822AC43
+mult/sud | fp-operate fa,fb,fc | base | mult/sud f1,f2,f3 | 0x5822BC43
+mult/sui | fp-operate fa,fb,fc | base | mult/sui f1,f2,f3 | 0x5822F443
+mult/suic | fp-operate fa,fb,fc | base | mult/suic f1,f2,f3 | 0x5822E443
+mult/suim | fp-operate fa,fb,fc | base | mult/suim f1,f2,f3 | 0x5822EC43
+mult/suid | fp-operate fa,fb,fc | base | mult/suid f1,f2,f3 | 0x5822FC43
+divt | fp-operate fa,fb,fc | base | divt f1,f2,f3 | 0x58221463
+divt/c | fp-operate fa,fb,fc | base | divt/c f1,f2,f3 | 0x58220463
+divt/m | fp-operate fa,fb,fc | base | divt/m f1,f2,f3 | 0x58220C63
+divt/d | fp-operate fa,fb,fc | base | divt/d f1,f2,f3 | 0x58221C63
+divt/u | fp-operate fa,fb,fc | base | divt/u f1,f2,f3 | 0x58223463
+divt/uc | fp-operate fa,fb,fc | base | divt/uc f1,f2,f3 | 0x58222463
+divt/um | fp-operate fa,fb,fc | base | divt/um f1,f2,f3 | 0x58222C63
+divt/ud | fp-operate fa,fb,fc | base | divt/ud f1,f2,f3 | 0x58223C63
+divt/su | fp-operate fa,fb,fc | base | divt/su f1,f2,f3 | 0x5822B463
+divt/suc | fp-operate fa,fb,fc | base | divt/suc f1,f2,f3 | 0x5822A463
+divt/sum | fp-operate fa,fb,fc | base | divt/sum f1,f2,f3 | 0x5822AC63
+divt/sud | fp-operate fa,fb,fc | base | divt/sud f1,f2,f3 | 0x5822BC63
+divt/sui | fp-operate fa,fb,fc | base | divt/sui f1,f2,f3 | 0x5822F463
+divt/suic | fp-operate fa,fb,fc | base | divt/suic f1,f2,f3 | 0x5822E463
+divt/suim | fp-operate fa,fb,fc | base | divt/suim f1,f2,f3 | 0x5822EC63
+divt/suid | fp-operate fa,fb,fc | base | divt/suid f1,f2,f3 | 0x5822FC63
+cvtts | fp-operate fb,fc | base | cvtts f2,f3 | 0x5BE21583
+cvtts/c | fp-operate fb,fc | base | cvtts/c f2,f3 | 0x5BE20583
+cvtts/m | fp-operate fb,fc | base | cvtts/m f2,f3 | 0x5BE20D83
+cvtts/d | fp-operate fb,fc | base | cvtts/d f2,f3 | 0x5BE21D83
+cvtts/u | fp-operate fb,fc | base | cvtts/u f2,f3 | 0x5BE23583
+cvtts/uc | fp-operate fb,fc | base | cvtts/uc f2,f3 | 0x5BE22583
+cvtts/um | fp-operate fb,fc | base | cvtts/um f2,f3 | 0x5BE22D83
+cvtts/ud | fp-operate fb,fc | base | cvtts/ud f2,f3 | 0x5BE23D83
+cvtts/su | fp-operate fb,fc | base | cvtts/su f2,f3 | 0x5BE2B583
+cvtts/suc | fp-operate fb,fc | base | cvtts/suc f2,f3 | 0x5BE2A583
+cvtts/sum | fp-operate fb,fc | base | cvtts/sum f2,f3 | 0x5BE2AD83
+cvtts/sud | fp-operate fb,fc | base | cvtts/sud f2,f3 | 0x5BE2BD83
+cvtts/sui | fp-operate fb,fc | base | cvtts/sui f2,f3 | 0x5BE2F583
+cvtts/suic | fp-operate fb,fc | base | cvtts/suic f2,f3 | 0x5BE2E583
+cvtts/suim | fp-operate fb,fc | base | cvtts/suim f2,f3 | 0x5BE2ED83
+cvtts/suid | fp-operate fb,fc | base | cvtts/suid f2,f3 | 0x5BE2FD83
+cvttq | fp-operate fb,fc | base | cvttq f2,f3 | 0x5BE215E3
+cvttq/c | fp-operate fb,fc | base | cvttq/c f2,f3 | 0x5BE205E3
+cvttq/m | fp-operate fb,fc | base | cvttq/m f2,f3 | 0x5BE20DE3
+cvttq/d | fp-operate fb,fc | base | cvttq/d f2,f3 | 0x5BE21DE3
+cvttq/v | fp-operate fb,fc | base | cvttq/v f2,f3 | 0x5BE235E3
+cvttq/vc | fp-operate fb,fc | base | cvttq/vc f2,f3 | 0x5BE225E3
+cvttq/vm | fp-operate fb,fc | base | cvttq/vm f2,f3 | 0x5BE22DE3
+cvttq/vd | fp-operate fb,fc | base | cvttq/vd f2,f3 | 0x5BE23DE3
+cvttq/sv | fp-operate fb,fc | base | cvttq/sv f2,f3 | 0x5BE2B5E3
+cvttq/svc | fp-operate fb,fc | base | cvttq/svc f2,f3 | 0x5BE2A5E3
+cvttq/svm | fp-operate fb,fc | base | cvttq/svm f2,f3 | 0x5BE2ADE3
+cvttq/svd | fp-operate fb,fc | base | cvttq/svd f2,f3 | 0x5BE2BDE3
+cvttq/svi | fp-operate fb,fc | base | cvttq/svi f2,f3 | 0x5BE2F5E3
+cvttq/svic | fp-operate fb,fc | base | cvttq/svic f2,f3 | 0x5BE2E5E3
+cvttq/svim | fp-operate fb,fc | base | cvttq/svim f2,f3 | 0x5BE2EDE3
+cvttq/svid | fp-operate fb,fc | base | cvttq/svid f2,f3 | 0x5BE2FDE3
+cvtqs | fp-operate fb,fc | base | cvtqs f2,f3 | 0x5BE21783
+cvtqs/c | fp-operate fb,fc | base | cvtqs/c f2,f3 | 0x5BE20783
+cvtqs/m | fp-operate fb,fc | base | cvtqs/m f2,f3 | 0x5BE20F83
+cvtqs/d | fp-operate fb,fc | base | cvtqs/d f2,f3 | 0x5BE21F83
+cvtqs/sui | fp-operate fb,fc | base | cvtqs/sui f2,f3 | 0x5BE2F783
+cvtqs/suic | fp-operate fb,fc | base | cvtqs/suic f2,f3 | 0x5BE2E783
+cvtqs/suim | fp-operate fb,fc | base | cvtqs/suim f2,f3 | 0x5BE2EF83
+cvtqs/suid | fp-operate fb,fc | base | cvtqs/suid f2,f3 | 0x5BE2FF83
+cvtqt | fp-operate fb,fc | base | cvtqt f2,f3 | 0x5BE217C3
+cvtqt/c | fp-operate fb,fc | base | cvtqt/c f2,f3 | 0x5BE207C3
+cvtqt/m | fp-operate fb,fc | base | cvtqt/m f2,f3 | 0x5BE20FC3
+cvtqt/d | fp-operate fb,fc | base | cvtqt/d f2,f3 | 0x5BE21FC3
+cvtqt/sui | fp-operate fb,fc | base | cvtqt/sui f2,f3 | 0x5BE2F7C3
+cvtqt/suic | fp-operate fb,fc | base | cvtqt/suic f2,f3 | 0x5BE2E7C3
+cvtqt/suim | fp-operate fb,fc | base | cvtqt/suim f2,f3 | 0x5BE2EFC3
+cvtqt/suid | fp-operate fb,fc | base | cvtqt/suid f2,f3 | 0x5BE2FFC3
+cmptun | fp-operate fa,fb,fc | base | cmptun f1,f2,f3 | 0x58221483
+cmptun/su | fp-operate fa,fb,fc | base | cmptun/su f1,f2,f3 | 0x5822B483
+cmpteq | fp-operate fa,fb,fc | base | cmpteq f1,f2,f3 | 0x582214A3
+cmpteq/su | fp-operate fa,fb,fc | base | cmpteq/su f1,f2,f3 | 0x5822B4A3
+cmptlt | fp-operate fa,fb,fc | base | cmptlt f1,f2,f3 | 0x582214C3
+cmptlt/su | fp-operate fa,fb,fc | base | cmptlt/su f1,f2,f3 | 0x5822B4C3
+cmptle | fp-operate fa,fb,fc | base | cmptle f1,f2,f3 | 0x582214E3
+cmptle/su | fp-operate fa,fb,fc | base | cmptle/su f1,f2,f3 | 0x5822B4E3
+cvtst | fp-operate fb,fc | base | cvtst f2,f3 | 0x5BE25583
+cvtst/s | fp-operate fb,fc | base | cvtst/s f2,f3 | 0x5BE2D583
+addf | fp-operate fa,fb,fc | base | addf f1,f2,f3 | 0x54221003
+addf/c | fp-operate fa,fb,fc | base | addf/c f1,f2,f3 | 0x54220003
+addf/u | fp-operate fa,fb,fc | base | addf/u f1,f2,f3 | 0x54223003
+addf/uc | fp-operate fa,fb,fc | base | addf/uc f1,f2,f3 | 0x54222003
+addf/s | fp-operate fa,fb,fc | base | addf/s f1,f2,f3 | 0x54229003
+addf/sc | fp-operate fa,fb,fc | base | addf/sc f1,f2,f3 | 0x54228003
+addf/su | fp-operate fa,fb,fc | base | addf/su f1,f2,f3 | 0x5422B003
+addf/suc | fp-operate fa,fb,fc | base | addf/suc f1,f2,f3 | 0x5422A003
+subf | fp-operate fa,fb,fc | base | subf f1,f2,f3 | 0x54221023
+subf/c | fp-operate fa,fb,fc | base | subf/c f1,f2,f3 | 0x54220023
+subf/u | fp-operate fa,fb,fc | base | subf/u f1,f2,f3 | 0x54223023
+subf/uc | fp-operate fa,fb,fc | base | subf/uc f1,f2,f3 | 0x54222023
+subf/s | fp-operate fa,fb,fc | base | subf/s f1,f2,f3 | 0x54229023
+subf/sc | fp-operate fa,fb,fc | base | subf/sc f1,f2,f3 | 0x54228023
+subf/su | fp-operate fa,fb,fc | base | subf/su f1,f2,f3 | 0x5422B023
+subf/suc | fp-operate fa,fb,fc | base | subf/suc f1,f2,f3 | 0x5422A023
+mulf | fp-operate fa,fb,fc | base | mulf f1,f2,f3 | 0x54221043
+mulf/c | fp-operate fa,fb,fc | base | mulf/c f1,f2,f3 | 0x54220043
+mulf/u | fp-operate fa,fb,fc | base | mulf/u f1,f2,f3 | 0x54223043
+mulf/uc | fp-operate fa,fb,fc | base | mulf/uc f1,f2,f3 | 0x54222043
+mulf/s | fp-operate fa,fb,fc | base | mulf/s f1,f2,f3 | 0x54229043
+mulf/sc | fp-operate fa,fb,fc | base | mulf/sc f1,f2,f3 | 0x54228043
+mulf/su | fp-operate fa,fb,fc | base | mulf/su f1,f2,f3 | 0x5422B043
+mulf/suc | fp-operate fa,fb,fc | base | mulf/suc f1,f2,f3 | 0x5422A043
+divf | fp-operate fa,fb,fc | base | divf f1,f2,f3 | 0x54221063
+divf/c | fp-operate fa,fb,fc | base | divf/c f1,f2,f3 | 0x54220063
+divf/u | fp-operate fa,fb,fc | base | divf/u f1,f2,f3 | 0x54223063
+divf/uc | fp-operate fa,fb,fc | base | divf/uc f1,f2,f3 | 0x54222063
+divf/s | fp-operate fa,fb,fc | base | divf/s f1,f2,f3 | 0x54229063
+divf/sc | fp-operate fa,fb,fc | base | divf/sc f1,f2,f3 | 0x54228063
+divf/su | fp-operate fa,fb,fc | base | divf/su f1,f2,f3 | 0x5422B063
+divf/suc | fp-operate fa,fb,fc | base | divf/suc f1,f2,f3 | 0x5422A063
+addg | fp-operate fa,fb,fc | base | addg f1,f2,f3 | 0x54221403
+addg/c | fp-operate fa,fb,fc | base | addg/c f1,f2,f3 | 0x54220403
+addg/u | fp-operate fa,fb,fc | base | addg/u f1,f2,f3 | 0x54223403
+addg/uc | fp-operate fa,fb,fc | base | addg/uc f1,f2,f3 | 0x54222403
+addg/s | fp-operate fa,fb,fc | base | addg/s f1,f2,f3 | 0x54229403
+addg/sc | fp-operate fa,fb,fc | base | addg/sc f1,f2,f3 | 0x54228403
+addg/su | fp-operate fa,fb,fc | base | addg/su f1,f2,f3 | 0x5422B403
+addg/suc | fp-operate fa,fb,fc | base | addg/suc f1,f2,f3 | 0x5422A403
+subg | fp-operate fa,fb,fc | base | subg f1,f2,f3 | 0x54221423
+subg/c | fp-operate fa,fb,fc | base | subg/c f1,f2,f3 | 0x54220423
+subg/u | fp-operate fa,fb,fc | base | subg/u f1,f2,f3 | 0x54223423
+subg/uc | fp-operate fa,fb,fc | base | subg/uc f1,f2,f3 | 0x54222423
+subg/s | fp-operate fa,fb,fc | base | subg/s f1,f2,f3 | 0x54229423
+subg/sc | fp-operate fa,fb,fc | base | subg/sc f1,f2,f3 | 0x54228423
+subg/su | fp-operate fa,fb,fc | base | subg/su f1,f2,f3 | 0x5422B423
+subg/suc | fp-operate fa,fb,fc | base | subg/suc f1,f2,f3 | 0x5422A423
+mulg | fp-operate fa,fb,fc | base | mulg f1,f2,f3 | 0x54221443
+mulg/c | fp-operate fa,fb,fc | base | mulg/c f1,f2,f3 | 0x54220443
+mulg/u | fp-operate fa,fb,fc | base | mulg/u f1,f2,f3 | 0x54223443
+mulg/uc | fp-operate fa,fb,fc | base | mulg/uc f1,f2,f3 | 0x54222443
+mulg/s | fp-operate fa,fb,fc | base | mulg/s f1,f2,f3 | 0x54229443
+mulg/sc | fp-operate fa,fb,fc | base | mulg/sc f1,f2,f3 | 0x54228443
+mulg/su | fp-operate fa,fb,fc | base | mulg/su f1,f2,f3 | 0x5422B443
+mulg/suc | fp-operate fa,fb,fc | base | mulg/suc f1,f2,f3 | 0x5422A443
+divg | fp-operate fa,fb,fc | base | divg f1,f2,f3 | 0x54221463
+divg/c | fp-operate fa,fb,fc | base | divg/c f1,f2,f3 | 0x54220463
+divg/u | fp-operate fa,fb,fc | base | divg/u f1,f2,f3 | 0x54223463
+divg/uc | fp-operate fa,fb,fc | base | divg/uc f1,f2,f3 | 0x54222463
+divg/s | fp-operate fa,fb,fc | base | divg/s f1,f2,f3 | 0x54229463
+divg/sc | fp-operate fa,fb,fc | base | divg/sc f1,f2,f3 | 0x54228463
+divg/su | fp-operate fa,fb,fc | base | divg/su f1,f2,f3 | 0x5422B463
+divg/suc | fp-operate fa,fb,fc | base | divg/suc f1,f2,f3 | 0x5422A463
+cvtdg | fp-operate fb,fc | base | cvtdg f2,f3 | 0x57E213C3
+cvtdg/c | fp-operate fb,fc | base | cvtdg/c f2,f3 | 0x57E203C3
+cvtdg/u | fp-operate fb,fc | base | cvtdg/u f2,f3 | 0x57E233C3
+cvtdg/uc | fp-operate fb,fc | base | cvtdg/uc f2,f3 | 0x57E223C3
+cvtdg/s | fp-operate fb,fc | base | cvtdg/s f2,f3 | 0x57E293C3
+cvtdg/sc | fp-operate fb,fc | base | cvtdg/sc f2,f3 | 0x57E283C3
+cvtdg/su | fp-operate fb,fc | base | cvtdg/su f2,f3 | 0x57E2B3C3
+cvtdg/suc | fp-operate fb,fc | base | cvtdg/suc f2,f3 | 0x57E2A3C3
+cvtgf | fp-operate fb,fc | base | cvtgf f2,f3 | 0x57E21583
+cvtgf/c | fp-operate fb,fc | base | cvtgf/c f2,f3 | 0x57E20583
+cvtgf/u | fp-operate fb,fc | base | cvtgf/u f2,f3 | 0x57E23583
+cvtgf/uc | fp-operate fb,fc | base | cvtgf/uc f2,f3 | 0x57E22583
+cvtgf/s | fp-operate fb,fc | base | cvtgf/s f2,f3 | 0x57E29583
+cvtgf/sc | fp-operate fb,fc | base | cvtgf/sc f2,f3 | 0x57E28583
+cvtgf/su | fp-operate fb,fc | base | cvtgf/su f2,f3 | 0x57E2B583
+cvtgf/suc | fp-operate fb,fc | base | cvtgf/suc f2,f3 | 0x57E2A583
+cvtgd | fp-operate fb,fc | base | cvtgd f2,f3 | 0x57E215A3
+cvtgd/c | fp-operate fb,fc | base | cvtgd/c f2,f3 | 0x57E205A3
+cvtgd/u | fp-operate fb,fc | base | cvtgd/u f2,f3 | 0x57E235A3
+cvtgd/uc | fp-operate fb,fc | base | cvtgd/uc f2,f3 | 0x57E225A3
+cvtgd/s | fp-operate fb,fc | base | cvtgd/s f2,f3 | 0x57E295A3
+cvtgd/sc | fp-operate fb,fc | base | cvtgd/sc f2,f3 | 0x57E285A3
+cvtgd/su | fp-operate fb,fc | base | cvtgd/su f2,f3 | 0x57E2B5A3
+cvtgd/suc | fp-operate fb,fc | base | cvtgd/suc f2,f3 | 0x57E2A5A3
+cvtgq | fp-operate fb,fc | base | cvtgq f2,f3 | 0x57E215E3
+cvtgq/c | fp-operate fb,fc | base | cvtgq/c f2,f3 | 0x57E205E3
+cvtgq/v | fp-operate fb,fc | base | cvtgq/v f2,f3 | 0x57E235E3
+cvtgq/vc | fp-operate fb,fc | base | cvtgq/vc f2,f3 | 0x57E225E3
+cvtgq/s | fp-operate fb,fc | base | cvtgq/s f2,f3 | 0x57E295E3
+cvtgq/sc | fp-operate fb,fc | base | cvtgq/sc f2,f3 | 0x57E285E3
+cvtgq/sv | fp-operate fb,fc | base | cvtgq/sv f2,f3 | 0x57E2B5E3
+cvtgq/svc | fp-operate fb,fc | base | cvtgq/svc f2,f3 | 0x57E2A5E3
+cvtqf | fp-operate fb,fc | base | cvtqf f2,f3 | 0x57E21783
+cvtqf/c | fp-operate fb,fc | base | cvtqf/c f2,f3 | 0x57E20783
+cvtqg | fp-operate fb,fc | base | cvtqg f2,f3 | 0x57E217C3
+cvtqg/c | fp-operate fb,fc | base | cvtqg/c f2,f3 | 0x57E207C3
+cmpgeq | fp-operate fa,fb,fc | base | cmpgeq f1,f2,f3 | 0x542214A3
+cmpgeq/s | fp-operate fa,fb,fc | base | cmpgeq/s f1,f2,f3 | 0x542294A3
+cmpglt | fp-operate fa,fb,fc | base | cmpglt f1,f2,f3 | 0x542214C3
+cmpglt/s | fp-operate fa,fb,fc | base | cmpglt/s f1,f2,f3 | 0x542294C3
+cmpgle | fp-operate fa,fb,fc | base | cmpgle f1,f2,f3 | 0x542214E3
+cmpgle/s | fp-operate fa,fb,fc | base | cmpgle/s f1,f2,f3 | 0x542294E3
+sqrtf | fp-operate fb,fc | FIX | sqrtf f2,f3 | 0x53E21143
+sqrtf/c | fp-operate fb,fc | FIX | sqrtf/c f2,f3 | 0x53E20143
+sqrtf/u | fp-operate fb,fc | FIX | sqrtf/u f2,f3 | 0x53E23143
+sqrtf/uc | fp-operate fb,fc | FIX | sqrtf/uc f2,f3 | 0x53E22143
+sqrtf/s | fp-operate fb,fc | FIX | sqrtf/s f2,f3 | 0x53E29143
+sqrtf/sc | fp-operate fb,fc | FIX | sqrtf/sc f2,f3 | 0x53E28143
+sqrtf/su | fp-operate fb,fc | FIX | sqrtf/su f2,f3 | 0x53E2B143
+sqrtf/suc | fp-operate fb,fc | FIX | sqrtf/suc f2,f3 | 0x53E2A143
+sqrtg | fp-operate fb,fc | FIX | sqrtg f2,f3 | 0x53E21543
+sqrtg/c | fp-operate fb,fc | FIX | sqrtg/c f2,f3 | 0x53E20543
+sqrtg/u | fp-operate fb,fc | FIX | sqrtg/u f2,f3 | 0x53E23543
+sqrtg/uc | fp-operate fb,fc | FIX | sqrtg/uc f2,f3 | 0x53E22543
+sqrtg/s | fp-operate fb,fc | FIX | sqrtg/s f2,f3 | 0x53E29543
+sqrtg/sc | fp-operate fb,fc | FIX | sqrtg/sc f2,f3 | 0x53E28543
+sqrtg/su | fp-operate fb,fc | FIX | sqrtg/su f2,f3 | 0x53E2B543
+sqrtg/suc | fp-operate fb,fc | FIX | sqrtg/suc f2,f3 | 0x53E2A543
+sqrts | fp-operate fb,fc | FIX | sqrts f2,f3 | 0x53E21163
+sqrts/c | fp-operate fb,fc | FIX | sqrts/c f2,f3 | 0x53E20163
+sqrts/m | fp-operate fb,fc | FIX | sqrts/m f2,f3 | 0x53E20963
+sqrts/d | fp-operate fb,fc | FIX | sqrts/d f2,f3 | 0x53E21963
+sqrts/u | fp-operate fb,fc | FIX | sqrts/u f2,f3 | 0x53E23163
+sqrts/uc | fp-operate fb,fc | FIX | sqrts/uc f2,f3 | 0x53E22163
+sqrts/um | fp-operate fb,fc | FIX | sqrts/um f2,f3 | 0x53E22963
+sqrts/ud | fp-operate fb,fc | FIX | sqrts/ud f2,f3 | 0x53E23963
+sqrts/su | fp-operate fb,fc | FIX | sqrts/su f2,f3 | 0x53E2B163
+sqrts/suc | fp-operate fb,fc | FIX | sqrts/suc f2,f3 | 0x53E2A163
+sqrts/sum | fp-operate fb,fc | FIX | sqrts/sum f2,f3 | 0x53E2A963
+sqrts/sud | fp-operate fb,fc | FIX | sqrts/sud f2,f3 | 0x53E2B963
+sqrts/sui | fp-operate fb,fc | FIX | sqrts/sui f2,f3 | 0x53E2F163
+sqrts/suic | fp-operate fb,fc | FIX | sqrts/suic f2,f3 | 0x53E2E163
+sqrts/suim | fp-operate fb,fc | FIX | sqrts/suim f2,f3 | 0x53E2E963
+sqrts/suid | fp-operate fb,fc | FIX | sqrts/suid f2,f3 | 0x53E2F963
+sqrtt | fp-operate fb,fc | FIX | sqrtt f2,f3 | 0x53E21563
+sqrtt/c | fp-operate fb,fc | FIX | sqrtt/c f2,f3 | 0x53E20563
+sqrtt/m | fp-operate fb,fc | FIX | sqrtt/m f2,f3 | 0x53E20D63
+sqrtt/d | fp-operate fb,fc | FIX | sqrtt/d f2,f3 | 0x53E21D63
+sqrtt/u | fp-operate fb,fc | FIX | sqrtt/u f2,f3 | 0x53E23563
+sqrtt/uc | fp-operate fb,fc | FIX | sqrtt/uc f2,f3 | 0x53E22563
+sqrtt/um | fp-operate fb,fc | FIX | sqrtt/um f2,f3 | 0x53E22D63
+sqrtt/ud | fp-operate fb,fc | FIX | sqrtt/ud f2,f3 | 0x53E23D63
+sqrtt/su | fp-operate fb,fc | FIX | sqrtt/su f2,f3 | 0x53E2B563
+sqrtt/suc | fp-operate fb,fc | FIX | sqrtt/suc f2,f3 | 0x53E2A563
+sqrtt/sum | fp-operate fb,fc | FIX | sqrtt/sum f2,f3 | 0x53E2AD63
+sqrtt/sud | fp-operate fb,fc | FIX | sqrtt/sud f2,f3 | 0x53E2BD63
+sqrtt/sui | fp-operate fb,fc | FIX | sqrtt/sui f2,f3 | 0x53E2F563
+sqrtt/suic | fp-operate fb,fc | FIX | sqrtt/suic f2,f3 | 0x53E2E563
+sqrtt/suim | fp-operate fb,fc | FIX | sqrtt/suim f2,f3 | 0x53E2ED63
+sqrtt/suid | fp-operate fb,fc | FIX | sqrtt/suid f2,f3 | 0x53E2FD63
+cpys | fp-operate fa,fb,fc | base | cpys f1,f2,f3 | 0x5C220403
+cpysn | fp-operate fa,fb,fc | base | cpysn f1,f2,f3 | 0x5C220423
+cpyse | fp-operate fa,fb,fc | base | cpyse f1,f2,f3 | 0x5C220443
+fcmoveq | fp-operate fa,fb,fc | base | fcmoveq f1,f2,f3 | 0x5C220543
+fcmovne | fp-operate fa,fb,fc | base | fcmovne f1,f2,f3 | 0x5C220563
+fcmovlt | fp-operate fa,fb,fc | base | fcmovlt f1,f2,f3 | 0x5C220583
+fcmovge | fp-operate fa,fb,fc | base | fcmovge f1,f2,f3 | 0x5C2205A3
+fcmovle | fp-operate fa,fb,fc | base | fcmovle f1,f2,f3 | 0x5C2205C3
+fcmovgt | fp-operate fa,fb,fc | base | fcmovgt f1,f2,f3 | 0x5C2205E3
+cvtlq | fp-operate fb,fc | base | cvtlq f2,f3 | 0x5FE20203
+cvtql | fp-operate fb,fc | base | cvtql f2,f3 | 0x5FE20603
+cvtql/v | fp-operate fb,fc | base | cvtql/v f2,f3 | 0x5FE22603
+cvtql/sv | fp-operate fb,fc | base | cvtql/sv f2,f3 | 0x5FE2A603
+mt_fpcr | fp-operate fa | base | mt_fpcr f1 | 0x5C210481
+mt_fpcr | fp-operate fa,fb,fc | base | mt_fpcr f1,f1,f1 | 0x5C210481
+mf_fpcr | fp-operate fa | base | mf_fpcr f1 | 0x5C2104A1
+mf_fpcr | fp-operate fa,fb,fc | base | mf_fpcr f1,f1,f1 | 0x5C2104A1
+call_pal | pal #func | base | call_pal 0x83 | 0x00000083
+call_pal | pal #func | base | call_pal 0 | 0x00000000
+call_pal | pal #func | base | call_pal 0xBF | 0x000000BF
+halt | pal (none) | base | halt | 0x00000000
+draina | pal (none) | base | draina | 0x00000002
+bpt | pal (none) | base | bpt | 0x00000080
+bugchk | pal (none) | base | bugchk | 0x00000081
+imb | pal (none) | base | imb | 0x00000086
+rduniq | pal (none) | base | rduniq | 0x0000009E
+wruniq | pal (none) | base | wruniq | 0x0000009F
+gentrap | pal (none) | base | gentrap | 0x000000AA
+nop | pseudo | base | nop | 0x47FF041F
+unop | pseudo | base | unop | 0x2FFE0000
+fnop | pseudo | base | fnop | 0x5FFF041F
+mov | pseudo ra,rc | base | mov t0,t2 | 0x47E10403
+mov | pseudo #lit,rc | base | mov 200,t2 | 0x47F91403
+clr | pseudo rc | base | clr t2 | 0x47FF0403
+not | pseudo rb,rc | base | not t1,t2 | 0x47E20503
+negl | pseudo rb,rc | base | negl t1,t2 | 0x43E20123
+negq | pseudo rb,rc | base | negq t1,t2 | 0x43E20523
+sextl | pseudo rb,rc | base | sextl t1,t2 | 0x43E20003
+or | alias of bis | base | or t0,t1,t2 | 0x44220403
+andnot | alias of bic | base | andnot t0,t1,t2 | 0x44220103
+xornot | alias of eqv | base | xornot t0,t1,t2 | 0x44220903
+fmov | pseudo fa,fc | base | fmov f1,f3 | 0x5C210403
+fneg | pseudo fa,fc | base | fneg f1,f3 | 0x5C210423
+fabs | pseudo fa,fc | base | fabs f1,f3 | 0x5FE10403
+fclr | pseudo fc | base | fclr f3 | 0x5FFF0403
+bis | register name | base | bis v0,v0,v0 | 0x44000400
+bis | register name | base | bis t0,t0,t0 | 0x44210401
+bis | register name | base | bis t1,t1,t1 | 0x44420402
+bis | register name | base | bis t2,t2,t2 | 0x44630403
+bis | register name | base | bis t3,t3,t3 | 0x44840404
+bis | register name | base | bis t4,t4,t4 | 0x44A50405
+bis | register name | base | bis t5,t5,t5 | 0x44C60406
+bis | register name | base | bis t6,t6,t6 | 0x44E70407
+bis | register name | base | bis t7,t7,t7 | 0x45080408
+bis | register name | base | bis s0,s0,s0 | 0x45290409
+bis | register name | base | bis s1,s1,s1 | 0x454A040A
+bis | register name | base | bis s2,s2,s2 | 0x456B040B
+bis | register name | base | bis s3,s3,s3 | 0x458C040C
+bis | register name | base | bis s4,s4,s4 | 0x45AD040D
+bis | register name | base | bis s5,s5,s5 | 0x45CE040E
+bis | register name | base | bis fp,fp,fp | 0x45EF040F
+bis | register name | base | bis a0,a0,a0 | 0x46100410
+bis | register name | base | bis a1,a1,a1 | 0x46310411
+bis | register name | base | bis a2,a2,a2 | 0x46520412
+bis | register name | base | bis a3,a3,a3 | 0x46730413
+bis | register name | base | bis a4,a4,a4 | 0x46940414
+bis | register name | base | bis a5,a5,a5 | 0x46B50415
+bis | register name | base | bis t8,t8,t8 | 0x46D60416
+bis | register name | base | bis t9,t9,t9 | 0x46F70417
+bis | register name | base | bis t10,t10,t10 | 0x47180418
+bis | register name | base | bis t11,t11,t11 | 0x47390419
+bis | register name | base | bis ra,ra,ra | 0x475A041A
+bis | register name | base | bis t12,t12,t12 | 0x477B041B
+bis | register name | base | bis at,at,at | 0x479C041C
+bis | register name | base | bis gp,gp,gp | 0x47BD041D
+bis | register name | base | bis sp,sp,sp | 0x47DE041E
+bis | register name | base | bis zero,zero,zero | 0x47FF041F
+bis | register name | base | bis $1,$2,$3 | 0x44220403
+bis | register name | base | bis pv,s6,$31 | 0x476F041F
+cpys | register name | base | cpys $f1,$f30,f31 | 0x5C3E041F
+
+# --- Undefined / reserved (not instructions; rcc rejects them) ---
+# undefined: opcode 0x01-0x07 -- reserved (OPC01-OPC07); always an illegal-instruction trap
+# undefined: opcode 0x19 (HW_MFPR) -- reserved for PALcode; encoding and semantics differ per chip implementation (21064/21164/21264), not architected
+# undefined: opcode 0x1B (HW_LD) -- reserved for PALcode; implementation-specific
+# undefined: opcode 0x1D (HW_MTPR) -- reserved for PALcode; implementation-specific
+# undefined: opcode 0x1E (HW_REI/HW_RET) -- reserved for PALcode; implementation-specific
+# undefined: opcode 0x1F (HW_ST) -- reserved for PALcode; implementation-specific
+# undefined: call_pal 0x40-0x7F, 0xC0-0x3FFFFFF -- unassigned CALL_PAL functions; the architecture defines privileged 0x00-0x3F and unprivileged 0x80-0xBF only
+# undefined: integer divide -- the Alpha architecture has no integer divide instruction (divq/divl/remq are assembler macros calling a software routine, not instructions)
+# undefined: signed byte/word load (ldb/ldw) -- does not exist; BWX loads zero-extend, sextb/sextw sign-extend
+# undefined: literal operand on sextb/sextw/ctpop/ctlz/cttz/perr/pkwb/pklb/unpkbw/unpkbl -- these are defined with a register Rb only
+# undefined: unused function codes in opcodes 0x10-0x17, 0x1C -- every function code not listed above is reserved and traps as OPCDEC

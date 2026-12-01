@@ -121,6 +121,9 @@ std::string PowerPCCodegen::generate(const ir::Program &prog, bool objectMode) {
         codeRanges.push_back({fb.func->sourceFile, fCodeStart, static_cast<size_t>(code_.tellp())});
     }
 
+    // Each dh/dw global is padded to its natural alignment: lwarx/stwcx./lmw/stmw and the
+    // floating-point loads take an alignment exception on a misaligned address.
+    size_t globalByteOffset = 0;
     for (const auto &slot : prog.slots) {
         if (slot->kind != ir::SlotKind::Global) continue;
         // An external global isn't defined in this file; it must never get
@@ -130,9 +133,20 @@ std::string PowerPCCodegen::generate(const ir::Program &prog, bool objectMode) {
         if (debugMapEnabled_) debugSymbols_.push_back({label(slot.get()), /*isFunc=*/false});
         size_t gTrailerStart = trailer_.size();
         const std::string lbl = label(slot.get());
+        int elemW = widthOfType(slot->type);
+        size_t totalBytes = isStructValue(slot->type) && slot->arraySize == 0
+                                ? static_cast<size_t>(slot->type.structSize)
+                                : (slot->arraySize > 0 ? static_cast<size_t>(slot->arraySize) : 1u) *
+                                      static_cast<size_t>(elemW);
+        size_t align = isStructValue(slot->type) ? 4 : (elemW >= 4 ? 4 : static_cast<size_t>(elemW));
+        while (align > 1 && (globalByteOffset % align) != 0) {
+            trailer_.push_back("db 0  ; alignment padding");
+            globalByteOffset += 1;
+        }
+        globalByteOffset += totalBytes;
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (slot->type.base == BaseType::Struct) {
+        } else if (isStructValue(slot->type)) {
             // No struct initializer exists in this subset, so this is
             // always zero-filled; reuses declareArray's own element-list
             // emission (one zero "db" per byte) rather than a new
@@ -155,6 +169,12 @@ std::string PowerPCCodegen::generate(const ir::Program &prog, bool objectMode) {
         }
         trailerRanges.push_back({slot->sourceFile, gTrailerStart, trailer_.size()});
     }
+    // The linker places objects back to back, and PowerPC ignores the low two bits of an
+    // instruction address, so each object ends word-aligned to keep the next one's code aligned.
+    while (globalByteOffset % 4 != 0) {
+        trailer_.push_back("db 0  ; alignment padding");
+        globalByteOffset += 1;
+    }
 
     std::string codeStr = code_.str();
     perFileAsm_.clear();
@@ -169,7 +189,6 @@ std::string PowerPCCodegen::generate(const ir::Program &prog, bool objectMode) {
     return out.str();
 }
 
-// Single-file-only, as in MipsCodegen.cpp (no `--format=coff` here).
 std::map<std::string, std::string> PowerPCCodegen::perFileAsm() const { return perFileAsm_; }
 
 // Saves/restores the link register (via `mflr`/`mtlr` through `r0` -
@@ -289,7 +308,11 @@ void PowerPCCodegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            // `__asmline` lets PowerPCAssembler.cpp report an error inside the block against its
+            // C source line (the block's first text line is on s.line).
+            emit("__asmline", s.line);
             emitVerbatim(s.asmText);
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {
@@ -368,7 +391,7 @@ void PowerPCCodegen::genExpr(const ir::Expr &e) {
                 emit("addi", "sp,sp,-4");
                 emit("stind", "sp,t0");
             }
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowT0To(e.type);
             storeSlotValue(e.slot, "t0");
             if (e.yieldOld) {
@@ -435,9 +458,10 @@ void PowerPCCodegen::genExpr(const ir::Expr &e) {
             for (size_t i = e.args.size(); i-- > 0;) {
                 genExpr(*e.args[i]);
                 if (isWide(e.args[i]->type)) {
+                    // Low word first, matching how loadOperandDisp() reads a wide Param.
                     emit("addi", "sp,sp,-8");
-                    emit("stind", "sp,t1");
-                    emit("stindd", "sp,t0,4");
+                    emit("stind", "sp,t0");
+                    emit("stindd", "sp,t1,4");
                     totalBytes += 8;
                 } else {
                     emit("addi", "sp,sp,-4");
@@ -508,7 +532,7 @@ void PowerPCCodegen::genIndex(const ir::Expr &e) {
     loadOperand("t2", "t0", e.slot->type);
 }
 
-void PowerPCCodegen::genCompoundOp(const std::string &op, Type type) {
+void PowerPCCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("add", "t0,t1,t0"); return; }
     // subf t0,t1,t0 = t0 - t1 = old - rhs.
@@ -526,7 +550,7 @@ void PowerPCCodegen::genCompoundOp(const std::string &op, Type type) {
     // via multiply-subtract, since PowerPC has no remainder instruction.
     // t5 (never t2) holds the quotient scratch, since t2 is this backend's
     // dedicated address register, still needed intact for the store after.
-    const char *divInsn = isUnsigned ? "divwu" : "divw";
+    const char *divInsn = isUnsigned || rhsUnsigned ? "divwu" : "divw";
     if (op == "%") {
         emit(divInsn, "t5,t0,t1");  // t5 = old / rhs
         emit("mullw", "t5,t5,t1");  // t5 = quotient * rhs
@@ -551,7 +575,7 @@ void PowerPCCodegen::genCompoundThroughT2(const ir::Expr &e) {
         emit("addi", "sp,sp,-4");
         emit("stind", "sp,t0");
     }
-    genCompoundOp(e.op, e.type);          // t0 = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));          // t0 = new (raw)
     narrowT0To(e.type);
     if (e.yieldOld) {
         emit("or", "t3,t0,t0");  // t3 = new
@@ -812,21 +836,24 @@ void PowerPCCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, boo
     emit("addi", "sp,sp,-8");
     emit("stind", "sp,t1");
     emit("stindd", "sp,t0,4");
+    // Scratch frame: N lo/hi at 0/4, D lo/hi at 8/12, R at 16/20, Q at 24/28, the loop count at 32,
+    // and the operand signs at 40/44 (over the pushed copies, once they are read). The operands were
+    // pushed hi, lo: the divisor at 36/40 and the dividend at 44/48.
     emit("addi", "sp,sp,-36");
-    emit("ldindd", "sp,t0,44");
+    emit("ldindd", "sp,t0,48");
     emit("stindd", "sp,t0,0");
-    emit("ldindd", "sp,t0,40");
+    emit("ldindd", "sp,t0,44");
     emit("stindd", "sp,t0,4");
-    emit("ldindd", "sp,t0,36");
+    emit("ldindd", "sp,t0,40");
     emit("stindd", "sp,t0,8");
-    emit("ldindd", "sp,t0,32");
+    emit("ldindd", "sp,t0,36");
     emit("stindd", "sp,t0,12");
     emit("li", "t0,0");
     emit("stindd", "sp,t0,16");
     emit("stindd", "sp,t0,20");
     emit("stindd", "sp,t0,24");
     emit("stindd", "sp,t0,28");
-    emit("li", "t0,32");
+    emit("li", "t0,64");
     emit("stindd", "sp,t0,32");
 
     std::string LskipNegN = newLabel(), LskipNegD = newLabel();

@@ -9,9 +9,8 @@
 
 namespace rcc {
 
-// Distinct from kM6502CoffMachine (0x6502) so a 65C02 object can't link
-// with an NMOS 6502 object: the CMOS-only stz/stzp opcode this backend
-// emits wouldn't run on real NMOS hardware.
+// Distinct from kM6502CoffMachine (0x6502) so a 65C02 object can't link with an NMOS 6502
+// object: this backend emits CMOS-only opcodes (STZ, BRA).
 constexpr uint16_t kM65C02CoffMachine = 0xC502;
 
 // Entry address for --format=raw; matches kBaseAddress in
@@ -24,26 +23,33 @@ constexpr uint32_t kM65C02BaseAddress = 0x0600;
 // need relocation.
 constexpr uint16_t kM65C02RelocAbs16 = 1;
 
-// One-byte additive patches for ldai/ldai_hi (an address split into separate
-// low/high immediate bytes); implemented as local patch functions in
-// M65C02Linker.cpp rather than added to GenericLinker.h's shared RelocKinds.
+// One-byte additive patches on the low/high byte of a 16-bit address (`ldai`/`ldai_hi`,
+// `dblo`/`dbhi`); implemented as local patch functions in M65C02LinkerFactory.cpp.
 constexpr uint16_t kM65C02RelocAbsLo8 = 2;
 constexpr uint16_t kM65C02RelocAbsHi8 = 3;
 
-// Two-pass assembler for this project's WDC 65C02 dialect: identical to
-// M6502Assembler.cpp's dialect plus the CMOS-only stz/stzp (STZ). Every
-// operand is a plain expression; there's no register syntax, since each
-// mnemonic already implies its register(s), and no bracketed memory operand
-// syntax (zero-page indirect indexed uses the dedicated ldaind/staind instead).
+// Two-pass assembler for the full WDC W65C02S instruction set (212 opcodes, including
+// RMB/SMB/BBR/BBS, WAI and STP). Addressing modes, all within the shared rccasm grammar:
+//
+//   implied/accumulator   tax, inc, inc a, asl
+//   immediate             ldai v (low byte of v), ldai_hi v (high byte); likewise every
+//                         instruction with an immediate form: adci, andi, biti, cmpi, cpxi, ...
+//   absolute / indexed    lda addr, lda addr, x, lda addr, y
+//   zero page / indexed   lda.z zp, lda.z zp, x, ldx.z zp, y
+//   (zp), (zp,X), (zp),Y  lda (zp), lda (zp+x), lda (zp), y
+//   (abs), (abs,X)        jmp (addr), jmp (addr+x)
+//   relative              beq label, bbr3 zp, label
+//
+// `ldaind`/`staind` ((zp),Y), `jmpi` (JMP (abs)) and `stzp` (STZ zp) are kept as aliases, so
+// the M6502Assembler.cpp dialect assembles unchanged. a, x and y are reserved register names.
+// Every instruction's size follows from its spelling, never from an operand's value.
 //
 // --format=raw has no relocations; an unresolved symbol is a hard error.
-// --format=coff/elf/macho/aout/objraw defer unresolved symbols as
-// relocations instead (see assembleM65C02Object() below).
+// --format=coff/elf/macho/aout/objraw defer unresolved symbols as relocations instead (see
+// assembleM65C02Object() below).
 //
-// Every instruction's size is fixed by its mnemonic alone, never by an
-// operand's resolved value, for a stable two-pass size computation.
-//
-// Throws std::runtime_error on any assembly error.
+// Throws std::runtime_error on any assembly error. Inside an asm block (the text between
+// `__asmline N` and `__asmline 0` markers) the message names the C source line.
 std::string assembleM65C02(const std::string &asmText);
 
 // Object-format entry point: like assembleM65C02(), but an undefined symbol

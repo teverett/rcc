@@ -14,16 +14,52 @@ namespace {
 // kStackReserve.
 constexpr long kStackReserve = 65536;
 
-// MoarVM op numbers used directly as plain binOp/unOp opcodes below - see
-// MoarVmAssembler.cpp's own op-number table comment for how these were obtained.
+// MoarVM op numbers used directly as plain binOp/unOp opcodes below (see MoarVmAssembler.cpp's
+// op table, which rejects any number not in it).
 constexpr int kOpEq = 56, kOpNe = 57, kOpLt = 58, kOpLe = 59, kOpGt = 60, kOpGe = 61;
-constexpr int kOpAdd = 63, kOpSub = 64, kOpMul = 65, kOpDiv = 66, kOpMod = 68;
+constexpr int kOpAdd = 63, kOpSub = 64, kOpMul = 65, kOpDiv = 66, kOpDivU = 67, kOpMod = 68, kOpModU = 69;
 constexpr int kOpNeg = 70;
 constexpr int kOpBlshift = 80, kOpBrshift = 81;
-constexpr int kOpBand = 76, kOpBor = 77, kOpBxor = 78;
+constexpr int kOpBand = 76, kOpBor = 77, kOpBxor = 78, kOpBnot = 79, kOpNot = 83;
+constexpr int kOpLeU = 110, kOpLtU = 111, kOpGeU = 115, kOpGtU = 125;
 constexpr int kOpChr = 229;
 constexpr int kOpConcatS = 208;
+constexpr int kOpCoerceIU = 717, kOpCoerceUI = 718;
 }  // namespace
+
+// The value `v` has once stored in a `t`: wrapped to t's width and sign- or zero-extended back
+// to int64, the same thing narrow() does at run time.
+long MoarVmCodegen::normalizeConst(long v, Type t) const {
+    if (isPointer(t) || t.base == BaseType::Struct) return v;
+    int w = widthOfType(t);
+    if (w >= 8) return v;
+    uint64_t mask = (uint64_t{1} << (8 * w)) - 1;
+    uint64_t u = static_cast<uint64_t>(v) & mask;
+    if (!t.isUnsigned && (u >> (8 * w - 1)) != 0) u |= ~mask;
+    return static_cast<long>(u);
+}
+
+bool MoarVmCodegen::isWideUnsigned(Type t) const {
+    return !isPointer(t) && t.base != BaseType::Struct && t.isUnsigned && widthOfType(t) >= 8;
+}
+
+// Runs a uint64 op (div_u/mod_u, or a *_u comparison when `intResult`) on two int64
+// registers holding the operands' bit patterns.
+int MoarVmCodegen::unsignedOp(int opcode, int a, int b, bool intResult) {
+    int ua = newLocal(MoarVmAssembler::LocalType::UInt64);
+    int ub = newLocal(MoarVmAssembler::LocalType::UInt64);
+    asm_.emitUnOp(kOpCoerceIU, ua, a);
+    asm_.emitUnOp(kOpCoerceIU, ub, b);
+    int d = newLocal();
+    if (intResult) {
+        asm_.emitBinOp(opcode, d, ua, ub);
+        return d;
+    }
+    int ud = newLocal(MoarVmAssembler::LocalType::UInt64);
+    asm_.emitBinOp(opcode, ud, ua, ub);
+    asm_.emitUnOp(kOpCoerceUI, d, ud);
+    return d;
+}
 
 int MoarVmCodegen::newLocal(MoarVmAssembler::LocalType type) { return asm_.addLocal(type); }
 
@@ -49,37 +85,22 @@ int MoarVmCodegen::frameIndexOf(const ir::Function *fn) {
     return it->second;
 }
 
+// Wraps an int64 register's value to `to`'s width (1, 2 or 4 cells' worth of C type) and
+// zero- or sign-extends it back: unsigned is `x & mask`, signed is `((x & mask) ^ sign) - sign`.
+// An 8-byte type is already exactly the register.
 int MoarVmCodegen::narrow(int reg, Type to) {
-    if (isPointer(to)) return reg;
-    long mask, signBit, wrap;
-    if (to.base == BaseType::Char) {
-        mask = 0xFF;
-        signBit = 0x80;
-        wrap = 0x100;
-    } else if (to.base == BaseType::Short) {
-        mask = 0xFFFF;
-        signBit = 0x8000;
-        wrap = 0x10000;
-    } else {
-        return reg;  // int/long/longlong: this backend's int64 register already covers
-                     // every one of these widths - no masking needed.
-    }
-    int maskReg = loadConst(mask);
+    if (isPointer(to) || to.base == BaseType::Struct) return reg;
+    int w = widthOfType(to);
+    if (w >= 8) return reg;
+    long mask = static_cast<long>((uint64_t{1} << (8 * w)) - 1);
     int masked = newLocal();
-    asm_.emitBinOp(kOpBand, masked, reg, maskReg);
+    asm_.emitBinOp(kOpBand, masked, reg, loadConst(mask));
     if (to.isUnsigned) return masked;
-    int signBitReg = loadConst(signBit);
-    int signReg = newLocal();
-    asm_.emitBinOp(kOpBand, signReg, masked, signBitReg);
+    int signReg = loadConst(1L << (8 * w - 1));
+    int flipped = newLocal();
+    asm_.emitBinOp(kOpBxor, flipped, masked, signReg);
     int result = newLocal();
-    int Lneg = asm_.newLabel(), Ldone = asm_.newLabel();
-    asm_.emitIfI(signReg, Lneg);
-    asm_.emitSet(result, masked);
-    asm_.emitGoto(Ldone);
-    asm_.placeLabel(Lneg);
-    int wrapReg = loadConst(wrap);
-    asm_.emitBinOp(kOpSub, result, masked, wrapReg);
-    asm_.placeLabel(Ldone);
+    asm_.emitBinOp(kOpSub, result, flipped, signReg);
     return result;
 }
 
@@ -108,8 +129,10 @@ int MoarVmCodegen::slotAddress(const ir::Slot *slot) {
     return reg;
 }
 
+// An array slot's elements start at the slot itself; indexing a scalar slot (a plain int
+// used as an address) starts at the address the slot holds.
 int MoarVmCodegen::elementAddress(const ir::Slot *slot, const ir::Expr &idxExpr) {
-    int base = slotAddress(slot);
+    int base = slot->arraySize > 0 ? slotAddress(slot) : loadSlot(slot);
     int idx = genExpr(idxExpr);
     int elemW = widthOfType(slot->type);
     int scaled = idx;
@@ -135,7 +158,12 @@ int MoarVmCodegen::genAddress(const ir::Expr &e) {
 }
 
 int MoarVmCodegen::genCompare(const std::string &op, const ir::Expr &lhs, const ir::Expr &rhs) {
-    int a = genExpr(lhs), b = genExpr(rhs), d = newLocal();
+    int a = genExpr(lhs), b = genExpr(rhs);
+    if (isWideUnsigned(lhs.type) && op != "==" && op != "!=") {
+        int uop = op == "<" ? kOpLtU : op == "<=" ? kOpLeU : op == ">" ? kOpGtU : kOpGeU;
+        return unsignedOp(uop, a, b, /*intResult=*/true);
+    }
+    int d = newLocal();
     int opcode;
     if (op == "==") {
         opcode = kOpEq;
@@ -194,7 +222,43 @@ int MoarVmCodegen::genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs) {
     return result;
 }
 
-int MoarVmCodegen::applyBinOp(const std::string &op, int a, int b, int line) {
+// `type` is the operation's (already-converted) operand type, which picks signed vs unsigned
+// division, remainder and right shift. A type narrower than 8 bytes always holds a
+// nonnegative value when unsigned, so only an 8-byte unsigned type needs the uint64 ops.
+int MoarVmCodegen::applyBinOp(const std::string &op, int a, int b, Type type, int line) {
+    bool wideUnsigned = isWideUnsigned(type);
+    if (op == "/" || op == "%") {
+        if (wideUnsigned) return unsignedOp(op == "/" ? kOpDivU : kOpModU, a, b, /*intResult=*/false);
+        // mod_i is C's truncating remainder, but div_i rounds toward negative infinity, so the
+        // quotient is taken of the exactly divisible a - a % b instead.
+        int rem = newLocal();
+        asm_.emitBinOp(kOpMod, rem, a, b);
+        if (op == "%") return rem;
+        int exact = newLocal();
+        asm_.emitBinOp(kOpSub, exact, a, rem);
+        int q = newLocal();
+        asm_.emitBinOp(kOpDiv, q, exact, b);
+        return q;
+    }
+    if (op == ">>" && wideUnsigned) {
+        // brshift_i is arithmetic; a logical shift by n > 0 is one arithmetic shift by 1 with
+        // the sign bit cleared, then n - 1 more.
+        int result = newLocal();
+        int Ldone = asm_.newLabel();
+        asm_.emitSet(result, a);
+        int isZero = newLocal();
+        asm_.emitBinOp(kOpEq, isZero, b, loadConst(0));
+        asm_.emitIfI(isZero, Ldone);
+        int once = newLocal();
+        asm_.emitBinOp(kOpBrshift, once, a, loadConst(1));
+        int cleared = newLocal();
+        asm_.emitBinOp(kOpBand, cleared, once, loadConst(0x7FFFFFFFFFFFFFFFL));
+        int rest = newLocal();
+        asm_.emitBinOp(kOpSub, rest, b, loadConst(1));
+        asm_.emitBinOp(kOpBrshift, result, cleared, rest);
+        asm_.placeLabel(Ldone);
+        return result;
+    }
     int opcode;
     if (op == "+") {
         opcode = kOpAdd;
@@ -202,10 +266,6 @@ int MoarVmCodegen::applyBinOp(const std::string &op, int a, int b, int line) {
         opcode = kOpSub;
     } else if (op == "*") {
         opcode = kOpMul;
-    } else if (op == "/") {
-        opcode = kOpDiv;
-    } else if (op == "%") {
-        opcode = kOpMod;
     } else if (op == "<<") {
         opcode = kOpBlshift;
     } else if (op == ">>") {
@@ -233,11 +293,11 @@ int MoarVmCodegen::genBinary(const ir::Expr &e) {
     }
     int a = genExpr(*e.lhs);
     int b = genExpr(*e.rhs);
-    return narrow(applyBinOp(op, a, b, e.line), e.type);
+    return narrow(applyBinOp(op, a, b, e.type, e.line), e.type);
 }
 
 int MoarVmCodegen::applyCompoundOp(const ir::Expr &e, int oldVal, int rhsVal) {
-    return narrow(applyBinOp(e.op, oldVal, rhsVal, e.line), e.type);
+    return narrow(applyBinOp(e.op, oldVal, rhsVal, e.type, e.line), e.type);
 }
 
 void MoarVmCodegen::genSayBuiltin(int addrReg) {
@@ -266,7 +326,7 @@ int MoarVmCodegen::genExpr(const ir::Expr &e) {
         case ir::ExprKind::FloatLit:
             err(e.line, "float/double is not supported on this target (floatSupport() == None)");
         case ir::ExprKind::IntLit:
-            return loadConst(e.intValue);
+            return loadConst(normalizeConst(e.intValue, e.type));
         case ir::ExprKind::Var:
             return loadSlot(e.slot);
         case ir::ExprKind::Index:
@@ -323,17 +383,13 @@ int MoarVmCodegen::genExpr(const ir::Expr &e) {
             if (e.op == "!") {
                 int v = genExpr(*e.rhs);
                 int d = newLocal();
-                asm_.emitBinOp(kOpEq, d, v, loadConst(0));
+                asm_.emitUnOp(kOpNot, d, v);
                 return d;
             }
             if (e.op == "~") {
-                // C's '~x' is the VALUE -x-1, representation-independent (same identity
-                // ParrotVmCodegen/Pdp1Codegen use for the same operator).
                 int v = genExpr(*e.rhs);
-                int t = newLocal();
-                asm_.emitUnOp(kOpNeg, t, v);
                 int d = newLocal();
-                asm_.emitBinOp(kOpSub, d, t, loadConst(1));
+                asm_.emitUnOp(kOpBnot, d, v);
                 return narrow(d, e.type);
             }
             if (e.op == "*") {
@@ -351,7 +407,7 @@ int MoarVmCodegen::genExpr(const ir::Expr &e) {
             }
             if (e.func->isExternal) {
                 err(e.line, "moarvm backend has no runtime library - only 'moarvm_say(char*)' is "
-                            "supported as an extern call (see docs/known-bugs.md)");
+                            "supported as an extern call (see docs/platforms.md)");
             }
             std::vector<int> argRegs = {memLocal_, funcsLocal_};
             std::vector<uint8_t> flags = {MoarVmAssembler::kArgObj, MoarVmAssembler::kArgObj,
@@ -487,7 +543,7 @@ void MoarVmCodegen::genStmt(const ir::Stmt &s) {
             return;
         case ir::StmtKind::Asm:
             err(s.line, "moarvm backend has no textual assembly form, so 'asm {}' blocks are not "
-                        "supported (see docs/known-bugs.md)");
+                        "supported (see docs/platforms.md)");
         case ir::StmtKind::Label:
             asm_.placeLabel(irLabel(s.labelId));
             return;
@@ -521,6 +577,7 @@ void MoarVmCodegen::collectLocalDecls(const ir::Stmt *s) {
 }
 
 void MoarVmCodegen::emitEpilogueAndReturn(bool hasValue, int retReg) {
+    if (hasValue && currentFn_ && !currentFn_->isVoid) retReg = narrow(retReg, currentFn_->returnType);
     int newSp = newLocal();
     asm_.emitBinOp(kOpAdd, newSp, fpLocal_, loadConst(currentFrameSize_));
     asm_.emitBindposI(memLocal_, loadConst(0), newSp);
@@ -533,6 +590,7 @@ void MoarVmCodegen::emitEpilogueAndReturn(bool hasValue, int retReg) {
 
 void MoarVmCodegen::genFunction(const ir::FunctionBody &fn) {
     const ir::Function *f = fn.func;
+    currentFn_ = f;
 
     localOffsets_.clear();
     currentFrameSize_ = 0;
@@ -579,6 +637,7 @@ void MoarVmCodegen::genFunction(const ir::FunctionBody &fn) {
     genStmt(*fn.body);
     emitEpilogueAndReturn(false, -1);
     asm_.endFrame();
+    currentFn_ = nullptr;
 }
 
 std::string MoarVmCodegen::generate(const ir::Program &prog, bool objectMode) {
@@ -612,11 +671,8 @@ std::string MoarVmCodegen::generate(const ir::Program &prog, bool objectMode) {
                             : !prog.slots.empty()          ? prog.slots.front()->sourceFile
                                                             : std::string();
 
-    std::vector<std::pair<std::string, size_t>> fileLogStarts;
-
     asm_.internString("");  // required empty string at string-heap index 0
 
-    size_t entryLogStart = static_cast<size_t>(log_.tellp());
     int entryFrame = asm_.beginFrame("entry");
     (void)entryFrame;  // always 0 - the first frame generated
 
@@ -660,29 +716,23 @@ std::string MoarVmCodegen::generate(const ir::Program &prog, bool objectMode) {
         }
     }
 
-    if (mainFn) {
+    // main's return value becomes moar's process exit status, as for a hosted C program.
+    if (mainFn && frameIndices_.count(mainFn)) {
         int callee = newLocal(MoarVmAssembler::LocalType::Obj);
         asm_.emitGetCode(callee, frameIndices_.at(mainFn));
         int cs = asm_.internCallsite({MoarVmAssembler::kArgObj, MoarVmAssembler::kArgObj, MoarVmAssembler::kArgObj});
-        asm_.emitDispatchV("lang-call", cs, {callee, memLocal_, funcsLocal_});
+        int status = newLocal();
+        asm_.emitDispatchI(status, "lang-call", cs, {callee, memLocal_, funcsLocal_});
+        asm_.emitExit(status);
     }
     asm_.emitReturnVoid();
     asm_.endFrame();
-    fileLogStarts.push_back({homeFile, entryLogStart});
 
-    for (const auto &fb : prog.functionBodies) {
-        size_t fStart = static_cast<size_t>(log_.tellp());
-        genFunction(fb);
-        fileLogStarts.push_back({fb.func->sourceFile, fStart});
-    }
-
-    log("; moarvm backend: " + std::to_string(frameIndices_.size() + 1) + " frame(s) generated");
-    std::string logText = log_.str();
     perFileAsm_.clear();
-    for (size_t i = 0; i < fileLogStarts.size(); i++) {
-        size_t start = fileLogStarts[i].second;
-        size_t end = i + 1 < fileLogStarts.size() ? fileLogStarts[i + 1].second : logText.size();
-        perFileAsm_[fileLogStarts[i].first] += logText.substr(start, end - start);
+    perFileAsm_[homeFile] += asm_.listing(entryFrame);
+    for (const auto &fb : prog.functionBodies) {
+        genFunction(fb);
+        perFileAsm_[fb.func->sourceFile] += asm_.listing(frameIndexOf(fb.func));
     }
 
     asm_.setMainFrame(entryFrame);

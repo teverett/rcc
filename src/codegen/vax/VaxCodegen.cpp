@@ -21,8 +21,8 @@ constexpr uint32_t kBaseAddress = kVaxBaseAddress;
 // and its data, growing down into unused RAM.
 constexpr uint32_t kInitialSP = 0x00100000u;
 
-// A signed decimal literal for `imm`, from a 32-bit pattern.
-std::string imm(uint32_t v) { return "imm " + std::to_string(static_cast<int32_t>(v)); }
+// A signed decimal immediate, from a 32-bit pattern.
+std::string imm(uint32_t v) { return "#" + std::to_string(static_cast<int32_t>(v)); }
 
 // `Jcc` mnemonic for a comparison operator.
 std::string jumpFor(const std::string &op, bool isUnsigned, int line) {
@@ -40,7 +40,7 @@ std::string VaxCodegen::slotMem(const ir::Slot *slot) const { return slotMemAt(s
 
 std::string VaxCodegen::slotMemAt(const ir::Slot *slot, int extra) const {
     if (slot->kind == ir::SlotKind::Global) {
-        std::string m = "abs " + label(slot);
+        std::string m = "@#" + label(slot);
         if (extra > 0) m += "+" + std::to_string(extra);
         return m;
     }
@@ -52,7 +52,7 @@ std::string VaxCodegen::slotMemAt(const ir::Slot *slot, int extra) const {
 
 void VaxCodegen::loadSlotAddr(const std::string &reg, const ir::Slot *slot) {
     if (slot->kind == ir::SlotKind::Global) {
-        emit("movl", cat("imm ", label(slot), ",", reg));
+        emit("movl", cat("#", label(slot), ",", reg));
         return;
     }
     emit("moval", cat(slotMem(slot), ",", reg));
@@ -109,7 +109,7 @@ void VaxCodegen::genLocalArrayInit(const ir::Slot *slot) {
         int at = w * static_cast<int>(i);
         if (elem.isSymbol) {
             const std::string target = elem.slot ? label(elem.slot) : label(elem.func);
-            emit("movl", cat("imm ", target, ",", slotMemAt(slot, at)));
+            emit("movl", cat("#", target, ",", slotMemAt(slot, at)));
             if (w == 8) emit("clrl", slotMemAt(slot, at + 4));
             continue;
         }
@@ -120,9 +120,9 @@ void VaxCodegen::genLocalArrayInit(const ir::Slot *slot) {
         } else if (w == 4) {
             emit("movl", cat(imm(static_cast<uint32_t>(v)), ",", slotMemAt(slot, at)));
         } else if (w == 2) {
-            emit("movw", cat("imm ", v & 0xFFFFu, ",", slotMemAt(slot, at)));
+            emit("movw", cat("#", v & 0xFFFFu, ",", slotMemAt(slot, at)));
         } else {
-            emit("movb", cat("imm ", v & 0xFFu, ",", slotMemAt(slot, at)));
+            emit("movb", cat("#", v & 0xFFu, ",", slotMemAt(slot, at)));
         }
     }
 }
@@ -157,7 +157,7 @@ std::string VaxCodegen::generate(const ir::Program &prog, bool objectMode) {
         if (!mainFn) err(0, "no 'main' function defined");
         emitLabel("_start");
         emit("movl", cat(imm(kInitialSP), ",sp"));
-        emit("calls", cat("imm 0,abs ", label(mainFn)));
+        emit("calls", cat("#0,@#", label(mainFn)));
         // The result sits in r0 the moment execution reaches `halt`.
         emitLabel("done");
         emit("halt");
@@ -182,7 +182,7 @@ std::string VaxCodegen::generate(const ir::Program &prog, bool objectMode) {
         const std::string lbl = label(slot.get());
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (slot->type.base == BaseType::Struct) {
+        } else if (isStructValue(slot->type)) {
             // No struct initializer exists in this subset, so this is
             // always zero-filled; reuses declareArray's own element-list
             // emission rather than a new directive, since this
@@ -224,7 +224,7 @@ void VaxCodegen::genFunction(const ir::FunctionBody &fn) {
     if (debugMapEnabled_) debugSymbols_.push_back({label(fn.func), /*isFunc=*/true});
     emitLabel(label(fn.func));
     emit("dh", "0");
-    if (fn.func->frameSize > 0) emit("subl2", cat("imm ", fn.func->frameSize, ",sp"));
+    if (fn.func->frameSize > 0) emit("subl2", cat("#", fn.func->frameSize, ",sp"));
     genStmt(*fn.body);
     emit("ret");
     emitRaw("");
@@ -302,7 +302,11 @@ void VaxCodegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            // `__asmline` lets VaxAssembler.cpp report an error inside the block against its C
+            // source line (the block's first text line is on s.line).
+            emitRaw(cat("__asmline ", s.line));
             emitVerbatim(s.asmText);
+            emitRaw("__asmline 0");
             return;
         }
         case ir::StmtKind::Label: {
@@ -343,7 +347,7 @@ void VaxCodegen::genExpr(const ir::Expr &e) {
                 genIndexAddr(e.slot, *e.lhs);  // r2 = target address
                 emit("pushl", "r2");
                 genExpr(*e.rhs);
-                emit("movl", "ai (sp),r2");
+                emit("movl", "(sp)+,r2");
                 storeMem("(r2)", e.slot->type);
                 return;
             }
@@ -358,7 +362,7 @@ void VaxCodegen::genExpr(const ir::Expr &e) {
             genExpr(*e.lhs);  // r0 = pointer value
             emit("pushl", "r0");
             genExpr(*e.rhs);  // r0, or r1:r0 if wide
-            emit("movl", "ai (sp),r2");
+            emit("movl", "(sp)+,r2");
             storeMem("(r2)", e.type);
             return;
         }
@@ -374,10 +378,10 @@ void VaxCodegen::genExpr(const ir::Expr &e) {
             emit("movl", "r0,r1");
             loadSlotValue(e.slot);  // r0 = old
             if (e.yieldOld) emit("pushl", "r0");
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowR0To(e.type);
             storeSlotValue(e.slot);
-            if (e.yieldOld) emit("movl", "ai (sp),r0");
+            if (e.yieldOld) emit("movl", "(sp)+,r0");
             return;
         }
         case ir::ExprKind::CompoundDerefAssign: {
@@ -446,7 +450,7 @@ void VaxCodegen::genExpr(const ir::Expr &e) {
                 }
             }
             if (totalBytes / 4 > 255) err(e.line, "too many call arguments for this target");
-            emit("calls", cat("imm ", totalBytes / 4, ",abs ", label(e.func)));
+            emit("calls", cat("#", totalBytes / 4, ",@#", label(e.func)));
             return;
         }
         case ir::ExprKind::CallPtr: {
@@ -454,7 +458,7 @@ void VaxCodegen::genExpr(const ir::Expr &e) {
             // there's no declared parameter list to match pushed arguments against. The
             // address in r0 is a function label, which starts with its entry mask.
             genExpr(*e.lhs);
-            emit("calls", "imm 0,(r0)");
+            emit("calls", "#0,(r0)");
             return;
         }
         case ir::ExprKind::Binary: {
@@ -485,15 +489,15 @@ void VaxCodegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr) {
     genExpr(idxExpr);  // r0 = index
     int shift = elemShift(slot->type);
     if (shift > 0) {
-        emit("ashl", cat("imm ", shift, ",r0,r0"));
+        emit("ashl", cat("#", shift, ",r0,r0"));
     } else if (shift < 0) {
         // Non-power-of-two element width (a struct's): `mull2` takes a real multiplicand
         // directly, immediate or not, so no shift-based scaling is needed at all here.
-        emit("mull2", cat("imm ", widthOfType(slot->type), ",r0"));
+        emit("mull2", cat("#", widthOfType(slot->type), ",r0"));
     }
     if (slot->arraySize > 0) {
         if (slot->kind == ir::SlotKind::Global) {
-            emit("addl3", cat("imm ", label(slot), ",r0,r2"));
+            emit("addl3", cat("#", label(slot), ",r0,r2"));
         } else {
             emit("moval", cat(slotMem(slot), ",r2"));
             emit("addl2", "r0,r2");
@@ -508,7 +512,7 @@ void VaxCodegen::genIndex(const ir::Expr &e) {
     loadMem("(r2)", e.slot->type);
 }
 
-void VaxCodegen::genCompoundOp(const std::string &op, Type type) {
+void VaxCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("addl2", "r1,r0"); return; }
     if (op == "-") { emit("subl2", "r1,r0"); return; }
@@ -523,7 +527,7 @@ void VaxCodegen::genCompoundOp(const std::string &op, Type type) {
     if (op == "<<") { emit("ashl", "r1,r0,r0"); return; }
     if (op == ">>") {
         if (isUnsigned) {
-            emit("subl3", "r1,imm 32,r3");
+            emit("subl3", "r1,#32,r3");
             emit("extzv", "r1,r3,r0,r0");
         } else {
             emit("mnegl", "r1,r3");
@@ -536,7 +540,7 @@ void VaxCodegen::genCompoundOp(const std::string &op, Type type) {
     emit("movl", "r0,r3");
     emit("movl", "r1,r0");
     emit("movl", "r3,r1");
-    if (isUnsigned) {
+    if (isUnsigned || rhsUnsigned) {
         genUnsignedDivMod(op == "%");
     } else if (op == "%") {
         emit("divl3", "r0,r1,r3");
@@ -553,13 +557,13 @@ void VaxCodegen::genCompoundThroughR2(const ir::Expr &e) {
     emit("pushl", "r2");
     genExpr(*e.rhs);  // r0 = rhs
     emit("movl", "r0,r1");       // r1 = rhs
-    emit("movl", "ai (sp),r2");  // r2 = address
+    emit("movl", "(sp)+,r2");  // r2 = address
     loadMem("(r2)", e.type);     // r0 = old
     if (e.yieldOld) emit("pushl", "r0");
-    genCompoundOp(e.op, e.type);  // r0 = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));  // r0 = new (raw)
     narrowR0To(e.type);
     storeMem("(r2)", e.type);
-    if (e.yieldOld) emit("movl", "ai (sp),r0");
+    if (e.yieldOld) emit("movl", "(sp)+,r0");
 }
 
 void VaxCodegen::genAddrOf(const ir::Expr &operand) {
@@ -573,7 +577,7 @@ void VaxCodegen::genAddrOf(const ir::Expr &operand) {
         return;
     }
     if (operand.kind == ir::ExprKind::Func) {
-        emit("movl", cat("imm ", label(operand.func), ",r0"));
+        emit("movl", cat("#", label(operand.func), ",r0"));
         return;
     }
     err(operand.line, "internal: unhandled addressable-operand kind");
@@ -631,7 +635,7 @@ void VaxCodegen::genConvert(const ir::Expr &e) {
         if (from.isUnsigned) {
             emit("clrl", "r1");
         } else {
-            emit("ashl", "imm -31,r0,r1");  // sign-extend r0 into r1
+            emit("ashl", "#-31,r0,r1");  // sign-extend r0 into r1
         }
     } else if (!fromWide && !toWide) {
         narrowR0To(to);
@@ -647,10 +651,10 @@ void VaxCodegen::genWideAddSub(const ir::Expr &lhs, const ir::Expr &rhs, bool is
     emit("movq", "r0,-(sp)");
     genExpr(rhs);  // r1:r0 = rhs
     if (isAdd) {
-        emit("addl2", "ai (sp),r0");
-        emit("adwc", "ai (sp),r1");
+        emit("addl2", "(sp)+,r0");
+        emit("adwc", "(sp)+,r1");
     } else {
-        emit("movq", "ai (sp),r2");  // r3:r2 = lhs (hi:lo)
+        emit("movq", "(sp)+,r2");  // r3:r2 = lhs (hi:lo)
         emit("subl2", "r0,r2");
         emit("sbwc", "r1,r3");
         emit("movq", "r2,r0");
@@ -666,9 +670,9 @@ void VaxCodegen::genWideMul(const ir::Expr &lhs, const ir::Expr &rhs) {
     genExpr(lhs);
     emit("movq", "r0,-(sp)");
     genExpr(rhs);  // r1:r0 = rhs (hi:lo)
-    emit("movq", "ai (sp),r2");  // r3:r2 = lhs (hi:lo)
+    emit("movq", "(sp)+,r2");  // r3:r2 = lhs (hi:lo)
     std::string La = newLabel(), Lb = newLabel();
-    emit("emul", "r2,r0,imm 0,r4");  // r5:r4 = signed lhs_lo * rhs_lo
+    emit("emul", "r2,r0,#0,r4");  // r5:r4 = signed lhs_lo * rhs_lo
     emit("tstl", "r2");
     emit("jgeq", La);
     emit("addl2", "r0,r5");
@@ -687,8 +691,8 @@ void VaxCodegen::genWideMul(const ir::Expr &lhs, const ir::Expr &rhs) {
 void VaxCodegen::genNegate64(const std::string &lo, const std::string &hi) {
     emit("mcoml", cat(lo, ",", lo));
     emit("mcoml", cat(hi, ",", hi));
-    emit("addl2", cat("imm 1,", lo));
-    emit("adwc", cat("imm 0,", hi));
+    emit("addl2", cat("#1,", lo));
+    emit("adwc", cat("#0,", hi));
 }
 
 // Classic bit-serial shift/compare/subtract long division, entirely in registers:
@@ -707,19 +711,19 @@ void VaxCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wa
     emit("movq", "r0,-(sp)");
     genExpr(rhs);
     emit("movq", "r0,r4");       // d
-    emit("movq", "ai (sp),r2");  // n
+    emit("movq", "(sp)+,r2");  // n
 
     if (!isUnsigned) {
         std::string LposN = newLabel(), LposD = newLabel();
         emit("clrl", "r11");
         emit("tstl", "r3");
         emit("jgeq", LposN);
-        emit("bisl2", "imm 1,r11");
+        emit("bisl2", "#1,r11");
         genNegate64("r2", "r3");
         emitLabel(LposN);
         emit("tstl", "r5");
         emit("jgeq", LposD);
-        emit("bisl2", "imm 2,r11");
+        emit("bisl2", "#2,r11");
         genNegate64("r4", "r5");
         emitLabel(LposD);
     }
@@ -727,12 +731,12 @@ void VaxCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wa
     std::string Lloop = newLabel(), Lyes = newLabel(), Lno = newLabel(), Lnext = newLabel();
     emit("clrq", "r6");
     emit("clrq", "r8");
-    emit("movl", "imm 64,r10");
+    emit("movl", "#64,r10");
     emitLabel(Lloop);
-    emit("extzv", "imm 31,imm 1,r7,r1");  // remainder's top bit, lost by the shift below
-    emit("extzv", "imm 31,imm 1,r3,r0");  // dividend's top bit, shifted into the remainder
-    emit("ashq", "imm 1,r2,r2");
-    emit("ashq", "imm 1,r6,r6");
+    emit("extzv", "#31,#1,r7,r1");  // remainder's top bit, lost by the shift below
+    emit("extzv", "#31,#1,r3,r0");  // dividend's top bit, shifted into the remainder
+    emit("ashq", "#1,r2,r2");
+    emit("ashq", "#1,r6,r6");
     emit("bisl2", "r0,r6");
     emit("tstl", "r1");
     emit("jneq", Lyes);
@@ -744,11 +748,11 @@ void VaxCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wa
     emitLabel(Lyes);
     emit("subl2", "r4,r6");
     emit("sbwc", "r5,r7");
-    emit("ashq", "imm 1,r8,r8");
+    emit("ashq", "#1,r8,r8");
     emit("incl", "r8");
     emit("jbr", Lnext);
     emitLabel(Lno);
-    emit("ashq", "imm 1,r8,r8");
+    emit("ashq", "#1,r8,r8");
     emitLabel(Lnext);
     emit("decl", "r10");
     emit("jgtr", Lloop);
@@ -757,11 +761,11 @@ void VaxCodegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wa
         std::string LkeepQ = newLabel(), LkeepR = newLabel();
         emit("tstl", "r11");
         emit("jeql", LkeepQ);
-        emit("cmpl", "r11,imm 3");
+        emit("cmpl", "r11,#3");
         emit("jeql", LkeepQ);
         genNegate64("r8", "r9");
         emitLabel(LkeepQ);
-        emit("bitl", "imm 1,r11");
+        emit("bitl", "#1,r11");
         emit("jeql", LkeepR);
         genNegate64("r6", "r7");
         emitLabel(LkeepR);
@@ -778,7 +782,7 @@ void VaxCodegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isL
     emit("movq", "r0,-(sp)");
     genExpr(rhs);  // r0 = shift count
     emit("movl", "r0,r4");
-    emit("movq", "ai (sp),r0");  // r1:r0 = the value being shifted
+    emit("movq", "(sp)+,r0");  // r1:r0 = the value being shifted
     if (isLeft) {
         emit("ashq", "r4,r0,r0");
         return;
@@ -786,8 +790,8 @@ void VaxCodegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isL
     emit("mnegl", "r4,r5");
     emit("ashq", "r5,r0,r0");
     if (!isUnsigned) return;
-    emit("subl3", "r4,imm 64,r6");
-    emit("mnegl", "imm 1,r8");
+    emit("subl3", "r4,#64,r6");
+    emit("mnegl", "#1,r8");
     emit("movl", "r8,r9");
     emit("ashq", "r6,r8,r8");
     emit("bicl2", "r8,r0");
@@ -801,7 +805,7 @@ void VaxCodegen::genWideCompare(const std::string &op, const ir::Expr &lhs, cons
     genExpr(lhs);
     emit("movq", "r0,-(sp)");
     genExpr(rhs);  // r1:r0 = rhs (hi:lo)
-    emit("movq", "ai (sp),r2");  // r3:r2 = lhs (hi:lo)
+    emit("movq", "(sp)+,r2");  // r3:r2 = lhs (hi:lo)
     std::string Ltrue = newLabel(), Lfalse = newLabel(), Ldone = newLabel();
     if (op == "==" || op == "!=") {
         std::string Lne = newLabel();
@@ -810,7 +814,7 @@ void VaxCodegen::genWideCompare(const std::string &op, const ir::Expr &lhs, cons
         emit("cmpl", "r3,r1");
         emit("jneq", Lne);
         if (op == "==") {
-            emit("movl", "imm 1,r0");
+            emit("movl", "#1,r0");
         } else {
             emit("clrl", "r0");
         }
@@ -819,7 +823,7 @@ void VaxCodegen::genWideCompare(const std::string &op, const ir::Expr &lhs, cons
         if (op == "==") {
             emit("clrl", "r0");
         } else {
-            emit("movl", "imm 1,r0");
+            emit("movl", "#1,r0");
         }
         emitLabel(Ldone);
         return;
@@ -837,7 +841,7 @@ void VaxCodegen::genWideCompare(const std::string &op, const ir::Expr &lhs, cons
     emit("clrl", "r0");
     emit("jbr", Ldone);
     emitLabel(Ltrue);
-    emit("movl", "imm 1,r0");
+    emit("movl", "#1,r0");
     emitLabel(Ldone);
 }
 
@@ -858,9 +862,9 @@ void VaxCodegen::genBinary(const ir::Expr &e) {
         emit("pushl", "r0");
         genExpr(*e.rhs);  // r0 = rhs, the lhs is on the stack
         if (op == "+") {
-            emit("addl2", "ai (sp),r0");
+            emit("addl2", "(sp)+,r0");
         } else {
-            emit("subl3", "r0,ai (sp),r0");  // r0 = lhs - rhs
+            emit("subl3", "r0,(sp)+,r0");  // r0 = lhs - rhs
         }
         return;
     }
@@ -872,7 +876,7 @@ void VaxCodegen::genBinary(const ir::Expr &e) {
         genExpr(*e.lhs);
         emit("pushl", "r0");
         genExpr(*e.rhs);
-        emit("mull2", "ai (sp),r0");
+        emit("mull2", "(sp)+,r0");
         return;
     }
     if (op == "/" || op == "%") {
@@ -888,7 +892,7 @@ void VaxCodegen::genBinary(const ir::Expr &e) {
         if (wide) {
             emit("movq", "r0,-(sp)");
             genExpr(*e.rhs);
-            emit("movq", "ai (sp),r2");  // r3:r2 = lhs
+            emit("movq", "(sp)+,r2");  // r3:r2 = lhs
             if (op == "&") {
                 emit("mcoml", "r0,r0");
                 emit("mcoml", "r1,r1");
@@ -905,9 +909,9 @@ void VaxCodegen::genBinary(const ir::Expr &e) {
         genExpr(*e.rhs);
         if (op == "&") {
             emit("mcoml", "r0,r0");
-            emit("bicl3", "r0,ai (sp),r0");  // lhs & ~(~rhs)
+            emit("bicl3", "r0,(sp)+,r0");  // lhs & ~(~rhs)
         } else {
-            emit(op == "|" ? "bisl2" : "xorl2", "ai (sp),r0");
+            emit(op == "|" ? "bisl2" : "xorl2", "(sp)+,r0");
         }
         return;
     }
@@ -920,8 +924,8 @@ void VaxCodegen::genBinary(const ir::Expr &e) {
         emit("pushl", "r0");
         genExpr(*e.rhs);  // r0 = shift count
         emit("movl", "r0,r1");
-        emit("movl", "ai (sp),r0");  // r0 = value to shift, r1 = count
-        genCompoundOp(op, operandType);
+        emit("movl", "(sp)+,r0");  // r0 = value to shift, r1 = count
+        genCompoundOp(op, operandType, false);
         return;
     }
     if (op == "&&") {
@@ -941,7 +945,7 @@ void VaxCodegen::genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRe
     genExpr(lhs);
     emit("pushl", "r0");
     genExpr(rhs);
-    emit("movl", "ai (sp),r1");  // r1 = dividend, r0 = divisor
+    emit("movl", "(sp)+,r1");  // r1 = dividend, r0 = divisor
     if (isUnsigned) {
         genUnsignedDivMod(wantRemainder);
         return;
@@ -970,9 +974,9 @@ void VaxCodegen::genUnsignedDivMod(bool wantRemainder) {
     emit("divl3", "r0,r1,r3");
     emit("jbr", Lq);
     emitLabel(Lhigh);
-    emit("extzv", "imm 1,imm 31,r1,r4");
+    emit("extzv", "#1,#31,r1,r4");
     emit("divl3", "r0,r4,r3");
-    emit("ashl", "imm 1,r3,r3");
+    emit("ashl", "#1,r3,r3");
     emit("mull3", "r3,r0,r4");
     emit("subl3", "r4,r1,r4");
     emit("cmpl", "r4,r0");
@@ -983,7 +987,7 @@ void VaxCodegen::genUnsignedDivMod(bool wantRemainder) {
     emit("clrl", "r3");
     emit("cmpl", "r1,r0");
     emit("jlssu", Lq);
-    emit("movl", "imm 1,r3");
+    emit("movl", "#1,r3");
     emitLabel(Lq);
     if (wantRemainder) {
         emit("mull3", "r3,r0,r4");
@@ -1004,13 +1008,13 @@ void VaxCodegen::genCompare(const std::string &op, const ir::Expr &lhs, const ir
     genExpr(lhs);
     emit("pushl", "r0");
     genExpr(rhs);
-    emit("cmpl", "ai (sp),r0");  // flags for lhs - rhs
+    emit("cmpl", "(sp)+,r0");  // flags for lhs - rhs
     std::string Ltrue = newLabel(), Ldone = newLabel();
     emit(jumpFor(op, lhs.type.isUnsigned, lhs.line), Ltrue);
     emit("clrl", "r0");
     emit("jbr", Ldone);
     emitLabel(Ltrue);
-    emit("movl", "imm 1,r0");
+    emit("movl", "#1,r0");
     emitLabel(Ldone);
 }
 
@@ -1024,7 +1028,7 @@ void VaxCodegen::genLogicalAnd(const ir::Expr &lhs, const ir::Expr &rhs) {
     if (isWide(rhs.type)) emit("bisl2", "r1,r0");
     emit("tstl", "r0");
     emit("jeql", Lfalse);
-    emit("movl", "imm 1,r0");
+    emit("movl", "#1,r0");
     emit("jbr", Ldone);
     emitLabel(Lfalse);
     emit("clrl", "r0");
@@ -1044,7 +1048,7 @@ void VaxCodegen::genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs) {
     emit("clrl", "r0");
     emit("jbr", Ldone);
     emitLabel(Ltrue);
-    emit("movl", "imm 1,r0");
+    emit("movl", "#1,r0");
     emitLabel(Ldone);
 }
 
@@ -1054,7 +1058,7 @@ void VaxCodegen::genLogicalNot(const ir::Expr &rhs) {
     std::string Lfalse = newLabel(), Ldone = newLabel();
     emit("tstl", "r0");
     emit("jneq", Lfalse);
-    emit("movl", "imm 1,r0");
+    emit("movl", "#1,r0");
     emit("jbr", Ldone);
     emitLabel(Lfalse);
     emit("clrl", "r0");

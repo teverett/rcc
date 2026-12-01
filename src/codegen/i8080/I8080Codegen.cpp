@@ -523,7 +523,7 @@ std::string I8080Codegen::generate(const ir::Program &prog, bool objectMode) {
     }
 
     // The fixed memory pseudo-registers. Every genExpr() call in the whole linked program
-    // shares the same `ac`, so unlike every other symbol this backend emits, these five can't
+    // shares the same `ac`, so unlike every other symbol this backend emits, these cells can't
     // be redeclared per-object: in whole-program mode they're declared once here as ordinary
     // temps; in object mode this file never declares them, so every reference is deferred as an
     // external relocation against the definition I8080LinkerFactory.cpp's synthesized entry
@@ -537,7 +537,7 @@ std::string I8080Codegen::generate(const ir::Program &prog, bool objectMode) {
         // The current function's software frame pointer, shared the same way as the cells
         // above since a callee's prologue and its caller must agree on where it lives.
         declareTemp("fp");
-        // Wide (`long`/`long long`) scratch cells.
+        // Wide (`long`/`long long`) scratch cells, shared the same way.
         for (int i = 0; i < 4; i++) declareTemp(wideScratch("a", i));
         for (int i = 0; i < 4; i++) declareTemp(wideScratch("b", i));
         for (int i = 0; i < 4; i++) declareTemp(wideScratch("ret", i));
@@ -566,7 +566,7 @@ std::string I8080Codegen::generate(const ir::Program &prog, bool objectMode) {
         const std::string lbl = label(slot.get());
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (slot->type.base == BaseType::Struct) {
+        } else if (isStructValue(slot->type)) {
             // No struct initializer exists in this subset, so this is
             // always zero-filled; reuses declareArray's own element-list
             // emission (one zero "db" per byte) rather than a new
@@ -754,7 +754,11 @@ void I8080Codegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            // `__asmline` lets I8080Assembler.cpp report an error inside the block against its
+            // C source line (the block's first text line is on s.line).
+            emit("__asmline", s.line);
             emitVerbatim(s.asmText);
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {

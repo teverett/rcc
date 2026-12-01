@@ -407,11 +407,13 @@ void Z80Codegen::genWideCompare(const std::string &op, const ir::Expr &lhs, cons
 // across every byte, most-significant byte first. No variable-count shift
 // exists even for a single word on this chip (see genShift()).
 void Z80Codegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned, int words) {
+    // The value stays on the stack while the count is evaluated: the count's own evaluation may
+    // use the "wa" cells (a conversion from `long`, a call doing wide arithmetic).
     genExpr(lhs);
-    popWideInto("a", words);
-    genExpr(rhs);
+    genShiftCount(rhs);
     emit("ld", "a, [ac]");
     emit("ld", "b, a");
+    popWideInto("a", words);
     std::vector<std::string> bytesMsbFirst;  // high byte of the top word .. low byte of word 0
     for (int i = words - 1; i >= 0; i--) {
         bytesMsbFirst.push_back(wideScratch("a", i) + "+1");
@@ -447,19 +449,163 @@ void Z80Codegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isL
     pushWideFrom("a", words);
 }
 
-// A long/long long multiply/divide needs a bit-serial multi-word routine,
-// and this target has no simulator to verify a hand-written one against -
-// failing loudly here is safer than shipping an unverifiable one.
-void Z80Codegen::genWideMul(const ir::Expr &lhs, const ir::Expr &rhs, int) {
-    err(lhs.line, "multiplying two 'long'/'long long' values isn't supported on this target yet - "
-                   "see Z80Codegen.cpp's own genWideMul() comment");
-    (void)rhs;
+// A shift count of type `long`/`long long` arrives on the stack; only its least significant word
+// matters (any count past 63 is undefined behaviour in C).
+void Z80Codegen::genShiftCount(const ir::Expr &rhs) {
+    genExpr(rhs);
+    if (!isWide(rhs.type)) return;
+    emit("pop", "hl");
+    emit("ld", "[ac], hl");
+    for (int i = 1; i < wordCountOf(rhs.type); i++) emit("pop", "hl");
 }
 
-void Z80Codegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool, int) {
-    err(lhs.line, "dividing two 'long'/'long long' values isn't supported on this target yet - "
-                   "see Z80Codegen.cpp's own genWideDivMod() comment");
-    (void)rhs;
+// dst += src over `words` words (ADD then ADC HL,DE); leaves the final carry set.
+void Z80Codegen::emitWideAddCells(const char *dst, const char *src, int words) {
+    for (int i = 0; i < words; i++) {
+        emit("ld", "hl, [" + wideScratch(dst, i) + "]");
+        emit("ld", "de, [" + wideScratch(src, i) + "]");
+        emit(i == 0 ? "add" : "adc", "hl, de");
+        emit("ld", "[" + wideScratch(dst, i) + "], hl");
+    }
+}
+
+// dst -= src over `words` words; leaves carry set on a borrow out of the top word.
+void Z80Codegen::emitWideSubCells(const char *dst, const char *src, int words) {
+    emit("or", "a");
+    for (int i = 0; i < words; i++) {
+        emit("ld", "hl, [" + wideScratch(dst, i) + "]");
+        emit("ld", "de, [" + wideScratch(src, i) + "]");
+        emit("sbc", "hl, de");
+        emit("ld", "[" + wideScratch(dst, i) + "], hl");
+    }
+}
+
+// Rotates a cell group one bit left through carry, least significant byte first: the incoming
+// carry becomes bit 0 and the old top bit ends up in carry. `ld` leaves the flags alone.
+void Z80Codegen::emitWideRotateLeftCells(const char *role, int words) {
+    for (int i = 0; i < words; i++) {
+        for (const char *half : {"", "+1"}) {
+            std::string cell = wideScratch(role, i) + half;
+            emit("ld", "a, [" + cell + "]");
+            emit("rl", "a");
+            emit("ld", "[" + cell + "], a");
+        }
+    }
+}
+
+// Logical right shift of a cell group by one bit, most significant byte first.
+void Z80Codegen::emitWideShiftRightCells(const char *role, int words) {
+    for (int i = words - 1; i >= 0; i--) {
+        for (const char *half : {"+1", ""}) {
+            std::string cell = wideScratch(role, i) + half;
+            emit("ld", "a, [" + cell + "]");
+            emit(i == words - 1 && std::string(half) == "+1" ? "srl" : "rr", "a");
+            emit("ld", "[" + cell + "], a");
+        }
+    }
+}
+
+// cell group = 0 - cell group.
+void Z80Codegen::emitWideNegateCells(const char *role, int words) {
+    emit("or", "a");
+    for (int i = 0; i < words; i++) {
+        emit("ld", "hl, 0");
+        emit("ld", "de, [" + wideScratch(role, i) + "]");
+        emit("sbc", "hl, de");
+        emit("ld", "[" + wideScratch(role, i) + "], hl");
+    }
+}
+
+// Shift-and-add over the full width: "wr" accumulates, "wa" (multiplicand) doubles and "wb"
+// (multiplier) halves each round. The low 16*words bits of the product are the same for signed
+// and unsigned operands, so one routine serves both. B counts the rounds; nothing in the loop
+// body touches it.
+void Z80Codegen::genWideMul(const ir::Expr &lhs, const ir::Expr &rhs, int words) {
+    genExpr(lhs);
+    genExpr(rhs);
+    popWideInto("b", words);
+    popWideInto("a", words);
+    emit("ld", "hl, 0");
+    for (int i = 0; i < words; i++) emit("ld", "[" + wideScratch("r", i) + "], hl");
+    emit("ld", "b, " + std::to_string(16 * words));
+    std::string Lloop = newLabel(), Lskip = newLabel();
+    emitLabel(Lloop);
+    emit("ld", "a, [" + wideScratch("b", 0) + "]");
+    emit("and", "1");
+    emit("jp", "z, " + Lskip);
+    emitWideAddCells("r", "a", words);
+    emitLabel(Lskip);
+    emit("or", "a");
+    emitWideRotateLeftCells("a", words);
+    emitWideShiftRightCells("b", words);
+    emit("dec", "b");
+    emit("jp", "nz, " + Lloop);
+    pushWideFrom("r", words);
+}
+
+// Restoring division over the full width: each round shifts the dividend ("wa") left into the
+// remainder ("wr"), trial-subtracts the divisor ("wb"), and either keeps the subtraction and sets
+// the freed quotient bit in "wa" or adds the divisor back. A signed division runs on magnitudes:
+// `ptr`'s low byte remembers whether the dividend was negative, its high byte whether the
+// divisor was; the quotient is negated when they differ (truncation toward zero) and the
+// remainder takes the dividend's sign.
+void Z80Codegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder, bool isUnsigned,
+                               int words) {
+    genExpr(lhs);
+    genExpr(rhs);
+    popWideInto("b", words);
+    popWideInto("a", words);
+    std::string top = "+1]";
+    if (!isUnsigned) {
+        for (const auto &[role, flag] : {std::pair<const char *, const char *>{"a", "ptr"}, {"b", "ptr+1"}}) {
+            std::string Lpos = newLabel(), Lstore = newLabel();
+            emit("ld", "a, [" + wideScratch(role, words - 1) + top);
+            emit("and", "128");
+            emit("jp", "z, " + Lpos);
+            emitWideNegateCells(role, words);
+            emit("ld", "a, 1");
+            emit("jp", Lstore);
+            emitLabel(Lpos);
+            emit("xor", "a");
+            emitLabel(Lstore);
+            emit("ld", "[" + std::string(flag) + "], a");
+        }
+    }
+    emit("ld", "hl, 0");
+    for (int i = 0; i < words; i++) emit("ld", "[" + wideScratch("r", i) + "], hl");
+    emit("ld", "b, " + std::to_string(16 * words));
+    std::string Lloop = newLabel(), Lrestore = newLabel(), Lnext = newLabel();
+    emitLabel(Lloop);
+    emit("or", "a");
+    emitWideRotateLeftCells("a", words);
+    emitWideRotateLeftCells("r", words);
+    emitWideSubCells("r", "b", words);
+    emit("jp", "c, " + Lrestore);
+    emit("ld", "a, [" + wideScratch("a", 0) + "]");
+    emit("or", "1");
+    emit("ld", "[" + wideScratch("a", 0) + "], a");
+    emit("jp", Lnext);
+    emitLabel(Lrestore);
+    emitWideAddCells("r", "b", words);
+    emitLabel(Lnext);
+    emit("dec", "b");
+    emit("jp", "nz, " + Lloop);
+    if (!isUnsigned) {
+        std::string Lquot = newLabel(), Lrem = newLabel();
+        emit("ld", "a, [ptr]");
+        emit("ld", "b, a");
+        emit("ld", "a, [ptr+1]");
+        emit("xor", "b");
+        emit("jp", "z, " + Lquot);
+        emitWideNegateCells("a", words);
+        emitLabel(Lquot);
+        emit("ld", "a, [ptr]");
+        emit("or", "a");
+        emit("jp", "z, " + Lrem);
+        emitWideNegateCells("r", words);
+        emitLabel(Lrem);
+    }
+    pushWideFrom(wantRemainder ? "r" : "a", words);
 }
 
 // Every arithmetic operand narrower than int is already promoted by
@@ -592,6 +738,7 @@ std::string Z80Codegen::generate(const ir::Program &prog, bool objectMode) {
         for (int i = 0; i < 4; i++) declareTemp(wideScratch("a", i));
         for (int i = 0; i < 4; i++) declareTemp(wideScratch("b", i));
         for (int i = 0; i < 4; i++) declareTemp(wideScratch("ret", i));
+        for (int i = 0; i < 4; i++) declareTemp(wideScratch("r", i));
         declareTemp("wacc");
     }
 
@@ -619,7 +766,7 @@ std::string Z80Codegen::generate(const ir::Program &prog, bool objectMode) {
         if (debugMapEnabled_) debugSymbols_.push_back({lbl, /*isFunc=*/false});
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (slot->type.base == BaseType::Struct) {
+        } else if (isStructValue(slot->type)) {
             // No struct initializer exists in this subset, so this is
             // always zero-filled; reuses declareArray's own element-list
             // emission (one zero "db" per byte) rather than the width-
@@ -795,7 +942,11 @@ void Z80Codegen::genStmt(const ir::Stmt &s) {
         case ir::StmtKind::Empty:
             return;
         case ir::StmtKind::Asm: {
+            // `__asmline` lets Z80Assembler.cpp report an error inside the block against its C
+            // source line.
+            emit("__asmline", s.line);
             emitVerbatim(s.asmText);
+            emit("__asmline", 0);
             return;
         }
         case ir::StmtKind::Label: {
@@ -1170,7 +1321,7 @@ void Z80Codegen::genIndex(const ir::Expr &e) {
 // width/signedness). `+`/`-`/`&`/`|`/`^` reuse genBinary()'s own HL/DE
 // tail; `*`/`/`/`%`/`<<`/`>>` seed `_bc`/`dx` (or `_bc`/`b`) and reuse
 // genMul()'s/genDivMod()'s/genShift()'s own loop bodies.
-void Z80Codegen::genCompoundOp(const std::string &op, Type type) {
+void Z80Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") {
         emit("add", "hl, de");
@@ -1245,25 +1396,11 @@ void Z80Codegen::genCompoundOp(const std::string &op, Type type) {
         copy16("ac", "_bc");
         return;
     }
-    // "/" or "%"
+    // "/" or "%". An unsigned right operand makes the division unsigned (C's usual arithmetic
+    // conversions), even though the IR has already converted it to the left operand's type.
     emit("ld", "[dx], hl");   // dx = old (dividend)
     emit("ld", "[_bc], de");  // bc = rhs (divisor)
-    emit("ld", "hl, 0");
-    emit("ld", "[ac], hl");
-    std::string Lloop = newLabel(), Ldone = newLabel();
-    emitLabel(Lloop);
-    emit("ld", "hl, [dx]");
-    emit("ld", "de, [_bc]");
-    emit("or", "a");
-    emit("sbc", "hl, de");
-    emit("jp", "c, " + Ldone);
-    emit("ld", "[dx], hl");
-    emit("ld", "hl, [ac]");
-    emit("inc", "hl");
-    emit("ld", "[ac], hl");
-    emit("jp", Lloop);
-    emitLabel(Ldone);
-    if (op == "%") copy16("ac", "dx");
+    emitDivMod(op == "%", isUnsigned || rhsUnsigned);
 }
 
 // `ptr` must already hold the resolved address. The address is shuttled
@@ -1283,7 +1420,7 @@ void Z80Codegen::genCompoundThroughPtr(const ir::Expr &e) {
     if (e.yieldOld) {
         emit("push", "hl");  // re-stash old for the final result
     }
-    genCompoundOp(e.op, e.type);  // ac = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));  // ac = new (raw)
     narrowAcTo(e.type);
     if (e.yieldOld) {
         emit("pop", "hl");  // hl = old
@@ -1379,7 +1516,7 @@ void Z80Codegen::genBinary(const ir::Expr &e) {
     }
     if (op == "/" || op == "%") {
         if (wide) {
-            genWideDivMod(*e.lhs, *e.rhs, /*wantRemainder=*/op == "%", words);
+            genWideDivMod(*e.lhs, *e.rhs, /*wantRemainder=*/op == "%", isUnsigned, words);
         } else {
             genDivMod(*e.lhs, *e.rhs, /*wantRemainder=*/op == "%", isUnsigned);
         }
@@ -1437,7 +1574,7 @@ void Z80Codegen::genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft,
     genExpr(lhs);  // ac = value to shift
     emit("ld", "hl, [ac]");
     emit("push", "hl");  // saved on the real stack across evaluating the count
-    genExpr(rhs);         // ac = shift count
+    genShiftCount(rhs);   // ac = shift count
     emit("ld", "a, [ac]");
     emit("ld", "b, a");  // b = shift count (always small; low byte is enough)
     emit("pop", "hl");
@@ -1512,6 +1649,11 @@ void Z80Codegen::genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRe
     emit("pop", "hl");
     emit("ld", "[dx], hl");  // dx = dividend (restored only now)
     copy16("_bc", "ac");     // bc = divisor
+    emitDivMod(wantRemainder, isUnsigned);
+}
+
+// dx = dividend, _bc = divisor on entry; leaves the quotient (or the remainder) in `ac`.
+void Z80Codegen::emitDivMod(bool wantRemainder, bool isUnsigned) {
     auto isNeg = [&](const char *cell, const char *dst) {
         emit("ld", "a, [" + std::string(cell) + "+1]");
         emit("and", "128");
@@ -1549,15 +1691,10 @@ void Z80Codegen::genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRe
         negateIf("ptr", "dx");
         negateIf("ptr+1", "_bc");
     }
-    // Non-restoring division, with divisor/quotient pinned in registers for the loop's whole
-    // run (HL = running remainder, DE = divisor, BC = quotient) - no memory access at all
-    // inside the loop itself, unlike the load-from-memory-every-iteration version this
-    // replaced (same fix as I8080Codegen::genDivMod() - see that function's own comment and
-    // docs/known-bugs.md for the 8080 case this was originally found on). Each round
-    // speculatively does HL -= DE; a final borrow means that went negative, so it's undone
+    // Repeated subtraction with the operands pinned in registers for the whole loop (HL =
+    // running remainder, DE = divisor, BC = quotient), so the loop touches no memory. Each round
+    // speculatively does HL -= DE; a borrow means that went negative, so it's undone
     // (`add hl, de`) and the loop stops; otherwise it's kept and the quotient (BC) counts it.
-    // This cuts the common-case iteration from 10 instructions (two 16-bit memory loads plus a
-    // memory round trip for the quotient) down to 5 (`or a`/`sbc hl,de`/`jp c`/`inc bc`/`jp`).
     emit("ld", "de, [_bc]");  // de = divisor (fixed for the loop)
     emit("ld", "hl, [dx]");   // hl = running remainder
     emit("ld", "bc, 0");      // bc = quotient = 0

@@ -1,8 +1,6 @@
 // EXPECT: 1
-// Compile-only coverage for --target=i286/i286-dos: pointers, arrays, structs,
-// globals, statics, and array initializers. See arith_width_overflow.c's own
-// header comment in this directory for why this is compile-only, not
-// execution-checked. Per docs/language.md's own "Structs" section, this subset
+// --target=i286/i286-dos: pointers, arrays, structs, globals, statics, and array
+// initializers. Per docs/language.md's own "Structs" section, this subset
 // has no struct initializer (`= {...}`) and no whole-struct assignment, so
 // g_point's fields are set individually instead.
 struct Point {

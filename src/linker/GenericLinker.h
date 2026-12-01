@@ -26,7 +26,7 @@ using AddrFieldExtractFn = std::function<uint32_t(const std::vector<uint8_t> &im
 namespace RelocKinds {
 // *site += value.
 void patchAbs16(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t siteFinalAddr);
-// *site = value - (siteFinalAddr + 2).
+// *site = value + *site - (siteFinalAddr + 2): the field holds the addend going in.
 void patchRel16(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t siteFinalAddr);
 // Big-endian counterpart of patchAbs16.
 void patchAbs16BE(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t siteFinalAddr);
@@ -40,8 +40,8 @@ void patchRel32(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value
 
 // One target's fixed configuration for GenericLinker.
 struct GenericLinkerConfig {
-    // Base address objects are laid out from, in addressUnitBytes units (e.g. pdp7's word
-    // address times 3).
+    // Base address objects are laid out from, in packed bytes: the word address times
+    // addressUnitBytes (e.g. pdp7's word address times 3).
     uint32_t baseAddress = 0;
     // Every input object's machineType must match this exactly, or merge() fails.
     uint16_t machineType = 0;

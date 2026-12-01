@@ -49,13 +49,12 @@ namespace rcc {
 //    A C program relying on the full 0..2^18-1 `unsigned int` range wrapping
 //    exactly isn't guaranteed to on this target - documented here rather
 //    than silently assumed.
-//  - Binary `&`/`|`/`^` (see genBitwise()) are likewise only verified for
-//    non-negative operands: they run directly on AC's raw one's-complement
-//    bits, which only match a value's own two's-complement bit pattern
-//    (what C's bitwise operators are specified against) when the sign bit
-//    is clear. Unary `~` has no such gap - it's implemented as the pure
-//    arithmetic identity `-x-1` (see genExpr()'s Unary case), which is
-//    representation-independent and correct for any operand.
+//  - Binary `&`/`|`/`^` on a signed type convert each operand to its
+//    two's-complement bit pattern and the result back (see
+//    emitBitwiseOp()); unary `~` is the arithmetic identity `-x-1`. Signed
+//    `<<` doubles with `add` and signed `>>` rounds toward minus infinity,
+//    so all of these give two's-complement results for every value except
+//    -2^17, which one's complement can't represent.
 //
 
 // Every function gets a per-call activation record on a software stack
@@ -132,21 +131,21 @@ class Pdp1Codegen : public Backend, protected TextCodegenBase {
     void genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder);
     void callDivMod(bool isUnsigned);
     void ensureRuntimeRoutines();
-    void genBitwise(const std::string &op, const ir::Expr &lhs, const ir::Expr &rhs);
+    void genBitwise(const std::string &op, const ir::Expr &lhs, const ir::Expr &rhs, bool isUnsigned);
+    // AC = AC op C(rhsCell) for `&`/`^`/`|`, on two's-complement bit patterns for a signed type.
+    void emitBitwiseOp(const std::string &op, const std::string &rhsCell, bool isUnsigned);
+    // AC (one's complement) -> the same value's two's-complement bit pattern.
+    void emitToTwosComplement();
     void genShift(const std::string &op, const ir::Expr &lhs, const ir::Expr &rhs);
     // AC = AC shifted by `count` (>=0), one bit at a time via emitShiftOne() -
     // see that method's comment for why this backend never uses the
     // hardware shift group's own multi-bit count field.
     void emitConstantShift(const std::string &op, long count, bool isUnsigned);
-    // One bit of `<<`/unsigned `>>`/signed `>>`, on the value already in AC.
-    // `<<`: rotate left (`ral`) then mask bit 0 back to 0 - the old sign bit
-    // rotates into bit 0 and is immediately discarded, giving a plain
-    // bit-pattern shift with no dependence on one's-complement add/subtract
-    // semantics. Unsigned `>>`: rotate right (`rar`) then mask bit 17 back
-    // to 0, same idea. Signed `>>`: `rar` moves the wrong bit (the old bit 0)
-    // into bit 17, so the sign actually in AC on entry is saved first (via
-    // `sma`) and then force-written back into bit 17 with `ior`/`and` after
-    // the rotate - see the .cpp for the exact sequence.
+    // One bit of `<<`/`>>` on the value already in AC. Unsigned: rotate
+    // (`ral`/`rar`) and mask off the bit that wrapped around. Signed `<<`:
+    // AC + AC. Signed `>>` of a negative value -v: -((v+1)>>1), computed on
+    // the magnitude, which rounds toward minus infinity like a
+    // two's-complement arithmetic shift.
     void emitShiftOne(const std::string &op, bool isUnsigned);
 
     enum class RhsXform { None, Negate, Complement };

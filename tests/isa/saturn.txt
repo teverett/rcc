@@ -1,0 +1,342 @@
+# Instruction manifest for rcc's saturn target.
+#
+# What this target is: a simplified, byte-addressed, 32-bit word-level model of the HP Saturn
+# (the 4-bit CPU of the HP 48/49 calculators). It is NOT the real Saturn instruction set. The
+# real Saturn is nibble-addressed, has 64-bit A/B/C/D working registers operated on through
+# field selectors (P, WP, XS, X, S, M, B, W, A), R0-R4 scratch registers, D0/D1 20-bit data
+# pointers, a P pointer, ST/HST status bits and an 8-level hardware return stack, and its
+# instructions are variable-length nibble strings. This backend keeps only register letters
+# (a, b, c, d0, d1) and a few mnemonic names (goto, gosbvl, rtn) and encodes everything with its
+# own byte-oriented opcode table, defined by src/codegen/saturn/SaturnAssembler.cpp and decoded
+# independently by tests/saturn_sim.py. So the "manual" for every encoding below is that opcode
+# table, not an HP document: HP never published an official Saturn instruction set reference,
+# and the community references (cited at the end) describe real nibble code this target does not
+# produce. Each expected byte string below was computed by hand from the layout rules in each
+# section heading, not by running the assembler.
+#
+# Registers: a = 0, c = 1, b = 2, d0 = 3 (stack pointer), d1 = 4 (frame pointer). Numbers are
+# decimal or 0x hex and must fit in 32 bits; a negative number is its 32-bit two's complement.
+# Multi-byte fields are little-endian. Every example assembles at address 0 (no org) unless it
+# says otherwise. In examples, '|' separates assembly lines.
+#
+# mnemonic | opcode | operand form | C use | example | expected bytes (or REJECT <error text>)
+#
+# Undefined opcodes: 0x27-0xFF are not assigned; tests/saturn_sim.py stops with an error on one.
+
+# --- No operands
+halt | 0x00 | - | end of the entry sequence after main returns | halt | 00
+rtn | 0x14 | - | every function return | rtn | 14
+# --- One register: opcode, register byte
+clr | 0x01 | reg | clear to 0 | clr a | 01 00
+clr | 0x01 | reg | clear to 0 | clr c | 01 01
+clr | 0x01 | reg | clear to 0 | clr b | 01 02
+clr | 0x01 | reg | clear to 0 | clr d0 | 01 03
+clr | 0x01 | reg | clear to 0 | clr d1 | 01 04
+inc | 0x07 | reg | ++ / += 1 | inc a | 07 00
+inc | 0x07 | reg | ++ / += 1 | inc c | 07 01
+inc | 0x07 | reg | ++ / += 1 | inc b | 07 02
+inc | 0x07 | reg | ++ / += 1 | inc d0 | 07 03
+inc | 0x07 | reg | ++ / += 1 | inc d1 | 07 04
+dec | 0x08 | reg | -- / -= 1 | dec a | 08 00
+dec | 0x08 | reg | -- / -= 1 | dec c | 08 01
+dec | 0x08 | reg | -- / -= 1 | dec b | 08 02
+dec | 0x08 | reg | -- / -= 1 | dec d0 | 08 03
+dec | 0x08 | reg | -- / -= 1 | dec d1 | 08 04
+neg | 0x09 | reg | unary minus | neg a | 09 00
+neg | 0x09 | reg | unary minus | neg c | 09 01
+neg | 0x09 | reg | unary minus | neg b | 09 02
+neg | 0x09 | reg | unary minus | neg d0 | 09 03
+neg | 0x09 | reg | unary minus | neg d1 | 09 04
+not | 0x0D | reg | ~ (one's complement) | not a | 0D 00
+not | 0x0D | reg | ~ (one's complement) | not c | 0D 01
+not | 0x0D | reg | ~ (one's complement) | not b | 0D 02
+not | 0x0D | reg | ~ (one's complement) | not d0 | 0D 03
+not | 0x0D | reg | ~ (one's complement) | not d1 | 0D 04
+pop | 0x20 | reg | pop a 32-bit word from the d0 stack | pop a | 20 00
+pop | 0x20 | reg | pop a 32-bit word from the d0 stack | pop c | 20 01
+pop | 0x20 | reg | pop a 32-bit word from the d0 stack | pop b | 20 02
+pop | 0x20 | reg | pop a 32-bit word from the d0 stack | pop d0 | 20 03
+pop | 0x20 | reg | pop a 32-bit word from the d0 stack | pop d1 | 20 04
+jmpr | 0x21 | reg | jump to the address in a register (return, computed goto) | jmpr a | 21 00
+jmpr | 0x21 | reg | jump to the address in a register (return, computed goto) | jmpr c | 21 01
+jmpr | 0x21 | reg | jump to the address in a register (return, computed goto) | jmpr b | 21 02
+jmpr | 0x21 | reg | jump to the address in a register (return, computed goto) | jmpr d0 | 21 03
+jmpr | 0x21 | reg | jump to the address in a register (return, computed goto) | jmpr d1 | 21 04
+gosbvlr | 0x22 | reg | call through a function pointer | gosbvlr a | 22 00
+gosbvlr | 0x22 | reg | call through a function pointer | gosbvlr c | 22 01
+gosbvlr | 0x22 | reg | call through a function pointer | gosbvlr b | 22 02
+gosbvlr | 0x22 | reg | call through a function pointer | gosbvlr d0 | 22 03
+gosbvlr | 0x22 | reg | call through a function pointer | gosbvlr d1 | 22 04
+# --- Register, source: opcode, destination register, then 00 reg | 01 imm32 (little-endian)
+mov | 0x02 | reg, reg | copy / load immediate | mov a, c | 02 00 00 01
+mov | 0x02 | reg, reg | copy / load immediate | mov d1, d0 | 02 04 00 03
+mov | 0x02 | reg, reg | copy / load immediate | mov b, b | 02 02 00 02
+mov | 0x02 | reg, imm32 | copy / load immediate | mov c, 0x12345678 | 02 01 01 78 56 34 12
+mov | 0x02 | reg, imm32 | copy / load immediate | mov b, -1 | 02 02 01 FF FF FF FF
+mov | 0x02 | reg, imm32 | copy / load immediate | mov d0, 4294967295 | 02 03 01 FF FF FF FF
+mov | 0x02 | reg, imm32 | copy / load immediate | mov a, -2147483648 | 02 00 01 00 00 00 80
+add | 0x05 | reg, reg | + | add a, c | 05 00 00 01
+add | 0x05 | reg, reg | + | add d1, d0 | 05 04 00 03
+add | 0x05 | reg, reg | + | add b, b | 05 02 00 02
+add | 0x05 | reg, imm32 | + | add c, 0x12345678 | 05 01 01 78 56 34 12
+add | 0x05 | reg, imm32 | + | add b, -1 | 05 02 01 FF FF FF FF
+add | 0x05 | reg, imm32 | + | add d0, 4294967295 | 05 03 01 FF FF FF FF
+add | 0x05 | reg, imm32 | + | add a, -2147483648 | 05 00 01 00 00 00 80
+sub | 0x06 | reg, reg | - | sub a, c | 06 00 00 01
+sub | 0x06 | reg, reg | - | sub d1, d0 | 06 04 00 03
+sub | 0x06 | reg, reg | - | sub b, b | 06 02 00 02
+sub | 0x06 | reg, imm32 | - | sub c, 0x12345678 | 06 01 01 78 56 34 12
+sub | 0x06 | reg, imm32 | - | sub b, -1 | 06 02 01 FF FF FF FF
+sub | 0x06 | reg, imm32 | - | sub d0, 4294967295 | 06 03 01 FF FF FF FF
+sub | 0x06 | reg, imm32 | - | sub a, -2147483648 | 06 00 01 00 00 00 80
+and | 0x0A | reg, reg | & | and a, c | 0A 00 00 01
+and | 0x0A | reg, reg | & | and d1, d0 | 0A 04 00 03
+and | 0x0A | reg, reg | & | and b, b | 0A 02 00 02
+and | 0x0A | reg, imm32 | & | and c, 0x12345678 | 0A 01 01 78 56 34 12
+and | 0x0A | reg, imm32 | & | and b, -1 | 0A 02 01 FF FF FF FF
+and | 0x0A | reg, imm32 | & | and d0, 4294967295 | 0A 03 01 FF FF FF FF
+and | 0x0A | reg, imm32 | & | and a, -2147483648 | 0A 00 01 00 00 00 80
+or | 0x0B | reg, reg | | | or a, c | 0B 00 00 01
+or | 0x0B | reg, reg | | | or d1, d0 | 0B 04 00 03
+or | 0x0B | reg, reg | | | or b, b | 0B 02 00 02
+or | 0x0B | reg, imm32 | | | or c, 0x12345678 | 0B 01 01 78 56 34 12
+or | 0x0B | reg, imm32 | | | or b, -1 | 0B 02 01 FF FF FF FF
+or | 0x0B | reg, imm32 | | | or d0, 4294967295 | 0B 03 01 FF FF FF FF
+or | 0x0B | reg, imm32 | | | or a, -2147483648 | 0B 00 01 00 00 00 80
+xor | 0x0C | reg, reg | ^ | xor a, c | 0C 00 00 01
+xor | 0x0C | reg, reg | ^ | xor d1, d0 | 0C 04 00 03
+xor | 0x0C | reg, reg | ^ | xor b, b | 0C 02 00 02
+xor | 0x0C | reg, imm32 | ^ | xor c, 0x12345678 | 0C 01 01 78 56 34 12
+xor | 0x0C | reg, imm32 | ^ | xor b, -1 | 0C 02 01 FF FF FF FF
+xor | 0x0C | reg, imm32 | ^ | xor d0, 4294967295 | 0C 03 01 FF FF FF FF
+xor | 0x0C | reg, imm32 | ^ | xor a, -2147483648 | 0C 00 01 00 00 00 80
+cmp | 0x11 | reg, reg | set the compare operands for the next jcc | cmp a, c | 11 00 00 01
+cmp | 0x11 | reg, reg | set the compare operands for the next jcc | cmp d1, d0 | 11 04 00 03
+cmp | 0x11 | reg, reg | set the compare operands for the next jcc | cmp b, b | 11 02 00 02
+cmp | 0x11 | reg, imm32 | set the compare operands for the next jcc | cmp c, 0x12345678 | 11 01 01 78 56 34 12
+cmp | 0x11 | reg, imm32 | set the compare operands for the next jcc | cmp b, -1 | 11 02 01 FF FF FF FF
+cmp | 0x11 | reg, imm32 | set the compare operands for the next jcc | cmp d0, 4294967295 | 11 03 01 FF FF FF FF
+cmp | 0x11 | reg, imm32 | set the compare operands for the next jcc | cmp a, -2147483648 | 11 00 01 00 00 00 80
+shl | 0x0E | reg, reg | << | shl a, c | 0E 00 00 01
+shl | 0x0E | reg, reg | << | shl d0, b | 0E 03 00 02
+shl | 0x0E | reg, count 0-31 | << | shl c, 0 | 0E 01 01 00 00 00 00
+shl | 0x0E | reg, count 0-31 | << | shl b, 31 | 0E 02 01 1F 00 00 00
+shr | 0x0F | reg, reg | unsigned >> | shr a, c | 0F 00 00 01
+shr | 0x0F | reg, reg | unsigned >> | shr d0, b | 0F 03 00 02
+shr | 0x0F | reg, count 0-31 | unsigned >> | shr c, 0 | 0F 01 01 00 00 00 00
+shr | 0x0F | reg, count 0-31 | unsigned >> | shr b, 31 | 0F 02 01 1F 00 00 00
+sar | 0x10 | reg, reg | signed >> | sar a, c | 10 00 00 01
+sar | 0x10 | reg, reg | signed >> | sar d0, b | 10 03 00 02
+sar | 0x10 | reg, count 0-31 | signed >> | sar c, 0 | 10 01 01 00 00 00 00
+sar | 0x10 | reg, count 0-31 | signed >> | sar b, 31 | 10 02 01 1F 00 00 00
+mov | 0x02 | reg, label | address of a global | mov a, x | x: dw 5 | 02 00 01 07 00 00 00 05 00 00 00
+add | 0x05 | reg, label+imm | address arithmetic | add c, x+4 | x: dw 0 | 05 01 01 0B 00 00 00 00 00 00 00
+mov | 0x02 | reg, equate | named constant | n = 300 | mov b, n | 02 02 01 2C 01 00 00
+# --- Branches: opcode, absolute imm32 target
+goto | 0x12 | address | unconditional jump | goto 0x1000 | 12 00 10 00 00
+goto | 0x12 | label (backward) | unconditional jump | top: goto top | 12 00 00 00 00
+goto | 0x12 | label (forward) | unconditional jump | goto next | next: halt | 12 05 00 00 00 00
+gosbvl | 0x13 | address | call (pushes the return address on the d0 stack) | gosbvl 0x1000 | 13 00 10 00 00
+gosbvl | 0x13 | label (backward) | call (pushes the return address on the d0 stack) | top: gosbvl top | 13 00 00 00 00
+gosbvl | 0x13 | label (forward) | call (pushes the return address on the d0 stack) | gosbvl next | next: halt | 13 05 00 00 00 00
+je | 0x15 | address | == (after cmp) | je 0x1000 | 15 00 10 00 00
+je | 0x15 | label (backward) | == (after cmp) | top: je top | 15 00 00 00 00
+je | 0x15 | label (forward) | == (after cmp) | je next | next: halt | 15 05 00 00 00 00
+jne | 0x16 | address | != | jne 0x1000 | 16 00 10 00 00
+jne | 0x16 | label (backward) | != | top: jne top | 16 00 00 00 00
+jne | 0x16 | label (forward) | != | jne next | next: halt | 16 05 00 00 00 00
+jl | 0x17 | address | signed < | jl 0x1000 | 17 00 10 00 00
+jl | 0x17 | label (backward) | signed < | top: jl top | 17 00 00 00 00
+jl | 0x17 | label (forward) | signed < | jl next | next: halt | 17 05 00 00 00 00
+jle | 0x18 | address | signed <= | jle 0x1000 | 18 00 10 00 00
+jle | 0x18 | label (backward) | signed <= | top: jle top | 18 00 00 00 00
+jle | 0x18 | label (forward) | signed <= | jle next | next: halt | 18 05 00 00 00 00
+jg | 0x19 | address | signed > | jg 0x1000 | 19 00 10 00 00
+jg | 0x19 | label (backward) | signed > | top: jg top | 19 00 00 00 00
+jg | 0x19 | label (forward) | signed > | jg next | next: halt | 19 05 00 00 00 00
+jge | 0x1A | address | signed >= | jge 0x1000 | 1A 00 10 00 00
+jge | 0x1A | label (backward) | signed >= | top: jge top | 1A 00 00 00 00
+jge | 0x1A | label (forward) | signed >= | jge next | next: halt | 1A 05 00 00 00 00
+jb | 0x1B | address | unsigned < | jb 0x1000 | 1B 00 10 00 00
+jb | 0x1B | label (backward) | unsigned < | top: jb top | 1B 00 00 00 00
+jb | 0x1B | label (forward) | unsigned < | jb next | next: halt | 1B 05 00 00 00 00
+jbe | 0x1C | address | unsigned <= | jbe 0x1000 | 1C 00 10 00 00
+jbe | 0x1C | label (backward) | unsigned <= | top: jbe top | 1C 00 00 00 00
+jbe | 0x1C | label (forward) | unsigned <= | jbe next | next: halt | 1C 05 00 00 00 00
+ja | 0x1D | address | unsigned > | ja 0x1000 | 1D 00 10 00 00
+ja | 0x1D | label (backward) | unsigned > | top: ja top | 1D 00 00 00 00
+ja | 0x1D | label (forward) | unsigned > | ja next | next: halt | 1D 05 00 00 00 00
+jae | 0x1E | address | unsigned >= | jae 0x1000 | 1E 00 10 00 00
+jae | 0x1E | label (backward) | unsigned >= | top: jae top | 1E 00 00 00 00
+jae | 0x1E | label (forward) | unsigned >= | jae next | next: halt | 1E 05 00 00 00 00
+# --- push: opcode, source
+push | 0x1F | reg | argument / spill push | push a | 1F 00 00
+push | 0x1F | reg | argument / spill push | push c | 1F 00 01
+push | 0x1F | reg | argument / spill push | push b | 1F 00 02
+push | 0x1F | reg | argument / spill push | push d0 | 1F 00 03
+push | 0x1F | reg | argument / spill push | push d1 | 1F 00 04
+push | 0x1F | imm32 | constant argument | push 0xCAFEBABE | 1F 01 BE BA FE CA
+push | 0x1F | imm32 | constant argument | push -5 | 1F 01 FB FF FF FF
+# --- Loads: opcode, destination register, base register (FF = none), disp32
+ld | 0x03 | reg, [reg] | 32-bit load (int, pointer) | ld a, [d1] | 03 00 04 00 00 00 00
+ld | 0x03 | reg, [reg+disp] | 32-bit load (int, pointer) | ld c, [d1+8] | 03 01 04 08 00 00 00
+ld | 0x03 | reg, [reg-disp] | 32-bit load (int, pointer) | ld b, [d1-12] | 03 02 04 F4 FF FF FF
+ld | 0x03 | reg, [disp+reg] | 32-bit load (int, pointer) | ld d1, [4+d0] | 03 04 03 04 00 00 00
+ld | 0x03 | reg, [abs] | 32-bit load (int, pointer) | ld d0, [0x2000] | 03 03 FF 00 20 00 00
+ld | 0x03 | reg, [label] | 32-bit load (int, pointer) | ld a, [x] | x: dw 7 | 03 00 FF 07 00 00 00 07 00 00 00
+ld | 0x03 | reg, [reg+label] | 32-bit load (int, pointer) | ld a, [c+x] | x: dw 0 | 03 00 01 07 00 00 00 00 00 00 00
+ldb | 0x23 | reg, [reg] | 8-bit zero-extending load (char) | ldb a, [d1] | 23 00 04 00 00 00 00
+ldb | 0x23 | reg, [reg+disp] | 8-bit zero-extending load (char) | ldb c, [d1+8] | 23 01 04 08 00 00 00
+ldb | 0x23 | reg, [reg-disp] | 8-bit zero-extending load (char) | ldb b, [d1-12] | 23 02 04 F4 FF FF FF
+ldb | 0x23 | reg, [disp+reg] | 8-bit zero-extending load (char) | ldb d1, [4+d0] | 23 04 03 04 00 00 00
+ldb | 0x23 | reg, [abs] | 8-bit zero-extending load (char) | ldb d0, [0x2000] | 23 03 FF 00 20 00 00
+ldb | 0x23 | reg, [label] | 8-bit zero-extending load (char) | ldb a, [x] | x: dw 7 | 23 00 FF 07 00 00 00 07 00 00 00
+ldb | 0x23 | reg, [reg+label] | 8-bit zero-extending load (char) | ldb a, [c+x] | x: dw 0 | 23 00 01 07 00 00 00 00 00 00 00
+ldh | 0x25 | reg, [reg] | 16-bit zero-extending load (short) | ldh a, [d1] | 25 00 04 00 00 00 00
+ldh | 0x25 | reg, [reg+disp] | 16-bit zero-extending load (short) | ldh c, [d1+8] | 25 01 04 08 00 00 00
+ldh | 0x25 | reg, [reg-disp] | 16-bit zero-extending load (short) | ldh b, [d1-12] | 25 02 04 F4 FF FF FF
+ldh | 0x25 | reg, [disp+reg] | 16-bit zero-extending load (short) | ldh d1, [4+d0] | 25 04 03 04 00 00 00
+ldh | 0x25 | reg, [abs] | 16-bit zero-extending load (short) | ldh d0, [0x2000] | 25 03 FF 00 20 00 00
+ldh | 0x25 | reg, [label] | 16-bit zero-extending load (short) | ldh a, [x] | x: dw 7 | 25 00 FF 07 00 00 00 07 00 00 00
+ldh | 0x25 | reg, [reg+label] | 16-bit zero-extending load (short) | ldh a, [c+x] | x: dw 0 | 25 00 01 07 00 00 00 00 00 00 00
+# --- Stores: opcode, base register (FF = none), disp32, source
+st | 0x04 | [reg], reg | 32-bit store | st [b], a | 04 02 00 00 00 00 00 00
+st | 0x04 | [reg+disp], reg | 32-bit store | st [d1+16], c | 04 04 10 00 00 00 00 01
+st | 0x04 | [reg-disp], reg | 32-bit store | st [d1-4], d0 | 04 04 FC FF FF FF 00 03
+st | 0x04 | [abs], imm32 | 32-bit store | st [0x3000], 0x55 | 04 FF 00 30 00 00 01 55 00 00 00
+st | 0x04 | [label], imm32 | 32-bit store | st [x], -1 | x: dw 0 | 04 FF 0B 00 00 00 01 FF FF FF FF 00 00 00 00
+st | 0x04 | [reg+disp], imm32 | 32-bit store | st [d0+4], 9 | 04 03 04 00 00 00 01 09 00 00 00
+stb | 0x24 | [reg], reg | 8-bit store (low byte of the source) | stb [b], a | 24 02 00 00 00 00 00 00
+stb | 0x24 | [reg+disp], reg | 8-bit store (low byte of the source) | stb [d1+16], c | 24 04 10 00 00 00 00 01
+stb | 0x24 | [reg-disp], reg | 8-bit store (low byte of the source) | stb [d1-4], d0 | 24 04 FC FF FF FF 00 03
+stb | 0x24 | [abs], imm32 | 8-bit store (low byte of the source) | stb [0x3000], 0x55 | 24 FF 00 30 00 00 01 55 00 00 00
+stb | 0x24 | [label], imm32 | 8-bit store (low byte of the source) | stb [x], -1 | x: dw 0 | 24 FF 0B 00 00 00 01 FF FF FF FF 00 00 00 00
+stb | 0x24 | [reg+disp], imm32 | 8-bit store (low byte of the source) | stb [d0+4], 9 | 24 03 04 00 00 00 01 09 00 00 00
+sth | 0x26 | [reg], reg | 16-bit store (low half of the source) | sth [b], a | 26 02 00 00 00 00 00 00
+sth | 0x26 | [reg+disp], reg | 16-bit store (low half of the source) | sth [d1+16], c | 26 04 10 00 00 00 00 01
+sth | 0x26 | [reg-disp], reg | 16-bit store (low half of the source) | sth [d1-4], d0 | 26 04 FC FF FF FF 00 03
+sth | 0x26 | [abs], imm32 | 16-bit store (low half of the source) | sth [0x3000], 0x55 | 26 FF 00 30 00 00 01 55 00 00 00
+sth | 0x26 | [label], imm32 | 16-bit store (low half of the source) | sth [x], -1 | x: dw 0 | 26 FF 0B 00 00 00 01 FF FF FF FF 00 00 00 00
+sth | 0x26 | [reg+disp], imm32 | 16-bit store (low half of the source) | sth [d0+4], 9 | 26 03 04 00 00 00 01 09 00 00 00
+# --- Data and assembler directives (emit no opcode)
+dw | - | expr, ... | int/pointer/long globals (one 32-bit word each) | dw 1, -1, 0x80000000 | 01 00 00 00 FF FF FF FF 00 00 00 80
+dw | - | label | pointer initializer | x: dw x+4 | 04 00 00 00
+dh | - | expr, ... | short globals (16-bit, -32768 to 65535) | dh 0x1234, -1, 65535, -32768 | 34 12 FF FF FF FF 00 80
+db | - | expr, ... | char globals (8-bit, -128 to 255) | db 1, 255, -128, -1 | 01 FF 80 FF
+db | - | equate | named byte value | n = 65 | db n | 41
+org | - | address | base address of the image | org 0x1000 | x: goto x | 12 00 10 00 00
+= | - | name = expr | equate (a constant, never relocated) | k = 0x10 + 2 | mov a, k | 02 00 01 12 00 00 00
+__line | - | number | --debug-map source line marker (no bytes) | __line 5 | halt | 00
+
+# --- Rejected: operand forms an instruction doesn't have
+mov | 0x02 | imm, reg | destination must be a register | mov 5, a | REJECT 'mov' needs a register operand
+mov | 0x02 | reg, [mem] | no memory source except ld/ldb/ldh | mov a, [d1] | REJECT 'mov': operand can't be a memory reference here
+add | 0x05 | unknown register | e is not a register here | add e, a | REJECT needs a register operand (a, b, c, d0 or d1), not 'e'
+clr | 0x01 | imm | clr takes a register | clr 5 | REJECT 'clr' needs a register operand
+pop | 0x20 | [mem] | pop takes a register | pop [d0] | REJECT 'pop' needs a register operand
+jmpr | 0x21 | label | use goto for a fixed target | jmpr 0x1000 | REJECT 'jmpr' needs a register operand
+goto | 0x12 | reg | use jmpr for a register target | goto a | REJECT use 'jmpr'/'gosbvlr' to go through a register
+gosbvl | 0x13 | [mem] | no memory-indirect call | gosbvl [a] | REJECT 'gosbvl' needs a plain address operand
+push | 0x1F | [mem] | no memory push | push [d0] | REJECT 'push': operand can't be a memory reference here
+ld | 0x03 | reg, reg | ld needs a bracketed address | ld a, d0 | REJECT 'ld' needs a '[...]' memory operand
+ld | 0x03 | two base registers | one base register at most | ld a, [d0+d1] | REJECT at most one base register
+ld | 0x03 | negated base register | base register is always added | ld a, [-d1] | REJECT register 'd1' can't be used inside an expression
+st | 0x04 | reg, reg | store needs a bracketed address | st a, c | REJECT 'st' needs a '[...]' memory operand
+st | 0x04 | [mem], [mem] | no memory-to-memory store | st [d0], [d1] | REJECT 'st': operand can't be a memory reference here
+stb | 0x24 | imm, reg | store target must be bracketed | stb 0x2000, a | REJECT 'stb' needs a '[...]' memory operand
+mov | 0x02 | register in an expression | a register is not a symbol | mov a, c+4 | REJECT register 'c' can't be used inside an expression
+dw | - | register | data can't name a register | dw a | REJECT register 'a' can't be used inside an expression
+# --- Rejected: wrong operand counts
+halt | 0x00 | operand | halt has none | halt a | REJECT 'halt' takes 0 operands, got 1
+rtn | 0x14 | operand | rtn has none | rtn 4 | REJECT 'rtn' takes 0 operands, got 1
+inc | 0x07 | two operands | one register | inc a, c | REJECT 'inc' takes 1 operand, got 2
+neg | 0x09 | none | one register | neg | REJECT 'neg' takes 1 operand, got 0
+sub | 0x06 | one operand | two operands | sub a | REJECT 'sub' takes 2 operands, got 1
+cmp | 0x11 | three operands | two operands | cmp a, c, b | REJECT 'cmp' takes 2 operands, got 3
+je | 0x15 | none | one target | je | REJECT 'je' takes 1 operand, got 0
+ldh | 0x25 | three operands | two operands | ldh a, [d1], 4 | REJECT 'ldh' takes 2 operands, got 3
+db | - | none | at least one value | db | REJECT 'db' takes at least one operand, got 0
+org | - | two operands | one address | org 0, 4 | REJECT 'org' takes 1 operand, got 2
+# --- Rejected: values out of range
+mov | 0x02 | imm > 32 bits | 32-bit registers | mov a, 0x100000000 | REJECT number '0x100000000' doesn't fit in 32 bits
+push | 0x1F | imm > 32 bits | 32-bit stack words | push 4294967296 | REJECT number '4294967296' doesn't fit in 32 bits
+dw | - | imm > 32 bits | 32-bit words | dw 99999999999999999999999 | REJECT doesn't fit in 32 bits
+goto | 0x12 | address > 32 bits | 32-bit addresses | goto 0x1FFFFFFFF | REJECT doesn't fit in 32 bits
+shl | 0x0E | count 32 | counts are 0-31 | shl a, 32 | REJECT 'shl count' value 32 is out of range (0 to 31)
+shr | 0x0F | negative count | counts are 0-31 | shr a, -1 | REJECT 'shr count' value -1 is out of range (0 to 31)
+sar | 0x10 | count 100 | counts are 0-31 | sar c, 100 | REJECT 'sar count' value 100 is out of range (0 to 31)
+db | - | 256 | 8-bit datum | db 256 | REJECT 'db' value 256 is out of range (-128 to 255)
+db | - | -129 | 8-bit datum | db -129 | REJECT 'db' value -129 is out of range (-128 to 255)
+dh | - | 65536 | 16-bit datum | dh 65536 | REJECT 'dh' value 65536 is out of range (-32768 to 65535)
+dh | - | -32769 | 16-bit datum | dh -32769 | REJECT 'dh' value -32769 is out of range (-32768 to 65535)
+db | - | label | an address needs 32 bits | x: db x | REJECT 'db' can't hold the address of 'x'
+# --- Rejected: symbols
+goto | 0x12 | undefined label | whole-program image | goto nowhere | REJECT undefined symbol 'nowhere'
+- | - | duplicate label | one definition per symbol | x: halt | x: halt | REJECT symbol 'x' is defined more than once
+- | - | register as label | registers aren't symbols | c: halt | REJECT 'c' is a register name and can't be defined as a symbol
+= | - | register as equate | registers aren't symbols | d0 = 5 | REJECT 'd0' is a register name and can't be defined as a symbol
+# --- Rejected: unknown mnemonics and other architectures
+- | - | unknown mnemonic | not an instruction | frob a | REJECT unknown instruction 'frob'
+- | - | Z80 | other architecture | ld a, (hl) | REJECT 'ld' needs a '[...]' memory operand
+- | - | 6502 | other architecture | lda 0x10 | REJECT unknown instruction 'lda'
+- | - | x86 | other architecture | movl a, c | REJECT unknown instruction 'movl'
+- | - | x86 | other architecture | int 0x21 | REJECT unknown instruction 'int'
+- | - | ARM | other architecture | bl 0x1000 | REJECT unknown instruction 'bl'
+- | - | MIPS | other architecture | jal 0x1000 | REJECT unknown instruction 'jal'
+- | - | PDP-11 | other architecture | jsr 0x1000 | REJECT unknown instruction 'jsr'
+- | - | 8080 | other architecture | hlt | REJECT unknown instruction 'hlt'
+- | - | dialect | not part of this dialect | times (4) halt | REJECT 'times' isn't part of this target's dialect
+- | - | x86 | no multiply instruction (software __mul32) | mul a, c | REJECT unknown instruction 'mul'
+- | - | x86 | no divide instruction (software __udivmod32) | div a, c | REJECT unknown instruction 'div'
+
+# --- Real HP Saturn instructions: not modeled by this target
+#
+# Source: "SASM Reference" (HP's SASM.EXE Saturn assembler documentation, ver. 1.40, 7/21/87,
+# distributed by hpcalc.org as https://www.hpcalc.org/contents/1747/sasm.html; also SASM.DOC in
+# HP Tools, https://www.hpcalc.org/contents/4263/Hptools/doc/SASM.DOC), and the "SATURN
+# Processor" chapter of the HP 48SX machine-language development link documentation,
+# https://literature.hpcalc.org/community/hp48sx-mldl.pdf. Real opcodes are nibble strings
+# (one hex digit per nibble, in execution order); 'a' = address nibbles, 'yy' = GOYES/RTNYES
+# offset. Field selectors (SASM section 2.3): P = nibble P, WP = nibbles P..0, XS = 2, X = 2..0,
+# S = 15, M = 14..3, B = 1..0, W = 15..0, A = 4..0.
+#
+# Examples of the real instruction groups, with the opcodes as printed by SASM:
+#   GOTO 6aaa, GOSUB 7aaa, GOSUBL 8Eaaaa, GOSBVL 8Faaaaa, GOLONG 8Caaaa, GOVLNG 8Daaaaa,
+#   GONC 5yy (GONC ENTRY2 = 5AF), RTN 01, RTNSXM 00, RTNCC 03, SETHEX 04, SETDEC 05, CLRST 08,
+#   CLRHST 82F, CONFIG 805, SHUTDN 807, RESET 80A, INTON 8080, INTOFF 808F, P=5 25, P=0 20,
+#   P=P-1 0D, C=0 WP A92, CSR W BF6, LCHEX 9876 336789, ?MP=0 838yy, ?SB=0 832yy,
+#   ?A#0 A 8ACyy.
+# Other groups (no opcode reproduced here): A=B/C=A copies and ABEX/CDEX exchanges on a field,
+# A=A+B/C=C+D/A=-A/A=A!B/C=C&D arithmetic and logic on a field, A=R0/AR0EX scratch moves,
+# A=DAT0/DAT1=C memory transfers, D0=(4)/D0=HEX/D1=D1+n pointer loads, ASL/ASR/ASRB/BSRC/DSRB
+# nibble and bit shifts, ?A=B/?C>A/?ST=1 tests with GOYES/RTNYES, GOC/GONC carry branches, and
+# LC(m)/LCASC constant loads.
+#
+# rcc's saturn dialect has the names goto, gosbvl and rtn, but with this target's own encodings
+# above (0x12, 0x13, 0x14), not 6aaa/8Faaaaa/01. Every other real form is rejected:
+lchex | - | real Saturn | not modeled | lchex 9876 | REJECT 'lchex' is a real HP Saturn instruction
+rtncc | - | real Saturn | not modeled | rtncc | REJECT 'rtncc' is a real HP Saturn instruction
+rtnsxm | - | real Saturn | not modeled | rtnsxm | REJECT 'rtnsxm' is a real HP Saturn instruction
+gosub | - | real Saturn | not modeled | gosub 0x100 | REJECT 'gosub' is a real HP Saturn instruction
+gosubl | - | real Saturn | not modeled | gosubl 0x100 | REJECT 'gosubl' is a real HP Saturn instruction
+golong | - | real Saturn | not modeled | golong 0x100 | REJECT 'golong' is a real HP Saturn instruction
+govlng | - | real Saturn | not modeled | govlng 0x100 | REJECT 'govlng' is a real HP Saturn instruction
+gonc | - | real Saturn | not modeled | gonc 0x100 | REJECT 'gonc' is a real HP Saturn instruction
+goc | - | real Saturn | not modeled | goc 0x100 | REJECT 'goc' is a real HP Saturn instruction
+sethex | - | real Saturn | not modeled | sethex | REJECT 'sethex' is a real HP Saturn instruction
+setdec | - | real Saturn | not modeled | setdec | REJECT 'setdec' is a real HP Saturn instruction
+clrst | - | real Saturn | not modeled | clrst | REJECT 'clrst' is a real HP Saturn instruction
+clrhst | - | real Saturn | not modeled | clrhst | REJECT 'clrhst' is a real HP Saturn instruction
+config | - | real Saturn | not modeled | config | REJECT 'config' is a real HP Saturn instruction
+shutdn | - | real Saturn | not modeled | shutdn | REJECT 'shutdn' is a real HP Saturn instruction
+reset | - | real Saturn | not modeled | reset | REJECT 'reset' is a real HP Saturn instruction
+inton | - | real Saturn | not modeled | inton | REJECT 'inton' is a real HP Saturn instruction
+intoff | - | real Saturn | not modeled | intoff | REJECT 'intoff' is a real HP Saturn instruction
+csr | - | real Saturn | not modeled | csr w | REJECT 'csr' is a real HP Saturn instruction
+asl | - | real Saturn | not modeled | asl a | REJECT 'asl' is a real HP Saturn instruction
+abex | - | real Saturn | not modeled | abex a | REJECT 'abex' is a real HP Saturn instruction
+P= | - | real Saturn | P pointer not modeled | P=5 | REJECT 'P' is a register name and can't be defined as a symbol
+C=0 WP | - | real Saturn | field selectors aren't operands; wp is just an undefined symbol | mov a, wp | REJECT undefined symbol 'wp'
+A=R0 | - | real Saturn | R0-R4 not modeled | mov a, r0 | REJECT 'r0' is a real HP Saturn register this backend doesn't model
+D | - | real Saturn | D register not modeled | push d | REJECT 'd' is a real HP Saturn register this backend doesn't model
+ST | - | real Saturn | status bits not modeled | ld a, [st] | REJECT 'st' is a real HP Saturn register this backend doesn't model
