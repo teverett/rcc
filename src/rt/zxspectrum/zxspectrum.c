@@ -4,17 +4,23 @@
 // why this can't just be a local/parameter.
 unsigned char rt_a;
 
-// Port $FE is write-only and shared by border/MIC/speaker (see zxspectrum.h's own header
-// comment) - this is the one place either bit actually gets combined before the real OUT.
-unsigned char zx_ula_shadow;
+// Port $FE's output side can't be read back and is shared by border/MIC/speaker (see
+// zxspectrum.h's own header comment) - this is the one place those bits get combined before the
+// real OUT. Starts at border 7 (white), the border color SnaFormat.cpp's header asks the loader
+// to set, so a first zx_set_speaker()/zx_set_mic() call leaves the visible border unchanged.
+unsigned char zx_ula_shadow = 7;
 
-void zx_set_border(unsigned char color) {
-    zx_ula_shadow = (zx_ula_shadow & 248) | (color & 7);  // keep bits 3-7, replace bits 0-2
+static void zx_out_ula() {
     rt_a = zx_ula_shadow;
     asm {
         ld a, [g_rt_a]
         out [254], a  ; ULA port, $FE
     }
+}
+
+void zx_set_border(unsigned char color) {
+    zx_ula_shadow = (zx_ula_shadow & 248) | (color & 7);  // keep bits 3-7, replace bits 0-2
+    zx_out_ula();
 }
 
 void zx_set_speaker(unsigned char on) {
@@ -23,11 +29,35 @@ void zx_set_speaker(unsigned char on) {
     } else {
         zx_ula_shadow = zx_ula_shadow & 239;  // ~16
     }
-    rt_a = zx_ula_shadow;
-    asm {
-        ld a, [g_rt_a]
-        out [254], a  ; ULA port, $FE
+    zx_out_ula();
+}
+
+void zx_set_mic(unsigned char on) {
+    if (on) {
+        zx_ula_shadow = zx_ula_shadow | 8;  // bit 3
+    } else {
+        zx_ula_shadow = zx_ula_shadow & 247;  // ~8
     }
+    zx_out_ula();
+}
+
+unsigned char zx_ear() {
+    asm {
+        ld a, 255     ; no keyboard half-row selected
+        in a, [254]   ; ULA port, $FE
+        ld [g_rt_a], a
+    }
+    if (rt_a & 64) return 1;  // bit 6: EAR input
+    return 0;
+}
+
+unsigned char zx_kempston() {
+    asm {
+        ld a, 0
+        in a, [31]    ; Kempston interface, port $1F
+        ld [g_rt_a], a
+    }
+    return rt_a;
 }
 
 unsigned char zx_key_row(unsigned char row) {
@@ -64,6 +94,12 @@ void zx_set_attr(unsigned char row, unsigned char col, unsigned char attr) {
     cells[row * ZX_ATTR_COLS + col] = attr;
 }
 
+unsigned char zx_get_attr(unsigned char row, unsigned char col) {
+    unsigned char *cells;
+    cells = (unsigned char *)ZX_ATTR_BASE;
+    return cells[row * ZX_ATTR_COLS + col];
+}
+
 void zx_fill_attrs(unsigned char attr) {
     unsigned char *cells;
     int i;
@@ -75,11 +111,9 @@ void zx_fill_attrs(unsigned char attr) {
     }
 }
 
-void zx_set_pixel(unsigned char x, unsigned char y, unsigned char on) {
+static unsigned char *zx_pixel_byte(unsigned char x, unsigned char y) {
     unsigned int addr;
     unsigned int part;
-    unsigned char *byte;
-    unsigned char mask;
     addr = 16384u;
     part = y & 192;
     addr = addr + (part << 5);
@@ -88,13 +122,26 @@ void zx_set_pixel(unsigned char x, unsigned char y, unsigned char on) {
     part = y & 56;
     addr = addr + (part << 2);
     addr = addr + (x >> 3);
-    byte = (unsigned char *)addr;
+    return (unsigned char *)addr;
+}
+
+void zx_set_pixel(unsigned char x, unsigned char y, unsigned char on) {
+    unsigned char *byte;
+    unsigned char mask;
+    byte = zx_pixel_byte(x, y);
     mask = 128 >> (x & 7);
     if (on) {
         *byte = *byte | mask;
     } else {
         *byte = *byte & (~mask);
     }
+}
+
+unsigned char zx_get_pixel(unsigned char x, unsigned char y) {
+    unsigned char *byte;
+    byte = zx_pixel_byte(x, y);
+    if (*byte & (128 >> (x & 7))) return 1;
+    return 0;
 }
 
 void zx_cls_bitmap() {

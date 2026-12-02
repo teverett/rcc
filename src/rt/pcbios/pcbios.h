@@ -14,25 +14,18 @@
 // DOS (or an emulator that stands in for it, such as DOSBox-X) to get loaded and started at
 // all; it just never calls back into DOS (`INT 21h`) once running.
 //
-// Same staging-global and byte-extraction conventions as `src/rt/msdos/msdos.h` (see its
-// own header comment): no `ah`/`al`/`dh`/`dl`-style sub-register names exist in this
-// dialect, so a value that has to land in one specific byte of a register pair is either
-// combined as a single 16-bit immediate at the C level (`pcbios_rt_w = 3584 + c` for
-// `ah=0x0E,al=c`) or extracted with `pcbios_rt_w / 256` (high byte) / plain truncating
-// `return` (low byte); every value crossing from C into an `asm { }` block goes through
-// one of the `pcbios_rt_w*` globals, read back with `[g_name]`, never a local or
-// parameter. These are named with a `pcbios_` prefix - unlike `msdos.c`'s own `rt_w`/
-// `rt_w2`/`rt_w3` - so a program linking both libraries together never gets two
-// conflicting definitions of the same global. None of these wrappers are reentrant.
+// Every value crossing from C into an `asm { }` block goes through one of the `pcbios_rt_w*`
+// globals, read back with `[g_name]`, never a local or parameter (only a global has a fixed
+// address an asm block's literal text can name). Two byte-sized register halves are usually
+// combined into one 16-bit staging word at the C level (`pcbios_rt_w = 3584 + c` for
+// `ah=0x0E,al=c`) and results are split back out with `/ 256` (high byte) or a truncating
+// `return` (low byte). The globals carry a `pcbios_` prefix, unlike `msdos.c`'s own `rt_w`
+// through `rt_w5`, so a program linking both libraries never gets two conflicting
+// definitions of the same global. None of these wrappers are reentrant.
 //
-// `pcbios_disk_read()`/`pcbios_disk_write()` point `INT 13h` at `pcbios_rt_disk_buf` via a
-// bare `mov bx, g_pcbios_rt_disk_buf` with no segment override - this dialect has no
-// `es:[bx]` syntax at all (same gap `msdos.h` notes for DOS's own environment-block
-// access), so this only works because a `.com` program's `ES` still equals `DS` exactly as
-// DOS set it at load, and nothing in this library ever changes `ES`. Both functions also
-// assume the disk's cylinder count fits in one byte (fine for any floppy geometry; a hard
-// disk with 256 or more cylinders needs the 2 extra bits BIOS packs into the top of `CL`,
-// which isn't extracted here).
+// Every call that takes a buffer through `ES` (`INT 13h` disk transfers and format,
+// `INT 10h`/`13h`'s `ES:BP` string) loads `ES` from `DS` itself around the call and restores
+// it afterwards, so the library's buffers are reached correctly whatever `ES` held before.
 //
 // Include this file directly (`#include "pcbios.c"`) for a single-file `--format=raw`
 // build, or compile pcbios.c on its own and `--link` it (`--format=coff`/`elf`).
@@ -47,6 +40,10 @@ void pcbios_set_cursor_shape(unsigned char start, unsigned char end);
 // Writes one character via `INT 10h`/`0Eh` (teletype output: advances the cursor, scrolls
 // at the bottom of the screen, and `\r`/`\n`/`\b`/BEL behave as a real terminal's).
 void pcbios_putchar(unsigned char c);
+// pcbios_putchar() with foreground color `color` for graphics modes (`INT 10h`/`0Eh` takes it
+// in BL, and ignores it in text modes). pcbios_putchar() passes color 0, which in a graphics
+// mode draws the character in the background color.
+void pcbios_putchar_color(unsigned char c, unsigned char color);
 // Writes a NUL-terminated string one character at a time via pcbios_putchar().
 void pcbios_puts(char *s);
 // Moves the cursor via `INT 10h`/`02h` (page 0). `row` is 0-24, `col` is 0-79 in the
@@ -55,6 +52,19 @@ void pcbios_set_cursor(unsigned char row, unsigned char col);
 // The cursor's current row/column via `INT 10h`/`03h` (page 0).
 unsigned char pcbios_cursor_row();
 unsigned char pcbios_cursor_col();
+// The cursor's current start/end scan lines via the same `INT 10h`/`03h` call (CH/CL) -
+// the values pcbios_set_cursor_shape() last set.
+unsigned char pcbios_cursor_shape_start();
+unsigned char pcbios_cursor_shape_end();
+// Reads the light pen via `INT 10h`/`04h` (CGA/EGA). Returns nonzero if the pen has been
+// triggered, in which case the four accessors below hold the position it reported:
+// character row/column, and pixel row/column (the pixel column is a word, since it can
+// exceed 255 in 640-wide modes).
+unsigned char pcbios_light_pen();
+unsigned char pcbios_light_pen_row();
+unsigned char pcbios_light_pen_col();
+unsigned char pcbios_light_pen_pixel_row();
+int pcbios_light_pen_pixel_col();
 // Writes `c` with attribute byte `attr` at the cursor `count` times via `INT 10h`/`09h`
 // (page 0) - unlike pcbios_putchar(), this does not move the cursor or interpret `c` as a
 // control character. `attr`'s low nibble is the foreground color, the high nibble the
@@ -97,6 +107,12 @@ unsigned char pcbios_get_video_page();
 // since CGA's 640-wide mode 6 exceeds a byte's range.
 void pcbios_write_pixel(int row, int col, unsigned char color);
 unsigned char pcbios_read_pixel(int row, int col);
+// Sets the CGA background color (border color in text modes) via `INT 10h`/`0Bh`, BH = 0.
+// `color` is 0-15; bit 4 selects the bright foreground set in 320x200 graphics modes.
+void pcbios_set_background(unsigned char color);
+// Selects CGA 320x200 palette `palette` via `INT 10h`/`0Bh`, BH = 1: 0 = green/red/brown,
+// 1 = cyan/magenta/white.
+void pcbios_set_palette(unsigned char palette);
 // Writes `len` characters of `s` at (`row`,`col`) in one `INT 10h`/`13h` call, all in
 // attribute `attr`, without moving the cursor (write mode 0: BIOS reads only characters
 // from `s`, not interleaved attribute bytes). `s` doesn't need to be NUL-terminated -
@@ -106,9 +122,34 @@ void pcbios_write_string(unsigned char row, unsigned char col, unsigned char att
 // Reads one key via `INT 16h`/`00h`, blocking until one is available. Returns the ASCII
 // character; the scan code `INT 16h` also returns is discarded.
 unsigned char pcbios_getchar();
+// Reads one key via `INT 16h`/`00h`, blocking until one is available. Returns the full key
+// word: scan code in the high byte, ASCII character in the low byte (0 for keys with no
+// ASCII value, such as the function and cursor keys).
+unsigned int pcbios_getkey();
 // True (nonzero) if a key is waiting, via `INT 16h`/`01h` - doesn't block and doesn't
 // consume the key.
 unsigned char pcbios_haskey();
+// The waiting key's word (same layout as pcbios_getkey()) via `INT 16h`/`01h`, without
+// consuming it, or 0 if no key is waiting.
+unsigned int pcbios_peekkey();
+// Places key word `key` (scan code high, ASCII low) at the end of the BIOS keyboard buffer
+// via `INT 16h`/`05h`, as if it had been typed. Returns 0 on success, 1 if the buffer is
+// full.
+unsigned char pcbios_store_key(unsigned int key);
+// Sets the keyboard's typematic repeat via `INT 16h`/`03h`, AL = 5: `delay` is 0-3
+// (250/500/750/1000 ms before repeating starts), `rate` is 0-31 (0 = 30 characters per
+// second, 31 = 2).
+void pcbios_set_typematic(unsigned char delay, unsigned char rate);
+// Enhanced-keyboard (101/102-key) versions of pcbios_getkey()/pcbios_peekkey() via
+// `INT 16h`/`10h`/`11h`: these also return the keys a standard read filters out (F11,
+// F12, and the separate cursor-pad keys, whose low byte is 0xE0).
+unsigned int pcbios_getkey_ext();
+unsigned int pcbios_peekkey_ext();
+// Enhanced-keyboard shift state via `INT 16h`/`12h`: the low byte is the same as
+// pcbios_key_shift_status(); the high byte adds bit 0 = left ctrl, bit 1 = left alt,
+// bit 2 = right ctrl, bit 3 = right alt, bit 4 = scroll lock down, bit 5 = num lock down,
+// bit 6 = caps lock down, bit 7 = sys req down.
+unsigned int pcbios_key_shift_status_ext();
 // The current shift/toggle-key state via `INT 16h`/`02h`: bit 0 = right shift, bit 1 =
 // left shift, bit 2 = ctrl, bit 3 = alt, bit 4 = scroll lock, bit 5 = num lock, bit 6 =
 // caps lock, bit 7 = insert.
@@ -128,16 +169,18 @@ int pcbios_memory_size_kb();
 // hard disk) - needed once before the first read/write, and again after either one fails.
 void pcbios_disk_reset(unsigned char drive);
 // Reads one 512-byte sector (cylinder `cyl`, head `head`, sector `sector` - sectors are
-// numbered from 1, not 0) from `drive` into `rt_disk_buf` via `INT 13h`/`02h`. Returns 0 on
+// numbered from 1, not 0) from `drive` into the shared sector buffer via `INT 13h`/`02h`.
+// `cyl` is 0-1023: its low 8 bits go in CH and its top 2 bits in CL bits 6-7, above the
+// 6-bit sector number, so `sector` is 1-63. Returns 0 on
 // success, or `INT 13h`'s own nonzero status code on failure (see Ralf Brown's Interrupt
 // List for what each code means) - including status 6 ("disk changed"), which a real
 // floppy controller (and at least one BIOS emulator this was verified against) can return
 // on the very next operation after a write or a media insert; the documented recovery is a
 // pcbios_disk_reset() followed by retrying the read once, not treating it as a hard error.
-unsigned char pcbios_disk_read(unsigned char drive, unsigned char cyl, unsigned char head, unsigned char sector);
-// Writes `rt_disk_buf` as one 512-byte sector to `drive` via `INT 13h`/`03h`. Same
+unsigned char pcbios_disk_read(unsigned char drive, int cyl, unsigned char head, unsigned char sector);
+// Writes the shared sector buffer as one 512-byte sector to `drive` via `INT 13h`/`03h`. Same
 // parameters and return convention as pcbios_disk_read().
-unsigned char pcbios_disk_write(unsigned char drive, unsigned char cyl, unsigned char head, unsigned char sector);
+unsigned char pcbios_disk_write(unsigned char drive, int cyl, unsigned char head, unsigned char sector);
 // Reads/writes byte `i` (0-511) of the shared sector buffer pcbios_disk_read()/
 // pcbios_disk_write() transfer through - accessors rather than a plain exported array, for
 // the same reason msdos.h's dos_buf_get()/dos_buf_set() aren't either.
@@ -146,7 +189,29 @@ void pcbios_buf_set(int i, unsigned char value);
 // Verifies (re-reads and checks the sector's own CRC, without transferring data anywhere)
 // the same (cylinder, head, sector) one sector via `INT 13h`/`04h`. Same parameters and
 // return convention as pcbios_disk_read().
-unsigned char pcbios_disk_verify(unsigned char drive, unsigned char cyl, unsigned char head, unsigned char sector);
+unsigned char pcbios_disk_verify(unsigned char drive, int cyl, unsigned char head, unsigned char sector);
+// Formats track (`cyl`, `head`) of `drive` with `sectors` 512-byte sectors numbered 1 to
+// `sectors` via `INT 13h`/`05h`. The track's address-field table (cylinder, head, sector,
+// size code 2 for each sector) is built in the shared sector buffer, overwriting it. Uses
+// the drive's current parameter table, so the media must already match the drive's
+// default format. Same return convention as pcbios_disk_read().
+unsigned char pcbios_disk_format_track(unsigned char drive, int cyl, unsigned char head, unsigned char sectors);
+// Seeks fixed disk `drive` (0x80 and up) to cylinder `cyl` (0-1023) on head `head` via
+// `INT 13h`/`0Ch`. Same return convention as pcbios_disk_read().
+unsigned char pcbios_disk_seek(unsigned char drive, int cyl, unsigned char head);
+// Whether fixed disk `drive` is ready, via `INT 13h`/`10h`. Returns 0 if ready, else
+// `INT 13h`'s status code.
+unsigned char pcbios_disk_ready(unsigned char drive);
+// Recalibrates fixed disk `drive` (seeks it back to cylinder 0) via `INT 13h`/`11h`.
+// Returns 0 on success, else `INT 13h`'s status code.
+unsigned char pcbios_disk_recalibrate(unsigned char drive);
+// The type of `drive` via `INT 13h`/`15h`: 0 = no such drive, 1 = floppy without
+// change-line support, 2 = floppy with change-line support, 3 = fixed disk. For a fixed
+// disk, pcbios_disk_type_sectors_high()/pcbios_disk_type_sectors_low() then hold its total
+// sector count (`high * 65536 + low`).
+unsigned char pcbios_disk_type(unsigned char drive);
+unsigned int pcbios_disk_type_sectors_high();
+unsigned int pcbios_disk_type_sectors_low();
 // Whether removable media in `drive` has changed since the last access, via
 // `INT 13h`/`16h` (floppy drives only - always reports "no change" on a fixed disk).
 // Returns 0 (no change), 1 (change-line not supported by this drive/controller), or 6
@@ -167,6 +232,10 @@ int pcbios_disk_cylinders();          // 1-1024 (the 10-bit CH+top-2-bits-of-CL 
 unsigned char pcbios_disk_heads();     // 1-255 (DH, plus one)
 unsigned char pcbios_disk_sectors_per_track();  // 1-63 (CL's own low 6 bits)
 unsigned char pcbios_disk_count();     // number of drives of drive's own type (floppy/fixed) BIOS knows about
+
+// Prints the text screen on the printer via `INT 05h`. The BIOS's own result is in the byte at
+// 0050:0000 afterwards (0 = done, 0xFF = error).
+void pcbios_print_screen();
 
 // Terminates the program via `INT 21h`/`4Ch` (the one DOS call this library makes - a
 // `.com` process still needs it to hand control back to DOS, same as `src/rt/msdos/`'s own
@@ -253,6 +322,21 @@ void pcbios_set_rtc_date(unsigned char century_bcd, unsigned char year_bcd, unsi
 //   interface (obsolete even by the XT's day - few XTs shipped with the cassette port
 //   wired up) and a handful of AT-and-later services (extended memory size, device busy/
 //   wait, PS/2 mouse) that need hardware this library isn't scoped to.
+// - `INT 10h`/`1Bh`/`1Ch` (VGA state information and save/restore) and `4Fh` (VESA BIOS
+//   extensions) - VGA/SVGA-only, outside the CGA/MDA scope above.
+// - `INT 13h`/`41h`-`48h` (Enhanced Disk Drive LBA extensions) - a 1990s large-disk
+//   extension that PC/XT and AT BIOSes don't have; this library addresses disks by CHS.
+// - `INT 13h`/`09h` (initialize drive-pair characteristics, which needs a parameter table
+//   installed in the `INT 41h`/`46h` vectors), `0Ah`/`0Bh` (read/write long, whose ECC byte
+//   count is controller-specific), `0Dh` (alternate reset), `12h`-`14h` (XT
+//   controller-specific diagnostics), and `17h`/`18h` (AT set-media-type for format; `18h`
+//   returns a parameter table the caller would have to install in the `INT 1Eh` vector).
+// - `INT 1Ah`/`06h`/`07h` (RTC alarm) - the alarm fires `INT 4Ah`, and an rcc function
+//   can't be an interrupt handler (it returns with `ret`, not `iret`). The same rules out
+//   anything that would hook `INT 09h` (keyboard hardware interrupt), `INT 08h`/`1Ch`
+//   (timer tick), or `INT 4Ah`.
+// - `INT 18h` (ROM BASIC) and `INT 19h` (bootstrap loader): both restart the machine rather
+//   than return.
 // - `INT 10h`/`13h`'s write modes 1-3 (interleaved character+attribute pairs, or cursor
 //   repositioned after writing) - pcbios_write_string() only implements mode 0; call
 //   pcbios_set_cursor() yourself afterward if the cursor needs to move.

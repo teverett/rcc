@@ -18,6 +18,14 @@ namespace rcc {
 // not covered: it lacks MOVW/MOVT (needed here to load any 32-bit constant)
 // and hardware SDIV (unused here regardless, see genDivMod()).
 //
+// `--target=cortex-m33` reuses this same backend: ARMv8-M Mainline's non-secure instruction set
+// is a strict superset of ARMv7-M's, so every instruction this codegen emits, and every one
+// ArmMAssembler accepts, still runs unchanged on a Cortex-M33. The Security Extension
+// (TrustZone) - SG, BXNS, BLXNS, the TT/TTA/TTAT/TTT family, and secure-state stack handling -
+// is not modeled: rcc has no security-state model, so code is always generated as if security
+// extensions didn't exist, and those mnemonics are rejected by ArmMAssembler like any other
+// unknown instruction.
+//
 // generate() returns a complete self-contained program loaded at a fixed
 // address (kBaseAddress) with no vector table or reset exception - the
 // simulator sets the PC there directly - halting in a self-branch loop.
@@ -77,9 +85,15 @@ namespace rcc {
 // or 32-bit encoding from the target distance.
 class ArmMCodegen : public Backend, protected TextCodegenBase {
    public:
+    // `isM33` only changes name()/description() (what the CPU genuinely is);
+    // generate() and ArmMAssembler emit and accept the same ARMv7-M-compatible
+    // subset either way, per this file's own comment above on why that's sound.
+    explicit ArmMCodegen(bool isM33 = false) : isM33_(isM33) {}
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
-    std::string name() const override { return "cortex-m3"; }
-    std::string description() const override { return "ARM Cortex-M (ARMv7-M)"; }
+    std::string name() const override { return isM33_ ? "cortex-m33" : "cortex-m3"; }
+    std::string description() const override {
+        return isM33_ ? "ARM Cortex-M33 (ARMv8-M Mainline, non-secure)" : "ARM Cortex-M (ARMv7-M)";
+    }
     TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8}; }
     std::string sourceExtension() const override { return ".sarm"; }
     std::vector<std::string> assembledFormats() const override {
@@ -215,6 +229,7 @@ class ArmMCodegen : public Backend, protected TextCodegenBase {
     std::vector<std::string> trailer_;  // "label: dw v0, v1, ..." data lines, emitted once at the end
     std::map<std::string, std::string> perFileAsm_;
 
+    bool isM33_ = false;
     int labelCounter_ = 0;
     // Current function's Function::frameSize, read by emitEpilogue().
     int frameSize_ = 0;

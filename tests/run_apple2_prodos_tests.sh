@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises src/rt/apple2/apple2.c's ProDOS convenience wrappers (pd_create/
+# Exercises src/rt/apple2/apple2_prodos.c's ProDOS convenience wrappers (pd_create/
 # pd_open/pd_read/pd_write/pd_close/pd_get_file_info and their accessors)
 # under py65's 6502 core.
 #
@@ -22,10 +22,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 RCC="$ROOT_DIR/build/bin/rcc"
 for arg in "$@"; do
-    case "$arg" in
-        *) RCC="$arg" ;;
-    esac
+    RCC="$arg"
 done
+RCC="$(cd "$(dirname "$RCC")" && pwd)/$(basename "$RCC")"
 
 if [ ! -x "$RCC" ]; then
     echo "rcc binary not found at $RCC - build it first ('make')" >&2
@@ -43,11 +42,12 @@ cd "$tmpdir"
 fail=0
 
 "$RCC" --target=6502 --format=coff "$ROOT_DIR/src/rt/apple2/apple2.c" >/dev/null
+"$RCC" --target=6502 --format=coff "$ROOT_DIR/src/rt/apple2/apple2_prodos.c" >/dev/null
 
 run_prodos_test() {
     name="$1"
     "$RCC" --target=6502 --format=coff "$name.c" >/dev/null
-    "$RCC" --link --target=6502 --format=raw --out="$name.flat" "build/$name.o" build/apple2.o
+    "$RCC" --link --target=6502 --format=raw --out="$name.flat" "build/$name.o" build/apple2.o build/apple2_prodos.o
 
     python3 - "$PWD" "$name" <<'PY' || fail=1
 import sys

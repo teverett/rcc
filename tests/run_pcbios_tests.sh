@@ -550,4 +550,350 @@ got_vst="$(read_byte vst.bin)"
 [ "$got_wst" = "0" ] && [ "$got_vst" = "0" ] && ok=1 || ok=0
 check pcbios_disk_verify_after_write "$ok" "expected write status=0 verify status=0, got write=$got_wst verify=$got_vst"
 
+# Tests below write a sequence of 16-bit words to out.bin with w() and read them back with
+# read_words() (space-separated decimal), one word per checked value.
+write_words_helper_c='
+int pcbios_test_h;
+void w(unsigned int v) {
+    dos_buf_set(0, v & 255);
+    dos_buf_set(1, v / 256);
+    dos_write(pcbios_test_h, 2);
+}
+'
+
+read_words() {
+    if [ ! -f "$1" ]; then
+        echo "(missing - program crashed or never reached the write)"
+        return 0
+    fi
+    od -An -tu2 -v "$1" | tr -s ' \n' ' ' | sed 's/^ //; s/ $//'
+}
+
+# Builds $1.c and runs it with a blank 1.44MB floppy image as drive A: and a blank
+# 1000-cylinder, 2-head, 17-sector fixed-disk image (hd.img, no filesystem) as drive 0x80.
+# Cylinders 256-1023 exercise the two cylinder bits INT 13h packs into the top of CL.
+run_com_disks() {
+    local name="$1"
+    "$RCC" --target=8086-dos --format=coff --out="$name.o" "$name.c" >/dev/null
+    "$RCC" --link --target=8086-dos --format=raw --out="$name.com" "$name.o" pcbios.o msdos.o >/dev/null
+    rm -f flop.img hd.img
+    python3 -c "open('hd.img', 'wb').truncate(1000 * 2 * 17 * 512)"
+    dosbox-x -c "imgmake flop.img -t fd_1440" -c "imgmount 0 flop.img -t floppy" \
+        -c "imgmount 2 hd.img -t hdd -fs none -size 512,17,2,1000" \
+        -c "mount c ." -c "c:" -c "$name.com" -c "exit" \
+        -silent -exit -time-limit 20 -noconfig -fastlaunch -nogui -nomenu >/dev/null 2>&1
+}
+
+# Keyboard: INT 16h/05h puts a key in the BIOS buffer, so the read calls can be run for
+# real without a typed keystroke.
+rm -f out.bin
+cat >keys.c <<EOF
+#include "pcbios.h"
+#include "msdos.h"
+$write_words_helper_c
+int main() {
+    int i;
+    unsigned char st;
+    pcbios_test_h = dos_create("out.bin", 0);
+    w(pcbios_store_key(0x3B00));
+    w(pcbios_getkey());
+    w(pcbios_store_key(0x1E61));
+    w(pcbios_peekkey());
+    w(pcbios_getchar());
+    w(pcbios_peekkey());
+    w(pcbios_store_key(0x48E0));
+    w(pcbios_peekkey_ext());
+    w(pcbios_getkey_ext());
+    w(pcbios_peekkey_ext());
+    w(pcbios_key_shift_status_ext());
+    i = 0;
+    st = 0;
+    while (i < 20) {
+        st = pcbios_store_key(0x1E61);
+        if (st != 0) break;
+        i = i + 1;
+    }
+    w(i);
+    w(st);
+    while (pcbios_peekkey() != 0) pcbios_getkey();
+    pcbios_set_typematic(1, 12);
+    w(pcbios_store_key(0x2C7A));
+    w(pcbios_getkey());
+    dos_close(pcbios_test_h);
+    pcbios_exit(0);
+    return 0;
+}
+EOF
+run_com keys
+set -- $(read_words out.bin) x x x x x x x x x x x x x x x x
+[ "$1" = "0" ] && [ "$2" = "15104" ] && ok=1 || ok=0
+check pcbios_store_key_getkey_roundtrip "$ok" "expected store=0 getkey=15104 (0x3B00, F1), got store=$1 getkey=$2"
+[ "$3" = "0" ] && [ "$5" = "97" ] && ok=1 || ok=0
+check pcbios_getchar_reads_stored_key "$ok" "expected store=0 getchar=97 ('a'), got store=$3 getchar=$5"
+[ "$4" = "7777" ] && [ "$6" = "0" ] && ok=1 || ok=0
+check pcbios_peekkey_does_not_consume "$ok" "expected peek=7777 (0x1E61) before the read and 0 after, got $4 then $6"
+[ "$7" = "0" ] && [ "$8" = "18656" ] && [ "$9" = "18656" ] && [ "${10}" = "0" ] && ok=1 || ok=0
+check pcbios_getkey_ext_reads_enhanced_key "$ok" "expected store=0 peek_ext=18656 getkey_ext=18656 (0x48E0) then peek_ext=0, got $7 $8 $9 ${10}"
+[ "${11}" = "0" ] && ok=1 || ok=0
+check pcbios_key_shift_status_ext_idle "$ok" "expected 0, got ${11}"
+[ "${12}" = "15" ] && [ "${13}" = "1" ] && ok=1 || ok=0
+check pcbios_store_key_reports_full_buffer "$ok" "expected 15 keys stored then status 1, got ${12} stored, status ${13}"
+[ "${14}" = "0" ] && [ "${15}" = "11386" ] && ok=1 || ok=0
+check pcbios_set_typematic_keeps_keyboard_working "$ok" "expected store=0 getkey=11386 (0x2C7A) after pcbios_set_typematic(), got ${14} ${15}"
+
+# Video: cursor shape read-back, light pen, CGA background/palette (whose state the BIOS
+# keeps at 0040:0066 - bits 0-4 background, bit 5 palette), graphics-mode teletype color,
+# and an attribute byte with bit 7 set (blink).
+rm -f out.bin
+cat >video.c <<EOF
+#include "pcbios.h"
+#include "msdos.h"
+$write_words_helper_c
+unsigned int cell_max() {
+    int r, c;
+    unsigned char m, p;
+    m = 0;
+    r = 0;
+    while (r < 8) {
+        c = 0;
+        while (c < 8) {
+            p = pcbios_read_pixel(r, c);
+            if (p > m) m = p;
+            c = c + 1;
+        }
+        r = r + 1;
+    }
+    return m;
+}
+int main() {
+    int marker;
+    marker = 42;
+    pcbios_test_h = dos_create("out.bin", 0);
+    pcbios_set_mode(3);
+    pcbios_set_cursor_shape(2, 5);
+    w(pcbios_cursor_shape_start());
+    w(pcbios_cursor_shape_end());
+    pcbios_set_cursor_shape(6, 7);
+    w(pcbios_cursor_shape_start());
+    w(pcbios_cursor_shape_end());
+    w(pcbios_light_pen());
+    w(marker);
+    pcbios_set_background(0x11);
+    w(dos_far_peek(0x40, 0x66) & 31);
+    pcbios_set_palette(1);
+    w(dos_far_peek(0x40, 0x66) & 63);
+    pcbios_set_palette(0);
+    w(dos_far_peek(0x40, 0x66) & 63);
+    pcbios_clear_screen();
+    pcbios_set_cursor(1, 1);
+    pcbios_write_attr('A', 0x9E, 1);
+    w(pcbios_peek_attr());
+    w(pcbios_peek_char());
+    pcbios_set_mode(4);
+    pcbios_set_cursor(0, 0);
+    pcbios_putchar_color('A', 3);
+    w(cell_max());
+    pcbios_set_mode(4);
+    pcbios_set_cursor(0, 0);
+    pcbios_putchar('A');
+    w(cell_max());
+    pcbios_set_mode(3);
+    dos_close(pcbios_test_h);
+    pcbios_exit(0);
+    return 0;
+}
+EOF
+run_com video
+set -- $(read_words out.bin) x x x x x x x x x x x x x x
+[ "$1" = "2" ] && [ "$2" = "5" ] && [ "$3" = "6" ] && [ "$4" = "7" ] && ok=1 || ok=0
+check pcbios_cursor_shape_roundtrip "$ok" "expected 2/5 then 6/7, got $1/$2 then $3/$4"
+[ "$5" = "0" ] && [ "$6" = "42" ] && ok=1 || ok=0
+check pcbios_light_pen_not_triggered "$ok" "expected triggered=0 marker=42, got $5 $6"
+[ "$7" = "17" ] && ok=1 || ok=0
+check pcbios_set_background_sets_bios_color_byte "$ok" "expected 0040:0066 bits 0-4 = 17, got $7"
+[ "$8" = "49" ] && [ "$9" = "17" ] && ok=1 || ok=0
+check pcbios_set_palette_toggles_bios_palette_bit "$ok" "expected 0040:0066 = 49 then 17 (bit 5 set then clear), got $8 then $9"
+[ "${10}" = "158" ] && [ "${11}" = "65" ] && ok=1 || ok=0
+check pcbios_peek_attr_high_bit "$ok" "expected attr=158 (0x9E) char=65, got attr=${10} char=${11}"
+[ "${12}" = "3" ] && ok=1 || ok=0
+check pcbios_putchar_color_draws_in_color "$ok" "expected a color-3 pixel in the character cell, got max color ${12}"
+[ "${13}" = "0" ] && ok=1 || ok=0
+check pcbios_putchar_graphics_uses_color_zero "$ok" "expected every pixel in the cell to stay 0, got max color ${13}"
+
+# Disk: 10-bit cylinders, disk type, format, seek/ready/recalibrate, and ES handling (each
+# ES-using call must reach the library's buffer even when ES points elsewhere, and must
+# leave ES as it found it).
+rm -f out.bin
+cat >disk2.c <<EOF
+#include "pcbios.h"
+#include "msdos.h"
+$write_words_helper_c
+unsigned int es_after;
+void fill(unsigned char v) {
+    int i;
+    i = 0;
+    while (i < 512) {
+        pcbios_buf_set(i, v);
+        i = i + 1;
+    }
+}
+int main() {
+    int i;
+    unsigned char st, mismatch;
+    pcbios_test_h = dos_create("out.bin", 0);
+    w(pcbios_disk_get_params(0x80));
+    w(pcbios_disk_cylinders());
+    w(pcbios_disk_heads());
+    fill(0x44);
+    w(pcbios_disk_write(0x80, 44, 1, 3));
+    fill(0xAC);
+    w(pcbios_disk_write(0x80, 300, 1, 3));
+    fill(0xE8);
+    w(pcbios_disk_write(0x80, 999, 0, 17));
+    fill(0);
+    w(pcbios_disk_read(0x80, 44, 1, 3));
+    w(pcbios_buf_get(0));
+    fill(0);
+    w(pcbios_disk_read(0x80, 999, 0, 17));
+    w(pcbios_buf_get(511));
+    w(pcbios_disk_type(0));
+    w(pcbios_disk_type(0x80));
+    w(pcbios_disk_type_sectors_high());
+    w(pcbios_disk_type_sectors_low());
+    w(pcbios_disk_type(0x81));
+    st = pcbios_disk_format_track(0, 5, 1, 18);
+    if (st != 0) {
+        pcbios_disk_reset(0);
+        st = pcbios_disk_format_track(0, 5, 1, 18);
+    }
+    w(st);
+    i = 0;
+    while (i < 512) {
+        pcbios_buf_set(i, (i * 7) & 255);
+        i = i + 1;
+    }
+    st = pcbios_disk_write(0, 5, 1, 18);
+    if (st != 0) {
+        pcbios_disk_reset(0);
+        st = pcbios_disk_write(0, 5, 1, 18);
+    }
+    w(st);
+    fill(0);
+    st = pcbios_disk_read(0, 5, 1, 18);
+    if (st != 0) {
+        pcbios_disk_reset(0);
+        st = pcbios_disk_read(0, 5, 1, 18);
+    }
+    w(st);
+    mismatch = 0;
+    i = 0;
+    while (i < 512) {
+        if (pcbios_buf_get(i) != ((i * 7) & 255)) mismatch = 1;
+        i = i + 1;
+    }
+    w(mismatch);
+    w(pcbios_disk_format_track(1, 0, 0, 18) != 0);
+    w(pcbios_disk_recalibrate(0x80));
+    w(pcbios_disk_seek(0x81, 700, 1) != 0);
+    w(pcbios_disk_ready(0x81) != 0);
+    w(pcbios_disk_seek(0x80, 700, 1));
+    w(pcbios_disk_ready(0x80));
+    fill(0x5A);
+    w(pcbios_disk_write(0x80, 2, 0, 1));
+    fill(0);
+    asm {
+        push es
+        mov ax, 0xB800
+        mov es, ax
+    }
+    st = pcbios_disk_read(0x80, 2, 0, 1);
+    asm {
+        mov [g_es_after], es
+        pop es
+    }
+    w(st);
+    w(pcbios_buf_get(100));
+    w(es_after);
+    pcbios_set_mode(3);
+    asm {
+        push es
+        mov ax, 0xB800
+        mov es, ax
+    }
+    pcbios_write_string(2, 2, 7, "Q", 1);
+    asm {
+        mov [g_es_after], es
+        pop es
+    }
+    pcbios_set_cursor(2, 2);
+    w(pcbios_peek_char());
+    w(es_after);
+    dos_close(pcbios_test_h);
+    pcbios_exit(0);
+    return 0;
+}
+EOF
+run_com_disks disk2
+set -- $(read_words out.bin) x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x
+[ "$1" = "0" ] && [ "$2" = "1000" ] && [ "$3" = "2" ] && ok=1 || ok=0
+check pcbios_disk_cylinders_over_255 "$ok" "expected status=0 cylinders=1000 heads=2, got status=$1 cylinders=$2 heads=$3"
+[ "$4" = "0" ] && [ "$5" = "0" ] && [ "$6" = "0" ] && [ "$7" = "0" ] && [ "$8" = "68" ] && [ "$9" = "0" ] && [ "${10}" = "232" ] && ok=1 || ok=0
+check pcbios_disk_10bit_cylinder_readback "$ok" "expected writes 0/0/0, cyl 44 read 0/68 (not overwritten by cyl 300), cyl 999 read 0/232, got writes $4/$5/$6 cyl44 $7/$8 cyl999 $9/${10}"
+hd_byte() {
+    python3 -c "import sys; d=open('hd.img','rb').read(); c,h,s=map(int,sys.argv[1:]); print(d[((c*2+h)*17+s-1)*512])" "$@" 2>/dev/null || echo missing
+}
+b44="$(hd_byte 44 1 3)"
+b300="$(hd_byte 300 1 3)"
+b999="$(hd_byte 999 0 17)"
+[ "$b44" = "68" ] && [ "$b300" = "172" ] && [ "$b999" = "232" ] && ok=1 || ok=0
+check pcbios_disk_10bit_cylinder_lands_at_chs_offset "$ok" "expected image bytes 68/172/232 at C/H/S 44/1/3, 300/1/3, 999/0/17, got $b44/$b300/$b999"
+[ "${11}" = "2" ] && [ "${12}" = "3" ] && [ "${13}" = "0" ] && [ "${14}" = "34000" ] && ok=1 || ok=0
+check pcbios_disk_type_floppy_and_fixed "$ok" "expected floppy=2 fixed=3 sectors=0:34000, got ${11} ${12} ${13}:${14}"
+[ "${15}" = "0" ] && ok=1 || ok=0
+check pcbios_disk_type_missing_drive "$ok" "expected 0 for drive 0x81, got ${15}"
+[ "${16}" = "0" ] && [ "${17}" = "0" ] && [ "${18}" = "0" ] && [ "${19}" = "0" ] && ok=1 || ok=0
+check pcbios_disk_format_track_then_roundtrip "$ok" "expected format/write/read/mismatch 0/0/0/0, got ${16}/${17}/${18}/${19}"
+[ "${20}" = "1" ] && ok=1 || ok=0
+check pcbios_disk_format_track_missing_drive_fails "$ok" "expected a nonzero status for drive 1, got ${20}"
+[ "${21}" = "0" ] && ok=1 || ok=0
+check pcbios_disk_recalibrate_fixed_disk "$ok" "expected 0, got ${21}"
+# DOSBox-X doesn't emulate INT 13h/0Ch or 10h (it answers every unimplemented INT 13h
+# function with carry set and status 0xFF), so only the failure path is checkable here:
+# a missing drive must report a nonzero status, and on drive 0x80 the emulator's own 0xFF
+# must come back unchanged.
+[ "${22}" = "1" ] && [ "${23}" = "1" ] && ok=1 || ok=0
+check pcbios_disk_seek_ready_missing_drive_fail "$ok" "expected nonzero seek/ready status for drive 0x81, got ${22} ${23}"
+[ "${24}" = "255" ] && [ "${25}" = "255" ] && ok=1 || ok=0
+check pcbios_disk_seek_ready_return_bios_status "$ok" "expected DOSBox-X's status 255 from seek/ready on drive 0x80, got ${24} ${25}"
+[ "${26}" = "0" ] && [ "${27}" = "0" ] && [ "${28}" = "90" ] && [ "${29}" = "47104" ] && ok=1 || ok=0
+check pcbios_disk_read_ignores_and_keeps_caller_es "$ok" "expected write=0 read=0 byte=90 es=47104 (0xB800), got ${26} ${27} ${28} ${29}"
+[ "${30}" = "81" ] && [ "${31}" = "47104" ] && ok=1 || ok=0
+check pcbios_write_string_ignores_and_keeps_caller_es "$ok" "expected char=81 ('Q') es=47104 (0xB800), got ${30} ${31}"
+
+# pcbios_print_screen: INT 05h runs to completion (0050:0000 is 0 or 0xFF, never 1 = still
+# printing) and returns to the caller with its frame intact.
+rm -f out.bin
+cat >prtsc.c <<EOF
+#include "pcbios.h"
+#include "msdos.h"
+$write_words_helper_c
+int main() {
+    int marker;
+    marker = 42;
+    pcbios_test_h = dos_create("out.bin", 0);
+    pcbios_print_screen();
+    w(dos_far_peek(0x50, 0));
+    w(marker);
+    dos_close(pcbios_test_h);
+    pcbios_exit(0);
+    return 0;
+}
+EOF
+run_com prtsc
+set -- $(read_words out.bin) x x
+{ [ "$1" = "0" ] || [ "$1" = "255" ]; } && ok=1 || ok=0
+check pcbios_print_screen_completes "$ok" "expected 0050:0000 = 0 or 255, got $1"
+[ "$2" = "42" ] && ok=1 || ok=0
+check pcbios_print_screen_returns_to_caller "$ok" "expected marker=42, got $2"
+
 exit $fail

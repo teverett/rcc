@@ -1,65 +1,115 @@
 #ifndef RCC_RT_ATARI5200_H
 #define RCC_RT_ATARI5200_H
 
-// Atari 5200 runtime library for rcc's 6502 backend (--target=5200).
+// Atari 5200 runtime library for rcc's 6502 backend (--target=5200), in two objects:
+// atari5200.lib (color, sound, controllers, frame timing) and atari5200_text.lib (a 40x24 text
+// screen, which calls nothing in atari5200.lib).
 //
-// Unlike src/rt/atari400/ (whose library is a thin wrapper around the Atari OS's own CIO
-// handler), the 5200 has no OS device drivers to call into at all - a cartridge talks straight
-// to the hardware's own memory-mapped registers (GTIA/ANTIC/POKEY), the same way src/rt/
-// ti994a/'s VDP access does. Every function here is a direct read/write of one of those
-// registers through an ordinary C pointer, no `asm { ... }` block needed - see
-// Atari5200RomFormat.h's own header comment for the cartridge/memory-map facts this is built
-// on, and M6502Codegen.h's own `Atari5200` comment for why `--target=5200` needs its own
-// zero-page/frame-storage layout.
+// The 5200 BIOS has no device drivers for a cartridge to call. Before jumping to the
+// cartridge it clears zero page and the GTIA/POKEY/ANTIC registers, installs six RAM vectors
+// at $0200-$020B, points ANTIC at its splash-screen display list ($2000, screen memory from
+// $3000), enables keypad scanning (SKCTL = 2) and enables the VBLANK and DLI NMIs. It leaves
+// POKEY's IRQs disabled (IRQEN and its shadow POKMSK at $00 are 0), so no keypad interrupt is
+// ever taken unless a program enables one.
 //
-// Scope and limitations (verified against the 5200 BIOS's own disassembly, not just inferred):
-//  - The BIOS enables VBLANK/DLI NMIs (sets ANTIC's NMIEN, $D40E - ANTIC keeps the same address
-//    on both the 400/800 and the 5200, unlike GTIA/POKEY which move) before jumping to the
-//    cartridge, and already has its own default NMI handler chain (reached
-//    through RAM vectors at $0200-$0206) that just restarts the controller potentiometer scan
-//    and returns - this library never touches NMIEN or any BIOS vector, so that default
-//    handling keeps running untouched. It also never calls into the BIOS's keyboard-IRQ
-//    handling, so keypad input (the controller's 0-9/*/# matrix, and its START/PAUSE/RESET
-//    buttons) isn't supported - only the analog joystick pots and the single bottom fire
-//    button are.
-//  - No text/graphics display: ANTIC's own display list is whatever the BIOS's splash screen
-//    left behind (this library never builds a display list of its own), so there's no
-//    "putc"-equivalent here - only hardware register access (color, sound, controller input).
-//  - Reading the analog joystick position needs a fresh POKEY POT scan (`atari5200_potgo()`),
-//    which takes most of a video frame to complete; `atari5200_pot()` just returns whatever
-//    the most recent scan last measured; it's the caller's job to call `atari5200_potgo()`
-//    on a steady cadence (e.g. once per frame, however the program measures that) rather than
-//    assume one value is always fresh. This library has no VBI hook to drive that for the
-//    caller (see the NMI note above).
+// Every frame the BIOS's VBLANK handler increments RTCLOK ($01-$02, low byte at $02) and the
+// attract timer ATRACT ($04); unless CRITIC ($03) is nonzero it then copies the shadows
+// SDLSTL/SDLSTH/SDMCTL ($05-$07) to ANTIC, the color shadows PCOLR0-3/COLOR0-4 ($08-$10) to
+// GTIA's COLPM0-COLBK, POT0-7 to the shadows PADDL0-7 ($11-$18), and restarts the pot scan.
+// This library works through those shadows and through registers the handler doesn't touch,
+// and never installs an interrupt handler or changes NMIEN, IRQEN or a RAM vector.
+//
+// The splash display list requests a DLI, and the BIOS's DLI handler then holds the CPU for
+// 114 scan lines every frame, rewriting COLPF0 on each and incrementing PCOLR0 ($08). Until
+// atari5200_text() replaces that display list, color index 0 (PCOLR0) and the PF0 color don't
+// hold the values atari5200_setcolor() gives them.
+//
+// Anything that needs an interrupt handler of the program's own (display list interrupts,
+// POKEY timer IRQs, interrupt-driven keypad input) is outside this library, as are
+// player/missile graphics and ANTIC modes other than the mode 2 text screen.
 
-// Sets one of GTIA's 9 color registers: `index` 0-3 selects a player/missile color (COLPM0-3),
-// 4-7 a playfield color (COLPF0-3), 8 the background color (COLBK). Any other index is ignored.
+#define ATARI5200_KEY_STAR 10
+#define ATARI5200_KEY_HASH 11
+#define ATARI5200_KEY_START 12
+#define ATARI5200_KEY_PAUSE 13
+#define ATARI5200_KEY_RESET 14
+#define ATARI5200_KEY_NONE 255
+
+// Sets color `index`: 0-3 player/missile colors (COLPM0-3), 4-7 playfield colors (COLPF0-3),
+// 8 the background (COLBK). Writes both the BIOS's shadow, which the VBLANK handler copies to
+// GTIA every frame, and the GTIA register itself. Any other index is ignored.
 void atari5200_setcolor(unsigned char index, unsigned char value);
 
-// Returns nonzero if controller `stick`'s (0-3) single fire button is currently held down
-// (GTIA's TRIG0-3, active-low in hardware - already inverted here so the caller sees "pressed"
-// as true).
+// Returns nonzero while controller `stick`'s (0-3) bottom fire button is held (GTIA TRIG0-3).
 unsigned char atari5200_trig(unsigned char stick);
 
-// Sets channel `channel`'s (0-3) frequency divisor and distortion/volume nibble (POKEY's
-// AUDFn/AUDCn, standard square-wave synthesis - see POKEY's own register map).
+// Sets POKEY channel `channel`'s (0-3) frequency divisor (AUDFn) and distortion/volume
+// (AUDCn).
 void atari5200_sound(unsigned char channel, unsigned char freq, unsigned char distvol);
 
-// Silences every one of POKEY's four sound channels.
+// Silences all four POKEY channels.
 void atari5200_soundoff();
 
-// Restarts POKEY's 8-channel potentiometer scan (writes POTGO). Doesn't block - see this
-// header's own scope note on why a caller must pace calls to this itself.
+// Restarts POKEY's potentiometer scan now (POTGO). The VBLANK handler already restarts it
+// every frame.
 void atari5200_potgo();
 
-// Returns potentiometer `stick`'s (0-7; each analog joystick uses two, one per axis) value as
-// of the most recently completed scan - not necessarily this one, if `atari5200_potgo()` was
-// just called (see this header's own scope note).
-unsigned char atari5200_pot(unsigned char stick);
+// Returns potentiometer `pot`'s (0-7; controller n's horizontal axis is 2n, vertical 2n+1)
+// value from the last complete scan, as the VBLANK handler copied it to PADDL0-7. The pot
+// lines only work while CONSOL bit 2 is set, which atari5200_init() and atari5200_select() do
+// and the BIOS doesn't.
+unsigned char atari5200_pot(unsigned char pot);
 
-// Zeroes every POKEY audio register (equivalent to `atari5200_soundoff()`) and AUDCTL, for a
-// deterministic, silent starting state - POKEY's own state isn't otherwise guaranteed clean
-// when the cartridge's entry point is reached.
+// Silences POKEY (AUDF/AUDC 1-4 and AUDCTL), enables the pot lines and selects controller 0
+// for the keypad and top buttons.
 void atari5200_init();
+
+// Selects which controller (0-3) atari5200_keypad() and atari5200_topbutton() read, keeping
+// the pot lines enabled (CONSOL = 4 | stick). POKEY needs one keyboard scan (about 4 ms; one
+// atari5200_waitvbl() is enough) before those two functions report the new controller.
+void atari5200_select(unsigned char stick);
+
+// Returns the keypad key currently held on the selected controller: 0-9 for the digits,
+// ATARI5200_KEY_STAR/HASH/START/PAUSE/RESET, or ATARI5200_KEY_NONE when no key is held.
+// Polls POKEY's KBCODE and SKSTAT directly.
+unsigned char atari5200_keypad();
+
+// Returns nonzero while the selected controller's top fire buttons are held (POKEY SKSTAT's
+// shift bit).
+unsigned char atari5200_topbutton();
+
+// Returns the low byte of the BIOS's frame counter RTCLOK.
+unsigned char atari5200_frames();
+
+// Waits until the BIOS's VBLANK handler next runs, so shadow writes made before the call have
+// reached the hardware when it returns.
+void atari5200_waitvbl();
+
+// Restarts the BIOS's attract-mode timer. After about 9 minutes without a call, the VBLANK
+// handler starts cycling every color to protect the screen.
+void atari5200_noattract();
+
+// Replaces the BIOS splash screen with a 40x24 ANTIC mode 2 text screen using the BIOS's
+// character set ($F800), clears it and homes the cursor. The display list, screen memory and
+// cursor live in the top 1K of RAM ($3C00-$3FE1), which the frame stack (growing up from
+// $0300) must not reach. Text is COLOR1's ($0D) luminance on COLOR2 ($0E): white on black as
+// the BIOS leaves them.
+void atari5200_text();
+
+// Clears the text screen and homes the cursor.
+void atari5200_cls();
+
+// Moves the cursor to column `x` (0-39), row `y` (0-23). Out-of-range values are ignored.
+void atari5200_gotoxy(unsigned char x, unsigned char y);
+
+// Prints `c` at the cursor and advances it, wrapping at column 40 and scrolling the screen up
+// at the bottom. A newline (10) moves to the start of the next line. Only ANTIC codes 0-63 are used,
+// the uppercase/digit/punctuation half of the character set the BIOS's own splash text uses:
+// lowercase letters print as uppercase, and other characters outside ' '-'_' print as a
+// space.
+void atari5200_putc(char c);
+
+// Prints a NUL-terminated string with atari5200_putc().
+void atari5200_puts(char *s);
 
 #endif

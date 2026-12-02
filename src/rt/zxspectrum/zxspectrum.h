@@ -11,21 +11,34 @@
 //    the system variables `RST $16` depends on (current output channel, stream data, etc.) are
 //    never actually initialized the way a real boot would leave them - faking a byte-correct
 //    copy of that state is substantially more work than this runtime attempts.
-//  - Tone/pitch generation on the beeper (port $FE bit 4) and reading the cassette input level
-//    (bit 6 of an `IN $FE`): both need a precisely cycle-timed loop - the real hardware only
-//    produces a sound/decodes a tape signal through exact toggle timing, which this backend's
+//  - Tone/pitch generation on the beeper (port $FE bit 4) and decoding a tape signal from the
+//    EAR input (bit 6 of an `IN $FE`): both need a precisely cycle-timed loop - the real hardware
+//    only produces a sound/carries tape data through exact toggle timing, which this backend's
 //    ordinary C codegen can't promise, the same "racing the beam" problem `examples/
 //    6502-atari2600/` and `docs/platforms.md`'s own `atari2600`/`2a03` entries describe.
-//    `zx_set_speaker()` below is the one raw, untimed primitive the hardware actually offers;
-//    building an audible tone on top of it is left to the caller's own timing.
-//  - The Kempston joystick interface (port $1F): a common but genuinely optional third-party
-//    add-on, not built into every real 48K Spectrum, unlike the ULA/keyboard/screen below.
+//    `zx_set_speaker()`, `zx_set_mic()` and `zx_ear()` below are the raw, untimed primitives the
+//    hardware actually offers; building a tone or a tape loader on top of them is left to the
+//    caller's own timing.
+//  - Waiting for the frame interrupt, and any other use of interrupts: the snapshot's header
+//    leaves interrupts disabled (IFF1/IFF2 clear) and this runtime never enables them. Enabling
+//    them in interrupt mode 1 hands control to the ROM's handler at $0038 every frame, which
+//    updates the FRAMES/keyboard system variables through IY - a register neither the `.sna`
+//    bootstrap nor this backend's codegen ever sets to the ROM's expected $5C3A.
+//  - The AY-3-8912 sound chip: only the 128K models have one; the 48K Spectrum's only sound
+//    output is the beeper.
+//  - Reading back the border color: port $FE's output bits can't be read, and the ROM's copy
+//    (BORDCR) is a system variable the `.sna` bootstrap never initializes.
 //
-// Port $FE is shared by the border color (bits 0-2), the MIC output (bit 3), and the speaker
-// (bit 4) - and, like every Z80 output port, it can't be read back. `zx_set_border()` and
-// `zx_set_speaker()` both go through a shared shadow byte (`zx_ula_shadow`) so setting one never
-// clobbers the other's last-written bits, the standard way any real program has to treat this
-// port.
+// The Kempston joystick interface (port $1F) is a third-party add-on, not part of every 48K
+// Spectrum; `zx_kempston()` reads it, and returns undefined (floating-bus) data on a machine
+// without one. A Sinclair Interface 2 joystick needs no function of its own: it reads as keys 1-5
+// and 6-0, i.e. `zx_key_row(3)` and `zx_key_row(4)`.
+//
+// Port $FE's output side is shared by the border color (bits 0-2), the MIC output (bit 3), and the
+// speaker (bit 4) - and it can't be read back (an `IN $FE` returns the keyboard/EAR inputs
+// instead). `zx_set_border()`, `zx_set_mic()` and `zx_set_speaker()` all go through a shared
+// shadow byte (`zx_ula_shadow`) so setting one never clobbers the others' last-written bits. The
+// shadow starts at border 7 (white), the border color the `.sna` header sets.
 
 // --- Border / speaker (port $FE) ---------------------------------------
 
@@ -36,6 +49,25 @@ void zx_set_border(unsigned char color);
 // toggle, not a tone; see this file's own header comment for why pitch generation isn't
 // attempted here.
 void zx_set_speaker(unsigned char on);
+// Sets (`on` != 0) or clears (`on` == 0) the MIC/tape output bit (bit 3) - a single, untimed
+// toggle.
+void zx_set_mic(unsigned char on);
+// Returns the current level of the EAR input (bit 6 of `IN $FE`) as 1 or 0 - one untimed read,
+// with no keyboard half-row selected. With no tape signal present, the level follows the last
+// MIC/speaker bits written, differently on Issue 2 and Issue 3 boards.
+unsigned char zx_ear();
+
+// --- Kempston joystick (port $1F, optional interface) -------------------
+
+#define ZX_KEMPSTON_RIGHT 1
+#define ZX_KEMPSTON_LEFT 2
+#define ZX_KEMPSTON_DOWN 4
+#define ZX_KEMPSTON_UP 8
+#define ZX_KEMPSTON_FIRE 16
+
+// Reads the Kempston interface's raw state: active-high ZX_KEMPSTON_* bits (1 = pressed). Only
+// meaningful with the interface fitted - see this file's own header comment.
+unsigned char zx_kempston();
 
 // --- Keyboard (ports $FEFE/$FDFE/.../$7FFE) -----------------------------
 
@@ -59,6 +91,8 @@ unsigned char zx_attr(unsigned char ink, unsigned char paper, unsigned char brig
 // Writes one attribute cell at (row, col), 0-based - a plain pointer store, since attribute
 // memory is ordinary memory-mapped RAM, not a port.
 void zx_set_attr(unsigned char row, unsigned char col, unsigned char attr);
+// Returns the attribute cell at (row, col), 0-based.
+unsigned char zx_get_attr(unsigned char row, unsigned char col);
 // Fills every one of the 768 attribute cells with the same value.
 void zx_fill_attrs(unsigned char attr);
 
@@ -74,6 +108,8 @@ void zx_fill_attrs(unsigned char attr);
 // access pattern a real program would use for anything performance-sensitive.
 void zx_set_pixel(unsigned char x, unsigned char y, unsigned char on);
 // Clears the whole 6144-byte bitmap to all-paper (every pixel off).
+// Returns 1 if the pixel at (x, y) is set (ink), 0 if clear (paper).
+unsigned char zx_get_pixel(unsigned char x, unsigned char y);
 void zx_cls_bitmap();
 
 #endif

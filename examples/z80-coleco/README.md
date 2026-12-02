@@ -1,45 +1,35 @@
 # z80-coleco
 
-A ColecoVision "hello world": clears the 32x24 text screen, then prints
-`HELLO, WORLD!` at row 10, column 9, via `src/rt/coleco/` - a runtime
-library that reaches the TMS9928A VDP, the controller ports, and the
-SN76489 sound chip entirely through the Z80's `IN`/`OUT` instructions
-(see `src/rt/coleco/coleco.h`'s own header comment, and
-`src/codegen/z80/Z80Assembler.h`'s, for why those needed adding to this
-backend's assembler at all - no codegen emits them, only this RT's own
-`asm{}` blocks).
+A ColecoVision "hello world": sets up Graphics Mode I and enables the display, clears the 32x24
+text screen, then prints `HELLO, WORLD!` at row 10, column 9, via `src/rt/coleco/` - a runtime
+library that reaches the TMS9928A VDP, the controller ports and the SN76489 sound chip through
+the Z80's `IN`/`OUT` instructions (see `src/rt/coleco/coleco.h`'s header comment).
 
 ## Building
 
 ```
 make                       # produces build/main.col, a padded cartridge image
 make build/main.raw        # the same program, unpadded (no standard-size rounding)
+make test                  # runs build/main.raw on tests/coleco_sim.py
 ```
 
-`--platform=z80-coleco-colecorom` (used for both the compile step, where
-it assumes `coff` since no `--link` is given yet, and the `--link` step
-itself - see `docs/using.md`'s own `--platform` entry) compiles with the
-same Z80 backend as `z80-*` targets (see `docs/platforms.md`) but links
-against a ColecoVision-specific entry object: the cartridge header (a
-`$55AA`/`$AA55` signature and pointer table the BIOS reads before ever
-jumping to this program's own code - see
-`src/linker/factory/ColecoLinkerFactory.cpp`'s own header comment)
-instead of TRS-80's/8080's plain `call fn_main; halt`.
+`--platform=z80-coleco-colecorom` (used for both the compile step, where it assumes `coff` since
+no `--link` is given yet, and the `--link` step itself - see `docs/using.md`'s `--platform`
+entry) compiles with the Z80 backend's ColecoVision variant, which keeps every writable global
+and scratch cell in the console's 1KB of RAM instead of the cartridge ROM, and links against a
+ColecoVision entry object: the cartridge header the BIOS reads before jumping to the program
+(see `src/codegen/z80/Z80ColecoEntry.h`) instead of TRS-80's plain `call fn_main; halt`.
 
-Its `colecorom` format pads the linked image with `$FF` up to the
-nearest standard cartridge size (8/16/24/32 KiB - see
-`src/fileformat/colecorom/ColecoRomFormat.h`); `--platform=z80-coleco-raw`
-is the same bytes without that padding, used for this example's own CI
-check (and by `tests/run_coleco_rt_tests.sh`) since a Z80 simulator
-doesn't care how big the file around the bytes it actually executes is.
+The `colecorom` format pads the linked image with `$FF` up to the nearest standard cartridge
+size (8/16/24/32 KiB - see `src/fileformat/colecorom/ColecoRomFormat.h`);
+`--platform=z80-coleco-raw` is the same bytes without that padding, which is what `make test`
+runs.
 
-## Why no real hardware/BIOS to test against
+## Testing without a BIOS
 
-Like `../z80-trs80/`, there's no ColecoVision BIOS dump bundled with this
-project (and no official technical reference to confirm the cartridge
-header's exact field layout or the VDP's default register state
-byte-for-byte - see `coleco.h`'s own header comment). CI instead loads
-`build/main.raw` into an independent Z80 core (`z80-python`) with a small
-synthetic VDP/controller model standing in for the real chips - just
-enough to observe the name-table bytes `coleco_puts()` writes through
-real `OUT`/`IN` instructions, not a cycle-accurate TMS9928A.
+No ColecoVision BIOS image is bundled with this project, so the program can't be booted the way
+real hardware boots it. `test.py` runs it on `tests/coleco_sim.py` instead: z80-python's Z80
+core with the console's memory map (writes to ROM are ignored and counted, as on real
+hardware), a TMS9928A VDP model, the sound chip and both controllers, starting the cartridge
+through its START_GAME pointer the way the BIOS does. It checks the name-table bytes, that the
+display was enabled, and that nothing was written to ROM.

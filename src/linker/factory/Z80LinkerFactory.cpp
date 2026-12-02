@@ -49,7 +49,7 @@ std::unique_ptr<TargetLinker> makeZ80Linker(uint32_t baseAddress) {
     config.machineType = kZ80CoffMachine;
     config.entryObject = assembleZ80Object(std::string(kEntryAsm) + kZ80SharedCellsAsm);
     config.relocPatchers[kZ80RelocAbs16] = RelocKinds::patchAbs16;
-    config.outputFormats = {"raw", "coff", "elf", "aout", "cmd", "sna", "amsdos", "sms", "gg", "ace"};
+    config.outputFormats = {"raw", "coff", "elf", "aout", "cmd", "sna", "amsdos", "ace"};
     return std::make_unique<GenericLinker>(std::move(config));
 }
 

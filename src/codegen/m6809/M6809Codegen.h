@@ -46,6 +46,9 @@ namespace rcc {
 // knowing before trusting a large stack frame on this target.
 class M6809Codegen : public Backend, protected TextCodegenBase {
    public:
+    // `vectrex`: a whole-program build is a GCE Vectrex cartridge (--target=6809-vectrex) at $0000,
+    // starting with the cartridge header in M6809VectrexEntry.h, instead of a $3000 RAM image.
+    explicit M6809Codegen(bool vectrex = false) : vectrex_(vectrex) {}
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
     std::string name() const override { return "6809"; }
     std::string description() const override { return "Motorola 6809"; }
@@ -78,6 +81,8 @@ class M6809Codegen : public Backend, protected TextCodegenBase {
     void genLogicalNot(const ir::Expr &rhs);
     void genMul(const ir::Expr &lhs, const ir::Expr &rhs);
     void genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder, bool isUnsigned);
+    // Divides `dx` by `_bc`, leaving the quotient (or, with `wantRemainder`, the remainder) in `ac`.
+    void emitDivModCore(bool wantRemainder, bool isUnsigned);
     void genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned);
     void genIndex(const ir::Expr &e);
     void genAddrOf(const ir::Expr &operand);
@@ -201,6 +206,7 @@ class M6809Codegen : public Backend, protected TextCodegenBase {
 
     int lastDebugLine_ = 0;
     bool debugMapEnabled_ = false;
+    bool vectrex_ = false;
     std::vector<std::pair<std::string, bool>> debugSymbols_;
     void emitSourceLine(int line);
 

@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "M6809Assembler.h"
+#include "M6809VectrexEntry.h"
 #include "fileformat/FileFormat.h"
 
 namespace rcc {
@@ -78,8 +79,11 @@ void M6809Codegen::loadAddrX(const std::string &cell) { emit("ldx", cat("[", cel
 // u+frameOffset+extraBytes. A Local array's address is its element 0, its
 // lowest, with `extraBytes` counting upward from there.
 void M6809Codegen::loadFrameAddr(const ir::Slot *slot, long extraBytes) {
+    // A char Param arrives as a whole pushed 16-bit word; big-endian, its value byte is the
+    // word's second byte.
+    long charParamAdjust = slot->kind == ir::SlotKind::Param && widthOfType(slot->type) == 1 ? 1 : 0;
     long off = slot->kind == ir::SlotKind::Param
-                   ? (static_cast<long>(slot->frameOffset) + extraBytes)
+                   ? (static_cast<long>(slot->frameOffset) + charParamAdjust + extraBytes)
                    : slot->arraySize > 0
                          ? (-static_cast<long>(ir::localLowOffset(*slot, typeWidths())) + extraBytes)
                          : (-(static_cast<long>(ir::localOffsetDescendingWide(*slot, typeWidths())) + extraBytes));
@@ -412,13 +416,9 @@ void M6809Codegen::genConvert(const ir::Expr &e) {
     // overall sign bit of the word it's the high byte of) - used to
     // materialize a signed extension word.
     auto signExtendWord = [&](const std::string &highByteAddr) {
-        std::string Lskip = newLabel();
         emit("ldb", cat("[", highByteAddr, "]"));
-        emit("andb", "128");
-        emit("ldd", "0");
-        emit("lbeq", Lskip);
-        emit("ldd", "65535");
-        emitLabel(Lskip);
+        emitVerbatim("    sex\n");
+        emit("tfr", "a,b");
     };
 
     if (!fromWide && !toWide) {
@@ -487,11 +487,12 @@ std::string M6809Codegen::generate(const ir::Program &prog, bool objectMode) {
     // that defines `main` - M6809LinkerFactory.cpp synthesizes exactly one
     // once every object is merged. An object file's own base is `org 0`;
     // placing it is the linker's job.
-    emitRaw(cat("org ", (objectMode ? 0 : kBaseAddress)));
+    emitRaw(cat("org ", (objectMode || vectrex_ ? 0 : kBaseAddress)));
     emitRaw("");
     if (!objectMode) {
+        if (vectrex_) emitVerbatim(kVectrexHeaderAsm);
         emitLabel("_start");
-        emit("lds", kStackTop);
+        emit("lds", vectrex_ ? kVectrexStackTop : kStackTop);
         emit("jsr", cat("[", label(mainFn), "]"));
         // The program's result sits in `ac` once execution reaches `halt` -
         // this extra load also leaves it in D for a quick register-dump look.
@@ -1131,20 +1132,7 @@ void M6809Codegen::genCompoundOp(const std::string &op, Type type) {
     emit("std", "[dx]");  // dx = old (dividend)
     emit("ldd", "[ac]");
     emit("std", "[_bc]");  // _bc = rhs (divisor)
-    emit("ldd", "0");
-    emit("std", "[ac]");
-    std::string Lloop = newLabel(), Ldone = newLabel();
-    emitLabel(Lloop);
-    emit("ldd", "[dx]");
-    emit("subd", "[_bc]");
-    emit("lblo", Ldone);
-    emit("std", "[dx]");
-    emit("ldd", "[ac]");
-    emit("addd", "1");
-    emit("std", "[ac]");
-    emit("lbra", Lloop);
-    emitLabel(Ldone);
-    if (op == "%") copy16("ac", "dx");
+    emitDivModCore(op == "%", isUnsigned);
 }
 
 // `ptr` must already hold the resolved address. The address and the old
@@ -1210,10 +1198,9 @@ void M6809Codegen::genAddrOf(const ir::Expr &operand) {
     err(operand.line, "internal: unhandled addressable-operand kind");
 }
 
-// Saves the left operand across evaluating the right one on the real
-// stack (pshs a,b/puls a,b), never in a named cell: the right operand's own
-// genExpr() might recurse into genMul()/genDivMod()/genShift(), which
-// share _bc/cx/dx.
+// Every binary operator saves its left operand across evaluating the right one on the real
+// stack (pshs a,b/puls a,b), never in a named cell: the right operand's own genExpr() might
+// recurse into another binary operator or a call, which reuse _bc/cx/dx.
 void M6809Codegen::genBinary(const ir::Expr &e) {
     const std::string &op = e.op;
     Type operandType = e.lhs->type;
@@ -1227,9 +1214,9 @@ void M6809Codegen::genBinary(const ir::Expr &e) {
         }
         genExpr(*e.lhs);
         emit("ldd", "[ac]");
-        emit("std", "[_bc]");
+        emit("pshs", "a,b");
         genExpr(*e.rhs);
-        emit("ldd", "[_bc]");
+        emit("puls", "a,b");
         emit((op == "+" ? "addd" : "subd"), "[ac]");
         emit("std", "[ac]");
         return;
@@ -1257,8 +1244,10 @@ void M6809Codegen::genBinary(const ir::Expr &e) {
         }
         genExpr(*e.lhs);
         emit("ldd", "[ac]");
-        emit("std", "[_bc]");
+        emit("pshs", "a,b");
         genExpr(*e.rhs);
+        emit("puls", "a,b");
+        emit("std", "[_bc]");
         const char *ainsn = op == "&" ? "anda" : op == "|" ? "ora" : "eora";
         const char *binsn = op == "&" ? "andb" : op == "|" ? "orb" : "eorb";
         emit("lda", "[_bc]");
@@ -1298,8 +1287,10 @@ void M6809Codegen::genBinary(const ir::Expr &e) {
 void M6809Codegen::genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned) {
     genExpr(lhs);
     emit("ldd", "[ac]");
-    emit("std", "[_bc]");  // _bc = value
+    emit("pshs", "a,b");
     genExpr(rhs);
+    emit("puls", "a,b");
+    emit("std", "[_bc]");  // _bc = value
     emit("ldb", "[ac+1]");
     emit("stb", "[cx+1]");  // cx+1 = shift count (always small; low byte is enough)
     std::string Lloop = newLabel(), Ldone = newLabel();
@@ -1336,9 +1327,9 @@ void M6809Codegen::genMul(const ir::Expr &lhs, const ir::Expr &rhs) {
     if (isUnsignedByteOperand(lhs) && isUnsignedByteOperand(rhs)) {
         genExpr(lhs);
         emit("ldb", "[ac+1]");
-        emit("stb", "[_bc+1]");  // _bc's low byte = lhs's own byte value
+        emit("pshs", "b");
         genExpr(rhs);
-        emit("lda", "[_bc+1]");
+        emit("puls", "a");
         emit("ldb", "[ac+1]");
         emit("mul");
         emit("std", "[ac]");
@@ -1346,8 +1337,10 @@ void M6809Codegen::genMul(const ir::Expr &lhs, const ir::Expr &rhs) {
     }
     genExpr(lhs);                                // ac = multiplicand
     emit("ldd", "[ac]");
-    emit("std", "[_bc]");    // saved across evaluating the multiplier
+    emit("pshs", "a,b");
     genExpr(rhs);
+    emit("puls", "a,b");
+    emit("std", "[_bc]");
     emit("ldd", "[ac]");
     emit("std", "[dx]");      // dx = multiplier
     emit("ldd", "0");
@@ -1385,10 +1378,16 @@ void M6809Codegen::genMul(const ir::Expr &lhs, const ir::Expr &rhs) {
 void M6809Codegen::genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder, bool isUnsigned) {
     genExpr(lhs);                                // ac = dividend
     emit("ldd", "[ac]");
-    emit("std", "[dx]");    // saved across evaluating the divisor
+    emit("pshs", "a,b");
     genExpr(rhs);
+    emit("puls", "a,b");
+    emit("std", "[dx]");
     emit("ldd", "[ac]");
     emit("std", "[_bc]");    // bc = divisor
+    emitDivModCore(wantRemainder, isUnsigned);
+}
+
+void M6809Codegen::emitDivModCore(bool wantRemainder, bool isUnsigned) {
     auto isNeg = [&](const char *cell, const char *dstByteAddr) {
         emit("ldb", cat("[", cell, "]"));
         emit("andb", "128");  // ANDB sets Z from the masked result
@@ -1461,9 +1460,9 @@ void M6809Codegen::genCompare(const std::string &op, const ir::Expr &lhs, const 
 void M6809Codegen::emitEqualityCompare(const ir::Expr &lhs, const ir::Expr &rhs, bool wantEqual) {
     genExpr(lhs);
     emit("ldd", "[ac]");
-    emit("std", "[_bc]");
+    emit("pshs", "a,b");
     genExpr(rhs);
-    emit("ldd", "[_bc]");
+    emit("puls", "a,b");
     emit("cmpd", "[ac]");
     std::string Ltrue = newLabel(), Ldone = newLabel();
     emit((wantEqual ? "lbeq" : "lbne"), Ltrue);
@@ -1482,9 +1481,9 @@ void M6809Codegen::emitEqualityCompare(const ir::Expr &lhs, const ir::Expr &rhs,
 void M6809Codegen::emitLessCompare(const ir::Expr &a, const ir::Expr &b, bool invert, bool isUnsigned) {
     genExpr(a);
     emit("ldd", "[ac]");
-    emit("std", "[_bc]");
+    emit("pshs", "a,b");
     genExpr(b);
-    emit("ldd", "[_bc]");
+    emit("puls", "a,b");
     emit("subd", "[ac]");  // D = a - b
     const char *mnem = isUnsigned ? (invert ? "lbhs" : "lblo") : (invert ? "lbge" : "lblt");
     std::string Ltrue = newLabel(), Ldone = newLabel();

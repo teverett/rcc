@@ -15,10 +15,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 RCC="$ROOT_DIR/build/bin/rcc"
 for arg in "$@"; do
-    case "$arg" in
-        *) RCC="$arg" ;;
-    esac
+    RCC="$arg"
 done
+RCC="$(cd "$(dirname "$RCC")" && pwd)/$(basename "$RCC")"
 
 if [ ! -x "$RCC" ]; then
     echo "rcc binary not found at $RCC - build it first ('make')" >&2

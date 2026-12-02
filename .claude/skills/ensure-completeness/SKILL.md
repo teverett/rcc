@@ -1,6 +1,6 @@
 ---
 name: ensure-completeness
-description: Audit and complete rcc's coverage across every target. For each supported processor, make sure every instruction in the manual is implemented in the assembler, can be used from a C `asm { }` block, that unsupported or invalid instructions fail with an error; and make sure every runtime library under src/rt is as complete as the platform allows. Assembler and file format tests belong to the test-coverage skill. Use whenever the user asks to check, audit, verify or ensure completeness, coverage, "every instruction", "every function", missing instructions, gaps in a target or runtime library, or asks whether a target is "finished", even if they don't mention asm blocks.
+description: Audit and complete rcc's coverage across every target. For each supported processor, make sure the assembler implements the processor's full instruction set in every addressing mode it supports — not a commonly-used subset — that each instruction can be used from a C `asm { }` block, and that unsupported or invalid instructions fail with an error; and make sure every runtime library under src/rt is as complete as the platform allows. Assembler and file format tests belong to the test-coverage skill. Use whenever the user asks to check, audit, verify or ensure completeness, coverage, "every instruction", "every function", "full instruction set", "all addressing modes", missing instructions, gaps in a target or runtime library, or asks whether a target is "finished", even if they don't mention asm blocks.
 ---
 
 # Ensuring completeness
@@ -18,6 +18,14 @@ C++ warning; write docs that describe how things work now, never history; log an
 `docs/known-bugs.md` and remove the entry when it is fixed; no boot loaders or boot disks.
 
 ## Scope
+
+Every assembler must support the processor's complete instruction set, in every addressing mode
+and operand size variant the processor defines — never just the mnemonics or modes that are
+commonly used in practice. "Complete" means every instruction in the manual that is not explicitly
+undefined, reserved, undocumented, or restricted to a variant the target doesn't select, across
+every addressing mode that instruction supports on that variant. Treat a partial implementation
+(a mnemonic missing a mode, a size variant, or a CPU variant it should support) the same as a
+missing instruction.
 
 By default audit every target. If the user names a processor or machine, audit only that one. Get
 the target list from `rcc --list-platforms` and the `src/codegen/*/` directories, and the runtime

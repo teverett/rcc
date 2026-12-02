@@ -25,8 +25,8 @@ $(MSDOS_LIB):
 $(BUILD_DIR)/main.com: $(BUILD_DIR)/main.o $(MSDOS_LIB)
 	$(RCC) --debug-map --link --platform=8086-dos-raw --out="$(BUILD_DIR)/main.com" "$(BUILD_DIR)/main.o" "$(MSDOS_LIB)"
 
-# No DOS/8086 emulator is wired into this project for that - see this
-# example's own README - so this only confirms main.com exists.
+# Only confirms main.com exists; tests/run_msdos_rt_tests.sh runs the
+# library under DOSBox-X.
 test: all
 	test -s "$(BUILD_DIR)/main.com"
 

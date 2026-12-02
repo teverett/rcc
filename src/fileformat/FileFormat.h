@@ -34,7 +34,7 @@ class FileFormatReader {
 // `Rim`/`Ptr`/`A7out`/`List`/`Dos33`/`ProDos`/`Cmd`/`ColecoRom`/`Decb`/`Prg`/`AtariExe`/
 // `Atari2600Rom`/`NesRom`/`Atari5200Rom`/`Sna`/`Amsdos`/`VectrexRom`/`Dfs`/`MsxRom`/`Sms`/
 // `GameGear`/`IntelHex`/`Ace` are link-output-only conventions, never a per-file compile format.
-enum class FileFormatKind { Coff, Elf, MachO, Aout, Raw, Rim, Ptr, A7out, List, Dos33, ProDos, Cmd, ColecoRom, Decb, Prg, AtariExe, Atari2600Rom, NesRom, Atari5200Rom, Sna, Amsdos, VectrexRom, IntvBin, Dfs, MsxRom, Sms, GameGear, IntelHex, Ace };
+enum class FileFormatKind { Coff, Elf, MachO, Aout, Raw, Rim, Ptr, A7out, List, Dos33, ProDos, Cmd, ColecoRom, Decb, Prg, AtariExe, Atari2600Rom, NesRom, Atari5200Rom, Sna, Amsdos, VectrexRom, IntvBin, Dfs, MsxRom, Sms, GameGear, IntelHex, Ace, Uf2, GameboyRom, SnesRom };
 
 std::unique_ptr<FileFormatWriter> makeFileFormatWriter(FileFormatKind kind);
 std::unique_ptr<FileFormatReader> makeFileFormatReader(FileFormatKind kind);

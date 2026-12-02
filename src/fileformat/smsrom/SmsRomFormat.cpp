@@ -29,8 +29,8 @@ std::string SmsRomFormatWriter::write(const ObjectFile &obj) const {
     if (obj.base != 0) {
         throw std::runtime_error(
             "SmsRomFormat: program is linked to run at $" + std::to_string(obj.base) +
-            ", not $0 - link with --target=z80 --base=0 (the SMS/GG cartridge ROM window starts at "
-            "$0000), not plain z80's own default $8000 base");
+            ", not $0 - the SMS/GG cartridge ROM window starts at $0000 (link with --target=z80-sms "
+            "for sms, or --target=z80-gamegear for gg)");
     }
     std::string image(reinterpret_cast<const char *>(obj.textBytes.data()), obj.textBytes.size());
 

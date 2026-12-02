@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
-# Exercises src/rt/msx/msx.c's public functions for real under a real, independent Z80 core
-# (`z80-python`, same package tests/run_coleco_rt_tests.sh uses). Unlike that file, every
-# primitive here reaches hardware through a documented MSX BIOS `CALL`, not a raw port IN/OUT -
-# so there's no real BIOS ROM image here to execute into (shipping one would mean bundling
-# copyrighted firmware, and this project has none to check byte-for-byte against regardless, the
-# same stance src/rt/trs80/'s own header comment takes). Instead, each BIOS entry point under
-# test is patched with a single `RET` (0xC9) - or, when a test needs to check a *return* value's
-# propagation, a `LD A,n` / `RET` pair - and the harness records every register right before that
-# patched `RET` executes, which is exactly the moment msx.c's own `call` instruction expects the
-# real BIOS to already be reading its input (or about to hand back its output). This checks the
-# calling convention msx.c implements, not real BIOS behavior - there's no real BIOS running here
-# to check that against at all.
+# Tests src/rt/msx/msx.c and the z80-msx cartridge entry sequence on z80-python through
+# tests/msx_sim.py, which starts a cartridge from its header's INIT vector, models the MSX memory
+# map (writes below $C000 are ignored and counted) and stands in for each BIOS routine msx.c calls
+# with that routine's documented register interface and effect.
+#
+# Each test is a C program plus a Python snippet: an optional setup(s) run on the MsxSim before
+# the program starts, and an optional check(s, ret) run after it halts (by default ret must be 1).
+# Every test also fails if the program wrote to ROM.
 #
 # Usage: tests/run_msx_rt_tests.sh [path/to/rcc]
 
@@ -20,9 +16,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 RCC="$ROOT_DIR/build/bin/rcc"
 for arg in "$@"; do
-    case "$arg" in
-        *) RCC="$arg" ;;
-    esac
+    RCC="$arg"
 done
 RCC="$(cd "$(dirname "$RCC")" && pwd)/$(basename "$RCC")"
 
@@ -38,205 +32,646 @@ fi
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
 cd "$tmpdir"
+cp "$ROOT_DIR/src/rt/msx/msx.h" "$ROOT_DIR/src/rt/msx/msx.c" .
 
 fail=0
+pass=0
 
-# Runs one linked --target=z80-msx --format=raw image, patching `entry_addr` with `stub_hex`
-# (default: a bare RET, 0xc9) before execution, and stopping the moment PC first reaches
-# `entry_addr` (recording every register at that instant) OR the halt loop, whichever comes
-# first. Prints "A:B:C:D:E:H:L|reached_entry(0/1)".
-run_msx() {
-    # $1 = .flat path, $2 = entry_addr (decimal), $3 = stub hex bytes (default c9 = RET)
-    python3 - "$1" "$2" "${3:-c9}" <<'PY'
+if "$RCC" --target=z80-msx --format=coff --out=msx.o msx.c >msx.log 2>&1 && [ ! -s msx.log ]; then
+    echo "PASS msx_builds_without_warnings"
+    pass=$((pass + 1))
+else
+    echo "FAIL msx_builds_without_warnings"
+    sed 's/^/    /' msx.log
+    fail=1
+fi
+
+cat >drive.py <<'PY'
 import sys
-from z80_python import Z80CPU
-
-with open(sys.argv[1], "rb") as f:
-    data = f.read()
-entry_addr = int(sys.argv[2])
-stub = bytes.fromhex(sys.argv[3])
-
-base = 0x4000
-memory = bytearray(0x10000)
-memory[base:base + len(data)] = data
-memory[entry_addr:entry_addr + len(stub)] = stub
-
-reached = {"flag": False, "regs": None}
-
-
-def tracer(cpu):
-    if cpu.pc == entry_addr and not reached["flag"]:
-        reached["flag"] = True
-        reached["regs"] = (cpu.a, cpu.b, cpu.c, cpu.d, cpu.e, cpu.h, cpu.l)
-
-
-cpu = Z80CPU(memory.__getitem__, memory.__setitem__, read_port=lambda p: 0xFF, write_port=lambda p, v: None)
-cpu.pc = base + 10  # skip the 10-byte cartridge header (sig+init+statement+device+text); start at _start
-cpu.sp = 0xF380
-for _ in range(2_000_000):
-    pc_before = cpu.pc
-    tracer(cpu)
-    if reached["flag"]:
-        break
-    cpu.step()
-    if cpu.pc == pc_before:  # "halt: jp halt"
-        break
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[3])
+from msx_sim import MsxSim
+ns = {}
+exec(open(sys.argv[2]).read(), ns)
+s = MsxSim(sys.argv[1])
+if "setup" in ns:
+    ns["setup"](s)
+ret = s.run()
+assert s.rom_writes == 0, "wrote to ROM %d times" % s.rom_writes
+if "check" in ns:
+    ns["check"](s, ret)
 else:
-    sys.exit("simulator never reached the patched entry point or the halt loop (step limit exceeded)")
-
-a, b, c, d, e, h, l = reached["regs"] if reached["regs"] else (0, 0, 0, 0, 0, 0, 0)
-sys.stdout.write(f"{a}:{b}:{c}:{d}:{e}:{h}:{l}|{1 if reached['flag'] else 0}")
+    assert ret == 1, "returned %r" % (ret,)
 PY
-}
 
-cp "$ROOT_DIR/src/rt/msx/msx.h" "$ROOT_DIR/src/rt/msx/msx.c" .
-"$RCC" --target=z80-msx --format=coff msx.c >/dev/null
-
-compile_link() {
-    # $1 = main.c path, $2 = output .flat path
-    "$RCC" --target=z80-msx --format=coff "$1" >/dev/null
-    "$RCC" --link --target=z80-msx --format=raw --out="$2" "build/$(basename "$1" .c).o" build/msx.o
-}
-
-check() {
-    # $1 = description, $2 = .flat, $3 = entry addr, $4 = expected, comma-separated "reg=value"
-    # pairs to check (only these registers matter - the rest hold whatever an address computation
-    # last left behind, which no caller of this BIOS routine is supposed to depend on either).
-    # $5 = stub hex (optional)
-    local result
-    result="$(run_msx "$2" "$3" "${5:-c9}")" || { echo "FAIL $1: $result"; fail=1; return; }
-    local regs reached a b c d e h l
-    IFS='|' read -r regs reached <<<"$result"
-    if [ "$reached" != "1" ]; then
-        echo "FAIL $1: never reached entry point $3"
+# t NAME [EXTRA.o ...]: builds NAME.c, links it with msx.o (and any extra objects), and runs
+# NAME.py's snippet on the result.
+t() {
+    local name="$1"
+    shift
+    [ -f "$name.py" ] || : >"$name.py"
+    if "$RCC" --target=z80-msx --format=coff --out="$name.o" "$name.c" >"$name.log" 2>&1 \
+        && "$RCC" --link --target=z80-msx --format=raw --out="$name.flat" "$name.o" "$@" msx.o >>"$name.log" 2>&1 \
+        && python3 drive.py "$name.flat" "$name.py" "$SCRIPT_DIR" >>"$name.log" 2>&1; then
+        echo "PASS $name"
+        pass=$((pass + 1))
+    else
+        echo "FAIL $name"
+        sed 's/^/    /' "$name.log"
         fail=1
-        return
     fi
-    IFS=':' read -r a b c d e h l <<<"$regs"
-    local pair name expected actual ok=1
-    for pair in ${4//,/ }; do
-        name="${pair%%=*}"
-        expected="${pair##*=}"
-        case "$name" in
-            a) actual="$a" ;;
-            b) actual="$b" ;;
-            c) actual="$c" ;;
-            d) actual="$d" ;;
-            e) actual="$e" ;;
-            h) actual="$h" ;;
-            l) actual="$l" ;;
-        esac
-        if [ "$actual" != "$expected" ]; then
-            echo "FAIL $1: register $name was $actual, expected $expected (full: $regs)"
-            fail=1
-            ok=0
-        fi
-    done
-    [ "$ok" -eq 1 ] && echo "PASS $1"
 }
 
-# msx_putc(65) ('A') should load A with the character before CALLing CHPUT ($00a2 = 162).
-cat >putc_main.c <<'EOF'
-#include "msx.h"
+# --- Entry sequence and RAM placement --------------------------------------------------
+
+cat >entry_layout.c <<'EOF'
+int main() { return 1; }
+EOF
+cat >entry_layout.py <<'EOF'
+def check(s, ret):
+    assert ret == 1, ret
+    rom = s.mem
+    assert rom[0x4000:0x4002] == b"AB", rom[0x4000:0x4002]
+    assert rom[0x4002] | rom[0x4003] << 8 == 0x400A, "INIT doesn't point just past the header"
+    assert rom[0x4004:0x400A] == bytes(6), "STATEMENT/DEVICE/TEXT aren't 0"
+    assert rom[0x400A:0x400D] == b"\x31\x80\xf3", "_start doesn't begin with ld sp, $F380"
+    assert s.cpu.sp == 0xF380, hex(s.cpu.sp)
+EOF
+t entry_layout
+
+cat >ram_globals.c <<'EOF'
+int counter = 40;
+char letters[4] = {65, 66, 67, 0};
+int zeroed;
 int main() {
-    msx_putc(65);
-    return 0;
+    counter = counter + 2;
+    letters[1] = letters[1] + 1;
+    zeroed = zeroed + 1;
+    return counter == 42 && letters[1] == 67 && letters[2] == 67 && zeroed == 1;
 }
 EOF
-compile_link putc_main.c putc.flat
-check "msx_putc loads A with the character" putc.flat 162 "a=65"
+cat >ram_globals.py <<'EOF'
+def check(s, ret):
+    assert ret == 1, ret
+    assert s.mem[0xE000] == 0 and s.mem[0xF100] == 0, "RAM below the stack wasn't cleared"
+EOF
+t ram_globals
 
-# msx_vdp_write_reg(7, 241) should load C with the register number and B with the value before
-# CALLing WRTVDP ($0047 = 71) - C=register, B=data per the MSX2 Technical Handbook's own listing.
-cat >vdp_main.c <<'EOF'
+cat >ram_addresses.c <<'EOF'
+int first;
+int *where() { return &first; }
+int main() { first = 4660; return where(); }
+EOF
+cat >ram_addresses.py <<'EOF'
+def check(s, ret):
+    assert 0xC000 <= ret < 0xF000, hex(ret)
+    assert s.word(ret) == 4660
+EOF
+t ram_addresses
+
+cat >ram_wide_math.c <<'EOF'
+long big = 100000;
+int main() {
+    long q;
+    int i;
+    int r;
+    q = big * 7 / 3;
+    i = 1000;
+    r = i % 7 + (i << (i & 3)) / 9;
+    return q == 233333 && r == 117;
+}
+EOF
+t ram_wide_math
+
+cat >ram_other.c <<'EOF'
+int other_value = 30;
+int other_bump() { other_value = other_value + 5; return other_value; }
+EOF
+"$RCC" --target=z80-msx --format=coff --out=ram_other.o ram_other.c
+cat >ram_two_objects.c <<'EOF'
+extern int other_value;
+int other_bump();
+int mine = 7;
+int main() {
+    other_bump();
+    return other_value + mine == 42;
+}
+EOF
+t ram_two_objects ram_other.o
+
+cat >ram_too_big.c <<'EOF'
+char big[12400];
+int main() { big[0] = 1; return big[0]; }
+EOF
+if "$RCC" --target=z80-msx --format=coff --out=ram_too_big.o ram_too_big.c >ram_too_big.log 2>&1 \
+    && ! "$RCC" --link --target=z80-msx --format=raw --out=ram_too_big.flat ram_too_big.o >>ram_too_big.log 2>&1 \
+    && grep -q "MSX linker: .* bytes of RAM" ram_too_big.log && [ ! -e ram_too_big.flat ]; then
+    echo "PASS ram_overflow_is_a_link_error"
+    pass=$((pass + 1))
+else
+    echo "FAIL ram_overflow_is_a_link_error"
+    sed 's/^/    /' ram_too_big.log
+    fail=1
+fi
+
+cat >ram_whole_program.c <<'EOF'
+int seed = 9;
+int main() { seed = seed * 3; return seed; }
+EOF
+if "$RCC" --target=z80-msx --format=raw --out=ram_whole_program.flat ram_whole_program.c >ram_whole_program.log 2>&1 \
+    && printf 'def check(s, ret):\n    assert ret == 27, ret\n' >ram_whole_program.py \
+    && python3 drive.py ram_whole_program.flat ram_whole_program.py "$SCRIPT_DIR" >>ram_whole_program.log 2>&1; then
+    echo "PASS ram_whole_program_compile"
+    pass=$((pass + 1))
+else
+    echo "FAIL ram_whole_program_compile"
+    sed 's/^/    /' ram_whole_program.log
+    fail=1
+fi
+
+# The .rom image is the raw image padded with $FF to a standard cartridge size.
+"$RCC" --target=z80-msx --format=coff --out=rom_image.o ram_whole_program.c
+if "$RCC" --link --target=z80-msx --format=msxrom --out=rom_image.rom rom_image.o >rom_image.log 2>&1 \
+    && "$RCC" --link --target=z80-msx --format=raw --out=rom_image.flat rom_image.o >>rom_image.log 2>&1 \
+    && printf 'def check(s, ret):\n    assert ret == 27, ret\n' >rom_image.py \
+    && python3 drive.py rom_image.rom rom_image.py "$SCRIPT_DIR" >>rom_image.log 2>&1 \
+    && python3 - rom_image.rom rom_image.flat >>rom_image.log 2>&1 <<'PY'
+import sys
+rom = open(sys.argv[1], "rb").read()
+raw = open(sys.argv[2], "rb").read()
+assert len(rom) == 8192, len(rom)
+assert rom[:len(raw)] == raw
+assert set(rom[len(raw):]) == {0xFF}
+PY
+then
+    echo "PASS msxrom_format_image"
+    pass=$((pass + 1))
+else
+    echo "FAIL msxrom_format_image"
+    sed 's/^/    /' rom_image.log
+    fail=1
+fi
+
+# --- Console and screen text ----------------------------------------------------------
+
+cat >console_puts.c <<'EOF'
+#include "msx.h"
+int main() {
+    msx_puts("HI!");
+    msx_putc(13);
+    return 1;
+}
+EOF
+cat >console_puts.py <<'EOF'
+def check(s, ret):
+    assert ret == 1, ret
+    assert s.screen == [72, 73, 33, 13], s.screen
+EOF
+t console_puts
+
+cat >console_getc.c <<'EOF'
+#include "msx.h"
+int main() {
+    char a;
+    char b;
+    a = msx_getc();
+    b = msx_getc();
+    return a == 81 && b == 122;
+}
+EOF
+cat >console_getc.py <<'EOF'
+def setup(s):
+    s.keys = [81, 122]
+EOF
+t console_getc
+
+cat >console_kbhit.c <<'EOF'
+#include "msx.h"
+int main() {
+    unsigned char before;
+    unsigned char after;
+    before = msx_kbhit();
+    msx_kill_buffer();
+    after = msx_kbhit();
+    return before == 1 && after == 0;
+}
+EOF
+cat >console_kbhit.py <<'EOF'
+def setup(s):
+    s.keys = [65]
+def check(s, ret):
+    assert ret == 1, ret
+    assert s.names() == ["CHSNS", "KILBUF", "CHSNS"], s.names()
+EOF
+t console_kbhit
+
+cat >console_screen.c <<'EOF'
+#include "msx.h"
+int main() {
+    msx_cls();
+    msx_locate(12, 7);
+    msx_beep();
+    return 1;
+}
+EOF
+cat >console_screen.py <<'EOF'
+def check(s, ret):
+    assert ret == 1, ret
+    assert s.cls_count == 1, "CLS wasn't entered with Z set"
+    assert s.cursor == (12, 7), s.cursor
+    assert s.beeps == 1
+EOF
+t console_screen
+
+cat >console_break.c <<'EOF'
+#include "msx.h"
+int main() { return msx_break_pressed(); }
+EOF
+cat >console_break.py <<'EOF'
+def setup(s):
+    s.ctrl_stop = True
+EOF
+t console_break
+cat >console_nobreak.c <<'EOF'
+#include "msx.h"
+int main() { return msx_break_pressed() == 0; }
+EOF
+t console_nobreak
+
+cat >console_fnkeys.c <<'EOF'
+#include "msx.h"
+int main() {
+    msx_hide_fnkeys();
+    msx_show_fnkeys();
+    msx_init_fnkeys();
+    return 1;
+}
+EOF
+cat >console_fnkeys.py <<'EOF'
+def check(s, ret):
+    assert s.names() == ["ERAFNK", "DSPFNK", "INIFNK"], s.names()
+EOF
+t console_fnkeys
+
+# --- Keyboard and joystick -------------------------------------------------------------
+
+cat >keyboard_row.c <<'EOF'
+#include "msx.h"
+int main() { return msx_keyboard_row(8) == 254 && msx_keyboard_row(0) == 255; }
+EOF
+cat >keyboard_row.py <<'EOF'
+def setup(s):
+    s.matrix[8] = 0xFE
+EOF
+t keyboard_row
+
+cat >joystick.c <<'EOF'
+#include "msx.h"
+int main() {
+    return msx_joystick(0) == MSX_STICK_UP_LEFT && msx_joystick(1) == MSX_STICK_DOWN
+        && msx_joystick(2) == MSX_STICK_CENTER;
+}
+EOF
+cat >joystick.py <<'EOF'
+def setup(s):
+    s.stick = [8, 5, 0]
+def check(s, ret):
+    assert ret == 1, ret
+    assert [c[1] for c in s.calls] == [0, 1, 2], s.calls
+EOF
+t joystick
+
+cat >joystick_codes.c <<'EOF'
+#include "msx.h"
+int main() {
+    return MSX_STICK_UP == 1 && MSX_STICK_UP_RIGHT == 2 && MSX_STICK_RIGHT == 3
+        && MSX_STICK_DOWN_RIGHT == 4 && MSX_STICK_DOWN == 5 && MSX_STICK_DOWN_LEFT == 6
+        && MSX_STICK_LEFT == 7 && MSX_STICK_UP_LEFT == 8 && MSX_STICK_CENTER == 0;
+}
+EOF
+t joystick_codes
+
+cat >trigger.c <<'EOF'
+#include "msx.h"
+int main() { return msx_trigger(0) == 0 && msx_trigger(3) == 1; }
+EOF
+cat >trigger.py <<'EOF'
+def setup(s):
+    s.trig[3] = 1
+EOF
+t trigger
+
+cat >paddle_pad.c <<'EOF'
+#include "msx.h"
+int main() { return msx_paddle(4) == 123 && msx_touchpad(5) == 77; }
+EOF
+cat >paddle_pad.py <<'EOF'
+def setup(s):
+    s.paddle[4] = 123
+    s.pad[5] = 77
+EOF
+t paddle_pad
+
+# --- VDP -------------------------------------------------------------------------------
+
+cat >vdp_regs.c <<'EOF'
 #include "msx.h"
 int main() {
     msx_vdp_write_reg(7, 241);
-    return 0;
+    msx_vdp_write_reg(1, 226);
+    return msx_vdp_status() == 159;
 }
 EOF
-compile_link vdp_main.c vdp.flat
-check "msx_vdp_write_reg loads C=register, B=data" vdp.flat 71 "c=7,b=241"
-
-# msx_psg_write(14, 9) should load A with the register number and E with the value before
-# CALLing WRTPSG ($0093 = 147) - A=register, E=data per the same source.
-cat >psg_main.c <<'EOF'
-#include "msx.h"
-int main() {
-    msx_psg_write(14, 9);
-    return 0;
-}
+cat >vdp_regs.py <<'EOF'
+def setup(s):
+    s.vdp_status = 159
+def check(s, ret):
+    assert ret == 1, ret
+    assert s.vdp_regs[7] == 241 and s.vdp_regs[1] == 226, s.vdp_regs
 EOF
-compile_link psg_main.c psg.flat
-check "msx_psg_write loads A=register, E=data" psg.flat 147 "a=14,e=9"
+t vdp_regs
 
-# msx_vram_write(0x2000, 42) should load HL with the address and A with the value before CALLing
-# WRTVRM ($004d = 77).
-cat >vrmw_main.c <<'EOF'
+cat >vram_byte.c <<'EOF'
 #include "msx.h"
 int main() {
     msx_vram_write(8192, 42);
-    return 0;
+    msx_vram_write(16383, 7);
+    return msx_vram_read(8192) == 42 && msx_vram_read(16383) == 7;
 }
 EOF
-compile_link vrmw_main.c vrmw.flat
-check "msx_vram_write loads HL=address, A=value" vrmw.flat 77 "a=42,h=32,l=0"
+cat >vram_byte.py <<'EOF'
+def check(s, ret):
+    assert ret == 1, ret
+    assert s.vram[8192] == 42 and s.vram[16383] == 7
+EOF
+t vram_byte
 
-# msx_vram_read(0x2000) should load HL with the address before CALLing RDVRM ($004a = 74).
-cat >vrmr_main.c <<'EOF'
+cat >vram_block.c <<'EOF'
+#include "msx.h"
+unsigned char src[4] = {1, 2, 3, 4};
+unsigned char back[6];
+int main() {
+    msx_vram_fill(256, 170, 6);
+    msx_ram_to_vram(&src, 257, 4);
+    msx_vram_to_ram(256, &back, 6);
+    return back[0] == 170 && back[1] == 1 && back[4] == 4 && back[5] == 170;
+}
+EOF
+cat >vram_block.py <<'EOF'
+def check(s, ret):
+    assert ret == 1, ret
+    assert bytes(s.vram[255:263]) == bytes([0, 170, 1, 2, 3, 4, 170, 0]), s.vram[255:263]
+EOF
+t vram_block
+
+cat >vdp_modes.c <<'EOF'
 #include "msx.h"
 int main() {
-    msx_vram_read(8192);
-    return 0;
+    msx_screen_off();
+    msx_init_graphics_mode();
+    msx_init_multicolor_mode();
+    msx_init_text32_mode();
+    msx_init_text_mode();
+    msx_screen_mode(2);
+    msx_screen_on();
+    return 1;
 }
 EOF
-compile_link vrmr_main.c vrmr.flat
-check "msx_vram_read loads HL=address" vrmr.flat 74 "h=32,l=0"
+cat >vdp_modes.py <<'EOF'
+def check(s, ret):
+    assert s.names() == ["DISSCR", "INIGRP", "INIMLT", "INIT32", "INITXT", "CHGMOD", "ENASCR"], s.names()
+    assert s.calls[5][1] == 2, s.calls[5]
+    assert s.screen_mode == 2 and s.display
+EOF
+t vdp_modes
 
-# msx_getc() should return CHGET's own result (A) - here CHGET is stubbed as "LD A,88 ; RET"
-# (0x3e 0x58 0xc9), and the function's own C return value should come back as 88 ('X').
-cat >getc_main.c <<'EOF'
+cat >vdp_colors.c <<'EOF'
 #include "msx.h"
-unsigned char rt_result;
 int main() {
-    rt_result = msx_getc();
-    return 0;
+    msx_screen_mode(1);
+    msx_set_colors(11, 1, 6);
+    return 1;
 }
 EOF
-compile_link getc_main.c getc.flat
-result="$(run_msx "$PWD/getc.flat" 159 3e58c9)" || { echo "FAIL msx_getc propagates CHGET's result: $result"; fail=1; }
-# After the stubbed CHGET returns, execution continues past the CALL into "ld [g_rt_a],a" and the
-# halt loop - re-run tracing the halt loop's own final A value via a second pass that lets the
-# whole stub execute (tracer only fires once per address, so letting the program run to
-# completion and checking the stored global in build output isn't available here without a VRAM
-# dump mechanism - instead this reuses run_msx's register snapshot at the *next* occurrence of
-# the halt address, which already has A=88 from the stub).
-python3 - "$PWD/getc.flat" <<'PY' || fail=1
-import sys
-from z80_python import Z80CPU
+cat >vdp_colors.py <<'EOF'
+def check(s, ret):
+    assert s.colors_applied == (1, 11, 1, 6), s.colors_applied
+EOF
+t vdp_colors
 
-with open(sys.argv[1], "rb") as f:
-    data = f.read()
-base = 0x4000
-memory = bytearray(0x10000)
-memory[base:base + len(data)] = data
-memory[159:159 + 3] = bytes.fromhex("3e58c9")  # CHGET stub: LD A,88 ; RET
+cat >vdp_grpprt.c <<'EOF'
+#include "msx.h"
+int main() {
+    msx_init_graphics_mode();
+    msx_graphics_putc(65);
+    msx_graphics_putc(66);
+    return 1;
+}
+EOF
+cat >vdp_grpprt.py <<'EOF'
+def check(s, ret):
+    assert s.graphics_text == [65, 66], s.graphics_text
+EOF
+t vdp_grpprt
 
-cpu = Z80CPU(memory.__getitem__, memory.__setitem__, read_port=lambda p: 0xFF, write_port=lambda p, v: None)
-cpu.pc = base + 10
-cpu.sp = 0xF380
-for _ in range(2_000_000):
-    pc_before = cpu.pc
-    cpu.step()
-    if cpu.pc == pc_before:
-        break
-else:
-    sys.exit("simulator never reached the halt loop (step limit exceeded)")
+# --- Sprites -----------------------------------------------------------------------------
 
-assert cpu.a == 88, f"msx_getc() should return CHGET's own A (88), got {cpu.a}"
-print("PASS msx_getc propagates CHGET's return value")
-PY
+cat >sprites_small.c <<'EOF'
+#include "msx.h"
+int main() {
+    msx_clear_sprites();
+    return msx_sprite_size() == 8 && msx_sprite_pattern_addr(3) == 14360
+        && msx_sprite_attr_addr(5) == 6932;
+}
+EOF
+cat >sprites_small.py <<'EOF'
+def check(s, ret):
+    assert ret == 1, ret
+    assert s.sprites_cleared
+EOF
+t sprites_small
 
+cat >sprites_big.c <<'EOF'
+#include "msx.h"
+int main() {
+    msx_vdp_write_reg(1, 226);
+    return msx_sprite_size() == 32 && msx_sprite_pattern_addr(3) == 14432;
+}
+EOF
+t sprites_big
+
+# --- PSG ---------------------------------------------------------------------------------
+
+cat >psg_rw.c <<'EOF'
+#include "msx.h"
+int main() {
+    msx_psg_write(0, 254);
+    msx_psg_write(8, 15);
+    return msx_psg_read(0) == 254 && msx_psg_read(8) == 15;
+}
+EOF
+cat >psg_rw.py <<'EOF'
+def check(s, ret):
+    assert ret == 1, ret
+    assert s.psg[0] == 254 and s.psg[8] == 15
+EOF
+t psg_rw
+
+cat >psg_init.c <<'EOF'
+#include "msx.h"
+int main() {
+    msx_psg_write(8, 15);
+    msx_psg_init();
+    msx_sound_bit(1);
+    return msx_psg_read(8) == 0 && msx_psg_read(7) == 184;
+}
+EOF
+cat >psg_init.py <<'EOF'
+def check(s, ret):
+    assert ret == 1, ret
+    assert s.sound_bit == 1
+EOF
+t psg_init
+
+# --- Printer -----------------------------------------------------------------------------
+
+cat >printer_ok.c <<'EOF'
+#include "msx.h"
+int main() { return msx_lpt_ready() && msx_lpt_putc(80) && msx_lpt_putc(10); }
+EOF
+cat >printer_ok.py <<'EOF'
+def check(s, ret):
+    assert ret == 1, ret
+    assert s.printer == [80, 10], s.printer
+EOF
+t printer_ok
+
+cat >printer_busy.c <<'EOF'
+#include "msx.h"
+int main() { return msx_lpt_ready() == 0 && msx_lpt_putc(80) == 0; }
+EOF
+cat >printer_busy.py <<'EOF'
+def setup(s):
+    s.printer_ready = False
+def check(s, ret):
+    assert ret == 1, ret
+    assert s.printer == []
+EOF
+t printer_busy
+
+# --- Cassette ----------------------------------------------------------------------------
+
+cat >tape_read.c <<'EOF'
+#include "msx.h"
+int main() {
+    int a;
+    int b;
+    int c;
+    if (!msx_tape_read_header()) return 0;
+    a = msx_tape_read();
+    b = msx_tape_read();
+    c = msx_tape_read();
+    msx_tape_read_end();
+    return a == 0 && b == 200 && c == -1;
+}
+EOF
+cat >tape_read.py <<'EOF'
+def setup(s):
+    s.tape_in = [0, 200]
+def check(s, ret):
+    assert ret == 1, ret
+    assert s.tape_out == ["read-end"], s.tape_out
+EOF
+t tape_read
+
+cat >tape_noheader.c <<'EOF'
+#include "msx.h"
+int main() { return msx_tape_read_header() == 0; }
+EOF
+cat >tape_noheader.py <<'EOF'
+def setup(s):
+    s.tape_header_ok = False
+EOF
+t tape_noheader
+
+cat >tape_write.c <<'EOF'
+#include "msx.h"
+int main() {
+    int ok;
+    ok = msx_tape_write_header(1) && msx_tape_write(31) && msx_tape_write(0);
+    msx_tape_write_end();
+    msx_tape_motor(0);
+    return ok;
+}
+EOF
+cat >tape_write.py <<'EOF'
+def check(s, ret):
+    assert ret == 1, ret
+    assert s.tape_out == ["long-header", 31, 0, "write-end"], s.tape_out
+    assert s.motor == 0
+EOF
+t tape_write
+
+cat >tape_motor.c <<'EOF'
+#include "msx.h"
+int main() {
+    msx_tape_motor(1);
+    msx_tape_motor(255);
+    msx_tape_motor(255);
+    return 1;
+}
+EOF
+cat >tape_motor.py <<'EOF'
+def check(s, ret):
+    assert [c[1] for c in s.calls] == [1, 255, 255], s.calls
+    assert s.motor == 1
+EOF
+t tape_motor
+
+# --- System ------------------------------------------------------------------------------
+
+cat >system_lamps.c <<'EOF'
+#include "msx.h"
+int main() {
+    msx_caps_lamp(1);
+    return msx_primary_slots() == 240;
+}
+EOF
+cat >system_lamps.py <<'EOF'
+def check(s, ret):
+    assert ret == 1, ret
+    assert s.caps == 1
+EOF
+t system_lamps
+
+cat >system_slots.c <<'EOF'
+#include "msx.h"
+int main() {
+    msx_slot_write(131, 32768, 77);
+    return msx_slot_read(131, 32768) == 77 && msx_slot_read(1, 16384) == 65;
+}
+EOF
+cat >system_slots.py <<'EOF'
+def setup(s):
+    s.slots[(1, 0x4000)] = 65
+def check(s, ret):
+    assert ret == 1, ret
+    assert s.slots[(131, 0x8000)] == 77
+EOF
+t system_slots
+
+cat >system_jiffy.c <<'EOF'
+#include "msx.h"
+int main() { return msx_jiffy() == 4660; }
+EOF
+cat >system_jiffy.py <<'EOF'
+def setup(s):
+    s.mem[0xFC9E] = 0x34
+    s.mem[0xFC9F] = 0x12
+EOF
+t system_jiffy
+
+echo "$pass passed"
 if [ "$fail" -ne 0 ]; then
     echo "msx rt tests FAILED" >&2
     exit 1

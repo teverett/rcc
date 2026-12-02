@@ -425,10 +425,19 @@ class Assembler {
         emit8(static_cast<uint8_t>(static_cast<int8_t>(rel)));
     }
 
+    // Recognizes a bare `x`/`y` second operand, selecting absolute,X/absolute,Y
+    // addressing - returns 0 for anything else (a signed syllable, a group, a
+    // number, or an identifier other than x/y).
+    static char indexRegister(const std::vector<Syllable> &op) {
+        if (op.size() != 1 || op[0].sign != 0 || op[0].kind != SylKind::Symbol) return 0;
+        std::string t = toLower(op[0].text);
+        if (t == "x") return 'x';
+        if (t == "y") return 'y';
+        return 0;
+    }
+
     // The full instruction vocabulary M6502Codegen.cpp emits, plus `ldxi`
-    // (immediate-only LDX, for src/rt/atari400/'s own CIO IOCB-number
-    // selection - see that directory's own atari400.c comment for why only
-    // the immediate form is needed, never a general X register) and
+    // (immediate LDX, e.g. the IOCB number src/rt/atari400/ passes to CIO) and
     // `ldxi_hi`/`ldyi_hi` (the high-byte counterparts of `ldai_hi`, for
     // loading the low/high halves of a label's address into X/Y - the
     // register pair every MOS call that takes a block address needs, e.g.
@@ -442,13 +451,23 @@ class Assembler {
     // from OSFIND's own return value in A - staged through an ordinary
     // global (`sta`) and loaded back with `ldy label` (also a natural
     // symmetry fix: `lda`/`sta` already had absolute addressing, `ldx`/
-    // `ldy` didn't). Plus absolute `sty` (real opcode $8C), for
-    // src/rt/apple2/'s own `a2_pread()`: the Monitor ROM's PREAD routine
-    // returns its result in Y (not A), so retrieving it needs a Y-to-
-    // memory store, which `sta`/absolute `ldy` alone can't do. Not a
-    // general 6502 encoder otherwise: no X/Y-indexed modes, no absolute
-    // STX/CMP/CPX/CPY, no TAX/TXA/TAY/TYA - exactly the mnemonic/operand
-    // combinations used here.
+    // `ldy` didn't). Plus absolute `sty`/`stx` (real opcodes $8C/$8E), for
+    // an OS routine that returns its result in Y or X rather than A: the
+    // Apple II Monitor ROM's PREAD (src/rt/apple2/'s `a2_pread()`) and the
+    // BBC Micro's OSBYTE calls (src/rt/bbc/). Plus the rest of the legal NMOS 6502
+    // opcode map: every remaining implied instruction, BIT/CMP/CPX/CPY and their
+    // immediate forms, accumulator-mode shifts (`asla`/`lsra`/`rola`/`rora`),
+    // absolute,X/absolute,Y indexing (a bare trailing `x`/`y` operand - the
+    // comma-separated second operand the shared grammar already supports, see
+    // RccAsm.g4's `instrStmt`), (zp,X)/(zp),Y indexed addressing for the ALU ops,
+    // and zero-page addressing via a distinct `...zp` mnemonic (`ldazp`/`stazp`/
+    // etc., indexed the same way as `lda`/`sta` with a trailing `, x`/`, y`
+    // operand) rather than auto-selecting zero-page vs. absolute by the
+    // operand's value: every target's two-pass assembly relies on an
+    // instruction's size being fixed by its mnemonic alone, independent of the
+    // operand's value, so plain `lda`/`sta`/etc. always emit the 3-byte absolute
+    // form regardless of the address - only the `zp` mnemonics emit the 2-byte
+    // zero-page form.
     void encodeInstr(const std::string &mnemonic, const std::vector<std::vector<Syllable>> &ops) {
         auto one = [&]() -> const std::vector<Syllable> & {
             if (ops.size() != 1) fail("'" + mnemonic + "' needs exactly one operand");
@@ -456,6 +475,10 @@ class Assembler {
         };
         static const std::unordered_map<std::string, uint8_t> implied = {
             {"rts", 0x60}, {"clc", 0x18}, {"sec", 0x38}, {"pha", 0x48}, {"pla", 0x68}, {"cli", 0x58}, {"sei", 0x78},
+            {"brk", 0x00}, {"cld", 0xD8}, {"clv", 0xB8}, {"dex", 0xCA}, {"dey", 0x88}, {"inx", 0xE8}, {"iny", 0xC8},
+            {"nop", 0xEA}, {"php", 0x08}, {"plp", 0x28}, {"rti", 0x40}, {"sed", 0xF8}, {"tax", 0xAA}, {"tay", 0xA8},
+            {"tsx", 0xBA}, {"txa", 0x8A}, {"txs", 0x9A}, {"tya", 0x98},
+            {"asla", 0x0A}, {"lsra", 0x4A}, {"rola", 0x2A}, {"rora", 0x6A},
         };
         if (auto it = implied.find(mnemonic); it != implied.end()) {
             if (!ops.empty()) fail("'" + mnemonic + "' takes no operand");
@@ -465,12 +488,70 @@ class Assembler {
         static const std::unordered_map<std::string, uint8_t> absolute = {
             {"lda", 0xAD}, {"sta", 0x8D}, {"adc", 0x6D}, {"sbc", 0xED}, {"and", 0x2D}, {"ora", 0x0D}, {"eor", 0x4D},
             {"asl", 0x0E}, {"lsr", 0x4E}, {"rol", 0x2E}, {"ror", 0x6E}, {"inc", 0xEE}, {"dec", 0xCE},
-            {"ldx", 0xAE}, {"ldy", 0xAC}, {"sty", 0x8C},
+            {"ldx", 0xAE}, {"ldy", 0xAC}, {"sty", 0x8C}, {"stx", 0x8E},
+            {"cmp", 0xCD}, {"cpx", 0xEC}, {"cpy", 0xCC}, {"bit", 0x2C},
             {"jmp", 0x4C}, {"jsr", 0x20},
             // Real opcode $6C, JMP indirect: operand is the address of a
             // two-byte cell holding the jump target.
             {"jmpi", 0x6C},
         };
+        // Absolute,X / absolute,Y: `mnemonic addr, x` / `mnemonic addr, y`, the second
+        // operand a bare `x`/`y` identifier (see indexRegister() below).
+        static const std::unordered_map<std::string, uint8_t> absX = {
+            {"ora", 0x1D}, {"and", 0x3D}, {"eor", 0x5D}, {"adc", 0x7D}, {"sbc", 0xFD}, {"cmp", 0xDD},
+            {"asl", 0x1E}, {"rol", 0x3E}, {"lsr", 0x5E}, {"ror", 0x7E},
+            {"sta", 0x9D}, {"lda", 0xBD}, {"ldy", 0xBC}, {"dec", 0xDE}, {"inc", 0xFE},
+        };
+        static const std::unordered_map<std::string, uint8_t> absY = {
+            {"ora", 0x19}, {"and", 0x39}, {"eor", 0x59}, {"adc", 0x79}, {"sbc", 0xF9}, {"cmp", 0xD9},
+            {"sta", 0x99}, {"lda", 0xB9}, {"ldx", 0xBE},
+        };
+        // Zero page, zero page,X and zero page,Y: `ldazp`/`stazp`/etc., optionally with a
+        // trailing `, x`/`, y` operand - a distinct mnemonic from the absolute forms above
+        // (see this function's own header comment for why), one byte narrower and one zero-
+        // page-boundary assumption away from them: `emitZpOperand()` rejects an address that
+        // doesn't fit in a byte.
+        static const std::unordered_map<std::string, uint8_t> zp = {
+            {"ora", 0x05}, {"and", 0x25}, {"eor", 0x45}, {"adc", 0x65}, {"sta", 0x85}, {"lda", 0xA5},
+            {"cmp", 0xC5}, {"sbc", 0xE5}, {"asl", 0x06}, {"rol", 0x26}, {"lsr", 0x46}, {"ror", 0x66},
+            {"stx", 0x86}, {"ldx", 0xA6}, {"dec", 0xC6}, {"inc", 0xE6}, {"bit", 0x24},
+            {"sty", 0x84}, {"ldy", 0xA4}, {"cpx", 0xE4}, {"cpy", 0xC4},
+        };
+        static const std::unordered_map<std::string, uint8_t> zpX = {
+            {"ora", 0x15}, {"and", 0x35}, {"eor", 0x55}, {"adc", 0x75}, {"sta", 0x95}, {"lda", 0xB5},
+            {"cmp", 0xD5}, {"sbc", 0xF5}, {"asl", 0x16}, {"rol", 0x36}, {"lsr", 0x56}, {"ror", 0x76},
+            {"dec", 0xD6}, {"inc", 0xF6}, {"ldy", 0xB4}, {"sty", 0x94},
+        };
+        static const std::unordered_map<std::string, uint8_t> zpY = {
+            {"ldx", 0xB6}, {"stx", 0x96},
+        };
+        bool isZp = mnemonic.size() > 2 && mnemonic.compare(mnemonic.size() - 2, 2, "zp") == 0;
+        std::string zpBase = isZp ? mnemonic.substr(0, mnemonic.size() - 2) : "";
+        if (ops.size() == 2) {
+            char reg = indexRegister(ops[1]);
+            if (reg == 0) fail("'" + mnemonic + "'s second operand must be a bare 'x' or 'y'");
+            if (isZp) {
+                const auto &table = reg == 'x' ? zpX : zpY;
+                auto it = table.find(zpBase);
+                if (it == table.end()) fail("'" + mnemonic + "' has no zero page," + std::string(1, reg) + " addressing mode");
+                emit8(it->second);
+                emitZpOperand(ops[0]);
+                return;
+            }
+            const auto &table = reg == 'x' ? absX : absY;
+            auto it = table.find(mnemonic);
+            if (it == table.end()) fail("'" + mnemonic + "' has no absolute," + std::string(1, reg) + " addressing mode");
+            emit8(it->second);
+            emitAbsOperand(ops[0]);
+            return;
+        }
+        if (isZp) {
+            auto it = zp.find(zpBase);
+            if (it == zp.end()) fail("unsupported instruction '" + mnemonic + "'");
+            emit8(it->second);
+            emitZpOperand(one());
+            return;
+        }
         if (auto it = absolute.find(mnemonic); it != absolute.end()) {
             emit8(it->second);
             emitAbsOperand(one());
@@ -478,6 +559,7 @@ class Assembler {
         }
         static const std::unordered_map<std::string, uint8_t> immLow = {
             {"ldai", 0xA9}, {"ldyi", 0xA0}, {"ldxi", 0xA2}, {"adci", 0x69}, {"andi", 0x29}, {"eori", 0x49},
+            {"orai", 0x09}, {"sbci", 0xE9}, {"cmpi", 0xC9}, {"cpxi", 0xE0}, {"cpyi", 0xC0},
         };
         if (auto it = immLow.find(mnemonic); it != immLow.end()) {
             emit8(it->second);
@@ -489,24 +571,43 @@ class Assembler {
             {"adci_hi", 0x69},
             {"ldxi_hi", 0xA2},
             {"ldyi_hi", 0xA0},
+            {"orai_hi", 0x09},
+            {"sbci_hi", 0xE9},
+            {"cmpi_hi", 0xC9},
+            {"cpxi_hi", 0xE0},
+            {"cpyi_hi", 0xC0},
         };
         if (auto it = immHigh.find(mnemonic); it != immHigh.end()) {
             emit8(it->second);
             emitImmHigh(one());
             return;
         }
+        // (zp),Y - `ldaind`/`staind` predate the rest of this group and keep their
+        // shorter name; the ALU ops added alongside them spell it out as `...indy`.
         static const std::unordered_map<std::string, uint8_t> indY = {
             {"ldaind", 0xB1},
             {"staind", 0x91},
+            {"oraindy", 0x11}, {"andindy", 0x31}, {"eorindy", 0x51},
+            {"adcindy", 0x71}, {"cmpindy", 0xD1}, {"sbcindy", 0xF1},
         };
         if (auto it = indY.find(mnemonic); it != indY.end()) {
             emit8(it->second);
             emitZpOperand(one());
             return;
         }
+        // (zp,X).
+        static const std::unordered_map<std::string, uint8_t> indX = {
+            {"ldaindx", 0xA1}, {"staindx", 0x81}, {"oraindx", 0x01}, {"andindx", 0x21},
+            {"eorindx", 0x41}, {"adcindx", 0x61}, {"cmpindx", 0xC1}, {"sbcindx", 0xE1},
+        };
+        if (auto it = indX.find(mnemonic); it != indX.end()) {
+            emit8(it->second);
+            emitZpOperand(one());
+            return;
+        }
         static const std::unordered_map<std::string, uint8_t> branch = {
             {"beq", 0xF0}, {"bne", 0xD0}, {"bcs", 0xB0}, {"bcc", 0x90},
-            {"bmi", 0x30}, {"bpl", 0x10}, {"bvc", 0x50},
+            {"bmi", 0x30}, {"bpl", 0x10}, {"bvc", 0x50}, {"bvs", 0x70},
         };
         if (auto it = branch.find(mnemonic); it != branch.end()) {
             emit8(it->second);

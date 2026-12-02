@@ -29,10 +29,10 @@ $(BUILD_DIR)/main.raw: $(BUILD_DIR)/main.o $(COCO_LIB)
 $(BUILD_DIR)/main.decb: $(BUILD_DIR)/main.o $(COCO_LIB)
 	$(RCC) --link --platform=6809-decb --out="$@" "$(BUILD_DIR)/main.o" "$(COCO_LIB)"
 
-# No Python (or other) 6809 emulator is wired into this project anywhere
-# yet - see docs/known-bugs.md - so this only confirms both outputs exist.
+# Runs main.raw on tests/coco_sim.py (test.py) - see that script's own header comment - and
+# confirms the LOADM/CLOADM output exists.
 test: all
-	test -s "$(BUILD_DIR)/main.raw"
+	python3 test.py "$(BUILD_DIR)/main.raw"
 	test -s "$(BUILD_DIR)/main.decb"
 
 clean:

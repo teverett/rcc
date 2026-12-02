@@ -6,19 +6,16 @@ same `--target=z80` every other z80 platform here uses (see
 separate target - the CPC's free RAM window comfortably contains plain
 `z80`'s own default link base, `$8000`).
 
-Sets screen mode 2 (640x200 monochrome), two ink colors and the border
-via the Gate Array (`src/rt/cpc/cpc.h`'s `cpc_set_mode()`/`cpc_set_pen()`
-- two real `OUT`s to port `$7F` each), clears the screen, then plots an
-"X" shape directly into screen memory. Every one of those is real,
-documented CPC hardware, no ROM/firmware call - see `src/rt/cpc/cpc.h`'s
-own header comment for exactly what this runtime covers and what it
-deliberately doesn't (the keyboard, modes 0/1's pixel packing, disk
-access), including a real hazard discovered while building it: this
-backend's Z80 hardware stack starts at a fixed `$FF00` shared by every
-z80 platform, which collides with the very top of the CPC's own screen
-RAM (`$C000`-`$FFFF`) - see `docs/known-bugs.md`'s own entry on this.
-`cpc_cls()`/`cpc_set_pixel()` stay clear of it by leaving the last 512
-bytes of screen memory (and the bottom ~48 of 200 scanlines) untouched.
+Sets screen mode 2 (640x200, 2 pens), two ink colors and the border via
+the Gate Array (`src/rt/cpc/cpc.h`'s `cpc_set_mode()`/`cpc_set_pen()`),
+clears the screen, then plots an "X" shape directly into screen memory. No
+firmware routine is called - see `src/rt/cpc/cpc.h`'s header comment for
+what the runtime covers (modes 0-2 pixels, the keyboard matrix, PSG
+registers) and its limits: the first port access disables interrupts (the
+firmware's interrupt handler would otherwise undo the mode and ink
+changes), and the pixel functions leave the last 512 bytes of screen
+memory alone because this backend's Z80 stack starts at `$FF00` (see
+`docs/known-bugs.md`).
 
 ## Building
 
@@ -37,15 +34,12 @@ an external disk-image tool to inject it as a catalog entry, the same
 caveat `../z80-trs80/`'s `.CMD` file and `../6809-coco/`'s `.decb` file
 both have.
 
-## Why no real hardware/ROM to test against
+## Testing
 
-Like `../z80-coleco/`'s ColecoVision BIOS, there's no Amstrad CPC
-firmware bundled with this project. CI instead links `build/main.raw`
-(the exact same bytes `main.bin` wraps) and runs it on an independent
-Z80 core (`z80-python`), checking the real Gate Array `OUT`s
-`cpc_set_mode()`/`cpc_set_pen()` emit, and reading the simulator's own
-memory array directly for the plotted pixels (an ordinary memory
-store, not a port) - see `test.py`'s own header comment.
-`tests/run_cpc_rt_tests.sh` goes further, separately exercising every
-other function in `src/rt/cpc/` (the PSG write sequence, individual
-pixel writes) the same way.
+No CPC firmware or emulator is bundled with this project. `make test`
+links `build/main.raw` (the bytes `main.bin` wraps) and runs it on
+`tests/cpc_sim.py`, a z80-python core with the CPC's upper-byte I/O
+decoding, Gate Array, ROM overlays and a stand-in for the firmware's
+interrupt handler, then checks the mode, pens, border and plotted pixels.
+`tests/run_cpc_rt_tests.sh` covers every function in `src/rt/cpc/` the
+same way.

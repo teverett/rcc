@@ -1,35 +1,28 @@
-"""Verifies main.raw actually pokes GTIA's COLBK and POKEY's AUDF1/AUDC1 registers to the
-expected values before falling into its own halt loop, run in py65's bare 6502 MPU core - no
-GTIA/POKEY hardware is simulated, so these addresses are read back as plain RAM, not real video/
-sound registers; this only confirms the compiler's own codegen/linker/runtime-library
-correctness, not what the color/tone looks or sounds like on real/emulated hardware.
+"""Runs main.raw on tests/atari5200_sim.py (py65's 6502 core plus a model of the 5200 BIOS's
+VBLANK handler and the GTIA/POKEY/ANTIC registers) and checks that it prints "HELLO, WORLD!"
+on its text screen, that the BIOS's VBLANK handler has pointed ANTIC at that screen's display
+list and kept the background color, and that POKEY channel 1 holds the expected tone.
 
 Usage: test.py MAINRAW
 """
+import os
 import sys
 
-from py65.devices.mpu6502 import MPU
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests"))
+from atari5200_sim import Atari5200Sim
 
-with open(sys.argv[1], "rb") as f:
-    data = f.read()
+sim = Atari5200Sim(sys.argv[1])
+sim.run()
+for _ in range(2):
+    sim.vblank()
 
-base = 0x8000
-mpu = MPU()
-mpu.memory[base:base + len(data)] = data
-mpu.pc = base
-
-for _ in range(200000):
-    pc_before = mpu.pc
-    mpu.step()
-    if mpu.pc == pc_before:
-        break
-else:
-    raise SystemExit("simulator never reached the halt loop (step limit exceeded)")
-
-colbk = mpu.memory[0xC01A]
-assert colbk == 0x3A, f"expected COLBK ($C01A) to be $3A, got ${colbk:02X}"
-audf1 = mpu.memory[0xE800]
-audc1 = mpu.memory[0xE801]
-assert audf1 == 60, f"expected AUDF1 ($E800) to be 60, got {audf1}"
-assert audc1 == 0xAF, f"expected AUDC1 ($E801) to be $AF, got ${audc1:02X}"
+expected = bytes(ord(c) - 32 for c in "HELLO, WORLD!")
+row = sim.screen_row(0)
+assert row[:len(expected)] == expected, f"screen row 0 is {row!r}"
+dl = (sim.antic.get(0xD402), sim.antic.get(0xD403))
+assert dl == (0xC0, 0x3F), f"expected ANTIC's display list at $3FC0, got {dl}"
+assert sim.color(8) == 0x3A, f"expected COLBK to be $3A, got ${sim.color(8):02X}"
+audf1, audc1 = sim.pokey.get(0xE800), sim.pokey.get(0xE801)
+assert (audf1, audc1) == (60, 0xAF), f"expected AUDF1/AUDC1 60/$AF, got {audf1}/{audc1}"
 print("PASS")

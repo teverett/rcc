@@ -13,7 +13,7 @@ Makefile, then the two combine via `--link --platform=8086-dos-raw`
 into `build/main.com` - DOS's own `.com` convention has no header of its
 own, so `raw`'s plain bytes, loaded/entered
 at `0x100` (see `docs/platforms.md`'s own `8086-dos` entry), are already a
-real, directly-runnable `.com` file. Run it under DOSBox, a `dosemu`
-install, or real MS-DOS (`main.com` at the DOS prompt); there's no CI
-coverage for it yet since no DOS/8086 emulator is wired into
-`tests/run_tests.sh` the way `py65` is for `6502`/`65c02`.
+real, directly-runnable `.com` file. Run it under DOSBox-X, a `dosemu`
+install, or real MS-DOS (`main.com` at the DOS prompt). `make test` only
+checks that `main.com` was built; the library itself is exercised under
+DOSBox-X by `tests/run_msdos_rt_tests.sh`.

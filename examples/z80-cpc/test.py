@@ -1,63 +1,29 @@
-"""Verifies main.raw sets the screen mode/pens/border through the Gate Array (real `OUT`s to
-port $7F) and plots an X shape into screen memory - all real, ROM-free Amstrad CPC hardware -
-run on a real Z80 core (z80-python). `OUT (n),A` puts A on the address bus's own upper byte too
-(z80-python's own `_op_out_n_a()` models this faithfully - port address "A:n"), so port writes
-are checked with the port masked to 8 bits, same convention ../z80-coleco/test.py uses.
+"""Runs main.raw on tests/cpc_sim.py's Amstrad CPC model (a z80-python core with the CPC's
+upper-byte I/O decoding, Gate Array and ROM overlays) and checks the mode, pens, border and the
+plotted X shape.
 
 Usage: test.py MAINRAW
 """
+import os
 import sys
 
-from z80_python import Z80CPU
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests"))
 
-with open(sys.argv[1], "rb") as f:
-    data = f.read()
+from cpc_sim import CpcSim  # noqa: E402
 
-base = 0x8000
-memory = bytearray(0x10000)
-memory[base:base + len(data)] = data
+sim = CpcSim(sys.argv[1], firmware_interrupts=True)
+sim.run()
 
-writes = []
-
-
-def write_port(port, value):
-    writes.append((port & 0xFF, value))
-
-
-cpu = Z80CPU(memory.__getitem__, memory.__setitem__, write_port=write_port)
-cpu.pc = base
-for _ in range(2_000_000):
-    pc_before = cpu.pc
-    cpu.step()
-    if cpu.pc == pc_before:  # "halt: jp halt"
-        break
-else:
-    sys.exit("simulator never reached the halt loop (step limit exceeded)")
-
-expected_writes = [
-    (0x7F, 130),  # mode 2 (128 | 2)
-    (0x7F, 0),    # select pen 0
-    (0x7F, 64),   # pen 0's color: black (0)
-    (0x7F, 1),    # select pen 1
-    (0x7F, 64 | 26),  # pen 1's color: bright white (26)
-    (0x7F, 16),   # select the border
-    (0x7F, 64 | 1),  # border's color: blue (1)
-]
-assert writes == expected_writes, f"expected {expected_writes}, got {writes!r}"
-
-screen = memory[0xC000:0xC000 + 15872]  # cpc_cls()'s own safe region - see cpc.h
-
-
-def addr_bit(x, y):
-    char_row = y >> 3
-    line = y & 7
-    addr = char_row * 80 + (line << 11) + (x >> 3)
-    return addr, 128 >> (x & 7)
-
+assert not sim.stray_io, f"I/O reached the wrong device: {sim.stray_io[:8]!r}"
+assert sim.mode == 2, f"expected mode 2, got {sim.mode}"
+assert sim.rom_config & 0x0C == 0x0C, "both ROMs should be paged out"
+assert sim.pens[0] == 0 and sim.pens[1] == 26 and sim.pens[16] == 1, sim.pens
 
 for x in range(32):
     for y in (76 - x, 76 + x):
-        off, bit = addr_bit(100 + x, y)
-        assert screen[off] & bit, f"expected pixel ({100 + x},{y}) set"
+        assert sim.pixel(100 + x, y, 2), f"expected pixel ({100 + x},{y}) set"
+lit = sum(bin(b).count("1") for b in sim.ram[0xC000:0xFE00])
+assert lit == 63, f"expected 63 lit pixels (x=0 plots (100,76) twice), got {lit}"
 
 print("PASS")

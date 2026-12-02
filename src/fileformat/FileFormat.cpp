@@ -17,6 +17,7 @@
 #include "fileformat/cmd/CmdFormat.h"
 #include "fileformat/colecorom/ColecoRomFormat.h"
 #include "fileformat/decb/DecbFormat.h"
+#include "fileformat/uf2/Uf2Format.h"
 #include "fileformat/prg/PrgFormat.h"
 #include "fileformat/atari/AtariExeFormat.h"
 #include "fileformat/atari2600/Atari2600RomFormat.h"
@@ -31,6 +32,8 @@
 #include "fileformat/smsrom/SmsRomFormat.h"
 #include "fileformat/hex/IntelHexFormat.h"
 #include "fileformat/ace/AceFormat.h"
+#include "fileformat/gameboyrom/GameboyRomFormat.h"
+#include "fileformat/snesrom/SnesRomFormat.h"
 
 namespace rcc {
 
@@ -94,6 +97,12 @@ std::unique_ptr<FileFormatWriter> makeFileFormatWriter(FileFormatKind kind) {
             return std::make_unique<IntelHexFormatWriter>();
         case FileFormatKind::Ace:
             return std::make_unique<AceFormatWriter>();
+        case FileFormatKind::Uf2:
+            return std::make_unique<Uf2FormatWriter>();
+        case FileFormatKind::GameboyRom:
+            return std::make_unique<GameboyRomFormatWriter>();
+        case FileFormatKind::SnesRom:
+            return std::make_unique<SnesRomFormatWriter>();
     }
     return nullptr;
 }
@@ -157,6 +166,12 @@ std::unique_ptr<FileFormatReader> makeFileFormatReader(FileFormatKind kind) {
             return std::make_unique<IntelHexFormatReader>();
         case FileFormatKind::Ace:
             return std::make_unique<AceFormatReader>();
+        case FileFormatKind::Uf2:
+            return std::make_unique<Uf2FormatReader>();
+        case FileFormatKind::GameboyRom:
+            return std::make_unique<GameboyRomFormatReader>();
+        case FileFormatKind::SnesRom:
+            return std::make_unique<SnesRomFormatReader>();
     }
     return nullptr;
 }
@@ -192,6 +207,9 @@ std::optional<FileFormatKind> fileFormatKindFromName(const std::string &name) {
     if (name == "gg") return FileFormatKind::GameGear;
     if (name == "hex") return FileFormatKind::IntelHex;
     if (name == "ace") return FileFormatKind::Ace;
+    if (name == "uf2") return FileFormatKind::Uf2;
+    if (name == "gbrom") return FileFormatKind::GameboyRom;
+    if (name == "snesrom") return FileFormatKind::SnesRom;
     return std::nullopt;
 }
 
@@ -255,6 +273,12 @@ std::string fileFormatName(FileFormatKind kind) {
             return "hex";
         case FileFormatKind::Ace:
             return "ace";
+        case FileFormatKind::Uf2:
+            return "uf2";
+        case FileFormatKind::GameboyRom:
+            return "gbrom";
+        case FileFormatKind::SnesRom:
+            return "snesrom";
     }
     return "";
 }
@@ -293,6 +317,7 @@ FileFormatKind detectFileFormat(const std::string &bytes) {
         0x5200,  // 5200
         0x9900,  // tms9900
         0xC502,  // 65c02
+        0xD816,  // w65816
         0x8080,  // 8080
         0x5708,  // stm8
         0x8008,  // 8008
@@ -306,7 +331,7 @@ FileFormatKind detectFileFormat(const std::string &bytes) {
         0x3386,  // i386
         0xAA64,  // armv8a (AArch64)
         0xA032,  // armv7a (A32)
-        0xA007,  // cortex-m3/m4/m7 (ArmM, Thumb/Thumb-2)
+        0xA007,  // cortex-m3/m4/m7/cortex-m33 (ArmM, Thumb/Thumb-2)
         0x3332,  // stm32
         0x4000,  // r10000/r4000 (MIPS)
         0x5043,  // powerpc
@@ -322,6 +347,8 @@ FileFormatKind detectFileFormat(const std::string &bytes) {
         0xFC18,  // pic18
         0x16F8,  // pic16
         0x5658,  // vex
+        0x1610,  // cp1610/cp1610-intv
+        0x6762,  // sm83/sm83-gameboy
     };
     if (bytes.size() >= 2) {
         uint16_t machine = static_cast<uint8_t>(bytes[0]) | (static_cast<uint8_t>(bytes[1]) << 8);

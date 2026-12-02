@@ -1,6 +1,4 @@
-// Exercises every src/rt/oric/oric.h function, not just the subset main.c's hello-world needs -
-// a second build/link/run check alongside main.c's (see this directory's own Makefile test
-// target and README.md).
+// Exercises every text-screen function in src/rt/oric/oric.h (oric.lib).
 #include "../../src/rt/oric/oric.h"
 
 int main() {

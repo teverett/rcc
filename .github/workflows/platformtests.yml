@@ -102,6 +102,10 @@ jobs:
         if: matrix.name == 'linux'
         run: pip3 install --break-system-packages z80-python
 
+      - name: Install pyboy (Game Boy emulator)
+        if: matrix.name == 'linux'
+        run: pip3 install --break-system-packages pyboy
+
       - name: Install qemu (68000 emulator)
         if: matrix.name == 'linux'
         run: sudo apt-get install -y --no-install-recommends qemu-system
@@ -130,10 +134,10 @@ jobs:
         run: sudo apt-get install -y --no-install-recommends dosbox-x
 
       # Each example's own `test` target builds it, then verifies it in
-      # whichever simulator (py65, z80-python, qemu-system-m68k,
-      # open-simh's pdp7, dosbox-x, tests/m16c_sim.py) that target has one wired up
-      # for - see each example's own Makefile/README for which.
-      # 8086-msdos/6809-coco/6809-vectrex/tms9900-ti994a have no emulator
+      # whichever simulator (py65, z80-python, pyboy, qemu-system-m68k,
+      # open-simh's pdp7, dosbox-x, tests/m16c_sim.py, tests/coco_sim.py, tests/dragon32_sim.py, tests/dragon64_sim.py, tests/vectrex_sim.py, tests/tms9900_sim.py) that target has one
+      # wired up for - see each example's own Makefile/README for which.
+      # 8086-msdos/cortex-m33-rp2350/w65816-snes have no emulator
       # wired into this project at all, so their `test` targets only
       # confirm the build output exists.
       - name: Run example tests needing a target simulator
@@ -147,17 +151,32 @@ jobs:
           # this runner's dosbox-x, not reproduced locally - see docs/known-bugs.md's
           # own "tests/run_pcbios_tests.sh fails every test under CI's Linux dosbox-x" entry.
           make -C examples/6809-coco test
+          ./tests/run_coco_rt_tests.sh build/bin/rcc
+          make -C examples/6809-dragon32 test
+          ./tests/run_dragon32_rt_tests.sh build/bin/rcc
+          make -C examples/6809-dragon64 test
+          ./tests/run_dragon64_rt_tests.sh build/bin/rcc
           make -C examples/6809-vectrex test
+          ./tests/run_vectrex_rt_tests.sh build/bin/rcc
           make -C examples/6502-freestanding test
           make -C examples/68000-freestanding test
           make -C examples/pdp7-freestanding test
           make -C examples/6502-dos33 test
+          ./tests/run_apple2_rt_tests.sh build/bin/rcc
           make -C examples/6502-vic20 test
+          ./tests/run_vic20_rt_tests.sh build/bin/rcc
           make -C examples/6502-c64 test
+          ./tests/run_c64_rt_tests.sh build/bin/rcc
           make -C examples/6502-atari400 test
+          ./tests/run_atari400_rt_tests.sh build/bin/rcc
           make -C examples/6502-bbc test
+          ./tests/run_bbc_rt_tests.sh build/bin/rcc
           make -C examples/6502-atari2600 test
           make -C examples/6502-2a03 test
+          make -C examples/6502-5200 test
+          ./tests/run_atari5200_rt_tests.sh build/bin/rcc
+          make -C examples/6502-oric test
+          ./tests/run_oric_rt_tests.sh build/bin/rcc
           make -C examples/z80-trs80 test
           make -C examples/z80-coleco test
           make -C examples/z80-zxspectrum test
@@ -179,7 +198,11 @@ jobs:
           make -C examples/z80-einstein test
           make -C examples/z80-ace test
           make -C examples/tms9900-ti994a test
+          make -C examples/cortex-m33-rp2350 test
           make -C examples/moarvm-hello test
+          make -C examples/sm83-gameboy test
+          ./tests/run_gameboy_rt_tests.sh build/bin/rcc
+          make -C examples/w65816-snes test
 
       - name: Build and run macOS hello example
         if: matrix.name == 'macos'

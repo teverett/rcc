@@ -7,7 +7,7 @@ make test           # the preprocessor/archive/Mach-O/hosted-linker/pic16+pic18 
 ```
 
 `make test` runs `tests/run_tests.sh` against `pdp1`, `pdp7`, `8086`, `6502`,
-`65c02`, `68000`, `mc68328`, `8080`, `z80`, `8051`, `stm32`, `stm8`, `pic16`,
+`65c02`, `68000`, `mc68328`, `8080`, `z80`, `sm83`, `8051`, `stm32`, `stm8`, `pic16`,
 `pic18`, and `i386` (each one's own tool, where it needs a separate one, is
 documented in `docs/platforms.md`'s own per-target entry - a missing
 tool fails loudly rather than being silently skipped).
@@ -17,7 +17,7 @@ tool fails loudly rather than being silently skipped).
 `alpha`, `saturn`, and `tms320c6713` that `make test` doesn't run;
 invoke any of these directly with `tests/run_tests.sh build/bin/rcc
 --target=<name>`. Their software-identical aliases (`r4000`,
-`cortex-m4`/`cortex-m7`, every other VAX model name (see `vax780`'s
+`cortex-m4`/`cortex-m7`/`cortex-m33`, every other VAX model name (see `vax780`'s
 own entry in `docs/platforms.md` for the full list), like `8088`'s
 alias of `8086` above) aren't separately runnable here - same
 backend, provably byte-identical output.

@@ -23,6 +23,5 @@ keyboard I/O once running.
 checks for `DONE.TXT` rather than captured screen text - DOSBox-X has no headless way to
 dump the screen, so `tests/run_pcbios_tests.sh`'s own tests (run at `make test`'s top
 level, not from here) are what actually check `pcbios_putchar()`/`pcbios_write_attr()`'s
-effect on video memory, via `INT 10h/08h` readback. `pcbios_getchar()`'s blocking keyboard
-read is compile/link-tested only - there's no way to inject a real keystroke into DOSBox-X
-headlessly, so nothing here ever calls it.
+effect on video memory, via `INT 10h/08h` readback, and the keyboard reads, using keys
+placed in the BIOS buffer with `pcbios_store_key()`.

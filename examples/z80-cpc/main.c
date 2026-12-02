@@ -1,8 +1,4 @@
-// This example only uses real, ROM-free Amstrad CPC hardware - see
-// ../../src/rt/cpc/cpc.h's own header comment for exactly what that covers (and, just as
-// importantly, what it deliberately doesn't, including the last 512 bytes of screen memory,
-// which this backend's own fixed hardware-stack convention makes unsafe to write through - see
-// docs/known-bugs.md).
+// Mode 2 "X" demo for the Amstrad CPC - see ../../src/rt/cpc/cpc.h for what the runtime covers.
 #include "../../src/rt/cpc/cpc.h"
 
 int main() {

@@ -99,6 +99,164 @@ void testStyAbsolute() {
     require(bytes == expected, "sty against a label didn't encode the expected opcode+16-bit-address bytes");
 }
 
+// Absolute-addressing `stx` (real opcode $8E), used by src/rt/bbc/ to store an OSBYTE result
+// returned in X. `cell` sits at $0300.
+void testStxAbsolute() {
+    std::string asmText =
+        "org 0x300\n"
+        "cell: db 0\n"
+        "stx cell\n"
+        "stx 0x1234\n";
+    std::string bytes = rcc::assembleM6502(asmText);
+
+    std::string expected;
+    expected.push_back(0x00);
+    expected.push_back(static_cast<char>(0x8E));
+    expected.push_back(0x00);
+    expected.push_back(0x03);
+    expected.push_back(static_cast<char>(0x8E));
+    expected.push_back(0x34);
+    expected.push_back(0x12);
+    require(bytes == expected, "stx didn't encode the expected opcode+16-bit-address bytes");
+}
+
+// In object mode, `stx` against a symbol defined in another object leaves a 16-bit absolute
+// relocation on the operand, as `sta` does.
+void testStxExternalRelocation() {
+    rcc::ObjectFile obj = rcc::assembleM6502Object("org 0\nstx g_other\n");
+    require(obj.textBytes.size() == 3 && static_cast<uint8_t>(obj.textBytes[0]) == 0x8E,
+            "stx in object mode didn't emit opcode $8E plus a 2-byte operand");
+    bool found = false;
+    for (const auto &r : obj.relocations) {
+        if (r.symbolName == "g_other" && r.offset == 1) found = true;
+    }
+    require(found, "stx against an external symbol didn't leave a relocation at its operand");
+}
+
+// `stx` takes exactly one absolute operand.
+void testStxRejectsMissingOperand() {
+    bool threw = false;
+    try {
+        rcc::assembleM6502("org 0x300\nstx\n");
+    } catch (const std::exception &e) {
+        threw = std::string(e.what()).find("stx") != std::string::npos;
+    }
+    require(threw, "stx with no operand wasn't rejected with an error naming it");
+}
+
+// Every implied-mode opcode added alongside the existing rts/clc/sec/pha/pla/cli/sei set,
+// plus the four accumulator-mode shifts, in their real NMOS 6502 encoding order.
+void testImpliedOpcodes() {
+    std::string asmText =
+        "brk\ncld\nclv\ndex\ndey\ninx\niny\nnop\nphp\nplp\nrti\nsed\n"
+        "tax\ntay\ntsx\ntxa\ntxs\ntya\nasla\nlsra\nrola\nrora\n";
+    std::string bytes = rcc::assembleM6502(asmText);
+    std::string expected;
+    for (uint8_t b : {0x00, 0xD8, 0xB8, 0xCA, 0x88, 0xE8, 0xC8, 0xEA, 0x08, 0x28, 0x40, 0xF8, 0xAA, 0xA8, 0xBA, 0x8A,
+                       0x9A, 0x98, 0x0A, 0x4A, 0x2A, 0x6A}) {
+        expected.push_back(static_cast<char>(b));
+    }
+    require(bytes == expected, "one or more implied-mode opcodes didn't encode to their real 6502 byte");
+}
+
+// CMP/CPX/CPY/BIT absolute, and their CMP/CPX/CPY immediate counterparts.
+void testCompareAndBitOpcodes() {
+    std::string asmText =
+        "org 0x300\ncell: db 0\ncmp cell\ncpx cell\ncpy cell\nbit cell\ncmpi 5\ncpxi 5\ncpyi 5\n";
+    std::string bytes = rcc::assembleM6502(asmText);
+    std::string expected;
+    expected.push_back(0x00);
+    for (uint8_t op : {0xCD, 0xEC, 0xCC, 0x2C}) {
+        expected.push_back(static_cast<char>(op));
+        expected.push_back(0x00);
+        expected.push_back(0x03);
+    }
+    for (uint8_t op : {0xC9, 0xE0, 0xC0}) {
+        expected.push_back(static_cast<char>(op));
+        expected.push_back(0x05);
+    }
+    require(bytes == expected, "cmp/cpx/cpy/bit (absolute) or cmpi/cpxi/cpyi (immediate) didn't encode correctly");
+}
+
+// Absolute,X / absolute,Y indexing via a bare trailing `x`/`y` operand.
+void testAbsoluteIndexed() {
+    std::string asmText = "org 0x300\ncell: db 0\nlda cell, x\nsta cell, y\ninc cell, x\nldx cell, y\nldy cell, x\n";
+    std::string bytes = rcc::assembleM6502(asmText);
+    std::string expected;
+    expected.push_back(0x00);
+    for (uint8_t op : {0xBD, 0x99, 0xFE, 0xBE, 0xBC}) {
+        expected.push_back(static_cast<char>(op));
+        expected.push_back(0x00);
+        expected.push_back(0x03);
+    }
+    require(bytes == expected, "absolute,X/absolute,Y indexed addressing didn't encode the expected opcodes");
+}
+
+// A mnemonic with no absolute,Y form (e.g. INC) rejects a `, y` operand rather than silently
+// emitting a wrong opcode.
+void testAbsoluteIndexedRejectsUnsupportedCombo() {
+    bool threw = false;
+    try {
+        rcc::assembleM6502("org 0x300\ninc 0x300, y\n");
+    } catch (const std::exception &e) {
+        threw = std::string(e.what()).find("inc") != std::string::npos;
+    }
+    require(threw, "'inc addr, y' (no such addressing mode on a real 6502) wasn't rejected");
+}
+
+// (zp,X) and (zp),Y indexed addressing for the ALU ops added alongside `ldaind`/`staind`.
+void testIndexedIndirectOpcodes() {
+    std::string asmText = "oraindx 0x10\nandindy 0x20\nldaindx 0x30\nstaindx 0x40\n";
+    std::string bytes = rcc::assembleM6502(asmText);
+    std::string expected;
+    expected.push_back(static_cast<char>(0x01));
+    expected.push_back(0x10);
+    expected.push_back(static_cast<char>(0x31));
+    expected.push_back(0x20);
+    expected.push_back(static_cast<char>(0xA1));
+    expected.push_back(0x30);
+    expected.push_back(static_cast<char>(0x81));
+    expected.push_back(0x40);
+    require(bytes == expected, "(zp,X)/(zp),Y indexed-addressing opcodes didn't encode correctly");
+}
+
+// Zero-page addressing: `ldazp`/`stazp`/etc. emit the 2-byte zero-page form instead of the
+// 3-byte absolute form `lda`/`sta` always use.
+void testZeroPage() {
+    std::string asmText = "ldazp 0x80\nstazp 0x81\ninczp 0x82\nbitzp 0x83\n";
+    std::string bytes = rcc::assembleM6502(asmText);
+    std::string expected;
+    for (auto [op, addr] : std::vector<std::pair<uint8_t, uint8_t>>{{0xA5, 0x80}, {0x85, 0x81}, {0xE6, 0x82}, {0x24, 0x83}}) {
+        expected.push_back(static_cast<char>(op));
+        expected.push_back(static_cast<char>(addr));
+    }
+    require(bytes == expected, "zero-page mnemonics didn't encode the expected 2-byte opcode+address form");
+}
+
+// Zero page,X / zero page,Y via the same trailing `, x`/`, y` operand absolute,X/absolute,Y use.
+void testZeroPageIndexed() {
+    std::string asmText = "ldazp 0x80, x\nstxzp 0x81, y\nldyzp 0x82, x\n";
+    std::string bytes = rcc::assembleM6502(asmText);
+    std::string expected;
+    for (auto [op, addr] : std::vector<std::pair<uint8_t, uint8_t>>{{0xB5, 0x80}, {0x96, 0x81}, {0xB4, 0x82}}) {
+        expected.push_back(static_cast<char>(op));
+        expected.push_back(static_cast<char>(addr));
+    }
+    require(bytes == expected, "zero page,X/zero page,Y didn't encode the expected opcodes");
+}
+
+// A zero-page mnemonic rejects an address that doesn't fit in a byte, rather than silently
+// truncating it.
+void testZeroPageRejectsOutOfRange() {
+    bool threw = false;
+    try {
+        rcc::assembleM6502("ldazp 0x300\n");
+    } catch (const std::exception &) {
+        threw = true;
+    }
+    require(threw, "'ldazp' with an out-of-range address wasn't rejected");
+}
+
 }  // namespace
 
 int main() {
@@ -107,6 +265,17 @@ int main() {
         testLdxiHiLdyiHiDistinctFromLow();
         testLdxLdyAbsolute();
         testStyAbsolute();
+        testStxAbsolute();
+        testStxExternalRelocation();
+        testStxRejectsMissingOperand();
+        testImpliedOpcodes();
+        testCompareAndBitOpcodes();
+        testAbsoluteIndexed();
+        testAbsoluteIndexedRejectsUnsupportedCombo();
+        testIndexedIndirectOpcodes();
+        testZeroPage();
+        testZeroPageIndexed();
+        testZeroPageRejectsOutOfRange();
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;

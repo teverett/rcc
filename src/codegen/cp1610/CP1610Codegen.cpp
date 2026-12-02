@@ -18,8 +18,8 @@ namespace {
 // own header comment on why this target has no byte addressing at all).
 constexpr uint32_t kBaseAddress = 0x1000;
 
-// Where `r6` (the real hardware stack pointer) is set before calling main(), comfortably above
-// the loaded program and its data (also a word address).
+// Where `r6` (the hardware stack pointer, which grows upward) is set before calling main(),
+// above the loaded program and its data, leaving $E000-$FFFF for the stack (a word address).
 constexpr uint32_t kInitialSp = 0xE000;
 }  // namespace
 
@@ -142,21 +142,24 @@ std::string CP1610Codegen::generate(const ir::Program &prog, bool objectMode) {
 
 std::map<std::string, std::string> CP1610Codegen::perFileAsm() const { return perFileAsm_; }
 
-// Prologue: `jsr r5,label` (the caller's own instruction, not emitted here) leaves the return
-// address in r5; `pshr r5` saves it first, `pshr r4` saves the caller's frame pointer, `movr
-// r6,r4` makes r4 this call's frame pointer, then `sub frameSize,r6` reserves Locals below it.
-// Epilogue (here and every `Return`) undoes it: `movr r4,r6` drops the Locals, `pulr r4`
-// restores the caller's frame pointer, `pulr r7` pops the saved return address directly into
-// the real hardware PC - this CPU's own documented "return" idiom (there's no dedicated
-// instruction for it).
+// The CP1610 stack grows upward: `pshr` (MVO@ through R6) writes then increments R6, `pulr`
+// (MVI@ through R6) decrements then reads. Prologue: `jsr r5,label` (the caller's own
+// instruction) leaves the return address in r5; `pshr r5` saves it, `pshr r4` saves the
+// caller's frame pointer, `movr r6,r4` makes r4 this call's frame pointer (one word above the
+// saved r4), then `add frameSize,r6` reserves the Locals at r4..r4+frameSize-1. The caller
+// pushed the arguments last to first before the call, so argument 0 sits just below the saved
+// r5 (see paramDelta()). Epilogue (here and every `Return`): `movr r4,r6` drops the Locals,
+// `pulr r4` restores the caller's frame pointer, `pulr r7` pops the saved return address
+// straight into the PC - this CPU's documented return idiom.
 void CP1610Codegen::genFunction(const ir::FunctionBody &fn) {
     lastDebugLine_ = 0;
+    frameSize_ = fn.func->frameSize;
     if (debugMapEnabled_) debugSymbols_.push_back({label(fn.func), /*isFunc=*/true});
     emitLabel(label(fn.func));
     emit("pshr", "r5");
     emit("pshr", "r4");
     emit("movr", "r6,r4");
-    if (fn.func->frameSize > 0) emit("sub", cat(fn.func->frameSize, ",r6"));
+    if (fn.func->frameSize > 0) emit("add", cat(fn.func->frameSize, ",r6"));
     genStmt(*fn.body);
     emit("movr", "r4,r6");
     emit("pulr", "r4");
@@ -271,13 +274,26 @@ void CP1610Codegen::genSlotAddr(const ir::Slot *slot) {
         emit("mvii", cat(label(slot), ",r2"));
         return;
     }
-    emit("movr", "r4,r2");
     if (slot->kind == ir::SlotKind::Param) {
-        if (slot->frameOffset > 0) emit("add", cat(slot->frameOffset, ",r2"));
+        emitFrameAddr("r2", paramDelta(slot, 0));
     } else {
-        int below = ir::localOffsetDescendingWide(*slot, typeWidths());
-        if (below > 0) emit("sub", cat(below, ",r2"));
+        emitFrameAddr("r2", localDelta(ir::localOffsetDescendingWide(*slot, typeWidths())));
     }
+}
+
+// Arguments are pushed last to first and a multi-word argument is left with its least
+// significant word at the lower address (see the Call case in genExpr()), so a Param whose IR
+// offset is `frameOffset` (counted from 2, past the saved r4/r5) and whose width is `w` words
+// occupies r4-(frameOffset+w) .. r4-frameOffset-1, ascending from its least significant word.
+int CP1610Codegen::paramDelta(const ir::Slot *slot, int wordIndex) const {
+    int w = std::max(wordCountOf(slot->type), 1);
+    return -(slot->frameOffset + w) + wordIndex;
+}
+
+void CP1610Codegen::emitFrameAddr(const std::string &reg, int delta) {
+    emit("movr", cat("r4,", reg));
+    if (delta > 0) emit("add", cat(delta, ",", reg));
+    if (delta < 0) emit("sub", cat(-delta, ",", reg));
 }
 
 // Like genSlotAddr(), but for word `wordIndex` (0 = least significant) of a `long`/`long long`
@@ -291,13 +307,10 @@ void CP1610Codegen::genWideSlotWordAddr(const ir::Slot *slot, int wordIndex) {
         emit("mvii", cat(lbl, ",r2"));
         return;
     }
-    emit("movr", "r4,r2");
     if (slot->kind == ir::SlotKind::Param) {
-        int off = slot->frameOffset + wordIndex;
-        if (off > 0) emit("add", cat(off, ",r2"));
+        emitFrameAddr("r2", paramDelta(slot, wordIndex));
     } else {
-        int below = slot->frameOffset + wordIndex;
-        if (below > 0) emit("sub", cat(below, ",r2"));
+        emitFrameAddr("r2", localDelta(slot->frameOffset + wordIndex));
     }
 }
 
@@ -460,14 +473,20 @@ void CP1610Codegen::genExpr(const ir::Expr &e) {
             for (size_t i = e.args.size(); i-- > 0;) {
                 genExpr(*e.args[i]);
                 if (isWide(e.args[i]->type)) {
-                    totalWords += wordCountOf(e.args[i]->type);
+                    // The value arrives least significant word on top; re-push it so the least
+                    // significant word ends up at the lowest address, the order paramDelta()
+                    // and a pointer to the parameter both expect.
+                    int words = wordCountOf(e.args[i]->type);
+                    for (int k = 0; k < words; k++) emit("pulr", cat("r", k));
+                    for (int k = 0; k < words; k++) emit("pshr", cat("r", k));
+                    totalWords += words;
                 } else {
                     emit("pshr", "r0");
                     totalWords += 1;
                 }
             }
             emit("jsr", cat("r5,", label(e.func)));
-            if (totalWords > 0) emit("add", cat(totalWords, ",r6"));
+            if (totalWords > 0) emit("sub", cat(totalWords, ",r6"));
             if (isWide(e.type)) {
                 int words = wordCountOf(e.type);
                 for (int i = words - 1; i >= 0; i--) emit("pshr", cat("r", i));
@@ -814,7 +833,7 @@ void CP1610Codegen::genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool 
 // native 16-bit value (see genMul()/genDivMod()'s own software loops), so a from-scratch
 // wide-multiply/divide algorithm would be a second, much larger software routine on top of
 // that; matches the same scope cut Pdp11Codegen.cpp/Z8000Codegen.cpp both make for their own
-// (hardware-multiply-capable) targets, for the same reason - see docs/known-bugs.md.
+// (hardware-multiply-capable) targets, for the same reason.
 void CP1610Codegen::genWideMul(const ir::Expr &lhs, const ir::Expr &rhs, int) {
     err(lhs.line, "multiplying two 'long'/'long long' values isn't supported on this target yet - "
                    "see CP1610Codegen.cpp's own genWideMul() comment");
@@ -1039,9 +1058,7 @@ void CP1610Codegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr) 
         if (slot->kind == ir::SlotKind::Global) {
             emit("mvii", cat(label(slot), ",r2"));
         } else {
-            emit("movr", "r4,r2");
-            int below = localArrayBase(slot);
-            if (below > 0) emit("sub", cat(below, ",r2"));
+            emitFrameAddr("r2", localDelta(localArrayBase(slot)));
         }
         emit("addr", "r0,r2");
         return;
@@ -1074,10 +1091,8 @@ void CP1610Codegen::genLocalArrayInit(const ir::Slot *slot) {
         } else {
             emit("mvii", cat(static_cast<int>(static_cast<uint16_t>(elem.value)), ",r0"));
         }
-        emit("movr", "r4,r2");
         int elemW = widthOfType(slot->type);
-        int below = localArrayBase(slot) - elemW * static_cast<int>(i);
-        if (below > 0) emit("sub", cat(below, ",r2"));
+        emitFrameAddr("r2", localDelta(localArrayBase(slot) - elemW * static_cast<int>(i)));
         emit("mvo", "r0,[r2]");
     }
 }
@@ -1091,12 +1106,10 @@ void CP1610Codegen::genAddrOf(const ir::Expr &operand) {
             emit("mvii", cat(label(operand.slot), ",r0"));
             return;
         }
-        emit("movr", "r4,r0");
         if (operand.slot->kind == ir::SlotKind::Param) {
-            if (operand.slot->frameOffset > 0) emit("add", cat(operand.slot->frameOffset, ",r0"));
+            emitFrameAddr("r0", paramDelta(operand.slot, 0));
         } else {
-            int below = ir::localOffsetDescendingWide(*operand.slot, typeWidths());
-            if (below > 0) emit("sub", cat(below, ",r0"));
+            emitFrameAddr("r0", localDelta(ir::localOffsetDescendingWide(*operand.slot, typeWidths())));
         }
         return;
     }

@@ -6,12 +6,15 @@
 
 namespace rcc {
 
-// Builds a GenericLinker for `--target=z80-msx`: same Z80 instruction set/relocations as
-// `makeZ80Linker()` (see Z80LinkerFactory.h), but with an MSX cartridge ROM header - not a plain
-// `ld sp,...`/`call fn_main` stub - as the synthesized entry object, since the MSX BIOS looks for
-// a fixed "AB" signature and INIT vector at the very start of cartridge ROM space ($4000) before
-// it will call into it at all. Same "one ISA, several platform conventions" shape as
-// `z80-coleco`.
+// The `--target=z80-msx` linker: the Z80's instruction set and relocations (see
+// Z80LinkerFactory.h), based at the cartridge's $4000 with the header and entry sequence from
+// codegen/z80/Z80MsxEntry.h as the entry object, the shared scratch cells and every object's `ram`
+// storage placed in page 3 RAM from kMsxRamBase, each object's kZ80RamInitLabel routine called
+// before `main`, and a link error when that RAM would run past kMsxRamDataLimit.
 std::unique_ptr<TargetLinker> makeMsxLinker();
+
+// The `--target=z80-msx2` linker: the same cartridge header at $4000 with a `ld sp`/`call fn_main`
+// entry, and every global and scratch cell linked into the image alongside the code.
+std::unique_ptr<TargetLinker> makeMsx2Linker();
 
 }  // namespace rcc

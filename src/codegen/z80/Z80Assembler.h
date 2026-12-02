@@ -23,7 +23,15 @@ constexpr uint16_t kZ80RelocAbs16 = 1;
 // Two-pass, in-process assembler for the Zilog Z80's full documented instruction set (Zilog
 // UM0080, "Z80 CPU User Manual"), plus the undocumented index-register halves (ixh, ixl, iyh,
 // iyl), SLL, IN F,(C) and OUT (C),0. tests/isa/z80.txt lists every form and its encoding. No
-// macros or conditional assembly; `org`, `db` and `dw` are the only directives.
+// macros or conditional assembly. The directives are `org`, `db`, `dw`, `ram` and `rambase`.
+//
+// `label: ram N` reserves N bytes of RAM for `label` instead of emitting bytes: RAM labels are laid
+// out in their own address space, one after another from the address `rambase` set (0 if none).
+// In object mode they become `isData` symbols relative to the object's RAM base, the linker's
+// GenericLinkerConfig::dataBaseAddress plus whatever earlier objects reserved, and every reference
+// to one is relocated against the pseudo-symbol "..d". This is how a target whose program sits in
+// ROM (`--target=z80-coleco`) keeps its writable globals and scratch cells in RAM; only that
+// target's linker sets a RAM base, so every other Z80 linker places `ram` labels from address 0.
 //
 // Syntax is Zilog's, except that a memory operand is written in brackets: `ld a, [hl]`,
 // `ld [ix+5], b`, `ld hl, [label]`, `in a, [254]`, `out [c], a`, `jp [hl]`, `ex [sp], hl`. A whole

@@ -31,10 +31,10 @@ namespace rcc {
 // would risk exactly the "unbalanced PSH left on the stack corrupts a later RET" hazard
 // docs/SPEC.md's own "Stack" section describes - for no benefit, since nothing here is
 // bounded by call depth the way CAL/RET's own use of that stack already is. PSH/POP/
-// IRET/SEI/CLI are still real, assembler-level instructions (VexAssembler.h) available
-// from an `asm { }` block, for a hand-written interrupt handler or scheduler in the
-// style docs/SPEC.md section 4's "Preemptive multitasking" describes - just never
-// generated for ordinary C.
+// IRET/HLT are assembler-level instructions (VexAssembler.h) available from an
+// `asm { }` block, for a hand-written interrupt handler or scheduler in the style
+// docs/SPEC.md section 4's "Preemptive multitasking" describes - never generated for
+// ordinary C. SEI/CLI are generated only for the `_ion()`/`_iof()` intrinsics.
 //
 // --- Register convention -------------------------------------------------
 //

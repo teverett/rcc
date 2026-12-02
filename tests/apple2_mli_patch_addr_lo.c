@@ -6,6 +6,7 @@
 // real check.
 #ifdef __6502__
 #include "../src/rt/apple2/apple2.c"
+#include "../src/rt/apple2/apple2_prodos.c"
 
 int main() {
     mli_patch(1, 1000);

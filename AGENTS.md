@@ -40,5 +40,5 @@ tree and let the user review and commit them themselves.
 ## Project Specific
 
 * Treat rcc as a general purpose multitarget compiler and linker
-* Do not create boot loaders or boot disks
+* rcc may produce boot loaders and bootable disk images as a linker output format/target where it makes sense for a platform
 

@@ -17,6 +17,7 @@ CoCo `LOADM`/`CLOADM` load-module byte stream - see
 `../../src/fileformat/decb/DecbFormat.h`), ready for a real CoCo's
 `LOADM`/`EXEC` or `CLOADM`/`EXEC` from cassette.
 
-There is no verified 6809 emulator in this project's CI yet, so CI only
-confirms this example compiles and links (`make -C examples/6809-coco`) -
-it doesn't execute either output against anything.
+`make test` runs `build/main.raw` on `tests/coco_sim.py` (this project's
+own MC6809 core, `tests/m6809_cpu.py`, plus a model of the CoCo's PIAs,
+SAM and the state Color BASIC leaves after `LOADM`/`EXEC`, with its 60Hz
+IRQ firing) and checks the screen contents (`test.py`).

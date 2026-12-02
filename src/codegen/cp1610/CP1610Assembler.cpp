@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -246,16 +247,17 @@ class Assembler {
             case Line::None: return;
             case Line::Equate:
                 labels_[line.equateName] = evalExpr(line.exprList.at(0));
+                equates_.insert(line.equateName);
                 return;
             case Line::Org:
                 orgBase_ = evalExpr(line.exprList.at(0));
                 return;
             case Line::Dw:
                 for (const auto &e : line.exprList) {
-                    std::string externalName;
-                    uint32_t v = evalExpr(e, &externalName);
-                    if (stage_ == 2 && allowExternal_ && !externalName.empty()) {
-                        relocations_.push_back({offset_, externalName, kCP1610RelocAbs16});
+                    std::string relocName;
+                    uint32_t v = evalExpr(e, allowExternal_ ? &relocName : nullptr);
+                    if (stage_ == 2 && !relocName.empty()) {
+                        relocations_.push_back({offset_, relocName, kCP1610RelocAbs16});
                     }
                     emitWord(static_cast<uint16_t>(v));
                 }
@@ -272,12 +274,22 @@ class Assembler {
         }
     }
 
-    uint32_t evalExpr(const std::vector<Syllable> &syls, std::string *externalName = nullptr) {
+    // With `relocName` (object mode only), a label - external or defined in this object - is
+    // left out of the returned value and named in *relocName instead, for the linker to add its
+    // final address; at most one such label per expression.
+    uint32_t evalExpr(const std::vector<Syllable> &syls, std::string *relocName = nullptr) {
         uint32_t total = 0;
         for (const auto &syl : syls) {
             bool wasExternal = false;
             uint32_t v = resolveSyllable(syl, &wasExternal);
-            if (wasExternal && externalName) *externalName = syl.text;
+            bool relocatable = wasExternal || (allowExternal_ && syl.kind == SylKind::Symbol &&
+                                               labels_.count(syl.text) && !equates_.count(syl.text));
+            if (relocatable && relocName) {
+                if (!relocName->empty()) fail("expression '" + syl.text + "' uses more than one address label");
+                if (syl.sign == '-') fail("an address label can't be subtracted in object mode");
+                *relocName = syl.text;
+                v = 0;
+            }
             if (syl.sign == '-') {
                 total -= v;
             } else {
@@ -323,12 +335,21 @@ class Assembler {
     }
 
     void emitExtension(const Operand &op) {
-        std::string externalName;
-        uint32_t v = evalExpr(op.expr, &externalName);
-        if (stage_ == 2 && allowExternal_ && !externalName.empty()) {
-            relocations_.push_back({offset_, externalName, kCP1610RelocAbs16});
-        }
+        std::string relocName;
+        uint32_t v = evalExpr(op.expr, allowExternal_ ? &relocName : nullptr);
+        if (stage_ == 2 && !relocName.empty()) relocations_.push_back({offset_, relocName, kCP1610RelocAbs16});
         emitWord(static_cast<uint16_t>(v));
+    }
+
+    // J/JSR: 0x004, then `high` (bits 8-9 select the link register or plain J, bits 2-7 hold
+    // address bits 10-15), then a word holding address bits 0-9.
+    void emitJump(uint16_t high, const Operand &target) {
+        std::string relocName;
+        uint32_t addr = evalExpr(target.expr, allowExternal_ ? &relocName : nullptr);
+        emitWord(0x004);
+        if (stage_ == 2 && !relocName.empty()) relocations_.push_back({offset_, relocName, kCP1610RelocJump});
+        emitWord(static_cast<uint16_t>(high | (((addr >> 10) & 0x3F) << 2)));
+        emitWord(static_cast<uint16_t>(addr & 0x3FF));
     }
 
     // reg,reg family (MOVR/ADDR/SUBR/CMPR/ANDR/XORR): opcode = base | (src<<3) | dst.
@@ -515,20 +536,13 @@ class Assembler {
         }
 
         if (mnemonic == "j") {
-            emitWord(0x004);
-            uint32_t addr = evalExpr(requireOperand(ops, 0, mnemonic).expr);
-            emitWord(static_cast<uint16_t>(0x300 | (((addr >> 10) & 0x3F) << 2)));
-            emitWord(static_cast<uint16_t>(addr & 0x3FF));
+            emitJump(0x300, requireOperand(ops, 0, mnemonic));
             return;
         }
         if (mnemonic == "jsr") {
             uint8_t r = requireReg(requireOperand(ops, 0, mnemonic), mnemonic);
             if (r < 4 || r > 6) fail("'jsr': link register must be r4, r5 or r6");
-            uint32_t addr = evalExpr(requireOperand(ops, 1, mnemonic).expr);
-            uint16_t regSel = static_cast<uint16_t>((r - 4) << 8);
-            emitWord(0x004);
-            emitWord(static_cast<uint16_t>(regSel | (((addr >> 10) & 0x3F) << 2)));
-            emitWord(static_cast<uint16_t>(addr & 0x3FF));
+            emitJump(static_cast<uint16_t>((r - 4) << 8), requireOperand(ops, 1, mnemonic));
             return;
         }
 
@@ -537,6 +551,7 @@ class Assembler {
 
     std::vector<uint16_t> words_;
     std::unordered_map<std::string, uint32_t> labels_;
+    std::unordered_set<std::string> equates_;
     std::vector<Relocation> relocations_;
     std::vector<std::pair<uint32_t, int>> debugLines_;
     uint32_t offset_ = 0;
@@ -545,9 +560,8 @@ class Assembler {
     bool allowExternal_;
 };
 
-// Serializes `words_` into a plain byte image for the `raw` format: 2 bytes per word, this
-// dialect's own choice of byte order (little-endian - an arbitrary choice, since nothing outside
-// this project's own disposable-interpreter-verified codegen ever reads it back).
+// Serializes `words_` into a plain byte image for the `raw` format: 2 bytes per word, low byte
+// first (the order MAME's Intellivision cartridge loader reads; see IntvBinFormat.h).
 std::string wordsToBytes(const std::vector<uint16_t> &words) {
     std::string out;
     out.reserve(words.size() * 2);
@@ -621,6 +635,20 @@ std::string assembleCP1610DebugMap(const std::string &asmText, const std::string
     Assembler assembler(/*allowExternal=*/allowExternal);
     assembler.run(lines);
     return writeDebugMap(assembler, sourcePath, symbols);
+}
+
+void patchCP1610Jump(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t) {
+    auto get = [&](uint32_t at) { return static_cast<uint16_t>(image.at(at) | (image.at(at + 1) << 8)); };
+    auto put = [&](uint32_t at, uint16_t w) {
+        image.at(at) = static_cast<uint8_t>(w & 0xFF);
+        image.at(at + 1) = static_cast<uint8_t>(w >> 8);
+    };
+    uint16_t high = get(siteOffset);
+    uint16_t low = get(siteOffset + 2);
+    uint32_t addr = ((static_cast<uint32_t>(high >> 2) & 0x3F) << 10) | (low & 0x3FF);
+    addr = (addr + value) & 0xFFFF;
+    put(siteOffset, static_cast<uint16_t>((high & ~0x00FCu) | (((addr >> 10) & 0x3F) << 2)));
+    put(siteOffset + 2, static_cast<uint16_t>((low & ~0x03FFu) | (addr & 0x3FF)));
 }
 
 ObjectFile assembleCP1610Object(const std::string &asmText) {

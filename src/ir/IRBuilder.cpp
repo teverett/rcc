@@ -286,15 +286,18 @@ std::string typeText(Type t) {
 }
 
 // Warns on an explicit cast that narrows the value or flips signedness at
-// the same width; implicit conversions are not checked.
+// the same width; implicit conversions are not checked. A pointer's isUnsigned
+// describes its pointee, not its value, so a cast to or from a pointer is never
+// a signedness change.
 void warnRiskyCast(Type from, Type to, int line, const TypeWidths &widths) {
     if (from == to) return;
     int fromWidth = widthOf(from, widths);
     int toWidth = widthOf(to, widths);
+    bool anyPointer = from.ptrDepth > 0 || to.ptrDepth > 0;
     if (toWidth < fromWidth) {
         std::cerr << "line " << line << ": warning: cast from '" << typeText(from) << "' to '" << typeText(to)
                    << "' narrows the value (" << fromWidth << " to " << toWidth << " byte(s)) and may lose data\n";
-    } else if (toWidth == fromWidth && from.isUnsigned != to.isUnsigned) {
+    } else if (toWidth == fromWidth && !anyPointer && from.isUnsigned != to.isUnsigned) {
         std::cerr << "line " << line << ": warning: cast from '" << typeText(from) << "' to '" << typeText(to)
                    << "' changes signedness - a negative value will be reinterpreted\n";
     }

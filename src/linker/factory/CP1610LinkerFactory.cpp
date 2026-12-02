@@ -22,6 +22,7 @@ std::unique_ptr<TargetLinker> makeCP1610Linker() {
     config.machineType = kCP1610CoffMachine;
     config.entryObject = assembleCP1610Object(kEntryAsm);
     config.relocPatchers[kCP1610RelocAbs16] = RelocKinds::patchAbs16;
+    config.relocPatchers[kCP1610RelocJump] = patchCP1610Jump;
     config.addressUnitBytes = 2;
     config.outputUnitBits = 16;
     config.outputFormats = {"raw", "coff", "elf", "aout"};

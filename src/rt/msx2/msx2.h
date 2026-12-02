@@ -1,10 +1,9 @@
 #ifndef RCC_RT_MSX2_H
 #define RCC_RT_MSX2_H
 
-// MSX2 runtime for rcc's Z80 backend (--target=z80-msx2, --format=msxrom - same cartridge
-// header/entry stub as --target=z80-msx, see MsxLinkerFactory.cpp's own header comment; MSX2
-// cartridges use the identical "AB" signature/INIT vector convention, so z80-msx2 reuses
-// makeMsxLinker() rather than needing a linker factory of its own).
+// MSX2 runtime for rcc's Z80 backend (--target=z80-msx2, --format=msxrom - the same "AB"
+// signature/INIT vector cartridge header as --target=z80-msx, see codegen/z80/Z80MsxEntry.h,
+// linked by MsxLinkerFactory.h's makeMsx2Linker()).
 //
 // Every MSX1 primitive from src/rt/msx/msx.h is reproduced here under the same name - MSX2 is
 // backward compatible with the full MSX1 MAIN-ROM BIOS call table at the same addresses (see

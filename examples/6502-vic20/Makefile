@@ -23,10 +23,9 @@ $(VIC20_LIB):
 	$(MAKE) -C $(VIC20_DIR)
 
 # --base=$1001: the unexpanded VIC-20's own BASIC-program start address
-# - where the KERNAL's own LOAD routine places (and, for a `prg` file
-# whose own 2-byte header matches, autoruns) a loaded program. The
-# default $0600 base instead sits inside the VIC-20's own zero-page/
-# low-memory KERNAL work area, not this machine's program area at all.
+# - where the KERNAL's own LOAD routine places a loaded program, which is
+# then started with SYS 4097. The default $0600 base is in the unexpanded
+# machine's unpopulated $0400-$0FFF gap, not its program area.
 $(BUILD_DIR)/main.prg: $(BUILD_DIR)/main.o $(VIC20_LIB)
 	$(RCC) --debug-map --link --platform=6502-prg --base='$$1001' --out="$@" "$(BUILD_DIR)/main.o" "$(VIC20_LIB)"
 

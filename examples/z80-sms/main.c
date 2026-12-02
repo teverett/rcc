@@ -1,16 +1,28 @@
 #include "../../src/rt/sms/sms.h"
 
-// There's no BIOS-supplied font or established VDP mode a cartridge here can rely on (see
-// sms.h's own header comment), so this is the closest thing to a "hello world" that's actually
-// honest about that limit - the same approach ../6502-atari2600/'s own example takes: poke a
-// recognizable, byte-exact pattern straight into VRAM and the sound chip, verified by CI as
-// exactly that, not as readable text.
+// A solid block: every pixel colour 1 (bitplane 0 set, bitplanes 1-3 clear).
+unsigned char block[32];
+unsigned char drawn;
+
 int main() {
-    sms_vdp_set_write_address(0);
-    sms_vdp_write_byte(1);
-    sms_vdp_write_byte(2);
-    sms_vdp_write_byte(3);
-    sms_vdp_write_byte(4);
-    sms_out_sound(159);
-    return 0;
+    unsigned char i;
+    i = 0;
+    while (i < 32) {
+        block[i] = (i & 3) == 0 ? 255 : 0;
+        i = i + 1;
+    }
+    sms_vdp_init();
+    sms_vdp_blank_left_column(1);
+    sms_vdp_set_color(0, sms_rgb(0, 0, 1));
+    sms_vdp_set_color(1, sms_rgb(3, 3, 0));
+    sms_vdp_set_tile_pattern(1, &block);
+    i = 0;
+    while (i < 32) {
+        sms_vdp_set_tile(i, 12, 1);
+        drawn = drawn + 1;
+        i = i + 1;
+    }
+    sms_sound_tone(0, sms_sound_period(440));
+    sms_sound_volume(0, 4);
+    return drawn;
 }

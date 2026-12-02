@@ -25,11 +25,14 @@ $(INTV_LIB):
 $(BUILD_DIR)/main.bin: $(BUILD_DIR)/main.o $(INTV_LIB)
 	$(RCC) --debug-map --link --platform=cp1610-intv-intvbin --out="$@" "$(BUILD_DIR)/main.o" "$(INTV_LIB)"
 
-# No accessible, simulator-runnable Intellivision machine exists to run this against - jzIntv
-# needs copyrighted EXEC/GROM ROM images this project can't bundle or install - see
-# docs/known-bugs.md. This only confirms the cartridge image exists and is non-empty.
+# Runs the cartridge on tests/cp1610_sim.py's Intellivision memory map and checks main's return
+# value and the words it wrote.
 test: all
-	test -s "$(BUILD_DIR)/main.bin"
+	python3 "$(EXAMPLE_DIR)../../tests/cp1610_sim.py" --machine=intv "$(BUILD_DIR)/main.bin" \
+		--dump=0x0268:2 --dump=0x0295:1 --dump=0x02A9:1 --dump=0x3800:2 --dump=0x0000:1 --dump=0x01F8:1 \
+		> "$(BUILD_DIR)/sim.out"
+	printf '%s\n' 0 '0268: 0146 012E' '0295: 1804' '02A9: 366A' '3800: 00FF 0081' '0000: 0250' \
+		'01F8: 003E' 'mode: color-stack display: on' | diff - "$(BUILD_DIR)/sim.out"
 
 clean:
 	rm -rf "$(BUILD_DIR)"

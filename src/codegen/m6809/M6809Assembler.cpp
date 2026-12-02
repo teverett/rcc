@@ -314,8 +314,9 @@ class Assembler {
     }
 
     void emitByteOperand(const std::vector<Syllable> &e) {
+        // evalExpr computes mod 2^32, so -128..-1 arrive as 0xFFFFFF80..0xFFFFFFFF.
         uint32_t v = evalExpr(e);
-        if (stage_ == 2 && v > 0xFF) fail("'db' value doesn't fit in a byte");
+        if (stage_ == 2 && v > 0xFF && v < 0xFFFFFF80u) fail("'db' value doesn't fit in a byte");
         emit8(static_cast<uint8_t>(v & 0xFF));
     }
 
@@ -361,7 +362,7 @@ class Assembler {
     // same function/object.
     void emitRel16(const std::vector<Syllable> &targetExpr) {
         uint32_t target = evalExpr(targetExpr);
-        int32_t rel = static_cast<int32_t>(target) - static_cast<int32_t>(offset_ + 2);
+        int32_t rel = static_cast<int32_t>(target) - static_cast<int32_t>(orgBase_ + offset_ + 2);
         uint32_t v = static_cast<uint32_t>(rel);
         emit8(static_cast<uint8_t>((v >> 8) & 0xFF));
         emit8(static_cast<uint8_t>(v & 0xFF));

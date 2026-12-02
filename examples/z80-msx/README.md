@@ -1,33 +1,30 @@
 # z80-msx
 
-An MSX "hello world": prints `HELLO, WORLD!` via `src/rt/msx/`, a runtime library that reaches
-the MSX BIOS through documented `CALL` entry points (CHPUT/CHGET/GTSTCK/WRTVDP/WRTVRM/RDVRM/
-WRTPSG/INITXT - see `src/rt/msx/msx.h`'s own header comment) rather than touching any hardware
-register directly - a cartridge's own code runs with the BIOS still mapped, unlike a ZX
-Spectrum `.sna` snapshot (`../z80-zxspectrum/`) which boots straight past it.
+An MSX "hello world": switches to the 40x24 text mode, sets white-on-black colors and prints
+`HELLO, WORLD!` through `src/rt/msx/`, a runtime library that reaches the hardware through
+documented MSX BIOS entry points (see `src/rt/msx/msx.h`).
 
 ## Building
 
 ```
 make                       # produces build/main.msx, a padded cartridge image
-make build/main.raw        # the same program, unpadded (no standard-size rounding)
+make build/main.raw        # the same program, unpadded
+make test                  # runs build/main.raw on tests/msx_sim.py
 ```
 
-`--platform=z80-msx-msxrom` links against an MSX-specific entry object: the cartridge header (an
-`"AB"` signature and an INIT vector the BIOS reads during its own cartridge scan before ever
-calling into this program's own code - see `src/linker/factory/MsxLinkerFactory.cpp`'s own
-header comment) instead of a plain `call fn_main; halt`.
+`--platform=z80-msx-msxrom` links the program as a cartridge at `$4000`: the `"AB"` header with
+an INIT vector the BIOS calls during its cartridge scan, then an entry sequence that sets the
+stack below the BIOS work area at `$F380`, clears RAM from `$C000`, copies initialized globals
+into it and calls `main` (see `src/codegen/z80/Z80MsxEntry.h`). Code and constant data stay in the
+cartridge ROM; globals and the compiler's scratch cells live in RAM from `$C000`.
 
-Its `msxrom` format pads the linked image with `$FF` up to the nearest standard cartridge size
-(8/16/32 KiB - see `src/fileformat/msxrom/MsxRomFormat.h`); `--platform=z80-msx-raw` is the same
-bytes without that padding, used for this example's own CI check (and by
-`tests/run_msx_rt_tests.sh`).
+The `msxrom` format pads the linked image with `$FF` up to the nearest standard cartridge size
+(8/16/32 KiB, see `src/fileformat/msxrom/MsxRomFormat.h`); `--platform=z80-msx-raw` is the same
+bytes without the padding.
 
-## Why no real BIOS to test against
+## Testing without a BIOS ROM
 
-There's no MSX BIOS ROM dump bundled with this project (shipping one would mean bundling
-copyrighted firmware). CI instead loads `build/main.raw` into an independent Z80 core
-(`z80-python`), patches each BIOS entry point under test with a bare `RET`, and checks that this
-program's own code sets up the documented calling convention (which register holds what) and
-calls the documented address, in the documented order - not that a real BIOS then does the right
-thing with it, which there's no ROM here to check.
+No MSX BIOS ROM image is bundled with this project. `test.py` runs the program on
+`tests/msx_sim.py`, which models the MSX memory map (ROM writes are counted) and stands in for
+each BIOS routine with its documented register interface and effect, so it checks the program's
+calls and their arguments, not a real BIOS's output.

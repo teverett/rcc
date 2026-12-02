@@ -426,9 +426,9 @@ void VexCodegen::genExpr(const ir::Expr &e) {
             genCallPtr(e);
             return;
         case ir::ExprKind::Intrinsic:
-            // No interrupt-mask instruction exists on this machine at all (docs/SPEC.md section
-            // 7: "Not provided: ... interrupts") - a plain no-op, same as i8008's own ion/iof.
-            (void)e.op;
+            // _ion()/_iof() set/clear `ie`, the maskable-interrupt enable (docs/SPEC.md
+            // section 3). SEI's effect is delayed by one instruction; CLI's is immediate.
+            emit(e.op == "ion" ? "sei" : "cli");
             return;
         case ir::ExprKind::Convert:
             genConvert(e);

@@ -55,8 +55,8 @@
 //     $FE reports EAR-IN (tape input).
 //
 // Keyboard reading is offered only as the raw half-row primitive (ace_key_row()), the same
-// "undecoded raw bits, no ASCII table" choice src/rt/zx81/zx81.h's own header comment makes for
-// the same reason: nothing consulted while writing this runtime describes the ROM's own
+// "undecoded raw bits, no ASCII table" choice src/rt/zx81/'s own zx81_key_row() makes: nothing
+// consulted while writing this runtime describes the ROM's own
 // debouncing/multi-key-rejection behavior precisely enough to reproduce here, so this runtime
 // reads the matrix directly rather than guess at decoding it.
 

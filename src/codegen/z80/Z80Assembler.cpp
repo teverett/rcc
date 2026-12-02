@@ -55,9 +55,9 @@ struct Operand {
 
 struct Line {
     std::vector<std::string> labels;
-    enum Kind { None, Org, Db, Dw, Instr, DebugLine } kind = None;
+    enum Kind { None, Org, RamBase, Ram, Db, Dw, Instr, DebugLine } kind = None;
     int debugLine = 0;                            // DebugLine
-    std::vector<std::vector<Syllable>> exprList;  // Org (1) / Db (N) / Dw (N)
+    std::vector<std::vector<Syllable>> exprList;  // Org/RamBase/Ram (1) / Db (N) / Dw (N)
     std::string mnemonic;                         // Instr
     std::vector<Operand> operands;                // Instr
     int srcLine = 0;                              // C source line inside an asm block, else 0
@@ -174,6 +174,15 @@ Line buildLine(RccAsmParser::LineContext *ctx, antlr4::ANTLRInputStream &input) 
         line.kind = Line::Org;
         if (instr->operand().size() != 1) fail("'org' needs one plain address operand");
         line.exprList.push_back(plainExpr(instr->operand(0), "org"));
+        return line;
+    }
+    if (mnemonic == "rambase" || mnemonic == "ram") {
+        line.kind = mnemonic == "ram" ? Line::Ram : Line::RamBase;
+        if (instr->operand().size() != 1) fail("'" + mnemonic + "' needs one plain number operand");
+        if (line.kind == Line::Ram && line.labels.size() != 1) {
+            fail("'ram' reserves storage for exactly one label, so it needs one");
+        }
+        line.exprList.push_back(plainExpr(instr->operand(0), mnemonic));
         return line;
     }
     if (mnemonic == "db" || mnemonic == "dw") {
@@ -335,7 +344,8 @@ std::optional<R8> asR8(const Operand &op) {
 }
 
 // A pending fixup that buildObjectFile() turns into an ObjRelocation: `byteOffset` into bytes(),
-// `symbolName` the unresolved reference (or ".." for a same-file address's base-shift).
+// `symbolName` the unresolved reference (or ".."/"..d" for a same-file code/RAM address's
+// base-shift).
 struct Relocation {
     uint32_t byteOffset;
     std::string symbolName;
@@ -378,6 +388,8 @@ class Assembler {
     const std::vector<uint8_t> &bytes() const { return bytes_; }
     uint32_t orgBase() const { return orgBase_; }
     const std::unordered_map<std::string, uint32_t> &labels() const { return labels_; }
+    bool isRamLabel(const std::string &name) const { return ramLabels_.count(name) != 0; }
+    uint32_t ramSize() const { return ramCursor_; }
     const std::vector<Relocation> &relocations() const { return relocations_; }
     // (address, source line) pairs recorded from every "__line N" pseudo-op, in program order.
     const std::vector<std::pair<uint32_t, int>> &debugLines() const { return debugLines_; }
@@ -389,6 +401,8 @@ class Assembler {
         debugLines_.clear();
         offset_ = 0;
         orgBase_ = 0;
+        ramBase_ = 0;
+        ramCursor_ = 0;
         for (const auto &line : lines) {
             try {
                 processLine(line);
@@ -403,11 +417,32 @@ class Assembler {
         for (const auto &lbl : line.labels) {
             if (stage_ == 1 && labels_.count(lbl)) fail("label '" + lbl + "' is defined more than once");
             if (isRegisterName(toLower(lbl))) fail("'" + lbl + "' is a register name and can't be a label");
-            labels_[lbl] = orgBase_ + offset_;
+            if (line.kind == Line::Ram) {
+                labels_[lbl] = ramBase_ + ramCursor_;
+                ramLabels_.insert(lbl);
+            } else {
+                labels_[lbl] = orgBase_ + offset_;
+            }
         }
         switch (line.kind) {
             case Line::None:
                 return;
+            case Line::RamBase:
+                if (ramCursor_ != 0) fail("'rambase' must come before every 'ram' line");
+                ramBase_ = constant(line.exprList.at(0), "rambase", "address");
+                if (stage_ == 2 && allowExternal_ && ramBase_ != 0) {
+                    fail("'rambase' can't be used in a relocatable object - the linker places its RAM");
+                }
+                return;
+            case Line::Ram: {
+                uint32_t size = constant(line.exprList.at(0), "ram", "byte count");
+                if (size == 0 || size > 0x10000) fail("'ram' needs a byte count of 1-65536");
+                ramCursor_ += size;
+                if (stage_ == 2 && ramBase_ + ramCursor_ > 0x10000) {
+                    fail("'ram' storage runs past the end of the Z80's 64KB address space");
+                }
+                return;
+            }
             case Line::Org:
                 orgBase_ = constant(line.exprList.at(0), "org", "address");
                 if (stage_ == 2 && orgBase_ > 0xFFFF) fail("'org' address " + hex(orgBase_) + " is past 0xffff");
@@ -433,31 +468,41 @@ class Assembler {
     // needs a relocation once linked. Local addresses count +1 when added and -1 when subtracted,
     // so a difference of two labels is a plain constant; at most one external symbol may appear,
     // and only added.
+    // A `ram` label is counted separately (`ramWeight`): it relocates against "..d", this object's
+    // RAM base, rather than "..", and `needsRamShift` reports it.
     uint32_t evalExpr(const std::vector<Syllable> &syls, std::string *externalName = nullptr,
-                      bool *needsBaseShift = nullptr) {
+                      bool *needsBaseShift = nullptr, bool *needsRamShift = nullptr) {
         int localWeight = 0;
+        int ramWeight = 0;
         std::string external;
-        uint32_t v = evalTerms(syls, false, localWeight, external);
+        uint32_t v = evalTerms(syls, false, localWeight, ramWeight, external);
         if (stage_ == 2 && allowExternal_) {
-            if (localWeight != 0 && localWeight != 1) {
+            if ((localWeight != 0 && localWeight != 1) || (ramWeight != 0 && ramWeight != 1) ||
+                (localWeight == 1 && ramWeight == 1)) {
                 fail("this expression combines relocatable addresses in a way the linker can't patch");
             }
-            if (!external.empty() && localWeight != 0) {
+            if (!external.empty() && (localWeight != 0 || ramWeight != 0)) {
                 fail("this expression adds a local address to external symbol '" + external +
                      "', which the linker can't patch");
             }
         }
         if (externalName) *externalName = external;
         if (needsBaseShift) *needsBaseShift = localWeight == 1;
+        if (needsRamShift) {
+            *needsRamShift = ramWeight == 1;
+        } else if (stage_ == 2 && ramWeight == 1) {
+            fail("a 'ram' label's address only fits a 16-bit address or value field");
+        }
         return v;
     }
 
-    uint32_t evalTerms(const std::vector<Syllable> &syls, bool negated, int &localWeight, std::string &external) {
+    uint32_t evalTerms(const std::vector<Syllable> &syls, bool negated, int &localWeight, int &ramWeight,
+                       std::string &external) {
         uint32_t total = 0;
         for (const auto &syl : syls) {
             bool neg = negated != (syl.sign == '-');
             if (syl.kind == SylKind::Group) {
-                total += evalTerms(syl.group, neg, localWeight, external);
+                total += evalTerms(syl.group, neg, localWeight, ramWeight, external);
                 continue;
             }
             uint32_t v = 0;
@@ -465,7 +510,7 @@ class Assembler {
                 v = parseNumber(syl.text);
             } else if (auto it = labels_.find(syl.text); it != labels_.end()) {
                 v = it->second;
-                if (allowExternal_) localWeight += neg ? -1 : 1;
+                if (allowExternal_) (ramLabels_.count(syl.text) ? ramWeight : localWeight) += neg ? -1 : 1;
             } else if (isRegisterName(toLower(syl.text))) {
                 fail("'" + syl.text + "' is a register and can't be used as a value");
             } else if (stage_ == 2) {
@@ -572,7 +617,8 @@ class Assembler {
     void emit16(const std::vector<Syllable> &e, const std::string &mnemonic, Range range) {
         std::string externalName;
         bool needsBaseShift = false;
-        uint32_t v = evalExpr(e, &externalName, &needsBaseShift);
+        bool needsRamShift = false;
+        uint32_t v = evalExpr(e, &externalName, &needsBaseShift, &needsRamShift);
         if (stage_ == 2) {
             auto s = static_cast<int32_t>(v);
             if (range == Range::Data && (s < -32768 || s > 0xFFFF)) {
@@ -584,6 +630,7 @@ class Assembler {
             }
             if (allowExternal_) {
                 if (needsBaseShift) relocations_.push_back({offset_, ".."});
+                if (needsRamShift) relocations_.push_back({offset_, "..d"});
                 if (!externalName.empty()) relocations_.push_back({offset_, externalName});
             }
         }
@@ -1113,8 +1160,11 @@ class Assembler {
     std::unordered_map<std::string, uint32_t> labels_;
     std::vector<Relocation> relocations_;
     std::vector<std::pair<uint32_t, int>> debugLines_;
+    std::unordered_set<std::string> ramLabels_;
     uint32_t offset_ = 0;
     uint32_t orgBase_ = 0;
+    uint32_t ramBase_ = 0;
+    uint32_t ramCursor_ = 0;
     int stage_ = 1;
     bool allowExternal_;
 };
@@ -1126,8 +1176,13 @@ ObjectFile buildObjectFile(const Assembler &a) {
     const auto &bytesVec = a.bytes();
     obj.textBytes.assign(bytesVec.begin(), bytesVec.end());
 
+    obj.dataSize = a.ramSize();
     for (const auto &kv : a.labels()) {
-        obj.symbols.push_back({kv.first, kv.second - a.orgBase(), /*isDefined=*/true});
+        if (a.isRamLabel(kv.first)) {
+            obj.symbols.push_back({kv.first, kv.second, /*isDefined=*/true, /*isData=*/true});
+        } else {
+            obj.symbols.push_back({kv.first, kv.second - a.orgBase(), /*isDefined=*/true});
+        }
     }
     std::sort(obj.symbols.begin(), obj.symbols.end(),
               [](const ObjSymbol &x, const ObjSymbol &y) { return x.name < y.name; });

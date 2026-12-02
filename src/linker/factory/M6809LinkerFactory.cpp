@@ -20,7 +20,20 @@ constexpr const char *kEntryAsm =
     "_bc: dw 0\n"
     "cx: dw 0\n"
     "dx: dw 0\n"
-    "ptr: dw 0\n";
+    "ptr: dw 0\n"
+    "wa0: dw 0\n"
+    "wa1: dw 0\n"
+    "wa2: dw 0\n"
+    "wa3: dw 0\n"
+    "wb0: dw 0\n"
+    "wb1: dw 0\n"
+    "wb2: dw 0\n"
+    "wb3: dw 0\n"
+    "wret0: dw 0\n"
+    "wret1: dw 0\n"
+    "wret2: dw 0\n"
+    "wret3: dw 0\n"
+    "wacc: dw 0\n";
 }  // namespace
 
 std::unique_ptr<TargetLinker> makeM6809Linker() {

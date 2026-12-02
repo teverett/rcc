@@ -157,10 +157,10 @@ jobs:
       # PEP 668 "externally managed" the same way the macOS runner's
       # is, and nothing else on this runner depends on its system
       # Python packages.
-      - name: Install target simulators (qemu, ucsim, gpsim, py65, z80-python)
+      - name: Install target simulators (qemu, ucsim, gpsim, py65, z80-python, pyboy)
         run: |
           sudo apt-get install -y --no-install-recommends qemu-system sdcc sdcc-ucsim gpsim
-          pip3 install --break-system-packages py65 z80-python
+          pip3 install --break-system-packages py65 z80-python pyboy
 
       # No Ubuntu/Debian package ships the open-simh (4.x) fork
       # tests/run_tests.sh's `pdp1`/`pdp7` targets need - only the much
@@ -234,7 +234,7 @@ jobs:
       - name: Run rcc's own test suite against every simulator-backed target
         shell: bash -el {0}
         run: |
-          for target in pdp1 pdp7 pdp10 pdp11 vax780 8086 8086-dos i286 i286-dos 6502 65c02 68000 mc68328 8080 z80 8051 stm32 stm8 i386 i486 i586 m16c sparc vex parrotvm tms320c6713; do
+          for target in pdp1 pdp7 pdp10 pdp11 vax780 8086 8086-dos i286 i286-dos 6502 65c02 w65816 68000 mc68328 8080 z80 sm83 6809 6809-vectrex 8051 stm32 stm8 i386 i486 i586 m16c sparc vex parrotvm tms320c6713; do
             echo "::group::--target=$target"
             ./tests/run_tests.sh build/bin/rcc --target="$target"
             echo "::endgroup::"
@@ -247,7 +247,7 @@ jobs:
       - name: Run rcc's own test suite against every simulator-backed target, with --optimize
         shell: bash -el {0}
         run: |
-          for target in pdp1 pdp7 pdp10 pdp11 vax780 8086 8086-dos i286 i286-dos 6502 65c02 68000 mc68328 8080 z80 8051 stm32 stm8 i386 i486 i586 m16c sparc vex parrotvm tms320c6713; do
+          for target in pdp1 pdp7 pdp10 pdp11 vax780 8086 8086-dos i286 i286-dos 6502 65c02 w65816 68000 mc68328 8080 z80 sm83 6809 6809-vectrex 8051 stm32 stm8 i386 i486 i586 m16c sparc vex parrotvm tms320c6713; do
             echo "::group::--target=$target --optimize"
             ./tests/run_tests.sh build/bin/rcc --target="$target" --optimize
             echo "::endgroup::"
@@ -279,6 +279,19 @@ jobs:
         run: |
           make build/bin/stm8_assembler_test ANTLR4_RUNTIME_PREFIX="$CONDA_PREFIX" && build/bin/stm8_assembler_test
           ./tests/run_stm8_asm_tests.sh build/bin/rcc
+
+      - name: Run sm83 assembler manifest, Game Boy ROM format and runtime checks
+        shell: bash -el {0}
+        run: |
+          make build/bin/sm83_assembler_test build/bin/gameboyrom_format_test ANTLR4_RUNTIME_PREFIX="$CONDA_PREFIX"
+          build/bin/sm83_assembler_test && build/bin/gameboyrom_format_test
+          ./tests/run_gameboy_rt_tests.sh build/bin/rcc
+
+      - name: Run w65816 assembler manifest and SNES ROM format checks
+        shell: bash -el {0}
+        run: |
+          make build/bin/w65816_assembler_test build/bin/snesrom_format_test ANTLR4_RUNTIME_PREFIX="$CONDA_PREFIX"
+          build/bin/w65816_assembler_test && build/bin/snesrom_format_test
 
       - name: Run 8086/80286 assembler manifest and asm-block checks
         shell: bash -el {0}

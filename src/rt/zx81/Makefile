@@ -5,7 +5,7 @@ RCC      ?= ../../../build/bin/rcc
 TARGET   := zx81.lib
 
 $(TARGET): zx81.c zx81.h
-	$(RCC) --target=z80 --format=coff --out=$(TARGET) zx81.c
+	$(RCC) --target=z80-zx81 --format=coff --out=$(TARGET) zx81.c
 
 .PHONY: clean
 clean:

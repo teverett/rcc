@@ -63,6 +63,7 @@
 #include "codegen/x86_8086/I286Codegen.h"
 #include "codegen/m6502/M6502Codegen.h"
 #include "codegen/m65c02/M65C02Codegen.h"
+#include "codegen/w65816/W65816Codegen.h"
 #include "codegen/m68k/M68kCodegen.h"
 #include "codegen/tms9900/TMS9900Codegen.h"
 #include "codegen/mc68328/MC68328Codegen.h"
@@ -74,6 +75,7 @@
 #include "codegen/i8080/I8080Codegen.h"
 #include "codegen/m6809/M6809Codegen.h"
 #include "codegen/z80/Z80Codegen.h"
+#include "codegen/sm83/SM83Codegen.h"
 #include "codegen/i8008/I8008Codegen.h"
 #include "codegen/m16c/M16cCodegen.h"
 #include "codegen/m32c/M32cCodegen.h"
@@ -107,13 +109,18 @@
 #include "linker/factory/Pdp7LinkerFactory.h"
 #include "linker/factory/Z80LinkerFactory.h"
 #include "linker/factory/ColecoLinkerFactory.h"
+#include "linker/factory/GameGearLinkerFactory.h"
+#include "linker/factory/SmsLinkerFactory.h"
 #include "linker/factory/MsxLinkerFactory.h"
+#include "linker/factory/SM83LinkerFactory.h"
 #include "linker/factory/SordM5LinkerFactory.h"
 #include "linker/factory/MtxLinkerFactory.h"
+#include "linker/factory/Zx81LinkerFactory.h"
 #include "linker/factory/M6809LinkerFactory.h"
 #include "linker/factory/VectrexLinkerFactory.h"
 #include "linker/factory/M6502LinkerFactory.h"
 #include "linker/factory/M65C02LinkerFactory.h"
+#include "linker/factory/W65816LinkerFactory.h"
 #include "linker/factory/I8080LinkerFactory.h"
 #include "linker/factory/I8008LinkerFactory.h"
 #include "linker/factory/STM8LinkerFactory.h"
@@ -327,9 +334,9 @@ std::string formatLinkedDebugMap(const rcc::ObjectFile &linked) {
 // independently valid on the command line). Used both for "unknown
 // --target" error messages and for --list-platforms.
 const std::vector<std::string> kTargetNames = {
-    "pdp1", "pdp7", "8086", "8088", "8086-dos", "i286", "i286-dos", "6502", "65c02", "atari2600", "2a03", "5200", "68000", "mc68328", "pdp11", "pdp10", "8080", "z80", "z80-coleco", "z80-msx", "z80-msx2", "z80-kaypro", "z80-sordm5", "z80-mtx", "z80-einstein", "6809", "6809-vectrex", "8008",
+    "pdp1", "pdp7", "8086", "8088", "8086-dos", "i286", "i286-dos", "6502", "65c02", "atari2600", "2a03", "5200", "68000", "mc68328", "pdp11", "pdp10", "8080", "z80", "z80-coleco", "z80-gamegear", "z80-sms", "z80-msx", "z80-msx2", "z80-kaypro", "z80-sordm5", "z80-mtx", "z80-einstein", "z80-zx81", "6809", "6809-vectrex", "8008",
     "stm8", "stm32", "i386", "i486", "i586", "m16c", "m30626fjpfp", "m32c", "r32c", "pic16", "pic18", "r10000", "r4000", "cortex-m3",
-    "cortex-m4", "cortex-m7", "8051", "8052", "8031", "8032", "armv7a", "armv8a", "powerpc", "sparc",
+    "cortex-m4", "cortex-m7", "cortex-m33", "8051", "8052", "8031", "8032", "armv7a", "armv8a", "powerpc", "sparc",
     "vax780", "vax750", "vax730", "vax725", "vax782", "vax784", "vax785",
     "vax8600", "vax8650", "vax8200", "vax8250", "vax8300", "vax8350",
     "vax8800", "vax8820", "vax8830", "vax8840",
@@ -339,7 +346,7 @@ const std::vector<std::string> kTargetNames = {
     "vax4000", "vax6000", "vax7000", "vax9000",
     "rtvax300",
     "avr", "alpha", "saturn", "tms320c6713", "tms9900", "z8000", "cp1610", "cp1610-intv", "parrotvm", "vex", "moarvm",
-    "riscv32", "riscv64",
+    "riscv32", "riscv64", "sm83-gameboy", "w65816",
 };
 
 std::string knownTargetsList() {
@@ -422,16 +429,24 @@ std::unique_ptr<rcc::Backend> makeBackend(const std::string &target) {
     if (target == "2a03") return std::make_unique<rcc::M6502Codegen>(rcc::M6502Codegen::Variant::Nes2A03);
     if (target == "5200") return std::make_unique<rcc::M6502Codegen>(rcc::M6502Codegen::Variant::Atari5200);
     if (target == "65c02") return std::make_unique<rcc::M65C02Codegen>();
+    if (target == "w65816") return std::make_unique<rcc::W65816Codegen>();
     if (target == "68000") return std::make_unique<rcc::M68kCodegen>();
     if (target == "tms9900") return std::make_unique<rcc::TMS9900Codegen>();
     if (target == "mc68328") return std::make_unique<rcc::MC68328Codegen>();
     if (target == "pdp11") return std::make_unique<rcc::Pdp11Codegen>();
     if (target == "pdp10") return std::make_unique<rcc::Pdp10Codegen>();
     if (target == "8080") return std::make_unique<rcc::I8080Codegen>();
-    if (target == "z80" || target == "z80-coleco" || target == "z80-msx" || target == "z80-msx2" ||
-        target == "z80-kaypro" || target == "z80-sordm5" || target == "z80-mtx" || target == "z80-einstein")
+    if (target == "z80-coleco") return std::make_unique<rcc::Z80Codegen>(rcc::Z80Codegen::Variant::Coleco);
+    if (target == "z80-gamegear") return std::make_unique<rcc::Z80Codegen>(rcc::Z80Codegen::Variant::GameGear);
+    if (target == "z80-sms") return std::make_unique<rcc::Z80Codegen>(rcc::Z80Codegen::Variant::Sms);
+    if (target == "z80-msx") return std::make_unique<rcc::Z80Codegen>(rcc::Z80Codegen::Variant::Msx);
+    if (target == "z80" || target == "z80-msx2" ||
+        target == "z80-kaypro" || target == "z80-sordm5" || target == "z80-mtx" || target == "z80-einstein" ||
+        target == "z80-zx81")
         return std::make_unique<rcc::Z80Codegen>();
-    if (target == "6809" || target == "6809-vectrex") return std::make_unique<rcc::M6809Codegen>();
+    if (target == "sm83-gameboy") return std::make_unique<rcc::SM83Codegen>();
+    if (target == "6809") return std::make_unique<rcc::M6809Codegen>();
+    if (target == "6809-vectrex") return std::make_unique<rcc::M6809Codegen>(/*vectrex=*/true);
     if (target == "8008") return std::make_unique<rcc::I8008Codegen>();
     if (target == "stm8") return std::make_unique<rcc::STM8Codegen>();
     if (target == "stm32") return std::make_unique<rcc::STM32Codegen>();
@@ -446,8 +461,8 @@ std::unique_ptr<rcc::Backend> makeBackend(const std::string &target) {
     if (target == "r10000" || target == "r4000") return std::make_unique<rcc::MipsCodegen>();
     if (target == "riscv32") return std::make_unique<rcc::Riscv32Codegen>();
     if (target == "riscv64") return std::make_unique<rcc::Riscv64Codegen>();
-    if (target == "cortex-m3" || target == "cortex-m4" || target == "cortex-m7") {
-        return std::make_unique<rcc::ArmMCodegen>();
+    if (target == "cortex-m3" || target == "cortex-m4" || target == "cortex-m7" || target == "cortex-m33") {
+        return std::make_unique<rcc::ArmMCodegen>(/*isM33=*/target == "cortex-m33");
     }
     if (target == "8051" || target == "8052" || target == "8031" || target == "8032") {
         return std::make_unique<rcc::MCS51Codegen>();
@@ -483,14 +498,16 @@ std::unique_ptr<rcc::TargetLinker> makeLinker(const std::string &target,
     if (target == "i286-dos") return rcc::makeI8086DosLinker();
     if (target == "z80") return baseAddressWords ? rcc::makeZ80Linker(*baseAddressWords) : rcc::makeZ80Linker();
     if (target == "z80-coleco") return rcc::makeColecoLinker();
-    // z80-msx2 reuses the same MSX cartridge entry object/header as z80-msx - MSX2 cartridges use
-    // the identical "AB" signature/INIT vector convention (see MsxLinkerFactory.cpp's own header
-    // comment), so there's nothing a dedicated Msx2LinkerFactory would do differently.
-    if (target == "z80-msx" || target == "z80-msx2") return rcc::makeMsxLinker();
+    if (target == "z80-gamegear") return rcc::makeGameGearLinker();
+    if (target == "z80-sms") return rcc::makeSmsLinker();
+    if (target == "z80-msx") return rcc::makeMsxLinker();
+    if (target == "z80-msx2") return rcc::makeMsx2Linker();
     if (target == "z80-kaypro") return rcc::makeZ80KayproLinker();
     if (target == "z80-sordm5") return rcc::makeSordM5Linker();
     if (target == "z80-mtx") return rcc::makeMtxLinker();
     if (target == "z80-einstein") return rcc::makeZ80EinsteinLinker();
+    if (target == "z80-zx81") return baseAddressWords ? rcc::makeZx81Linker(*baseAddressWords) : rcc::makeZx81Linker();
+    if (target == "sm83-gameboy") return rcc::makeGameboyLinker();
     if (target == "6809") return rcc::makeM6809Linker();
     if (target == "6809-vectrex") return rcc::makeVectrexLinker();
     if (target == "6502") {
@@ -508,6 +525,7 @@ std::unique_ptr<rcc::TargetLinker> makeLinker(const std::string &target,
     if (target == "65c02") {
         return baseAddressWords ? rcc::makeM65C02Linker(*baseAddressWords) : rcc::makeM65C02Linker();
     }
+    if (target == "w65816") return rcc::makeW65816Linker();
     if (target == "8080") return rcc::makeI8080Linker();
     if (target == "8008") return rcc::makeI8008Linker();
     if (target == "stm8") return rcc::makeSTM8Linker();
@@ -526,6 +544,10 @@ std::unique_ptr<rcc::TargetLinker> makeLinker(const std::string &target,
     if (target == "armv7a") return rcc::makeArmLinker();
     if (target == "armv8a") return rcc::makeArm64Linker();
     if (target == "cortex-m3" || target == "cortex-m4" || target == "cortex-m7") return rcc::makeArmMLinker();
+    if (target == "cortex-m33") {
+        return baseAddressWords ? rcc::makeArmMLinker(/*includeUf2=*/true, *baseAddressWords)
+                                 : rcc::makeArmMLinker(/*includeUf2=*/true);
+    }
     if (target == "stm32") return rcc::makeSTM32Linker();
     if (target == "r10000" || target == "r4000") return rcc::makeMipsLinker();
     if (target == "riscv32") return rcc::makeRiscv32Linker();
@@ -645,6 +667,9 @@ std::string formatDescription(const std::string &format) {
         {"sms", "Sega Master System cartridge ROM image"},
         {"gg", "Sega Game Gear cartridge ROM image"},
         {"ace", "Jupiter Ace cassette \"bytes file\" (header plus data chunk)"},
+        {"uf2", "UF2 (USB Flashing Format) - Raspberry Pi RP2350 BOOTSEL drive image"},
+        {"gbrom", "Game Boy cartridge ROM image"},
+        {"snesrom", "Super Nintendo/Super Famicom LoROM cartridge ROM image"},
     };
     auto it = kDescriptions.find(format);
     return it != kDescriptions.end() ? it->second : "";
@@ -1017,8 +1042,8 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (baseAddressWords && target != "pdp7" && target != "6502" && target != "65c02" && target != "atari2600" &&
-        target != "2a03" && target != "5200" && target != "z80") {
-        std::cerr << "--base is only supported for --target=pdp7/6502/65c02/atari2600/2a03/5200/z80 right now\n";
+        target != "2a03" && target != "5200" && target != "z80" && target != "z80-zx81" && target != "cortex-m33") {
+        std::cerr << "--base is only supported for --target=pdp7/6502/65c02/atari2600/2a03/5200/z80/z80-zx81/cortex-m33 right now\n";
         return 1;
     }
 
@@ -1080,6 +1105,12 @@ int main(int argc, char **argv) {
                 objects.push_back(std::move(obj));
             }
             rcc::ObjectFile linked = linker->merge(objects, gcSections);
+            // The ZX81 executes an opcode fetched from $8000-$FFFF as a NOP (video output).
+            if (target == "z80-zx81" && linked.base + linked.textBytes.size() > 0x8000) {
+                std::cerr << "z80-zx81 image ends at $" << std::hex << (linked.base + linked.textBytes.size())
+                          << std::dec << ", past $8000; ZX81 code must lie below $8000\n";
+                return 1;
+            }
             writeResult(outPath, writer->write(linked));
             if (dumpDebugMap && !linked.debugFiles.empty()) {
                 std::string out = outPath.empty() ? "a.out" : outPath;
@@ -1118,6 +1149,14 @@ int main(int argc, char **argv) {
         std::cerr << "unknown --format '" << format << "' for --target=" << target << " (valid: asm";
         for (const auto &f : assembledFormats) std::cerr << ", " << f;
         std::cerr << ")\n";
+        return 1;
+    }
+
+    // Single-file images use plain `z80`'s entry ($8000, SP $FF00), which a ZX81 can't run; only
+    // Zx81LinkerFactory's entry object starts a program from BASIC.
+    if (target == "z80-zx81" && format != "asm" && !backend->isObjectFormat(format)) {
+        std::cerr << "--target=z80-zx81 --format=" << format
+                  << " needs --link: compile with --format=coff, then link with --link --format=" << format << "\n";
         return 1;
     }
 
@@ -1197,6 +1236,12 @@ int main(int argc, char **argv) {
     } else if (target == "z80-coleco") {
         predefinedMacros["__Z80__"] = "1";
         predefinedMacros["__COLECO__"] = "1";
+    } else if (target == "z80-gamegear") {
+        predefinedMacros["__Z80__"] = "1";
+        predefinedMacros["__GAMEGEAR__"] = "1";
+    } else if (target == "z80-sms") {
+        predefinedMacros["__Z80__"] = "1";
+        predefinedMacros["__SMS__"] = "1";
     } else if (target == "z80-msx") {
         predefinedMacros["__Z80__"] = "1";
         predefinedMacros["__MSX__"] = "1";
@@ -1218,6 +1263,14 @@ int main(int argc, char **argv) {
         predefinedMacros["__Z80__"] = "1";
         predefinedMacros["__EINSTEIN__"] = "1";
         predefinedMacros["__CPM__"] = "1";
+    } else if (target == "z80-zx81") {
+        predefinedMacros["__Z80__"] = "1";
+        predefinedMacros["__ZX81__"] = "1";
+    } else if (target == "w65816") {
+        predefinedMacros["__W65816__"] = "1";
+    } else if (target == "sm83-gameboy") {
+        predefinedMacros["__SM83__"] = "1";
+        predefinedMacros["__GAMEBOY__"] = "1";
     } else if (target == "6809") {
         predefinedMacros["__6809__"] = "1";
     } else if (target == "6809-vectrex") {
@@ -1265,6 +1318,9 @@ int main(int argc, char **argv) {
     } else if (target == "cortex-m4" || target == "cortex-m7") {
         predefinedMacros["__CORTEX_M3__"] = "1";
         predefinedMacros[target == "cortex-m4" ? "__CORTEX_M4__" : "__CORTEX_M7__"] = "1";
+    } else if (target == "cortex-m33") {
+        predefinedMacros["__CORTEX_M3__"] = "1";
+        predefinedMacros["__CORTEX_M33__"] = "1";
     } else if (target == "8051" || target == "8052" || target == "8031" || target == "8032") {
         predefinedMacros["__MCS51__"] = "1";
         if (target == "8051") predefinedMacros["__8051__"] = "1";

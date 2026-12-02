@@ -6,7 +6,7 @@
 # on every target (see ../src/Backend.h: a .c file means the same
 # thing regardless of --target).
 #
-# Usage: tests/run_tests.sh [path/to/rcc] [--target=pdp1|pdp7|pdp11|pdp10|vax780|avr|alpha|saturn|tms320c6713|r10000|sparc|riscv32|riscv64|powerpc|cortex-m3|8086|8088|8086-dos|i286|i286-dos|6502|65c02|68000|mc68328|8080|z80|6809|6809-vectrex|tms9900|z8000|cp1610|cp1610-intv|8008|8051|stm32|stm8|i386|i486|i586|armv7a|armv8a|m16c|m32c|r32c|vex|moarvm|parrotvm|pic16|pic18] [--optimize]
+# Usage: tests/run_tests.sh [path/to/rcc] [--target=pdp1|pdp7|pdp11|pdp10|vax780|avr|alpha|saturn|tms320c6713|r10000|sparc|riscv32|riscv64|powerpc|cortex-m3|8086|8088|8086-dos|i286|i286-dos|6502|65c02|w65816|68000|mc68328|8080|z80|sm83|6809|6809-vectrex|tms9900|z8000|cp1610|cp1610-intv|8008|8051|stm32|stm8|i386|i486|i586|armv7a|armv8a|m16c|m32c|r32c|vex|moarvm|parrotvm|pic16|pic18] [--optimize]
 #
 # --optimize passes rcc's own --optimize straight through to every
 # compile below, so the exact same checks also confirm the IR
@@ -228,58 +228,55 @@ case "$TARGET" in
             exit 1
         fi
         ;;
+    sm83)
+        # check_sm83() runs a real cartridge image on PyBoy, a real Game Boy emulator.
+        if ! python3 -c "import pyboy" >/dev/null 2>&1; then
+            echo "pyboy not found - install it (e.g. 'pip install pyboy')" >&2
+            exit 1
+        fi
+        ;;
+    w65816)
+        # check_w65816() runs against tests/w65816_sim.py, a from-scratch 65816 core scoped to
+        # exactly this backend's own generated-instruction subset (standard library only, no
+        # external dependency to check for).
+        ;;
     6809)
-        # No verified pure-Python 6809 core has been identified for
-        # this project yet (unlike z80-python/py65 for the Z80/6502
-        # families above) - see ../docs/known-bugs.md. check_6809()
-        # below is ready to wire one in once found; until then this
-        # target can only be exercised by hand (an emulator run
-        # outside this script) or left unexecuted.
-        echo "no verified Python 6809 emulator package is wired in yet - see docs/known-bugs.md; --target=6809 compiles only, verify execution manually" >&2
-        exit 1
+        # tests/m6809_cpu.py is this project's own MC6809 core (standard library only), so
+        # there's nothing to install.
         ;;
     6809-vectrex)
-        # Same situation as plain 6809 above (shares its codegen/assembler), plus no verified
-        # Vectrex emulator of any kind (Python or otherwise) is wired into this project either -
-        # see ../docs/known-bugs.md.
-        echo "no verified Python 6809 emulator package is wired in yet, and no verified Vectrex emulator either - see docs/known-bugs.md; --target=6809-vectrex compiles only, verify execution manually" >&2
-        exit 1
+        # tests/vectrex_sim.py runs the cartridge image on tests/m6809_cpu.py (standard library
+        # only); these programs make no BIOS calls.
         ;;
     tms9900)
-        # No pip-installable Python TMS9900 core was found (see docs/known-bugs.md) - same
-        # situation as 6809 above. This target's own codegen/assembler were instead verified
-        # against a small, from-scratch TMS9900 interpreter built just for that purpose while
-        # developing this backend (same idea as ../src/codegen/m6502/M6502Codegen.h's own
-        # from-scratch verification note), not checked into this project.
-        echo "no verified Python TMS9900 emulator package is wired in yet - see docs/known-bugs.md; --target=tms9900 compiles only, verify execution manually" >&2
+        # tests/tms9900_sim.py runs this target's programs (tests/run_ti994a_rt_tests.sh uses it),
+        # but no check_tms9900() runs this suite on it yet - see docs/known-bugs.md.
+        echo "no check_tms9900() is wired in yet - see docs/known-bugs.md; --target=tms9900 compiles only here, tests/run_ti994a_rt_tests.sh executes on tests/tms9900_sim.py" >&2
         exit 1
         ;;
     z8000)
         # No Python Z8000 core is pip-installable (GDB's own built-in simulator can run one, but
         # that needs a from-source binutils-gdb build configured for the z8k target, not a
-        # package this script can install - see docs/known-bugs.md). Same situation as tms9900
-        # above: this backend's own codegen/assembler were instead verified against a small,
+        # package this script can install - see docs/known-bugs.md). This backend's own codegen/assembler were instead verified against a small,
         # from-scratch Z8000 interpreter built just for that purpose while developing it, not
         # checked into this project.
         echo "no verified Python Z8000 emulator package is wired in yet - see docs/known-bugs.md; --target=z8000 compiles only, verify execution manually" >&2
         exit 1
         ;;
     cp1610)
-        # No pip-installable Python CP1610 (Intellivision CPU) core exists, and jzIntv (the
-        # real open-source Intellivision emulator) needs copyrighted EXEC/GROM ROM images to
-        # boot a real console, which this project can't legally bundle or install - not a
-        # package this script can simply install. Same situation as tms9900/z8000 above: this
-        # backend's own codegen/assembler were instead verified against a small, from-scratch
-        # CP1610 interpreter built just for that purpose while developing it, not checked into
-        # this project.
-        echo "no verified Python CP1610 emulator package is wired in yet - see docs/known-bugs.md; --target=cp1610 compiles only, verify execution manually" >&2
-        exit 1
+        # Runs on tests/cp1610_sim.py, a CP1610 simulator written for this project from MAME's
+        # cp1610.cpp instruction semantics (no pip-installable CP1610 core exists).
+        if ! command -v python3 >/dev/null 2>&1; then
+            echo "python3 not found on PATH - needed for tests/cp1610_sim.py" >&2
+            exit 1
+        fi
         ;;
     cp1610-intv)
-        # Same situation as plain cp1610 above (shares its codegen/assembler), plus no
-        # accessible, simulator-runnable Intellivision machine at all - jzIntv needs copyrighted
-        # EXEC/GROM ROM images this project can't bundle or install - see docs/known-bugs.md.
-        echo "no verified Python CP1610 emulator package is wired in yet, and no accessible Intellivision machine either - see docs/known-bugs.md; --target=cp1610-intv compiles only, verify execution manually" >&2
+        # The generic tests keep their globals in the cartridge image, which is ROM on a real
+        # Intellivision (see docs/known-bugs.md), so they are not run against this target. Its
+        # code generator is the plain cp1610 one (--target=cp1610), and its runtime library is
+        # tested by tests/run_intv_rt_tests.sh.
+        echo "--target=cp1610-intv has no generic run: globals live in cartridge ROM (see docs/known-bugs.md); use --target=cp1610 and tests/run_intv_rt_tests.sh" >&2
         exit 1
         ;;
     8008)
@@ -441,7 +438,7 @@ case "$TARGET" in
     m32c)
         # No verified M32C simulator/emulator of any kind (Python package, qemu, a vendor
         # tool) was found for this project - see docs/known-bugs.md. check_m32c() below is
-        # genuinely compile-only (unlike 6809/tms9900/z8000/cp1610 above, which bail out of
+        # genuinely compile-only (unlike tms9900/z8000/cp1610 above, which bail out of
         # this script entirely): it compiles+assembles every test but can't execute any of
         # them, so it reports a compile result only and never checks the "// EXPECT: N" value.
         ;;
@@ -465,7 +462,7 @@ case "$TARGET" in
         # docs/known-bugs.md. check_r32c() below is genuinely compile-only for the same reason.
         ;;
     *)
-        echo "unknown --target '$TARGET' (known: pdp7, pdp11, pdp10, vax780, avr, alpha, saturn, tms320c6713, r10000, sparc, riscv32, riscv64, powerpc, cortex-m3, 8086, 8088, 8086-dos, i286, i286-dos, 6502, 65c02, 68000, mc68328, 8080, z80, 6809, 6809-vectrex, tms9900, z8000, cp1610, cp1610-intv, 8008, 8051, stm32, stm8, i386, i486, i586, armv7a, armv8a, m16c, m32c, r32c, vex, moarvm, parrotvm)" >&2
+        echo "unknown --target '$TARGET' (known: pdp7, pdp11, pdp10, vax780, avr, alpha, saturn, tms320c6713, r10000, sparc, riscv32, riscv64, powerpc, cortex-m3, 8086, 8088, 8086-dos, i286, i286-dos, 6502, 65c02, w65816, 68000, mc68328, 8080, z80, sm83, 6809, 6809-vectrex, tms9900, z8000, cp1610, cp1610-intv, 8008, 8051, stm32, stm8, i386, i486, i586, armv7a, armv8a, m16c, m32c, r32c, vex, moarvm, parrotvm)" >&2
         exit 1
         ;;
 esac
@@ -510,7 +507,9 @@ run_with_timeout() {
     shift
     "$@" &
     local pid=$!
-    (sleep "$secs" && kill -9 "$pid" 2>/dev/null) &
+    # The watcher's output goes to /dev/null so its `sleep` never holds a caller's
+    # `$(...)` pipe open past the command's own exit.
+    (sleep "$secs" && kill -9 "$pid" 2>/dev/null) >/dev/null 2>&1 &
     local watcher=$!
     wait "$pid" 2>/dev/null
     local status=$?
@@ -1961,6 +1960,36 @@ check_65c02() {
     return 1
 }
 
+# Runs against tests/w65816_sim.py, a from-scratch 65816 core scoped to exactly
+# W65816Codegen.cpp's own generated-instruction subset (see that file's own header
+# comment for why no off-the-shelf SNES emulator is used here).
+check_w65816() {
+    local src="$1" name="$2"
+    local binfile="$tmpdir/$name.bin"
+
+    if ! "$RCC" --target=w65816 --format=raw \
+            $OPTFLAGS --dump-ir --out="$binfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+
+    local outfile="$tmpdir/$name.sim.out"
+    python3 -I "$SCRIPT_DIR/w65816_sim.py" "$binfile" 0x8000 > "$outfile"
+    local result
+    result="$(cat "$outfile")"
+    if [ "$result" = "TIMEOUT" ]; then
+        echo "FAIL $name: simulator never reached the halt loop (step limit exceeded)"
+        return 1
+    fi
+    if [ "$result" -eq "$expect" ] 2>/dev/null; then
+        echo "PASS $name (ac=$result)"
+        return 0
+    fi
+    echo "FAIL $name: expected $expect, got $result"
+    return 1
+}
+
 # Single-steps the assembled binary on a real, independent Z80 core
 # (`z80-python`, pure Python - same single-step/detect-the-self-jump
 # idea as check_6502() above, for the same reason: there's no clean
@@ -1973,6 +2002,30 @@ check_65c02() {
 # thing on either chip. The result sits in HL (`h`/`l`) the moment
 # execution reaches `halt: jmp halt` - see
 # ../src/codegen/i8080/I8080Codegen.cpp's own entry-sequence comment.
+check_cp1610() {
+    local src="$1" name="$2"
+    local binfile="$tmpdir/$name.bin"
+
+    if ! "$RCC" --target=cp1610 --format=raw \
+            $OPTFLAGS --dump-ir --out="$binfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+    local result
+    result="$(python3 "$SCRIPT_DIR/cp1610_sim.py" "$binfile" | head -n 1)"
+    case "$result" in
+        TIMEOUT) echo "FAIL $name: simulator never reached HLT (step limit exceeded)"; return 1 ;;
+        ERROR*) echo "FAIL $name: $result"; return 1 ;;
+    esac
+    if [ "$result" -eq "$expect" ] 2>/dev/null; then
+        echo "PASS $name (r0=$result)"
+        return 0
+    fi
+    echo "FAIL $name: expected $expect, got $result"
+    return 1
+}
+
 check_8080() {
     local src="$1" name="$2"
     local binfile="$tmpdir/$name.bin"
@@ -2091,6 +2144,73 @@ PY
     return 1
 }
 
+# Builds a real cartridge image (--format=gbrom, since this target has no bare raw-memory-load
+# simulator the way check_z80() above uses - the entry sequence needs the real header to boot at
+# all) and runs it on PyBoy (a real Game Boy emulator, `pip install pyboy`) for enough frames to
+# get past the console's own boot ROM (a little under 80 frames) and run the (short) test
+# program itself. The result sits in HL the moment execution reaches the entry sequence's own
+# halt loop - see ../src/codegen/sm83/SM83GameboyEntry.h's own header comment.
+check_sm83() {
+    local src="$1" name="$2"
+    local objfile="$tmpdir/$name.o"
+    local romfile="$tmpdir/$name.gb"
+
+    if ! "$RCC" --target=sm83-gameboy --format=coff \
+            $OPTFLAGS --dump-ir --out="$objfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+    if ! "$RCC" --link --target=sm83-gameboy --format=gbrom \
+            --out="$romfile" "$objfile" >>"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: link error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+
+    local outfile="$tmpdir/$name.sim.out"
+    python3 - "$romfile" > "$outfile" 2>&1 <<'PY'
+import sys
+from pyboy import PyBoy
+
+pb = PyBoy(sys.argv[1], window="null", sound_emulated=False)
+# The console's own boot ROM runs first (a little under 80 frames); after that, a program using
+# the repeated-subtraction division/modulo routine (see SM83Codegen.cpp's own emitDivMod()
+# comment) on a small divisor against a large dividend can legitimately take many thousands of
+# frames to finish, so this polls for the entry sequence's own halt loop (PC stops changing
+# between checks) instead of ticking a fixed, possibly-too-short count.
+last_pc = None
+for _ in range(400):
+    for _ in range(50):
+        pb.tick()
+    pc = pb.register_file.PC
+    if pc == last_pc:
+        break
+    last_pc = pc
+else:
+    print("TIMEOUT")
+    sys.exit(0)
+val = pb.register_file.HL
+pb.stop()
+if val >= 0x8000:
+    val -= 0x10000
+print(val)
+PY
+    local result
+    result="$(tail -n 1 "$outfile")"
+    if [ "$result" = "TIMEOUT" ]; then
+        echo "FAIL $name: never reached the halt loop (step limit exceeded)"
+        return 1
+    fi
+    if [ "$result" -eq "$expect" ] 2>/dev/null; then
+        echo "PASS $name (hl=$result)"
+        return 0
+    fi
+    echo "FAIL $name: expected $expect, got $result"
+    sed 's/^/    /' "$outfile"
+    return 1
+}
+
 # Runs the linked flat image (loaded at 0x400) on tests/m16c_sim.py until main returns to the
 # entry stub's halt loop; main's int result is in R0.
 check_m16c() {
@@ -2116,7 +2236,7 @@ check_m16c() {
     return 1
 }
 
-# Genuinely compile-only, unlike check_6809()/check_tms9900()/check_z8000()/check_cp1610()
+# Genuinely compile-only, unlike check_tms9900()/check_z8000()
 # below (all unreachable - their own tool-check case arms above `exit 1` before this script
 # ever gets here): no verified M32C simulator/emulator of any kind exists for this project
 # (see docs/known-bugs.md), so this only confirms the compiler+assembler accept every test
@@ -2155,16 +2275,10 @@ check_r32c() {
     return 0
 }
 
-# Inert scaffolding, not yet called from the dispatch case below: no
-# verified pure-Python 6809 core has been identified for this project
-# (see the `6809)` tool-check arm above and ../docs/known-bugs.md), so
-# this function can't actually run yet - `import m6809_python` here is
-# a placeholder for whatever real package name eventually gets wired
-# in. Shaped the same way as check_z80()/check_8080() once it is: this
-# backend's own entry sequence (../src/linker/factory/
-# M6809LinkerFactory.cpp's kEntryAsm) halts in a `halt: jmp halt`
-# self-loop at $3000, and the 6809 is big-endian, so the result is
-# read out of D as (A<<8)|B rather than Z80's little-endian H/L pair.
+# Runs on tests/m6809_cpu.py, an MC6809 core written for this project from the data sheet's
+# opcode map (standard library only). This backend's entry sequence (../src/linker/factory/
+# M6809LinkerFactory.cpp's kEntryAsm and M6809Codegen.cpp's whole-program equivalent) halts in a
+# `halt: jmp halt` self-loop with the result in D, read as (A<<8)|B since the 6809 is big-endian.
 check_6809() {
     local src="$1" name="$2"
     local binfile="$tmpdir/$name.bin"
@@ -2177,9 +2291,11 @@ check_6809() {
     fi
 
     local outfile="$tmpdir/$name.sim.out"
-    python3 - "$binfile" > "$outfile" <<'PY'
+    python3 - "$binfile" "$SCRIPT_DIR" > "$outfile" <<'PY'
 import sys
-from m6809_python import M6809CPU  # TODO: not a real package yet - placeholder
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[2])
+from m6809_cpu import CPU6809
 
 path = sys.argv[1]
 with open(path, "rb") as f:
@@ -2189,7 +2305,7 @@ base = 0x3000
 memory = bytearray(0x10000)
 memory[base:base + len(data)] = data
 
-cpu = M6809CPU(memory.__getitem__, memory.__setitem__)
+cpu = CPU6809(memory.__getitem__, memory.__setitem__)
 cpu.pc = base
 
 for _ in range(2_000_000):
@@ -2208,6 +2324,44 @@ print(val)
 PY
     local result
     result="$(cat "$outfile")"
+    if [ "$result" = "TIMEOUT" ]; then
+        echo "FAIL $name: simulator never reached the halt loop (step limit exceeded)"
+        return 1
+    fi
+    if [ "$result" -eq "$expect" ] 2>/dev/null; then
+        echo "PASS $name (d=$result)"
+        return 0
+    fi
+    echo "FAIL $name: expected $expect, got $result"
+    return 1
+}
+
+# Runs the single-file --target=6809-vectrex cartridge image (header at $0000, code after it)
+# on tests/vectrex_sim.py, which starts where the BIOS jumps into a cartridge and stops at the
+# `halt: jmp halt` self-loop with the result in D.
+check_6809_vectrex() {
+    local src="$1" name="$2"
+    local binfile="$tmpdir/$name.bin"
+
+    if ! "$RCC" --target=6809-vectrex --format=raw \
+            $OPTFLAGS --dump-ir --out="$binfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+
+    local result
+    result="$(python3 - "$binfile" "$SCRIPT_DIR" <<'PY'
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[2])
+from vectrex_sim import VectrexSim
+try:
+    print(VectrexSim(sys.argv[1]).run(limit=2_000_000))
+except RuntimeError:
+    print("TIMEOUT")
+PY
+)"
     if [ "$result" = "TIMEOUT" ]; then
         echo "FAIL $name: simulator never reached the halt loop (step limit exceeded)"
         return 1
@@ -2731,6 +2885,12 @@ is_known_unsupported() {
         vex:longlong_add_carry_chain.c) return 0 ;;
         vex:longlong_sub_borrow_chain.c) return 0 ;;
         vex:types_longlong_arith.c) return 0 ;;
+        # 6809: dividing two long/long long values is a documented compile error (see
+        # M6809Codegen.cpp's genWideDivMod()).
+        6809:types_longlong_divmod.c) return 0 ;;
+        6809:types_longlong_divmod_repeated.c) return 0 ;;
+        6809-vectrex:types_longlong_divmod.c) return 0 ;;
+        6809-vectrex:types_longlong_divmod_repeated.c) return 0 ;;
         vex:types_longlong_divmod.c) return 0 ;;
         vex:types_longlong_divmod_repeated.c) return 0 ;;
         vex:types_longlong_equality_repeated.c) return 0 ;;
@@ -2749,6 +2909,8 @@ is_known_unsupported() {
         vex:struct_nonpow2_array_stride.c) return 0 ;;
         vex:struct_packed_array.c) return 0 ;;
         vex:struct_packed_basic.c) return 0 ;;
+        vex:struct_pointer_global_layout.c) return 0 ;;
+        vex:struct_pointer_local_and_member_layout.c) return 0 ;;
         vex:struct_ptr_access.c) return 0 ;;
         vex:struct_ptr_chain.c) return 0 ;;
         # '@addr' pins a function to a fixed entry point; vex has no fixed-entry-point
@@ -2823,10 +2985,13 @@ is_known_unsupported() {
         # offsets sized for this backend instead.
         6502:place.c) return 0 ;;
         65c02:place.c) return 0 ;;
+        w65816:place.c) return 0 ;;    # fixed absolute placement ('@addr') isn't implemented on this backend
         8080:types_longlong_divmod.c) return 0 ;;          # no verified wide multiply/divide routine
         8080:types_longlong_divmod_repeated.c) return 0 ;; # same - no verified wide multiply/divide routine
         6809:types_longlong_divmod.c) return 0 ;;          # no verified wide multiply/divide routine
         6809:types_longlong_divmod_repeated.c) return 0 ;; # same - no verified wide multiply/divide routine
+        6809-vectrex:types_longlong_divmod.c) return 0 ;;          # same backend as 6809
+        6809-vectrex:types_longlong_divmod_repeated.c) return 0 ;; # same backend as 6809
         m16c:types_longlong_divmod.c) return 0 ;;          # no 'long'/'long long' multiply/divide routine
                                                              # (MUL.W/DIVU.W only widen one word) - see
                                                              # M16cCodegen.cpp's genWideMul()/genWideDivMod()
@@ -2925,6 +3090,19 @@ is_known_unsupported() {
         tms320c6713:struct_packed_basic.c) return 0 ;;      # a '@packed' struct's int member at a misaligned
                                                              # address - see docs/known-bugs.md
         tms320c6713:struct_packed_array.c) return 0 ;;      # same
+        # sm83 (--target=sm83-gameboy): the program always runs from cartridge ROM, so a string
+        # literal lives in ROM (see src/codegen/sm83/SM83Codegen.h's own header comment on
+        # placesInRam()) - a real Game Boy cartridge's ROM is read-only, so a write through a
+        # plain int-as-address pointing into one (string_literal_unaligned_store.c/_compound.c -
+        # see those files' own header comments) has no effect, and the store this test relies on
+        # to see its own result back never happens.
+        sm83:string_literal_unaligned_store.c) return 0 ;;
+        sm83:string_literal_unaligned_compound.c) return 0 ;;
+        # string_literal.c's own trailing-NUL detection relies on whatever byte happens to follow
+        # the string literal in memory also being zero (see that file's own header comment, and
+        # pdp11's identical entry above) - on this target that's whatever trailer data this
+        # program's own globals/scratch cells happen to lay out next, which isn't zero.
+        sm83:string_literal.c) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -2934,10 +3112,12 @@ is_known_unsupported() {
 # release), which throws "unbound variable" on `"${arr[@]}"` under `set -u` when `arr` is empty
 # (fixed in bash 4) - "$SCRIPT_DIR"/*.c is never empty, so seeding `all_sources` from that glob
 # first sidesteps the bug entirely rather than needing bash 3.2's own `+` workaround idiom.
-# A target's own cases live in tests/<target>/, except vax780's, which live in tests/vax/.
+# A target's own cases live in tests/<target>/, except vax780's, which live in tests/vax/, and
+# 6809-vectrex's, which share tests/6809/.
 all_sources=("$SCRIPT_DIR"/*.c)
 target_dir="$TARGET"
 [ "$TARGET" = "vax780" ] && target_dir="vax"
+[ "$TARGET" = "6809-vectrex" ] && target_dir="6809"
 if [ -d "$SCRIPT_DIR/$target_dir" ]; then
     all_sources+=("$SCRIPT_DIR/$target_dir"/*.c)
 fi
@@ -2976,11 +3156,16 @@ for src in "${all_sources[@]}"; do
         i286-dos) check_8086 i286-dos "$src" "$name" || fail=1 ;;
         6502) check_6502 "$src" "$name" || fail=1 ;;
         65c02) check_65c02 "$src" "$name" || fail=1 ;;
+        w65816) check_w65816 "$src" "$name" || fail=1 ;;
         68000) check_68000 "$src" "$name" || fail=1 ;;
         mc68328) check_mc68328 "$src" "$name" || fail=1 ;;
         8080) check_8080 "$src" "$name" || fail=1 ;;
+        cp1610) check_cp1610 "$src" "$name" || fail=1 ;;
         z80) check_z80 "$src" "$name" || fail=1 ;;
+        sm83) check_sm83 "$src" "$name" || fail=1 ;;
         8008) check_8008 "$src" "$name" || fail=1 ;;
+        6809) check_6809 "$src" "$name" || fail=1 ;;
+        6809-vectrex) check_6809_vectrex "$src" "$name" || fail=1 ;;
         8051) check_8051 "$src" "$name" || fail=1 ;;
         stm32) check_stm32 "$src" "$name" || fail=1 ;;
         stm8) check_stm8 "$src" "$name" || fail=1 ;;

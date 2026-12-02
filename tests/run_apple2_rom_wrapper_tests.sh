@@ -19,10 +19,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 RCC="$ROOT_DIR/build/bin/rcc"
 for arg in "$@"; do
-    case "$arg" in
-        *) RCC="$arg" ;;
-    esac
+    RCC="$arg"
 done
+RCC="$(cd "$(dirname "$RCC")" && pwd)/$(basename "$RCC")"
 
 if [ ! -x "$RCC" ]; then
     echo "rcc binary not found at $RCC - build it first ('make')" >&2
@@ -39,8 +38,8 @@ cd "$tmpdir"
 
 fail=0
 
-# a2_vtab(row) stages `row` straight into rt_a before JSRing to VTAB
-# ($FC22, patched here with a bare RTS stub).
+# a2_vtab(row) stages `row` straight into rt_a before JSRing to TABV
+# ($FB5B, patched here with a bare RTS stub).
 cat >vtab_main.c <<'EOF'
 extern unsigned char rt_a;
 extern void a2_vtab(unsigned char row);
@@ -61,7 +60,7 @@ data = open(sys.argv[1] + "/vtab.flat", "rb").read()
 base = 0x0600
 mpu = MPU()
 mpu.memory[base:base + len(data)] = data
-mpu.memory[0xFC22] = 0x60  # RTS - stand in for the real VTAB routine
+mpu.memory[0xFB5B] = 0x60  # RTS - stand in for the real TABV routine
 mpu.pc = base
 for _ in range(200000):
     pc_before = mpu.pc
@@ -327,8 +326,9 @@ assert val == 0x2A, f"a2_scrn: expected return value 0x2A, got {val}"
 print("PASS apple2_scrn_stages_a_y_and_returns_a")
 PY
 
-# a2_hcolor(c) stores c straight into zero page $E4 (HGR_COLOR) - no ROM
-# call at all, so no stub is needed.
+# a2_hcolor(c) stores Applesoft's bit pattern for color c (COLORTBL, $F6F6:
+# 5 -> $AA) into zero page $E4 (HGR_COLOR) - no ROM call at all, so no stub
+# is needed.
 cat >hcolor_main.c <<'EOF'
 extern void a2_hcolor(unsigned char c);
 int main() {
@@ -355,8 +355,8 @@ for _ in range(200000):
         break
 else:
     raise SystemExit("a2_hcolor: simulator never reached the halt loop")
-assert mpu.memory[0x00E4] == 5, f"a2_hcolor: expected HGR_COLOR($E4) == 5, got {mpu.memory[0x00E4]}"
-print("PASS apple2_hcolor_stages_e4")
+assert mpu.memory[0x00E4] == 0xAA, f"a2_hcolor: expected HGR_COLOR($E4) == $AA, got {mpu.memory[0x00E4]}"
+print("PASS apple2_hcolor_stages_pattern_in_e4")
 PY
 
 # a2_hplot(x, y) splits a 9-bit X-coordinate across X (low byte) and Y

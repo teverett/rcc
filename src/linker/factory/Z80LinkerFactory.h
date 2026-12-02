@@ -18,11 +18,10 @@ extern const char *const kZ80SharedCellsAsm;
 // stack, `call fn_main`, halt, then kZ80SharedCellsAsm).
 //
 // A non-default `baseAddress` links at somewhere other than the ordinary `kZ80BaseAddress`
-// ($8000) - needed for `--format=sms`/`--format=gg` (see src/fileformat/smsrom/SmsRomFormat.h),
-// since a Master System/Game Gear cartridge's ROM window starts at $0000, not $8000. Safe at any
-// address, since this backend's shared pseudo-registers/frame storage live in the entry object's
-// own `.data`, placed by the linker wherever the rest of the program lands - there's no fixed
-// zero-page-style region baked into the codegen the way `M6502Codegen.h`'s is.
+// ($8000). The shared pseudo-registers and every global are linked into the image alongside the
+// code. The Sega cartridge formats are not offered here: Master System and Game Gear cartridges
+// use `--target=z80-sms` (SmsLinkerFactory.h) and `--target=z80-gamegear`
+// (GameGearLinkerFactory.h), which keep them in RAM.
 std::unique_ptr<TargetLinker> makeZ80Linker(uint32_t baseAddress = kZ80BaseAddress);
 
 // Builds a GenericLinker for `--target=z80-kaypro`: same Z80 instruction set/relocations as

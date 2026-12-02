@@ -18,9 +18,10 @@ there's no real, correctly-initialized system-variable state the ROM's
 print routine (`RST $16`) could rely on without this project faking a
 byte-correct copy of it - see `../../src/rt/zxspectrum/zxspectrum.h`'s
 own header comment for exactly what that runtime library covers (border/
-speaker, keyboard, attributes, and the screen bitmap) and what it
-deliberately doesn't (anything ROM-dependent, or needing precisely
-timed loops - beeper tones, tape I/O).
+MIC/speaker, EAR input, keyboard, the optional Kempston joystick,
+attributes, and the screen bitmap) and what it deliberately doesn't
+(anything ROM-dependent or interrupt-driven, or needing precisely timed
+loops - beeper tones, tape signal encoding/decoding).
 
 ## Building
 
@@ -50,5 +51,6 @@ same bytes `main.sna` wraps) and runs it on an independent Z80 core
 directly for the attribute fill and the plotted pixels (both ordinary
 memory stores, not ports) - see `test.py`'s own header comment.
 `tests/run_zxspectrum_tests.sh` goes further, separately exercising
-every other function in `src/rt/zxspectrum/` (speaker, keyboard,
-individual attribute/pixel writes) the same way.
+every other function in `src/rt/zxspectrum/` (speaker, MIC, EAR,
+keyboard, Kempston, individual attribute/pixel reads and writes) the
+same way.

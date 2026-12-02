@@ -103,6 +103,36 @@ void testLbeqBackwardBranch() {
             "lbeq's relative displacement is wrong");
 }
 
+// A long branch's displacement is relative to the absolute address after it, so a nonzero `org`
+// must not leak into it: at org 0x3000, `lbra` forward over one `mul` is displacement 1.
+void testLongBranchForwardUnderNonzeroOrg() {
+    std::string asmText =
+        "org 0x3000\n"
+        "lbra skip\n"
+        "mul\n"
+        "skip:\n"
+        "mul\n";
+    std::string bytes = rcc::assembleM6809(asmText);
+    require(bytes.size() == 5, "lbra + mul + mul should be 5 bytes total");
+    require(static_cast<uint8_t>(bytes[0]) == 0x16, "lbra's opcode byte is wrong");
+    require(static_cast<uint8_t>(bytes[1]) == 0x00 && static_cast<uint8_t>(bytes[2]) == 0x01,
+            "lbra's displacement under a nonzero org is wrong");
+}
+
+// The backward case under a nonzero org: `top: mul / lbeq top` at org 0x3000 is displacement
+// 0x3000 - 0x3005 = -5 (0xFFFB), the same bytes as at org 0.
+void testLongBranchBackwardUnderNonzeroOrg() {
+    std::string asmText =
+        "org 0x3000\n"
+        "top:\n"
+        "mul\n"
+        "lbeq top\n";
+    std::string bytes = rcc::assembleM6809(asmText);
+    require(bytes.size() == 5, "mul + lbeq should be 5 bytes total");
+    require(static_cast<uint8_t>(bytes[3]) == 0xFF && static_cast<uint8_t>(bytes[4]) == 0xFB,
+            "lbeq's displacement under a nonzero org is wrong");
+}
+
 // `adcb [x]` / `sbca [x]` - the carry/borrow-chain 8-bit ALU ops added
 // specifically so M6809Codegen's genWideAdd() can propagate a carry from
 // one 16-bit word into the next (no 16-bit ADCD exists on real 6809
@@ -188,6 +218,31 @@ void testPlainModeUndefinedSymbolThrows() {
     require(threw, "assembleM6809 should reject an undefined symbol, unlike assembleM6809Object");
 }
 
+// `db` takes signed bytes as well as unsigned ones: a global `signed char` array initializer
+// emits negative values directly.
+void testDbNegativeBytes() {
+    std::string bytes = rcc::assembleM6809("db -10, -128, 255, 0\n");
+    std::string expected;
+    expected.push_back(static_cast<char>(0xF6));
+    expected.push_back(static_cast<char>(0x80));
+    expected.push_back(static_cast<char>(0xFF));
+    expected.push_back(0x00);
+    require(bytes == expected, "db -10, -128, 255, 0 didn't produce F6 80 FF 00");
+}
+
+// Values outside -128..255 still don't fit a `db` byte.
+void testDbOutOfRangeThrows() {
+    for (const char *text : {"db 256\n", "db -129\n"}) {
+        bool threw = false;
+        try {
+            rcc::assembleM6809(text);
+        } catch (const std::runtime_error &) {
+            threw = true;
+        }
+        require(threw, "db outside -128..255 should be rejected");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -199,11 +254,15 @@ int main() {
         testMul();
         testTfr();
         testLbeqBackwardBranch();
+        testLongBranchForwardUnderNonzeroOrg();
+        testLongBranchBackwardUnderNonzeroOrg();
         testAdcbAndSbcaExtended();
         testJmpJsrIndexed();
         testAndccOrcc();
         testObjectModeUndefinedSymbolBecomesRelocation();
         testPlainModeUndefinedSymbolThrows();
+        testDbNegativeBytes();
+        testDbOutOfRangeThrows();
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;

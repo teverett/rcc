@@ -22,6 +22,15 @@ constexpr uint32_t kCP1610BaseAddress = 0x1000;
 // address, same convention as the Z8000 backend's own single relocation kind).
 constexpr uint16_t kCP1610RelocAbs16 = 1;
 
+// `kCP1610RelocJump`: the address of a J/JSR, split across the two words after its 0x004
+// opcode word (the relocation site): the first holds address bits 10-15 in its bits 2-7, the
+// second address bits 0-9. See patchCP1610Jump().
+constexpr uint16_t kCP1610RelocJump = 2;
+
+// Adds `value` to the J/JSR address encoded at `siteOffset` (see kCP1610RelocJump), keeping the
+// first word's link-register bits. Words are stored low byte first.
+void patchCP1610Jump(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t value, uint32_t siteFinalAddr);
+
 // A from-scratch, in-process two-pass assembler for exactly the CP1610 dialect
 // CP1610Codegen.cpp emits (opcode table cross-checked against MAME's own cp1610.cpp/1610dasm.cpp
 // decode tables). Parses via the shared grammar/rccasm/RccAsm.g4 grammar.
@@ -46,16 +55,16 @@ constexpr uint16_t kCP1610RelocAbs16 = 1;
 //                   decrementing (see below); never spelled with a displacement, since real
 //                   CP1610 hardware has no indexed/displacement addressing mode at all
 //   [r4]/[r5]       indirect, auto-increments r4/r5 by 1 *after* the access
-//   [r6]            indirect, auto-decrements r6 by 1 *before* a store (`mvo`/`add`/`sub`/
-//                   `cmp`/`and`/`xor`) or auto-increments it by 1 *after* a load (`mvi`) -
-//                   real hardware's own PSHR/PULR convention (see `pshr`/`pulr` below)
+//   [r6]            indirect through the stack pointer: a store (`mvo`) writes then
+//                   increments r6; a read (`mvi`/`add`/`sub`/`cmp`/`and`/`xor`) decrements r6
+//                   then reads - the CP1610's upward-growing stack (see `pshr`/`pulr` below)
 //   a bare number   immediate
 //
 // Every two-operand instruction except `mvo` puts the addressable operand first and the
 // register second (`add label,r0`/`add [r2],r0`/`add 5,r0` - real CP1610 syntax, "ADD src,Rd"
 // meaning Rd += src); `mvo` reverses that (`mvo r0,label` - real syntax "MVO Rs,dst", since it's
 // the one instruction that stores *to* memory rather than loading *from* it). `pshr Rs`/`pulr Rd`
-// are this dialect's own names for the real CP1610's `MVO@ Rs,(R6)-`/`MVI@ (R6)+,Rd` idiom (a
+// are this dialect's own names for the real CP1610's `MVO@ Rs,R6`/`MVI@ R6,Rd` (a
 // `pulr r7`/"PULR PC" is this CPU's real, documented return instruction - there's no dedicated
 // `ret`).
 //

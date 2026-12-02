@@ -1,7 +1,6 @@
 #include "oric.h"
 
-// oric_putchar()/oric_print()'s own cursor - not touched by the lower-level oric_putc()/
-// oric_puts() (same split as coco.c's/dragon32.c's own putchar-vs-putc layering).
+// The cursor oric_putchar()/oric_print()/oric_newline() use; oric_putc()/oric_puts() ignore it.
 int oric_cursor_row;
 int oric_cursor_col;
 

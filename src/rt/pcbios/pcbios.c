@@ -1,23 +1,29 @@
 #include "pcbios.h"
 
-// Staging cells for a BIOS call's argument/result words - see pcbios.h's own header
-// comment for why these can't just be locals/parameters, and why none of this is
-// reentrant. Named with a pcbios_ prefix (unlike msdos.c's own rt_w/rt_w2/rt_w3) so a
-// program linking both libraries together never gets two conflicting definitions of the
-// same global.
-int pcbios_rt_w;
-int pcbios_rt_w2;
-int pcbios_rt_w3;
-int pcbios_rt_w4;
-int pcbios_rt_w5;
+// Staging cells for a BIOS call's argument/result words - see pcbios.h's header comment.
+// Unsigned, so `/ 256` extracts a high byte of 0x80 or more as itself rather than rounding
+// a negative quotient toward zero.
+unsigned int pcbios_rt_w;
+unsigned int pcbios_rt_w2;
+unsigned int pcbios_rt_w3;
+unsigned int pcbios_rt_w4;
+unsigned int pcbios_rt_w5;
 
 // INT 13h's own 512-byte sector size.
 unsigned char pcbios_rt_disk_buf[512];
-// pcbios_write_string()'s own staging for a caller-supplied runtime pointer - a
-// local/parameter has no fixed address an asm block's literal text could name directly
-// (see pcbios.h's own header comment), so the pointer value itself is staged through this
-// global and read back with `[g_pcbios_rt_ptr]`, the same way every other argument is.
 char *pcbios_rt_ptr;
+// Light pen results from pcbios_light_pen(): CX/BX/DX.
+unsigned int pcbios_rt_pen_cx;
+unsigned int pcbios_rt_pen_bx;
+unsigned int pcbios_rt_pen_dx;
+
+// CX for an INT 13h CHS call: CH = cylinder bits 0-7, CL bits 6-7 = cylinder bits 8-9,
+// CL bits 0-5 = sector.
+unsigned int pcbios_chs_cx(int cyl, unsigned char sector) {
+    unsigned int c;
+    c = cyl;
+    return (c & 255) * 256 + ((c / 256) & 3) * 64 + (sector & 63);
+}
 
 void pcbios_set_mode(unsigned char mode) {
     pcbios_rt_w = mode;  // ah = 0 (set video mode), al = mode
@@ -41,6 +47,16 @@ void pcbios_putchar(unsigned char c) {
     asm {
         mov ax, [g_pcbios_rt_w]
         mov bx, 0        ; bh = page 0 (bl ignored in text modes)
+        int 0x10
+    }
+}
+
+void pcbios_putchar_color(unsigned char c, unsigned char color) {
+    pcbios_rt_w = 3584 + c;  // ah = 0x0E (teletype output), al = c
+    pcbios_rt_w2 = color;    // bh = page 0, bl = foreground color
+    asm {
+        mov ax, [g_pcbios_rt_w]
+        mov bx, [g_pcbios_rt_w2]
         int 0x10
     }
 }
@@ -82,6 +98,54 @@ unsigned char pcbios_cursor_col() {
         mov [g_pcbios_rt_w], dx
     }
     return pcbios_rt_w;  // truncates to dl
+}
+
+unsigned char pcbios_cursor_shape_start() {
+    asm {
+        mov ax, 768
+        mov bx, 0
+        int 0x10
+        mov [g_pcbios_rt_w], cx  ; ch = start scan line, cl = end scan line
+    }
+    return pcbios_rt_w / 256;
+}
+
+unsigned char pcbios_cursor_shape_end() {
+    asm {
+        mov ax, 768
+        mov bx, 0
+        int 0x10
+        mov [g_pcbios_rt_w], cx
+    }
+    return pcbios_rt_w;
+}
+
+unsigned char pcbios_light_pen() {
+    asm {
+        mov ax, 1024      ; ah = 4 (read light pen position)
+        int 0x10
+        mov [g_pcbios_rt_w], ax   ; ah = 1 if triggered
+        mov [g_pcbios_rt_pen_cx], cx  ; ch = pixel row (cx on modes with > 200 rows)
+        mov [g_pcbios_rt_pen_bx], bx  ; bx = pixel column
+        mov [g_pcbios_rt_pen_dx], dx  ; dh = character row, dl = character column
+    }
+    return pcbios_rt_w / 256;
+}
+
+unsigned char pcbios_light_pen_row() {
+    return pcbios_rt_pen_dx / 256;
+}
+
+unsigned char pcbios_light_pen_col() {
+    return pcbios_rt_pen_dx;
+}
+
+unsigned char pcbios_light_pen_pixel_row() {
+    return pcbios_rt_pen_cx / 256;
+}
+
+int pcbios_light_pen_pixel_col() {
+    return pcbios_rt_pen_bx;
 }
 
 void pcbios_write_attr(unsigned char c, unsigned char attr, unsigned char count) {
@@ -232,6 +296,24 @@ unsigned char pcbios_read_pixel(int row, int col) {
     return pcbios_rt_w;
 }
 
+void pcbios_set_background(unsigned char color) {
+    pcbios_rt_w = color;  // bh = 0 (set background/border), bl = color
+    asm {
+        mov ax, 2816      ; ah = 0x0B (set color palette)
+        mov bx, [g_pcbios_rt_w]
+        int 0x10
+    }
+}
+
+void pcbios_set_palette(unsigned char palette) {
+    pcbios_rt_w = 256 + palette;  // bh = 1 (select palette), bl = palette
+    asm {
+        mov ax, 2816
+        mov bx, [g_pcbios_rt_w]
+        int 0x10
+    }
+}
+
 void pcbios_write_string(unsigned char row, unsigned char col, unsigned char attr, char *s, unsigned char len) {
     pcbios_rt_ptr = s;
     pcbios_rt_w = 4864;              // ah = 0x13 (write string), al = 0 (attr in bl, cursor not moved)
@@ -239,16 +321,17 @@ void pcbios_write_string(unsigned char row, unsigned char col, unsigned char att
     pcbios_rt_w3 = row * 256 + col;  // dh = row, dl = column
     pcbios_rt_w5 = len;              // cx = string length
     asm {
-        push bp           ; bp is this dialect's own frame pointer (see I8086Codegen.cpp) -
-                           ; save/restore it around the one BIOS call that needs it as a
-                           ; general-purpose register (es:bp -> the string; es still equals
-                           ; ds - see pcbios.h)
+        push bp           ; bp is the frame pointer; INT 10h/13h takes the string in es:bp
+        push es
+        push ds
+        pop es
         mov ax, [g_pcbios_rt_w]
         mov bx, [g_pcbios_rt_w2]
         mov dx, [g_pcbios_rt_w3]
         mov bp, [g_pcbios_rt_ptr]
         mov cx, [g_pcbios_rt_w5]
         int 0x10
+        pop es
         pop bp
     }
 }
@@ -269,6 +352,77 @@ unsigned char pcbios_getchar() {
         mov [g_pcbios_rt_w], ax  ; al = ascii char, ah = scan code (ignored)
     }
     return pcbios_rt_w;  // truncates to al
+}
+
+unsigned int pcbios_getkey() {
+    asm {
+        mov ax, 0        ; ah = 0 (read keystroke, wait for one)
+        int 0x16
+        mov [g_pcbios_rt_w], ax  ; ah = scan code, al = ascii char
+    }
+    return pcbios_rt_w;
+}
+
+unsigned int pcbios_peekkey() {
+    asm {
+        mov ax, 256       ; ah = 1 (check for keystroke, don't wait)
+        int 0x16
+        jne PCBIOS_PEEKKEY_DONE  ; ZF clear -> ax = waiting key
+        mov ax, 0
+PCBIOS_PEEKKEY_DONE:
+        mov [g_pcbios_rt_w], ax
+    }
+    return pcbios_rt_w;
+}
+
+unsigned char pcbios_store_key(unsigned int key) {
+    pcbios_rt_w = key;  // ch = scan code, cl = ascii char
+    asm {
+        mov cx, [g_pcbios_rt_w]
+        mov ax, 1280      ; ah = 5 (store keystroke in buffer)
+        int 0x16
+        mov [g_pcbios_rt_w], ax  ; al = 0 stored, 1 buffer full
+    }
+    return pcbios_rt_w;
+}
+
+void pcbios_set_typematic(unsigned char delay, unsigned char rate) {
+    pcbios_rt_w = delay * 256 + rate;  // bh = delay, bl = rate
+    asm {
+        mov bx, [g_pcbios_rt_w]
+        mov ax, 773       ; ah = 3 (set typematic rate), al = 5 (set rate and delay)
+        int 0x16
+    }
+}
+
+unsigned int pcbios_getkey_ext() {
+    asm {
+        mov ax, 4096      ; ah = 0x10 (enhanced read keystroke)
+        int 0x16
+        mov [g_pcbios_rt_w], ax
+    }
+    return pcbios_rt_w;
+}
+
+unsigned int pcbios_peekkey_ext() {
+    asm {
+        mov ax, 4352      ; ah = 0x11 (enhanced check for keystroke)
+        int 0x16
+        jne PCBIOS_PEEKKEY_EXT_DONE
+        mov ax, 0
+PCBIOS_PEEKKEY_EXT_DONE:
+        mov [g_pcbios_rt_w], ax
+    }
+    return pcbios_rt_w;
+}
+
+unsigned int pcbios_key_shift_status_ext() {
+    asm {
+        mov ax, 4608      ; ah = 0x12 (enhanced get shift flags)
+        int 0x16
+        mov [g_pcbios_rt_w], ax
+    }
+    return pcbios_rt_w;
 }
 
 unsigned char pcbios_haskey() {
@@ -311,16 +465,20 @@ void pcbios_disk_reset(unsigned char drive) {
     }
 }
 
-unsigned char pcbios_disk_read(unsigned char drive, unsigned char cyl, unsigned char head, unsigned char sector) {
-    pcbios_rt_w = 513;                      // ah = 2 (read sectors), al = 1 (one sector)
-    pcbios_rt_w2 = cyl * 256 + sector;      // ch = cyl, cl = sector (1-63)
+unsigned char pcbios_disk_read(unsigned char drive, int cyl, unsigned char head, unsigned char sector) {
+    pcbios_rt_w = 513;                       // ah = 2 (read sectors), al = 1 (one sector)
+    pcbios_rt_w2 = pcbios_chs_cx(cyl, sector);
     pcbios_rt_w3 = head * 256 + drive;      // dh = head, dl = drive
     asm {
+        push es
+        push ds
+        pop es
         mov ax, [g_pcbios_rt_w]
         mov cx, [g_pcbios_rt_w2]
         mov dx, [g_pcbios_rt_w3]
-        mov bx, g_pcbios_rt_disk_buf  ; es:bx -> buffer (es still equals ds - see pcbios.h)
+        mov bx, g_pcbios_rt_disk_buf  ; es:bx -> buffer
         int 0x13
+        pop es
         jnc PCBIOS_DISK_READ_OK
         mov [g_pcbios_rt_w], ax         ; ah = BIOS error status on failure
         jmp PCBIOS_DISK_READ_DONE
@@ -332,46 +490,168 @@ PCBIOS_DISK_READ_DONE:
     return pcbios_rt_w / 256;  // 0 on success, else the status code
 }
 
-unsigned char pcbios_disk_write(unsigned char drive, unsigned char cyl, unsigned char head, unsigned char sector) {
-    pcbios_rt_w = 769;                      // ah = 3 (write sectors), al = 1 (one sector)
-    pcbios_rt_w2 = cyl * 256 + sector;      // ch = cyl, cl = sector (1-63)
+unsigned char pcbios_disk_write(unsigned char drive, int cyl, unsigned char head, unsigned char sector) {
+    pcbios_rt_w = 769;                       // ah = 3 (write sectors), al = 1 (one sector)
+    pcbios_rt_w2 = pcbios_chs_cx(cyl, sector);
     pcbios_rt_w3 = head * 256 + drive;      // dh = head, dl = drive
     asm {
+        push es
+        push ds
+        pop es
         mov ax, [g_pcbios_rt_w]
         mov cx, [g_pcbios_rt_w2]
         mov dx, [g_pcbios_rt_w3]
-        mov bx, g_pcbios_rt_disk_buf
+        mov bx, g_pcbios_rt_disk_buf  ; es:bx -> buffer
         int 0x13
+        pop es
         jnc PCBIOS_DISK_WRITE_OK
-        mov [g_pcbios_rt_w], ax
+        mov [g_pcbios_rt_w], ax         ; ah = BIOS error status on failure
         jmp PCBIOS_DISK_WRITE_DONE
 PCBIOS_DISK_WRITE_OK:
         mov ax, 0
         mov [g_pcbios_rt_w], ax
 PCBIOS_DISK_WRITE_DONE:
     }
-    return pcbios_rt_w / 256;
+    return pcbios_rt_w / 256;  // 0 on success, else the status code
 }
 
-unsigned char pcbios_disk_verify(unsigned char drive, unsigned char cyl, unsigned char head, unsigned char sector) {
-    pcbios_rt_w = 1025;                     // ah = 4 (verify sectors), al = 1 (one sector)
-    pcbios_rt_w2 = cyl * 256 + sector;      // ch = cyl, cl = sector (1-63)
+unsigned char pcbios_disk_verify(unsigned char drive, int cyl, unsigned char head, unsigned char sector) {
+    pcbios_rt_w = 1025;                       // ah = 4 (verify sectors), al = 1 (one sector)
+    pcbios_rt_w2 = pcbios_chs_cx(cyl, sector);
     pcbios_rt_w3 = head * 256 + drive;      // dh = head, dl = drive
     asm {
+        push es
+        push ds
+        pop es
         mov ax, [g_pcbios_rt_w]
         mov cx, [g_pcbios_rt_w2]
         mov dx, [g_pcbios_rt_w3]
-        mov bx, g_pcbios_rt_disk_buf  ; es:bx - some BIOSes still expect a valid pointer here, though verify never reads through it
+        mov bx, g_pcbios_rt_disk_buf  ; es:bx -> buffer
         int 0x13
+        pop es
         jnc PCBIOS_DISK_VERIFY_OK
-        mov [g_pcbios_rt_w], ax
+        mov [g_pcbios_rt_w], ax         ; ah = BIOS error status on failure
         jmp PCBIOS_DISK_VERIFY_DONE
 PCBIOS_DISK_VERIFY_OK:
         mov ax, 0
         mov [g_pcbios_rt_w], ax
 PCBIOS_DISK_VERIFY_DONE:
     }
+    return pcbios_rt_w / 256;  // 0 on success, else the status code
+}
+
+unsigned char pcbios_disk_format_track(unsigned char drive, int cyl, unsigned char head, unsigned char sectors) {
+    int i;
+    i = 0;
+    while (i < sectors) {
+        pcbios_rt_disk_buf[i * 4] = cyl;
+        pcbios_rt_disk_buf[i * 4 + 1] = head;
+        pcbios_rt_disk_buf[i * 4 + 2] = i + 1;
+        pcbios_rt_disk_buf[i * 4 + 3] = 2;  // size code 2 = 512 bytes
+        i = i + 1;
+    }
+    pcbios_rt_w = 1280 + sectors;           // ah = 5 (format track), al = sectors per track
+    pcbios_rt_w2 = pcbios_chs_cx(cyl, 0);
+    pcbios_rt_w3 = head * 256 + drive;      // dh = head, dl = drive
+    asm {
+        push es
+        push ds
+        pop es
+        mov ax, [g_pcbios_rt_w]
+        mov cx, [g_pcbios_rt_w2]
+        mov dx, [g_pcbios_rt_w3]
+        mov bx, g_pcbios_rt_disk_buf  ; es:bx -> address-field table
+        int 0x13
+        pop es
+        jnc PCBIOS_DISK_FORMAT_OK
+        mov [g_pcbios_rt_w], ax
+        jmp PCBIOS_DISK_FORMAT_DONE
+PCBIOS_DISK_FORMAT_OK:
+        mov ax, 0
+        mov [g_pcbios_rt_w], ax
+PCBIOS_DISK_FORMAT_DONE:
+    }
     return pcbios_rt_w / 256;
+}
+
+unsigned char pcbios_disk_seek(unsigned char drive, int cyl, unsigned char head) {
+    pcbios_rt_w2 = pcbios_chs_cx(cyl, 1);
+    pcbios_rt_w3 = head * 256 + drive;  // dh = head, dl = drive
+    asm {
+        mov ax, 3072      ; ah = 0x0C (seek to cylinder)
+        mov cx, [g_pcbios_rt_w2]
+        mov dx, [g_pcbios_rt_w3]
+        int 0x13
+        jnc PCBIOS_DISK_SEEK_OK
+        mov [g_pcbios_rt_w], ax
+        jmp PCBIOS_DISK_SEEK_DONE
+PCBIOS_DISK_SEEK_OK:
+        mov ax, 0
+        mov [g_pcbios_rt_w], ax
+PCBIOS_DISK_SEEK_DONE:
+    }
+    return pcbios_rt_w / 256;
+}
+
+unsigned char pcbios_disk_ready(unsigned char drive) {
+    pcbios_rt_w3 = drive;
+    asm {
+        mov ax, 4096      ; ah = 0x10 (test drive ready)
+        mov dx, [g_pcbios_rt_w3]
+        int 0x13
+        jnc PCBIOS_DISK_READY_OK
+        mov [g_pcbios_rt_w], ax
+        jmp PCBIOS_DISK_READY_DONE
+PCBIOS_DISK_READY_OK:
+        mov ax, 0
+        mov [g_pcbios_rt_w], ax
+PCBIOS_DISK_READY_DONE:
+    }
+    return pcbios_rt_w / 256;
+}
+
+unsigned char pcbios_disk_recalibrate(unsigned char drive) {
+    pcbios_rt_w3 = drive;
+    asm {
+        mov ax, 4352      ; ah = 0x11 (recalibrate drive)
+        mov dx, [g_pcbios_rt_w3]
+        int 0x13
+        jnc PCBIOS_DISK_RECAL_OK
+        mov [g_pcbios_rt_w], ax
+        jmp PCBIOS_DISK_RECAL_DONE
+PCBIOS_DISK_RECAL_OK:
+        mov ax, 0
+        mov [g_pcbios_rt_w], ax
+PCBIOS_DISK_RECAL_DONE:
+    }
+    return pcbios_rt_w / 256;
+}
+
+unsigned char pcbios_disk_type(unsigned char drive) {
+    pcbios_rt_w3 = drive;
+    asm {
+        mov ax, 5376      ; ah = 0x15 (get disk type)
+        mov dx, [g_pcbios_rt_w3]
+        mov cx, 0
+        int 0x13
+        jnc PCBIOS_DISK_TYPE_OK
+        mov ax, 0         ; carry set -> no such drive
+        mov cx, 0
+        mov dx, 0
+PCBIOS_DISK_TYPE_OK:
+        mov [g_pcbios_rt_w], ax   ; ah = drive type
+        mov [g_pcbios_rt_w4], cx  ; cx:dx = fixed disk sector count
+        mov [g_pcbios_rt_w5], dx
+    }
+    return pcbios_rt_w / 256;
+}
+
+unsigned int pcbios_disk_type_sectors_high() {
+    return pcbios_rt_w4;
+}
+
+unsigned int pcbios_disk_type_sectors_low() {
+    return pcbios_rt_w5;
 }
 
 unsigned char pcbios_disk_changed(unsigned char drive) {
@@ -441,6 +721,12 @@ int pcbios_buf_get(int i) {
 
 void pcbios_buf_set(int i, unsigned char value) {
     pcbios_rt_disk_buf[i] = value;
+}
+
+void pcbios_print_screen() {
+    asm {
+        int 0x05
+    }
 }
 
 void pcbios_exit(unsigned char code) {

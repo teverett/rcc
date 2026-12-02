@@ -19,6 +19,8 @@ int main() {
     asm { mov r0, r0 }
 #elif defined(__ARMV8A__)
     asm { nop }
+#elif defined(__SM83__)
+    asm { nop }
 #endif
     x = x + 2;
     return x;  // 42

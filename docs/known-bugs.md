@@ -103,7 +103,7 @@ every target, so an `asm { }` block containing one passes the C-level syntax che
 assembler's operand builder then reads the operand's plain expression, which is null for those
 shapes, and rcc dies with SIGSEGV instead of reporting an error. `asm { nop *b }` or
 `asm { nop a:b }` crashes `--target=` 2a03, 5200, 6502, 65c02, 6809, 6809-vectrex, 8008, 8080,
-alpha, armv7a, armv8a, atari2600, avr, cortex-m3/m4/m7, cp1610, cp1610-intv, i386, i486, i586,
+alpha, armv7a, armv8a, atari2600, avr, cortex-m3/m4/m7/cortex-m33, cp1610, cp1610-intv, i386, i486, i586,
 m16c, m30626fjpfp, m32c, pdp10, powerpc, r4000, r10000, r32c, riscv32, riscv64, saturn, sparc,
 stm32, tms9900 and z8000 (each `--format=raw`). `Z80Assembler.cpp`'s `buildOperand()` rejects
 these shapes with an error naming the operand; the others need the same check.
@@ -141,15 +141,6 @@ on `z80`). `tests/run_parrotvm_tests.sh`'s `dump_asm` case fails with `--out=bui
 the file --dump-asm writes; choose another output path`, the collision check
 `tests/dump_output_collision_test.py` covers, so the script's own command line needs a different
 `--out`. Neither is root-caused.
-
-## Two of the runtime test scripts `make test` lists can't run
-
-Discovered 2026-11-29 while running the full suite for the `i8080` audit.
-`tests/run_atari5200_tests.sh` and `tests/run_ti994a_rt_tests.sh` lack the executable bit
-(`make test` invokes them as `./tests/...`, which fails with "Permission denied"), and
-`tests/run_ti994a_rt_tests.sh` itself fails: it calls `ti_key_select_column()`/`ti_key_row()`/
-`ti_any_key_down()`, which `src/rt/ti994a/` doesn't define, so its link fails with `undefined
-symbol 'fn_ti_key_select_column'`.
 
 ## `--target=8008 --link --format=raw` skips the 0x3C00 fixed-RAM image-size check that single-file `--format=raw` applies
 
@@ -321,52 +312,36 @@ Not yet fixed - would need a hand-written 64-bit multiply/divide routine
 which isn't available (see this file's own M32C/R32C-simulator entries
 above).
 
-## `--target=z80-coleco` programs that multiply/divide/modulo/shift-by-variable, or deref through a pointer that spills, write through compiler-internal scratch cells placed in the same ROM-mapped cartridge image as code
+## `--target=z80-msx2` programs keep their globals and scratch cells in cartridge ROM
 
-Affects `src/codegen/z80/Z80Codegen.cpp`'s `declareTemp()`-based scratch
-cells (`ac`/`_bc`/`cx`/`dx`/`ptr`, plus `wideScratch()`'s `a*`/`b*`/
-`r*`/`ret*`/`wacc` - see `genWideMul()`/`genWideDivMod()`/`genWideShift()`/
-`genWideAdd()`, all of which read/write these), and
-`src/linker/factory/ColecoLinkerFactory.cpp`'s/`Z80LinkerFactory.cpp`'s
-shared "lay everything out in one address space starting at
-`baseAddress`" model (`GenericLinker.cpp`'s `merge()`, no Harvard
-code/data split wired up for this backend - contrast
-`GenericLinkerConfig::dataBaseAddress`, which `pic16`/`pic18`/`avr` do
-use).
+Affects `makeMsx2Linker()` in `src/linker/factory/MsxLinkerFactory.cpp` (cartridge linked at
+`$4000`, inside the `$4000`-`$BFFF` ROM window). It uses the plain `Z80Codegen` variant, which
+emits every global and every shared scratch cell (`ac`, `_bc`, `cx`, `dx`, `ptr`, the `w*` wide
+cells - see `kZ80SharedCellsAsm`) as bytes in the linked image, so on real hardware every write to
+one is lost: a function's return value (`ac`), any global, and every wide or
+multiply/divide/shift-by-variable operation read back whatever the ROM holds.
+`--target=z80-coleco`, `--target=z80-gamegear`, `--target=z80-sms` and `--target=z80-msx` avoid
+this: their `Z80Codegen` variants reserve those cells with the assembler's `ram` directive and
+`makeZ80CartridgeLinker()` (`Z80CartridgeLinker.h`) places them in the machine's RAM. MSX2 has the
+MSX memory map, so its fix can use `Z80Codegen::Variant::Msx` and `makeMsxLinker()` as they are
+(or a copy with MSX2's own entry sequence).
 
-Every Z80 C object - `Z80Assembler.cpp`'s `declareTemp()` emits each
-scratch cell as an ordinary `lbl: db 0, 0` inside that same object's own
-assembled bytes, not a separately-addressed data segment - gets linked
-into the cartridge image at `$8000` and up, same as its own code. On a
-real TRS-80 (`z80` target) that's fine: `$8000` is ordinary, writable
-RAM there. On a real ColecoVision, `$8000`-`$FFFF` is the cartridge's
-own read-only ROM - a write through one of these scratch cells (any
-16-bit multiply/divide/modulo/shift-by-a-variable-amount, or a spilled
-pointer dereference - see the `Z80Codegen.cpp` function references above)
-is a no-op on real hardware instead of actually updating the value,
-silently producing a wrong result rather than a crash. `tests/
-run_coleco_rt_tests.sh`'s own z80-python-based harness can't catch this
-either: its synthetic memory array has no concept of read-only regions,
-so a scratch-cell write there "succeeds" even though the same write
-would do nothing on real hardware.
+## `--target=z80-msx` programs larger than 16KB run code from an unselected page 2
 
-Not yet fixed - would need either a real Harvard code(ROM)/data(RAM)
-split for this backend (wiring `dataBaseAddress` through
-`Z80Codegen.cpp`'s own global/temp placement the way `pic16`/`pic18`/
-`avr` already do for their own Flash/RAM split) or some other way to
-keep these specific scratch cells out of the cartridge image.
-`src/rt/coleco/coleco.c`'s own functions
-avoid every operation that would trigger this (no multiply/divide/
-modulo/variable-shift, and no pointer spills past a single array
-index), so they're themselves unaffected - this only bites a *caller's*
-own C code once it does any of those things.
+`--format=msxrom` accepts images up to 32KB, linked contiguously from `$4000`, so anything past
+`$7FFF` lands in page 2 (`$8000`-`$BFFF`). The BIOS selects only page 1 of the cartridge's slot
+before calling INIT, and the entry sequence (`src/codegen/z80/Z80MsxEntry.h`) does not select the
+cartridge's slot for page 2 (MSX2 Technical Handbook, Chapter 5 section 7, the 32KB cartridge
+example using ENASLT), so on real hardware a call or read into that half reaches whatever page 2
+held (RAM on most machines). `tests/msx_sim.py` maps both pages to the cartridge, so its tests
+don't catch this. Programs up to 16KB are unaffected.
 
 ## `--target=z80` programs that write to real memory within roughly 1-2KB of `$FFFF` (while any function is still on the call stack) can silently corrupt their own return addresses/locals and hang
 
 Affects `src/codegen/z80/Z80Codegen.cpp`'s `kStackTop` (hardcoded at
-`$FF00` for every z80 platform - `--target=z80`/`z80-coleco` alike;
-confirmed no `Variant`-style mechanism exists to relocate it the way
-`M6502Codegen.h`'s `frameStackBase()` does for `atari2600`).
+`$FF00` for `--target=z80` and every Z80 platform built on it except
+`z80-coleco`, whose entry sequence sets SP to `$7400`, the top of its
+1KB of RAM - see `src/codegen/z80/Z80ColecoEntry.h`).
 
 The Z80's hardware stack (`CALL`/`RET`/`PUSH`/`POP`, and every Local's/
 Param's own `IX`-relative frame slot - see `Z80Codegen.h`'s own header
@@ -381,13 +356,12 @@ scaling with call depth) overwrites its own return address and/or
 local variables instead of whatever it meant to write, with no crash or
 diagnostic - just silently wrong behavior, typically an infinite loop
 once the corrupted return address or loop-counter local takes effect.
-`src/rt/trs80/`'s video RAM (`$3C00`-`$3FFF`) and `src/rt/coleco/`'s VDP
-(behind ports, not direct memory addresses) sit nowhere near this, so
-neither is affected; `src/rt/cpc/`'s screen RAM genuinely does reach
-`$FFFF` on real hardware, so `cpc_cls()`/`cpc_set_pixel()` deliberately
-leave the last 512 bytes (`$FE00`-`$FFFF`) of that 16KB window
-untouched - a comfortable, but still empirical rather than proven,
-margin above the observed danger zone - see `src/rt/cpc/cpc.h`'s own
+`src/rt/trs80/`'s video RAM (`$3C00`-`$3FFF`) sits nowhere near this, so
+it is not affected; `src/rt/cpc/`'s screen RAM genuinely does reach
+`$FFFF` on real hardware, so `cpc_cls()` and the `cpc_set_pixel*()`
+functions deliberately leave the last 512 bytes (`$FE00`-`$FFFF`) of that
+16KB window untouched - a comfortable, but still empirical rather than
+proven, margin above the observed danger zone - see `src/rt/cpc/cpc.h`'s
 header comment.
 
 Not yet fixed - would need `kStackTop` to become relocatable (the same
@@ -396,6 +370,17 @@ kind of `Variant` mechanism `M6502Codegen.h` already has for
 platform whose own hardware also reaches high memory could move the
 stack somewhere genuinely clear of it, or some other way to reserve a
 provably-safe margin instead of an empirically-chosen one.
+
+## `--format=amsdos` doesn't reject a program too large to load under AMSDOS
+
+Logged 2026-12-01 while auditing `src/rt/cpc/`. A `--target=z80` program links at `$8000` and
+AMSDOS loads it there, but on a disc CPC everything from `$A67C` up is AMSDOS's and the
+firmware's own RAM (buffers, jumpblocks, the firmware stack, and the interrupt handler's
+workspace). An image longer than about 9.8KB (`$267C` bytes) overwrites that RAM while it loads
+or as soon as an interrupt arrives, and the machine crashes. `AmsdosFormatWriter` and the z80
+linker write such an image without any warning. `tests/run_cpc_rt_tests.sh`'s
+`globals_live_in_loaded_ram` case checks its own small image stays below `$A67C`, but nothing
+checks a user's program.
 
 ## PDP-7/PDP-1 codegen still pay the full sign-dispatch cost inline for a variable comparison operand outside the idioms the optimizer can prove non-negative
 
@@ -478,135 +463,54 @@ codegen's own byte-composed load/store. Not yet fixed; both tests are
 skip-listed for `r10000` in `tests/run_tests.sh`'s `is_known_unsupported()`
 rather than left as an unexplained failure.
 
-## `--target=6809` and its CoCo runtime have no automated execution test
+## `--target=6809-vectrex` places globals and compiler scratch cells in the read-only cartridge image
 
-Affects the whole `6809` backend (`src/codegen/m6809/M6809Codegen.cpp`,
-`M6809Assembler.cpp`) and `src/rt/coco/`: no verified pure-Python 6809
-CPU core has been found on PyPI (unlike `z80-python`/`py65` for the
-Z80/6502 families - see `tests/run_tests.sh`'s own `z80`/`6502` tool-
-check arms), so `tests/run_tests.sh --target=6809` deliberately fails
-loudly with a clear message instead of silently skipping or faking a
-pass - see its `6809)` tool-check arm. `check_6809()` in that script is
-scaffolded (same shape as `check_z80()`, reading the result out of `D`
-instead of `HL` since the 6809 is big-endian) but not wired into the
-dispatch `case` below it, since it can't actually run yet.
+Affects `src/codegen/m6809/M6809Codegen.cpp` and `src/linker/factory/VectrexLinkerFactory.cpp`
+with `GenericLinker.cpp`'s single address space starting at `baseAddress` - the same root cause
+as this file's `z80-msx2` entry, on the 6809 side.
 
-Everything else about this target has been verified as far as possible
-without execution: `make build`'s own build is clean, `tests/
-m6809_assembler_test.cpp` asserts exact opcode bytes against the real
-MC6809 instruction encoding, `tests/m6809_link_test.py` covers object-
-mode linking, and the generated assembly for the shared `tests/*.c`
-battery has been read by hand and looks correct - but none of this is
-the same as running real 6809 machine code. Remove this entry once a
-suitable Python 6809 emulator package is found and `check_6809()` is
-wired into the dispatch.
+`6809-vectrex` lays everything out from `$0000`, where the Vectrex maps its cartridge ROM. The
+scratch cells (`ac`/`_bc`/`cx`/`dx`/`ptr` and the `long` cells `wa0`-`wa3`/`wb0`-`wb3`/
+`wret0`-`wret3`/`wacc`) and every global therefore land in ROM, and real hardware cannot write
+them. `genExpr()` leaves every expression's value in `ac`, so on a real Vectrex almost any
+expression, assignment to a global, or `return` of a computed value reads back ROM contents
+instead of the value just stored. `src/rt/vectrex/vectrex.c` is affected too: it passes BIOS
+arguments through globals (`vectrex_arg_a` and the others). Only the stack, set to `$CBEA`, is in
+RAM. `tests/vectrex_sim.py` lets the cartridge area be written (and counts the writes in
+`cartridge_writes`) so the rest of the target can be tested.
 
-## `--target=6809-vectrex` programs that multiply/divide/modulo/shift-by-variable, or deref through a pointer that spills, write through compiler-internal scratch cells placed in the same ROM-mapped cartridge image as code
+Not yet fixed. The fix has the shape `--target=z80-coleco` uses (`Z80Codegen::Variant::Coleco`):
+a code (ROM) / data (RAM) split for this backend, with `GenericLinkerConfig::dataBaseAddress`
+pointed at the Vectrex's user RAM (`$C880`-`$CBEA`) and a start-up copy of initialized globals.
 
-Affects `src/codegen/m6809/M6809Codegen.cpp`'s `declareTemp()`-based
-scratch cells (`ac`/`_bc`/`cx`/`dx`/`ptr`, the same ones `VectrexLinkerFactory.cpp`'s
-entry object declares right after its own `halt:` loop) and
-`GenericLinker.cpp`'s shared "lay everything out in one address space
-starting at `baseAddress`" model - the exact same root cause as this
-file's own `z80-coleco` entry above, just on the 6809 side.
+## The 6809 assembler encodes only the instructions `M6809Codegen.cpp` emits
 
-`6809-vectrex`'s `baseAddress` is `$0000`, the address the Vectrex maps
-its cartridge ROM at, so every scratch cell - and every global the linker
-places after it - ends up inside that same read-only cartridge image. A
-real Vectrex can't write through any of them: any 16-bit multiply/divide/
-modulo/shift-by-a-variable-amount, or a spilled pointer dereference (the
-operations that use these scratch cells - see `M6809Codegen.cpp`'s own
-`genWideMul()`/`genWideDivMod()`/`genWideLoad()`/`genWideStore()`), is a
-no-op on real hardware instead of updating the value, silently producing
-a wrong result rather than a crash. The plain `6809` target doesn't have
-this problem - its `baseAddress` ($3000) is ordinary CoCo RAM.
+Affects `src/codegen/m6809/M6809Assembler.cpp` (`--target=6809` and `6809-vectrex`), and so every
+`asm { }` block on those targets. The assembler accepts the subset of the MC6809 instruction set
+the code generator uses; real instructions outside it fail with "unsupported instruction". For
+example, the memory-operand forms of `clr`, `inc`, `dec`, `tst`, `neg`, `com`, `lsr`, `asr`, `asl`,
+`rol` and `ror` (`clr [0xC823]`) are rejected, so a runtime has to go through a register
+(`clra` then `sta [0xC823]`). There is no `tests/isa/` manifest for the 6809 yet. Fixing it means
+building that manifest from Motorola's MC6809 programming manual and encoding every entry.
 
-Not yet fixed - same fix shape as the `z80-coleco` entry: a real Harvard
-code(ROM)/data(RAM) split for this backend (wiring
-`GenericLinkerConfig::dataBaseAddress` through `M6809Codegen.cpp`'s own
-global/temp placement, pointed at the Vectrex's $C800-$CFFF RAM window,
-the way `pic16`/`pic18`/`avr` already do for their own Flash/RAM split).
-`src/rt/vectrex/vectrex.c`'s own functions don't hit this themselves (no
-multiply/divide/variable-shift/spilled-pointer code in them), but any
-game logic that does will.
+## `--target=tms9900` has no run in `tests/run_tests.sh`
 
-## `--target=6809-vectrex` and its runtime have no automated execution test
+Affects `tests/run_tests.sh --target=tms9900`, which stops with a "compiles only" message
+instead of running the shared C test programs. `tests/tms9900_sim.py` (a TMS9900 simulator
+following MAME's `tms9900.cpp` semantics, with a TI-99/4A machine model) executes programs, and
+`tests/run_ti994a_rt_tests.sh` runs the code-generation and runtime tests on it, but no
+`check_tms9900()` wires it into `run_tests.sh`'s per-target dispatch, so the general C test
+corpus isn't executed on this target. `long`/`long long` aren't implemented by this backend
+(see `TMS9900Codegen.h`), so that corpus also needs a skip list for its wide-integer tests.
 
-Affects the whole `6809-vectrex` target (shares `src/codegen/m6809/
-M6809Codegen.cpp`/`M6809Assembler.cpp` with plain `6809` - see that
-target's own "no automated execution test" entry above for why no
-verified Python 6809 CPU core exists) and `src/rt/vectrex/`: there is no
-verified Vectrex emulator wired into this project either (unlike, say,
-`py65` for 6502 targets), so `tests/run_tests.sh --target=6809-vectrex`
-is compile-only and `examples/6809-vectrex`'s own `make test` only
-confirms the cartridge image was produced, not that it does anything
-real hardware or an emulator would agree with.
+## `--target=tms9900` images larger than 8K run past the TI-99/4A's low memory expansion
 
-Verified as far as possible without execution: `make build`'s own build
-is clean; `tests/vectrex_format_test.cpp` checks the cartridge header/
-padding/signature logic byte-for-byte against the documented header
-layout; the BIOS call addresses `src/rt/vectrex/vectrex.h` wraps were
-cross-checked against two independent community sources where noted
-there - but none of this is the same as running real 6809 machine code
-against a real (or emulated) Vectrex BIOS. Remove this entry once a
-verified Vectrex emulator is found and wired into `run_tests.sh`.
-
-## `--target=6809-vectrex`'s runtime has no text printing, sound, or line drawing
-
-Affects `src/rt/vectrex/vectrex.h`/`vectrex.c`: the BIOS's vector-font
-text-printing routines (`Print_Str_*`) need a character-encoding table
-this project has no independently verified source for; the AY-3-8912
-sound-chip init/play routines need register-level PSG documentation this
-project doesn't have verified either; and the low-level timed vector-list
-line-drawing routines (`Mov_Draw_VLc_b`/`Mov_Draw_VLcs`) have addresses
-confirmed by two sources but a calling convention (the vector-list's own
-byte layout) that isn't. Only the single-dot-plot (`Dot_d`), beam-move
-(`Moveto_d`), intensity, recalibration/recenter, and random-number BIOS
-calls are exposed, plus a best-effort button-read whose exact bit layout
-also isn't independently confirmed.
-
-Not a bug in what's implemented - a deliberate scope cut, logged here per
-this project's own documentation policy rather than silently omitted.
-Fixing it means finding/verifying the missing BIOS calling conventions
-(a real GCE technical reference, or a disassembly of the real BIOS ROM,
-would resolve all three at once) and extending `vectrex.h`/`vectrex.c`
-accordingly.
-
-## `--target=tms9900` has no automated execution test
-
-Affects the whole `tms9900` backend (`src/codegen/tms9900/
-TMS9900Codegen.cpp`, `TMS9900Assembler.cpp`). No pip-installable Python
-TMS9900 CPU core exists (searched directly - nothing on PyPI, unlike
-`z80-python`/`py65` for the Z80/6502 families), so `tests/run_tests.sh
---target=tms9900` deliberately fails loudly with a clear message
-instead of silently skipping or faking a pass - see its `tms9900)`
-tool-check arm. There's no `check_tms9900()` scaffolded at all (unlike
-`check_6809()` above), since no real core exists yet to eventually wire
-one in against.
-
-Verified as far as possible without a real, independent, checked-in
-emulator: `make build`'s own build is clean with no warnings;
-`tests/tms9900_assembler_test.cpp` asserts exact opcode bytes for every
-one of the TMS9900's 69 real instructions against its own documented
-opcode table (cross-checked against MAME's own `tms9900.cpp` decode
-table); and, going a step further than `6809`'s "read by hand" level, a
-small from-scratch TMS9900 interpreter (not checked into this project -
-built purely as a development aid, covering only the instruction forms
-this backend's codegen actually emits) was used to run real test
-programs exercising int arithmetic/comparisons (signed and unsigned),
-multiply/divide (the real hardware `MPY`/`DIV`), shifts, bitwise
-operators (including the `SZC`+`INV` synthesis this architecture's
-missing plain-AND instruction needs), pointers, arrays, recursion, and
-ternary/logical operators - all producing correct results. Two real
-bugs were found and fixed this way (a signed `<=`/`>=` swapped-operand
-mix-up in `TMS9900Codegen.cpp`'s own `genCompare()`), along with two
-bugs in that disposable interpreter itself (not in this project's own
-code). `long`/`long long` isn't implemented at all (a deliberate scope
-cut, not a bug - see `TMS9900Codegen.h`'s own header comment); every
-code path that would need it throws a clear error instead of emitting
-wrong code. Remove this entry once a suitable Python TMS9900 emulator
-package is found (or written) and a real `check_tms9900()` is wired
-into the dispatch.
+Affects `--target=tms9900 --format=raw` output meant for a TI-99/4A. Code and data are placed
+contiguously from `$2000` (`kTMS9900BaseAddress`), and the console's low memory expansion ends at
+`$3FFF`; `$4000`-`$9FFF` holds peripheral ROMs, the cartridge port and memory-mapped I/O, not
+RAM. The linker doesn't check the image size, so a program that grows past 8192 bytes links
+without an error and can't run on the machine. Linking every `src/rt/ti994a/` library together
+already comes to about 11.7K. `tests/tms9900_sim.py`'s TI-99/4A model refuses such an image.
 
 ## `--target=z8000` has no automated execution test
 
@@ -627,8 +531,7 @@ Verified as far as possible without a real, independent, checked-in
 emulator: `make build`'s own build is clean with no warnings;
 `tests/z8000_assembler_test.cpp` asserts exact opcode bytes for every
 instruction this backend's dialect uses, cross-checked against MAME's
-own `z8000tbl.hxx`/`8000dasm.cpp` decode tables; and, the same way
-`tms9900`'s own entry above describes, a small from-scratch Z8000
+own `z8000tbl.hxx`/`8000dasm.cpp` decode tables; and a small from-scratch Z8000
 interpreter (not checked into this project - built purely as a
 development aid, covering only the instruction forms this backend's
 codegen actually emits) was used to run real test programs exercising
@@ -653,101 +556,155 @@ it throws a clear error instead of emitting wrong code. Remove this
 entry once a suitable Python Z8000 emulator package is found (or
 written) and a real `check_z8000()` is wired into the dispatch.
 
-## `--target=cp1610` has no automated execution test
+## `make test`'s 6502 cross-object test script breaks when `$(TARGET)` is a relative path
 
-Affects the whole `cp1610` backend (`src/codegen/cp1610/CP1610Codegen.cpp`,
-`CP1610Assembler.cpp`). No pip-installable Python CP1610 (the
-Intellivision's CPU) core exists. jzIntv, the real open-source
-Intellivision emulator, needs copyrighted EXEC/GROM ROM images to boot
-a real console - not something this project can legally bundle or
-install - so `tests/run_tests.sh --target=cp1610` deliberately fails
-loudly with a clear message instead of silently skipping or faking a
-pass - see its `cp1610)` tool-check arm. There's no `check_cp1610()`
-scaffolded at all, since no real core exists yet to eventually wire
-one in against. There's also no example/runtime library for this
-target (unlike most other platforms here) for the same reason: no
-accessible, simulator-runnable Intellivision machine exists to target
-one at.
+Affects `tests/run_m6502_cross_object_global_test.sh`. It takes a `path/to/rcc` argument and
+stores it verbatim, then `cd`s into a fresh `mktemp -d` directory before invoking `"$RCC"`. The
+root `Makefile`'s `test` target passes `$(TARGET)` = `build/bin/rcc`, a relative path, which no
+longer resolves after the `cd`, so the script dies with `build/bin/rcc: No such file or
+directory` before running any check. The fix is the one the other runtime-test scripts use:
+resolve the argument to an absolute path (`RCC="$(cd "$(dirname "$RCC")" && pwd)/$(basename
+"$RCC")"`) before the `cd`.
 
-Verified as far as possible without a real, independent, checked-in
-emulator: `make build`'s own build is clean with no warnings;
-`tests/cp1610_assembler_test.cpp` asserts exact opcode bytes for every
-instruction this backend's dialect uses, cross-checked against MAME's
-own `cp1610.cpp`/`1610dasm.cpp` decode tables; and, the same way the
-`tms9900`/`z8000` entries elsewhere in this file describe, a small
-from-scratch CP1610 interpreter (not checked into this project - built
-purely as a development aid, covering only the instruction forms this
-backend's codegen actually emits) was used to run real test programs
-exercising int arithmetic/comparisons (signed and unsigned), the
-software multiply/divide loops, variable-count shifts, bitwise
-operators (including the De Morgan `|` synthesis this architecture's
-missing `OR` instruction needs), `char` signed/unsigned loads and
-stores, pointers, arrays (including a `long` array's own double-width
-element stride), structs (including pointer-to-struct member access),
-global/local `long` arithmetic, function pointers and computed calls
-(built from a direct `r7` write, since this CPU has no register-
-indirect call instruction), and recursion with a deep local-variable
-frame - all producing correct results (`ctests/test1`/`test2`/`test3`
-and `tests/cp1610/*.c`). Several real bugs were found and fixed this
-way during development: `r5` turned out to be real hardware auto-
-increment addressing (any `[r5]` access already advances `r5` by one
-on its own), so this backend's first draft was double-advancing it
-with an extra explicit `add 1,r5` between words of a wide load/store;
-`widthOfType(t) == 1` can't tell a real `char` apart from a plain
-`int` on this word-addressed target the way it does on a byte-
-addressed backend (every scalar type up to `int` is 1 native word
-here), so the first draft was silently re-truncating every `int`
-(and pointer!) to 8 bits; `CMPR`/`SUBR`'s own real carry convention
-turned out to be "carry = 1 means no borrow" (the opposite sense this
-backend's unsigned comparison branches were first written assuming);
-and a computed call's own return address needs to ride in `r5` (`JSR`'s
-own real convention, which every prologue's `PSHR r5` already expects),
-not be pushed by hand directly. `long`/`long long` multiply/divide
-isn't implemented at all (a deliberate scope cut - see
-`CP1610Codegen.cpp`'s own `genWideMul()`/`genWideDivMod()` comment,
-even more justified here than on the Z8000/PDP-11 backends given this
-CPU has no multiply/divide instruction even for a native-width value).
-Remove this entry once a suitable Python CP1610 emulator package is
-found (or written) and a real `check_cp1610()` is wired into the
-dispatch.
+## `6502`'s wide-value zero-page scratch overlaps the Apple ][ Monitor's text window and cursor
 
-## `make test`'s Apple II/TRS-80/ColecoVision runtime test scripts break when `$(TARGET)` is a relative path
+Affects every Apple ][ program built with `--target=6502` that uses `long`/`long long` `*`,
+`/` or `%`. `M6502Codegen.cpp` binds `wtmp` to `$20-$27` and `wtmp2` to `$28-$2F`, which the
+wide multiply and divide routines overwrite; on an Apple ][ those cells are the Monitor's
+WNDLFT/WNDWDTH/WNDTOP/WNDBTM/CH/CV/GBASL/BASL/BAS2L/H2/V2/MASK. After `y = x * 3L;`, running
+the real Monitor ROM leaves WNDLFT = $C3, WNDWDTH = $A6, WNDTOP = 5, WNDBTM = 0, so later COUT,
+VTAB, HOME and SCROLL calls compute screen addresses from garbage. `wbc` ($18-$1F) likewise
+overlaps Applesoft's hi-res HGR_SHAPE/HGR_BITS/HGR_QUADRANT ($1A-$1D), so a wide operation between
+`a2_hplot()` and `a2_hbkgnd()` changes the fill color. A fix needs an Apple ][ variant of
+`M6502Codegen.h`'s `zeroPageBase()` that places the 48 bytes in cells the Monitor, Applesoft's
+hi-res routines and ProDOS leave alone.
 
-Affects `tests/run_apple2_format_tests.sh`, `tests/run_apple2_rom_wrapper_tests.sh`,
-`tests/run_trs80_rt_tests.sh`, and `tests/run_coleco_rt_tests.sh` - all
-four share the same `RCC="$ROOT_DIR/build/bin/rcc"; for arg in "$@"; do
-... RCC="$arg" ...; done` pattern, which takes a `path/to/rcc` argument
-and stores it verbatim with no absolute-path resolution, then later does
-`cd "$tmpdir"` before ever invoking `"$RCC"`. The root `Makefile`'s own
-`test` target calls every one of these four with exactly `$(TARGET)` =
-`build/bin/rcc` (relative, see `BIN_DIR`/`TARGET` near its top) - so once
-the script's own `cd` lands it in a fresh `mktemp -d` directory, that
-relative path no longer resolves to anything, and the script dies with
-a plain `build/bin/rcc: No such file or directory` (bash's own
-"couldn't exec" message, not one of the script's own) before running
-any real check.
+## `6502`'s frame stack starts in the Apple ][ input buffer and grows into its vectors and text screen
 
-Confirmed directly: `./tests/run_apple2_format_tests.sh build/bin/rcc`
-and `./tests/run_apple2_rom_wrapper_tests.sh build/bin/rcc`, run from the
-repo root exactly the way `make test` runs them, both fail this way
-(exit 127); `run_trs80_rt_tests.sh`/`run_coleco_rt_tests.sh` take the
-same argument the same way and `cd` the same way, but exit earlier on
-their own `z80-python not found` check in this environment, so this
-wasn't directly confirmed for those two, just inferred from the
-identical code shape. This is presumably why it's gone unnoticed: per
-the "doesn't run `make test`/`run_tests.sh` in CI" entry above, nothing
-in CI ever calls these scripts with a relative path (or at all) to
-catch it. Not yet fixed - each script's `for arg in "$@"` loop needs to
-resolve `$arg` to an absolute path (e.g. `RCC="$(cd "$(dirname "$arg")"
-&& pwd)/$(basename "$arg")"`) before the later `cd "$tmpdir"`, the same
-way `ROOT_DIR`/`SCRIPT_DIR` already resolve themselves a few lines
-above.
+Affects every Apple ][ program built with `--target=6502`. `M6502Codegen.h`'s `frameStackBase()`
+is $0200 for this target, so locals and parameters live in the Monitor's GETLN input buffer
+($0200-$02FF), then page 3 (whose $03D0-$03FF holds the DOS/ProDOS warm-start and reset
+vectors), then text page 1 ($0400-$07FF). `src/rt/apple2/apple2.c` saves and restores page 2
+around every GETLN call, so line input is safe, but a program whose live frames reach $03D0
+(about 470 bytes of locals and parameters) overwrites the reset vector, and one that reaches
+$0400 shares memory with the screen that COUT writes. A fix needs an Apple ][ variant of
+`frameStackBase()` (or a linker-placed frame region after the program's own data).
 
-## `tests/multidecl_array.c`/`tests/multidecl_scalar.c` fail on `--target=i386`/`i486`/`i586`/`cortex-m3`
+## `5200` globals are placed in the cartridge ROM
+
+Affects every `--target=5200` program with a writable global or `static` variable.
+`M6502Codegen.cpp` emits each global as a `db`/`dw` in the same section as the code, and
+`makeAtari5200Linker()` lays everything out from `--base` ($4000-$B000), inside the
+cartridge window $4000-$BFFF, which is ROM on a real 5200. A store to such a global does
+nothing: `int counter; int main() { counter = 5; return counter; }` returns 0 under
+`tests/atari5200_sim.py`, which makes that window read-only (reported as `KNOWN global_in_rom`
+by `tests/run_atari5200_rt_tests.sh`). The plain py65 runs in `tests/run_atari5200_tests.sh`
+and `examples/6502-5200/` don't notice because they treat the whole address space as RAM.
+Locals, parameters and the zero-page pseudo-registers are in RAM ($0020-$004F and the frame
+stack from $0300) and work; `src/rt/atari5200/` keeps its state at fixed RAM addresses for
+this reason. A fix needs a data section placed in the 5200's RAM through
+`GenericLinkerConfig::dataBaseAddress`, clear of the frame stack, with initialized globals
+copied there by the entry code.
+
+## Array initializers reject a trailing comma
+
+Affects `grammar/c/CParser.g4`'s `arrayInit` rule. `unsigned char k[4] = {1, 2, 3, 4,};` fails
+with "syntax errors, not compiling" on every target, although C allows the trailing comma and
+the same grammar's `enum` rule accepts one.
+
+## `6502`'s zero-page pseudo-registers overlap the Atari 400/800 OS's own zero page
+
+Affects every Atari 400/800 program built with `--target=6502` (the target `src/rt/atari400/`
+and `examples/6502-atari400/` use). `M6502Codegen.h`'s `zeroPageBase()` is $0000 for this target,
+so the 48 bytes of pseudo-registers and wide-value buffers sit on $00-$2F, which the Atari OS
+owns: `fp`/`sp` ($0A-$0D) are DOSVEC/DOSINI, so RESET and a return to DOS jump through rcc's frame
+pointers; `aBase` ($0E/$0F) is APPMHI, which the screen handler checks when `atari_graphics()`
+opens S:, so a graphics open can fail with "insufficient memory" depending on what `aBase` last
+held; `wac` ($10-$17) covers POKMSK, BRKKEY and RTCLOK, which the vertical blank interrupt
+increments 50-60 times a second, so a `long`/`long long` operation in progress can have its
+operand changed under it; `wtmp`/`wtmp2` ($20-$2F) are CIO's ZIOCB copy, which every CIO call
+overwrites. Found by reading the Atari OS memory map against `M6502Codegen.cpp`'s equates; not
+reproduced on hardware or a full-system emulator (`tests/atari400_sim.py` models CIO and the
+RTCLOK tick, not the OS's interrupt handlers). A fix needs an Atari 400/800 variant of `zeroPageBase()` in the user area $80-$FF, which
+means a separate `--target` the way `5200` has one.
+
+## `6502`'s frame stack starts on the Atari 400/800 OS's interrupt vectors and shadow registers
+
+Affects every Atari 400/800 program built with `--target=6502`. `M6502Codegen.h`'s
+`frameStackBase()` is $0200 for this target, which on an Atari is the OS's page 2: the first
+bytes of live frames are the interrupt vectors (VDSLST $0200, VKEYBD $0208, VVBLKI $0222, VVBLKD
+$0224), so a call chain whose frames reach $0208 makes the next keypress jump through a local
+variable, and one reaching $0222 (34 bytes) crashes on the next vertical blank. Deeper frames hit
+the shadow registers the VBI copies from or into every frame (SDMCTL $022F, SDLSTL $0230,
+PADDL/STICK/PTRIG/STRIG $0270-$0287, PCOLR/COLOR $02C0-$02C8), CH ($02FC), SIO's device control
+block ($0300-$030B) and the IOCBs ($0340-$03BF). Under `tests/atari400_sim.py`, a program that
+prints a line and draws one line through `atari400_gfx.lib` already has frames up to $0219,
+past VKEYBD. A fix needs an Atari 400/800 variant of `frameStackBase()` (for example
+$0480-$06FF, free when Atari BASIC and the floating-point package aren't in use) and so, like
+the zero-page entry above, a separate `--target`.
+
+## `6502`'s assembler rejects most implied-mode instructions in `asm { }`
+
+Affects `--target=6502`, `2a03`, `5200` and `atari2600` (`src/codegen/m6502/M6502Assembler.cpp`).
+Its implied-mode table holds only `rts`, `clc`, `sec`, `pha`, `pla`, `cli` and `sei`, so
+`asm { php }`, `asm { nop }`, `plp`, `rti`, `brk`, `cld`, `sed`, `clv`, `tax`/`tay`/`txa`/`tya`,
+`tsx`/`txs` and `inx`/`iny`/`dex`/`dey` fail with "M6502Assembler: unsupported instruction". A
+runtime routine therefore can't save and restore the I flag with `php`/`plp`: `src/rt/oric/`'s
+VIA functions use `sei`/`cli` and return with interrupts enabled. `--target=65c02` has the full
+set.
+
+## `6502`'s zero-page pseudo-registers and frame stack overlap the Oric ROM's page 0 and page 2
+
+Affects every Oric-1/Atmos program built with `--target=6502` (the target `src/rt/oric/` and
+`examples/6502-oric/` use) and started from BASIC with its ROM still running. `M6502Codegen.h`'s
+`zeroPageBase()` is $0000 and `frameStackBase()` is $0200, and the Oric Atmos manual ("Down
+memory lane" and appendix 5) gives page 0 to the BASIC interpreter's pointers and page 2 to the
+ROM's run-time variables (cursor position, CAPS and keyclick state among them). Under
+`tests/oric_sim.py` a program that calls `oric_hires()`, `oric_text()`, `oric_print()`,
+`oric_key_row()` and `oric_lprint()` already has frames up to $0218, and frames deeper than 256
+bytes reach the VIA at $0300. Found by reading the manual's memory map against
+`M6502Codegen.cpp`'s equates; not reproduced on hardware or a full-system emulator, since
+`tests/oric_sim.py` models the VIA and AY but not the ROM. A fix needs an Oric variant of
+`zeroPageBase()`/`frameStackBase()` placed in memory the ROM leaves alone (for example a frame
+stack above the program and below $9800), and so a separate `--target` like `5200`.
+
+## The BASIC frontend can't compile any string variable
+
+Affects `src/frontend/basic/BasicFrontend.cpp`. A `$`-suffixed variable (`A$ = "X"`, `INPUT A$`,
+`PRINT A$`) becomes a global named with its `$`, which `IRPrinter.cpp` prints verbatim and the IR
+grammar rejects: `10 A$ = "X"` fails with "rcc's own generated IR does not parse ... token
+recognition error at: '$'". Integer variables are unaffected. `src/rt/apple2/basic_apple2.c`'s
+`__basic_input_str()` is tested by calling it from C for this reason.
+
+## A pointer to `const` is itself treated as `const`
+
+Affects `src/ast/BuildAst.cpp` (the `isConst` flag on parameters, locals and globals) and the
+check in `src/ir/IRBuilder.cpp` that rejects assignment to a `const` name. `const` in
+`const char *s` qualifies the pointed-to characters, but rcc marks `s` itself `const`, so
+`s = s + 1;` fails with "assignment to 's' - it's declared 'const'" (confirmed on `--target=z80`
+and `6502`). Indexing (`s[i]`) works, which is how the runtime libraries walk such strings.
+
+## `--target=z80-sordm5`/`z80-mtx` single-file `--format=raw` builds use plain `z80`'s entry and base
+
+Affects `src/main.cpp`'s compile mode and `src/codegen/z80/Z80Codegen.cpp`'s `generate()`. These
+targets use `Z80Codegen::Variant::Plain`, so `rcc --target=z80-sordm5 --format=raw file.c`
+(without `--link`) emits plain `z80`'s `_start` at `$8000` with SP at `$FF00` instead of the
+machine's own base and stack from `SordM5LinkerFactory.cpp`/`MtxLinkerFactory.cpp`; only the
+`--format=coff` then `--link` route produces the machine's real layout. `z80-zx81` rejects the
+single-file route with an error instead.
+
+## A character constant in a brace initializer list is a syntax error
+
+Affects the C frontend (`grammar/c`). `unsigned char s[3] = {'H', 'E', 0};`, global or local,
+fails with "syntax errors, not compiling" (confirmed on `--target=6502` and `8086`), while
+`{72, 69, 0}` compiles; C allows any integer constant expression there.
+
+## `tests/multidecl_array.c`/`tests/multidecl_scalar.c` fail on `--target=i386`/`i486`/`i586`/`cortex-m3`/`cortex-m4`/`cortex-m7`/`cortex-m33`
 
 Affects `src/codegen/i386/I386Codegen.cpp` (and `src/codegen/i486/I486Codegen.cpp`/
 `src/codegen/i586/I586Codegen.cpp`, which both inherit `I386Codegen::generate()` unchanged, so
-they reproduce the identical failure) and `src/codegen/armm/ArmMCodegen.cpp` (`cortex-m3`).
+they reproduce the identical failure) and `src/codegen/armm/ArmMCodegen.cpp` (`cortex-m3`/
+`cortex-m4`/`cortex-m7`/`cortex-m33` - one backend, so all four reproduce it identically).
 `multidecl_array.c` returns 1048915 rather than 339 on `cortex-m3`, and `multidecl_scalar.c`
 returns large unrelated values (28497/1048611 rather than 35). Both tests read an uninitialized
 automatic variable (`mid` in `multidecl_array.c`, `a` in `multidecl_scalar.c`), whose value C
@@ -770,9 +727,10 @@ is true, where C makes it false. On a 16-bit-`int` target, `0xFFFF` becomes `lon
 fixed: the AST `IntLit` doesn't record whether the literal was written in hex or octal, and
 changing the type of such constants changes the arithmetic of existing programs on every target.
 
-## cortex-m3: a `dw` holding an address isn't relocated under separate compilation
+## cortex-m3/m4/m7/cortex-m33: a `dw` holding an address isn't relocated under separate compilation
 
-Affects `src/codegen/armm/ArmMAssembler.cpp` and `src/linker/factory/ArmMLinkerFactory.cpp`.
+Affects `src/codegen/armm/ArmMAssembler.cpp` and `src/linker/factory/ArmMLinkerFactory.cpp`
+(one shared backend, so `cortex-m3`/`cortex-m4`/`cortex-m7`/`cortex-m33` all reproduce it).
 `ArmMCodegen.cpp` stores a global array initialized with addresses (for example a table of
 function pointers, `tests/func_ptr_table_literal.c`) as `g_table: dw fn_f+1, fn_g+1`. In object
 mode the assembler emits those words with their object-relative values and no relocation
@@ -782,32 +740,141 @@ A whole-program `--format=raw` build is unaffected. Fixing it needs an absolute-
 relocation kind for `cortex-m3` (turn on `relocateWords` with a `relocAbs32` kind in its dialect and register
 `RelocKinds::patchAbs32` in `ArmMLinkerFactory.cpp`), as `stm32` already does.
 
-## `src/rt/bbc/`'s runtime has no OSARGS, no OSGBPB disc-title/directory functions, and no OSBYTE/OSWORD call whose own result returns in X or Y
+## `6502`'s frame stack starts on the BBC Micro MOS's page-2 vectors
 
-Affects `src/rt/bbc/bbc.h`/`bbc.c` (the BBC Micro MOS runtime library for
-`--target=6502`). This dialect's own 6502 assembler
-(`src/codegen/m6502/M6502Assembler.cpp`) has no `TAX`/`TXA`/`TAY`/`TYA`/
-`STX`/`STY` of any kind (only `ldxi`/`ldyi`/`ldxi_hi`/`ldyi_hi`,
-compile-time-constant-or-label-only immediate loads, and the
-absolute-addressing `ldx`/`ldy` added for this library's own dynamic
-file-handle argument - see that file's own `encodeInstr()` comment), so
-a value MOS returns in X and/or Y rather than A can never be read back
-into C-visible state. OSARGS (`$FFDA`) and OSGBPB's own disc-title/
-current-directory/current-library/directory-listing functions (A = 5-8)
-all return their own real result that way; every OSBYTE "read a system
-variable" call (OSHWM, HIMEM, the VDU variables, INKEY's own time-limited
-read) does too. None of these are implemented - only the documented
-OSBYTE calls whose effect is the call itself (Escape enable/acknowledge,
-keyboard auto-repeat, buffer flushing, vertical sync) are, via
-`bbc_osbyte()`'s own generic A/X/Y-in escape hatch.
+Affects every BBC Micro program built with `--target=6502` (`--platform=6502-ssd`, `src/rt/bbc/`).
+`M6502Codegen.h`'s `frameStackBase()` is $0200 for this target, which on a BBC Micro is MOS's page
+2 (BBC Microcomputer Advanced User Guide, section 11.3): $0200-$0235 are the OS vectors (USERV
+$0200, BRKV $0202, IRQ1V $0204, IRQ2V $0206, CLIV $0208, BYTEV $020A, WORDV $020C, WRCHV $020E,
+RDCHV $0210, FILEV $0212 through IND3V $0234), and $0236-$02FF the OS variables (OSBYTE &A6-&FF,
+the TIME clock at $0292, buffer indices). Every interrupt goes through IRQ1V, and every MOS call
+enters through a `JMP (vector)` (OSASCI and OSNEWL through OSWRCH's), so a frame that
+reaches a vector breaks the next interrupt or call that uses it. Deeper frames reach page 3 (VDU
+workspace $0300-$037F, cassette workspace, the keyboard buffer at $03E0-$03FF). Under
+`tests/bbc_sim.py` with MOS 1.20's vectored entry points, `examples/6502-bbc/`'s hello world
+already writes $0200-$0205 and overwrites IRQ1V, so the first 100 Hz timer interrupt would jump
+through a frame byte; a four-call recursive chain writes up to $0225 and its next OSWRCH goes through
+a garbage WRCHV. `tests/run_bbc_rt_tests.sh`'s `known_bug_frames_overwrite_irq1v` and
+`known_bug_frames_overwrite_wrchv` reproduce both. Not reproduced on hardware or a full-system
+emulator (none is installed, and the MOS ROM isn't distributed with this project). Pages 4-7
+($0400-$07FF) are the current language's workspace and free to a machine-code program that
+doesn't return to BASIC, as is zero page $00-$8F (where rcc's pseudo-registers already sit), so a
+fix needs a BBC Micro variant of `frameStackBase()` inside $0400-$07FF (1 KB, not the 1.5 KB
+$0200-$05FF gives) and so, like the Atari 400/800 entry above, a separate `--target`.
 
-Not a bug in what's implemented - a deliberate scope cut, logged here
-per this project's own documentation policy rather than silently
-omitted. Fixing it for real needs either a genuinely wider assembler
-extension (real `TAX`/`TAY`/`STX`/`STY` support, well past the narrow,
-purpose-built mnemonics every 6502 runtime library here has added so
-far) or some other way to get an X/Y-held result into a byte this
-dialect's `sta` can actually read.
+## `6502`'s zero-page pointer register `ptr` is the Commodore 64's 6510 I/O port
+
+Affects every Commodore 64 program built with `--target=6502` (`--platform=6502-prg`,
+`src/rt/c64/`, `examples/6502-c64/`). `M6502Codegen.h`'s `zeroPageBase()` is $0000 for this target,
+so `ptr` is $0000/$0001, which on a C64 is not RAM but the 6510's on-chip I/O port (Mapping the
+Commodore 64, locations 0 and 1): $0000 is the port's data direction register and $0001 the port,
+whose bits 0-2 (LORAM/HIRAM/CHAREN) switch the BASIC ROM, KERNAL ROM and I/O in and out. Every
+Local/Param access and every pointer dereference sets `ptr` and then indirects through it with
+`LDA (ptr),Y`/`STA (ptr),Y`, and the CPU reads $0000/$0001 from the port, not from RAM: the high
+byte comes back as the output latch on the bits the low byte (just written to the direction
+register) made outputs and as the input lines on the rest, so the access goes to the wrong page.
+Writing a pointer's bytes there can also switch the KERNAL ROM out (HIRAM low) or the I/O area out
+(CHAREN low), and the KERNAL's IRQ handler rewrites $0001 every 1/60 s (cassette motor control,
+$EA61-$EA79). Under `tests/c64_sim.py` with the port modeled, `examples/6502-c64/`'s hello world
+prints `$18 $A0 $8D $09 O` instead of `HELLO, WORLD!` (input lines LORAM/HIRAM/CHAREN and cassette
+sense high, the rest low), or nothing between the clear-screen and the RETURN (all input lines
+high). `tests/run_c64_rt_tests.sh`'s `known_bug_ptr_on_6510_port` and
+`known_bug_ptr_on_6510_port_any_inputs` reproduce it. Not reproduced on hardware or VICE (neither
+is installed, and the KERNAL ROM isn't distributed with this project). A fix needs a C64 variant of
+`zeroPageBase()` clear of $0000/$0001, such as $02-$31 (unused or BASIC's working storage, free to
+a program that doesn't return to BASIC), and so, like the Atari 400/800 entries above, a separate
+`--target`.
+
+## `6502`'s frame stack starts in the Commodore 64 KERNAL's page-2 and page-3 work area
+
+Affects every Commodore 64 program built with `--target=6502`. `M6502Codegen.h`'s
+`frameStackBase()` is $0200 for this target, and frames grow up through memory the KERNAL uses
+(Mapping the Commodore 64 / Programmer's Reference Guide memory map): $0200-$0258 is BASIC's input
+buffer BUF (unused unless the program returns to BASIC), but $0259-$0276 are the KERNAL's logical
+file tables LAT/FAT/SAT, $0277-$0280 the keyboard buffer KEYD that the IRQ's keyboard scan fills,
+$0281-$02A6 KERNAL variables (MEMSTR/MEMSIZ, COLOR $0286, HIBASE $0288, XMAX $0289, the KEYLOG
+vector $028F-$0290 that every decoded keypress jumps through, RS-232 state), $0314-$0315 the IRQ
+vector CINV taken 60 times a second, $031A-$0333 the vectors every OPEN/CLOSE/CHKIN/CHKOUT/CLRCHN/
+CHRIN/CHROUT/STOP/GETIN/CLALL/LOAD/SAVE call jumps through, $033C-$03FB the cassette buffer, and
+from $0400 the default screen memory, so live frames past 512 bytes are on screen. ($02A7-$02FF
+and $0334-$033B are unused.) Under `tests/c64_sim.py` with the real jump table and vectors, a
+function with a 280-byte local array overwrites CINV and the next interrupt jumps through it; 320
+bytes overwrites IBSOUT and the next CHROUT does; 160 bytes overwrites KEYLOG and the next keypress
+does; 130 bytes of live locals gets a keypress written into them through KEYD (and the key itself
+is lost if a frame then writes over it); and 120 bytes after an OPEN wipes the file's LAT entry,
+so CHKOUT fails with FILE NOT OPEN. `tests/run_c64_rt_tests.sh`'s `known_bug_frames_overwrite_*`
+and `known_bug_keypress_corrupts_frame` reproduce each. Not reproduced on hardware or VICE. $C000-
+$CFFF is 4K of RAM that neither BASIC nor the KERNAL uses, so a fix needs a C64 variant of
+`frameStackBase()` there and, like the zero-page entry above, a separate `--target`.
+
+## `6502`'s frame stack starts in the VIC-20 KERNAL's page-2/3 work area and runs into unpopulated memory
+
+Affects every VIC-20 program built with `--target=6502` (`--platform=6502-prg`, `src/rt/vic20/`,
+`examples/6502-vic20/`). `M6502Codegen.h`'s `frameStackBase()` is $0200 for this target. The
+VIC-20 KERNAL's page 2 and 3 have the same layout as the C64's (Lee Davison's commented VIC-20 ROM
+disassembly, and the VIC-20 Programmer's Reference Guide memory map): $0200-$0258 is BASIC's
+input buffer, then the logical file tables LAT/FAT/SAT ($0259-$0276), the keyboard buffer KEYD
+($0277-$0280) the IRQ's keyboard scan fills, MEMSTR/MEMHIGH, COLOR, HIBASE, the KEYLOG vector
+($028F) every decoded keypress jumps through, RS-232 state, the IRQ vector CINV ($0314) taken 60
+times a second, the vectors every OPEN/CLOSE/CHKIN/CHKOUT/CLRCHN/CHRIN/CHROUT/STOP/GETIN/CLALL/
+LOAD/SAVE call jumps through ($031A-$0333) and the cassette buffer ($033C-$03FB). On an
+unexpanded VIC-20 (and one with only 8K or more of expansion) $0400-$0FFF has no RAM at all (the
+3K expansion area; the KERNAL's RAM test starts at $0401), so frames past 512 bytes are written
+nowhere and read back as whatever is on the bus. Under `tests/vic20_sim.py` with the real jump
+table, vectors and unexpanded memory map, ten nested 34-byte frames overwrite CINV and the next
+interrupt jumps through it, five overwrite KEYLOG and the next keypress does, four after an OPEN
+wipe the file's LAT entry so CHKOUT fails with FILE NOT OPEN, and 21 lose their locals in
+$0400-$04C9; `tests/run_vic20_rt_tests.sh`'s `known_bug_frames_overwrite_cinv`,
+`known_bug_frames_overwrite_keylog`, `known_bug_frames_overwrite_file_table` and
+`known_bug_frames_reach_unpopulated_ram` reproduce each. Not reproduced on hardware or VICE
+(neither is installed, and the KERNAL ROM isn't distributed with this project). rcc's zero-page
+registers at $00-$2F do not collide: the VIC-20's 6502 has RAM at $0000/$0001 (no 6510 port), and
+$00-$8F is BASIC's work area, which no KERNAL routine from $E500 up touches. The only free RAM on
+an unexpanded machine is the program area itself ($1000-$1DFF), so a fix needs a VIC-20 variant
+of `frameStackBase()` placed by the linker after the program's own data (or at the top of the
+program area, below the screen at $1E00) and so, like the C64 entries above, a separate
+`--target`.
+
+## A Commodore 64 or VIC-20 PRG from rcc can't be started with RUN
+
+Affects `--platform=6502-prg` programs linked at `--base=2049` ($0801, `examples/6502-c64/`) or
+`--base=4097` ($1001, `examples/6502-vic20/`). `PrgFormat.cpp` writes the load address and the
+linked machine code with no BASIC line in front of it, so after `LOAD"MAIN",8` (or VICE's
+`-autostart`, which loads and types RUN) BASIC interprets the machine code as program text. The
+program has to be started with `SYS 2049` (C64) or `SYS 4097` (VIC-20) instead. A fix needs the
+linker or the PRG writer to put a one-line `SYS` stub (a BASIC line `10 SYS 2061`, or `SYS 4109`
+on the VIC-20) at the load address ahead of `_start`.
+
+## `c64_kernal()` jumps to the wrong address when `rt_vec` lands at the end of a page
+
+Affects `src/rt/c64/c64.c`'s `c64_kernal()`, and through it every `c64_sys.lib`/`c64_file.lib`/
+`c64_iec.lib` wrapper and the PLOT/SCREEN/READST wrappers in `c64.lib`. It calls the KERNAL with
+`jmpi g_rt_vec` (`JMP ($xxxx)`), and the NMOS 6502 fetches the high byte of an indirect `JMP`
+whose pointer is at $xxFF from $xx00 instead of the next page (MOS MCS6500 programming manual,
+JMP indirect). rcc places globals one after another with no alignment, so whether `rt_vec` lands
+on $xxFF depends on the size of everything linked before it: when it does, every KERNAL call
+through `c64_kernal()` jumps to a wrong address. Found by reading the code, not reproduced (the
+current test programs don't put `rt_vec` there). `src/rt/vic20/vic20_kernal.c` avoids it by
+calling a three-byte `JMP addr` instruction it builds in a global; `c64.c` needs the same.
+
+## `6502` zero-fills a local array one element at a time
+
+Affects `--target=6502` (and the targets sharing `M6502Codegen.cpp`). `IRBuilder` gives an
+uninitialized local array an all-zero initializer (`local unsigned char b[4] = {0, 0, 0, 0}` in
+`--dump-ir`), and the 6502 code generator stores each element with its own address computation,
+about 28 bytes of code per element: `int f() { unsigned char b[600]; ... }` compiles to a 17.7KB
+program and a 60-byte array to about 1.9KB. On a machine with little RAM this decides whether a
+program fits at all (an unexpanded VIC-20 has 3583 bytes for the whole program). A loop over the
+frame slot, or no fill for an array with no initializer, would make the size independent of the
+array length.
+
+## `tests/run_m6502_cross_object_global_test.sh` fails when given a relative rcc path
+
+`make test` passes `build/bin/rcc` (relative), and the script `cd`s into a temporary directory
+before running it without first making the path absolute, so every compile fails with "No such
+file or directory" (exit status 127). Passing an absolute path works and all its checks pass. The
+other `tests/run_*_rt_tests.sh` runners resolve the path with `cd "$(dirname "$RCC")" && pwd`
+before changing directory.
 
 ## `src/generated/CParser.cpp`'s `condExprSempred()` triggers `-Wunused-parameter`
 
@@ -962,6 +1029,104 @@ mode or scripting API, unlike MAME's own `-listxml`/general automation support f
 do. `tests/run_ace_rt_tests.sh` and `examples/z80-ace/test.py` instead run `src/rt/ace/`'s own
 compiled output on `z80-python` (a real, independent Z80 core, not the Ace's own hardware),
 checking the exact memory/port sequence `ace.h` documents rather than byte-identical Ace ROM/
-hardware behavior - the same confidence limit `docs/platforms.md`'s own `zx81`/`z80-mtx` entries
+hardware behavior - the same confidence limit `docs/platforms.md`'s own `z80-zx81`/`z80-mtx` entries
 already carry for the same reason. Not fixed; would need a verified scriptable Ace emulator to
 close.
+
+## No verified RP2350 emulator to run `cortex-m33`/`examples/cortex-m33-rp2350` against
+
+Logged 2026-12-01 while adding `cortex-m33`/`cortex-m33-rp2350` (the RP2350, as on a Raspberry
+Pi Pico 2). Neither QEMU nor Renode has a machine/platform definition for the RP2350 at the time
+this was written (QEMU's `qemu-system-arm` has no `rp2040`/`rp2350`-class board; Renode isn't
+installed and no RP2350 `.repl` ships with it upstream). `tests/run_tests.sh` has no
+`check_cortex_m33()` as a result - `cortex-m3`/`cortex-m4`/`cortex-m7`/`cortex-m33` are therefore
+each only ever compiled, never executed, by anything in this project (not a regression
+specific to `cortex-m33`: `cortex-m4`/`cortex-m7` already had the same gap before it was added -
+only `cortex-m3` itself has a `check_cortex_m3()`, and that one compiles a vector table and
+just confirms it assembles, never runs it on real or emulated hardware either). `examples/
+cortex-m33-rp2350`'s own `test` target only confirms its build output (`main.raw`/`main.uf2`)
+exists. Not fixed; would need a verified RP2350 (or at least ARMv8-M Mainline) emulator to close.
+
+## `cortex-m33`'s UART0 baud rate is only as accurate as the caller's `clkHz`
+
+Logged 2026-12-01 while adding `src/rt/rp2350/rp2350.c`. `rp2350_uart_init()` computes PL011's
+IBRD/FBRD divisor from a `clkHz` the caller supplies, because this runtime library never
+configures RP2350's clock generator (XOSC/PLL) - deliberately out of scope, see
+`rp2350.c`'s own header comment. On real hardware fresh out of reset, clk_peri (UART0's clock
+source) runs off the unconfigured ring oscillator, whose frequency the datasheet doesn't pin
+down tightly, so `examples/cortex-m33-rp2350/main.c`'s `CLK_HZ` (12MHz) is a typical value, not
+a guaranteed one; the actual UART0 baud rate on a given chip may differ from the requested 9600
+by whatever the real ring-oscillator frequency differs from 12MHz. Not fixed; would need this
+runtime to configure the XOSC/PLL to a known frequency first, which is itself out of scope (see
+above).
+
+## `--target=cp1610-intv` cartridge images have no EXEC header
+
+Logged 2026-12-02 while auditing `src/rt/intv`. A real Intellivision runs the EXEC ROM first,
+which reads a cartridge header at $5000 (pointers to the MOB/GRAM picture tables, the program
+start address, the title and a flags word - see the Intellivision wiki's Hello World Tutorial).
+`CP1610IntvLinkerFactory.cpp`'s entry sequence instead puts code (`mvii 752,r6` / `jsr r5,main`
+/ `hlt`) at $5000, so the EXEC misreads it and the program never starts on a console or a
+full-system emulator such as jzIntv. The image runs on `tests/cp1610_sim.py --machine=intv`,
+which starts execution at $5000 directly. Not fixed; needs an entry object that lays out the
+header and gives its start address as the entry point.
+
+## `--target=cp1610-intv` places global variables in cartridge ROM
+
+Logged 2026-12-02 while auditing `src/rt/intv`. The linker lays every global (and the
+`__w0`-`__w3`/`__v0`-`__v3`/`__dsign`/`__ssign` scratch cells `CP1610Codegen.cpp` uses for
+`long` arithmetic and signed division) out after the code, inside the $5000 cartridge ROM
+window, so a store to a global is lost on real hardware. Constant data that is only read
+(string literals, `const` tables) works. `tests/cp1610_sim.py --machine=intv` stops with
+"write to cartridge ROM" when a program does this, which is why `tests/run_tests.sh
+--target=cp1610-intv` doesn't run the generic tests. Not fixed; needs writable data placed in
+System RAM ($02F0-$035F is free besides the stack) or Scratchpad RAM ($0100-$01EF, 8 bits wide)
+and initialized by the entry code.
+
+## `--link` reads z8000, riscv32 and riscv64 COFF objects as raw images
+
+Logged 2026-12-02 while fixing the same problem for cp1610. `detectFileFormat()` in
+`src/fileformat/FileFormat.cpp` recognizes a COFF object only by a machine ID listed in its
+`kKnownCoffMachines`; `kZ8000CoffMachine` (0x8000), `kRiscv32CoffMachine` (0x5256) and
+`kRiscv64CoffMachine` (0x5236) are missing, so `--link` treats their `--format=coff` objects as
+raw bytes and fails with "undefined symbol 'fn_main'". ELF objects for these targets link.
+Not fixed.
+
+## `sm83-gameboy` has no cartridge bank-switching support
+
+A deliberate scope cut, not a defect: `src/fileformat/gameboyrom/GameboyRomFormat.h` and
+`src/codegen/sm83/SM83GameboyEntry.h` only produce/accept a fixed 32KB "ROM ONLY" (cartridge
+type `$00`) image - a program over 32768 bytes is a link/write error, not truncated or
+bank-switched. A memory bank controller (MBC1/MBC2/MBC3/MBC5/...) would need a `SM83Codegen`
+variant that can address a switchable `$4000`-`$7FFF` window, a linker that places code/const
+data across banks, and a format writer that stamps the real cartridge-type/ROM-size bytes for
+whichever MBC is in use - none of that exists here.
+
+## No verified SNES emulator to run `w65816`/`examples/w65816-snes` against
+
+Neither a scriptable `snes9x` build nor any `pip3`-installable SNES core exists in this
+project's environment (checked directly: `snes9x` is a GUI-only macOS app with no CLI/headless
+mode; no package equivalent to `py65` covers the 65816). `tests/w65816_sim.py` - a from-scratch
+65816 CPU core, not a hardware simulator - covers exactly `W65816Codegen.cpp`'s own
+generated-instruction subset, so `tests/run_tests.sh --target=w65816` and `tests/w65816/*.c` do
+execute and pass, but `examples/w65816-snes`'s `test` target cannot run the ROM (no PPU/DMA/
+joypad model) - it only confirms the ROM's structural validity (size, header, checksum, reset
+vector). Not fixed; needs a verified, scriptable SNES emulator.
+
+## `w65816` globals and the software call-frame/hardware stack share one fixed 8KB WRAM budget
+
+Globals and the software call-frame stack are confined to the 8KB WRAM mirror at bank 0's low
+page, with no DBR-based bank switching. `W65816LinkerFactory` rejects a link that would leave
+less than its stack-headroom constant free for the stacks, but has no real stack-depth analysis,
+so a deep call chain or large local array can still overrun it at runtime - the same category of
+limitation every other fixed-budget 6502-family target here has (`6502`, `65c02`, `sm83-gameboy`,
+`avr`, `stm8`, `pic16`, `pic18`). Not fixed.
+
+## `w65816` has no HiROM, multi-bank, SRAM or SPC700/audio support
+
+Single 32KB LoROM bank only, no bankswitching, no cartridge SRAM - out of scope by design. No
+SPC700 driver/sound engine at all (a separate coprocessor with its own instruction set this
+compiler doesn't target); `src/rt/snes/snes.h` documents the four raw APU communication ports
+provided instead of a real audio driver. Not fixed; each would need real new work this backend
+doesn't have.
+

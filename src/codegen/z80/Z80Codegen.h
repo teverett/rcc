@@ -3,6 +3,7 @@
 #include <map>
 #include <optional>
 #include <sstream>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -26,8 +27,20 @@ namespace rcc {
 // shift, and no flag for signed less-than (same sign-bit-bias trick as the
 // 8080 backend). Every jump/call is a full 16-bit absolute address.
 // `int` is 16 bits.
+//
+// Variant::Coleco (`--target=z80-coleco`), Variant::GameGear
+// (`--target=z80-gamegear`), Variant::Sms (`--target=z80-sms`) and
+// Variant::Msx (`--target=z80-msx`) run from
+// cartridge ROM, so every writable global
+// and every fixed scratch cell becomes a `ram` label (see Z80Assembler.h)
+// instead of bytes in the image. A global with a nonzero
+// initializer also keeps a ROM copy, `<label>__rom`, which this object's
+// kZ80RamInitLabel routine copies into RAM before `main` runs. String
+// literals and `const` globals stay in ROM.
 class Z80Codegen : public Backend, protected TextCodegenBase {
    public:
+    enum class Variant { Plain, Coleco, GameGear, Sms, Msx };
+    explicit Z80Codegen(Variant variant = Variant::Plain) : variant_(variant) {}
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
     std::string name() const override { return "z80"; }
     std::string description() const override { return "Zilog Z80"; }
@@ -180,6 +193,14 @@ class Z80Codegen : public Backend, protected TextCodegenBase {
 
     std::string allocTemp() { return "t" + std::to_string(tempCounter_++); }
     void declareTemp(const std::string &lbl);
+    // Emits `slot`'s storage: bytes in the image, or under a cartridge variant a `ram` label plus,
+    // for a nonzero initializer, a ROM copy recorded in ramInits_.
+    void declareGlobal(const ir::Slot *slot);
+    void emitGlobalData(const ir::Slot *slot, const std::string &lbl);
+    bool placesInRam(const ir::Slot *slot) const;
+    // The kZ80RamInitLabel routine copying every ramInits_ entry into RAM; `always` emits it
+    // (as a bare `ret`) even when there is nothing to copy.
+    void emitRamInit(bool always);
     void declareArray(const std::string &lbl, const std::vector<ir::ArrayInitElem> &values, Type elemType);
     std::string arrayElemText(const ir::ArrayInitElem &e);
     std::string newLabel() { return "L" + std::to_string(labelCounter_++); }
@@ -198,6 +219,9 @@ class Z80Codegen : public Backend, protected TextCodegenBase {
     // itself come from TextCodegenBase (see Codegen.h) - shared by every
     // line-oriented-assembly backend, not just this one.
     std::vector<std::string> trailer_;  // "label: db lo, hi, ..." data lines, emitted once at the end
+    Variant variant_;
+    // {RAM label, ROM copy label, byte count} for each initialized RAM global.
+    std::vector<std::tuple<std::string, std::string, int>> ramInits_;
     std::map<std::string, std::string> perFileAsm_;
 
     int tempCounter_ = 0;

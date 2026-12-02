@@ -87,6 +87,9 @@ directory with a `Makefile` and a `README.md` of its own:
   `--platform=z80-ace` (the machine's own native cassette "bytes file"
   format) against `src/rt/ace/`'s memory-mapped display/keyboard/speaker
   runtime library
+- `z80-zx81` — ZX81 (16K) "hello world" for `z80-zx81`, linked as
+  `--platform=z80-zx81-raw` (loaded at `$6000` and started with `USR`)
+  against `src/rt/zx81/`'s display-file/keyboard runtime library
 - `6809-coco` — TRS-80 Color Computer "hello world" for `6809`, linked as
   `--platform=6809-raw` against `src/rt/coco/`'s video-RAM runtime
   library
@@ -96,6 +99,11 @@ directory with a `Makefile` and a `README.md` of its own:
 - `z80-zxspectrum` — ZX Spectrum "hello world" for `z80`, linked as
   `--platform=z80-sna` against `src/rt/zxspectrum/`'s memory-mapped
   runtime library
+- `cortex-m33-rp2350` — "hello world" for the RP2350 (Raspberry Pi Pico 2),
+  linked as `--platform=cortex-m33-raw` (also builds `--platform=cortex-m33-uf2`,
+  the real BOOTSEL-drive image) against `src/rt/rp2350/`'s SIO/UART0
+  runtime library; no verified emulator is wired in, so `test` only
+  confirms the build output exists
 - `vex` — "hello world" for `vex`, linked as `--platform=vex-raw` against
   `src/rt/vex/`'s console-device runtime library; `test` builds and runs
   it under the real reference interpreter vendored at
@@ -104,6 +112,16 @@ directory with a `Makefile` and a `README.md` of its own:
   invocation straight to the final bytecode file (no link step, no runtime
   library - this backend is whole-program only, like `vex`); `test` runs it
   under the real `moar` interpreter (`brew install moarvm`)
+- `sm83-gameboy` — Game Boy cartridge for `sm83-gameboy`, linked as
+  `--platform=sm83-gameboy-gbrom` (the real cartridge ROM format, header
+  and checksums included) against `src/rt/gameboy/`'s memory-mapped
+  LCD/timer/sound/serial runtime library; `test` runs it under the real
+  emulator PyBoy (`pip install pyboy`)
+- `w65816-snes` — Super Nintendo/Super Famicom demo for `w65816`, linked as
+  `--platform=w65816-snesrom` against `src/rt/snes/`'s PPU/DMA/joypad
+  runtime library; no scriptable SNES emulator is available in this
+  environment, so `test` only checks the ROM's structural validity
+  (size, header, checksum, reset vector) rather than running it
 
 `examples.mk` is shared `Makefile` plumbing (the `$(RCC)` binary path, picked
 per host OS) included by each example's `Makefile`.

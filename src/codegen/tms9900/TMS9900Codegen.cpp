@@ -164,10 +164,10 @@ void TMS9900Codegen::genStmt(const ir::Stmt &s) {
             emit("ci", "r0,0");
             std::string Lelse = newLabel();
             std::string Ldone = newLabel();
-            emit("jeq", s.elseStmt ? Lelse : Ldone);
+            emitJumpIfZero(s.elseStmt ? Lelse : Ldone);
             genStmt(*s.thenStmt);
             if (s.elseStmt) {
-                emit("jmp", Ldone);
+                emit("b", "[" + Ldone + "]");
                 emitLabel(Lelse);
                 genStmt(*s.elseStmt);
             }
@@ -182,7 +182,7 @@ void TMS9900Codegen::genStmt(const ir::Stmt &s) {
             genExpr(*s.cond);
             if (isWide(s.cond->type)) failWide(s.line);
             emit("ci", "r0,0");
-            emit("jeq", Lend);
+            emitJumpIfZero(Lend);
             loopLabels_.push_back({Lcont, Lend});
             genStmt(*s.loopBody);
             loopLabels_.pop_back();
@@ -190,16 +190,16 @@ void TMS9900Codegen::genStmt(const ir::Stmt &s) {
                 emitLabel(Lcont);
                 genStmt(*s.postStmt);
             }
-            emit("jmp", Lstart);
+            emit("b", "[" + Lstart + "]");
             emitLabel(Lend);
             return;
         }
         case ir::StmtKind::Break: {
-            emit("jmp", loopLabels_.back().second);
+            emit("b", "[" + loopLabels_.back().second + "]");
             return;
         }
         case ir::StmtKind::Continue: {
-            emit("jmp", loopLabels_.back().first);
+            emit("b", "[" + loopLabels_.back().first + "]");
             return;
         }
         case ir::StmtKind::Return: {
@@ -234,7 +234,7 @@ void TMS9900Codegen::genStmt(const ir::Stmt &s) {
             return;
         }
         case ir::StmtKind::Goto: {
-            emit("jmp", irLabel(s.labelId));
+            emit("b", "[" + irLabel(s.labelId) + "]");
             return;
         }
     }
@@ -308,9 +308,9 @@ void TMS9900Codegen::genExpr(const ir::Expr &e) {
             emit("ci", "r0,0");
             std::string Lelse = newLabel();
             std::string Ldone = newLabel();
-            emit("jeq", Lelse);
+            emitJumpIfZero(Lelse);
             genExpr(*e.rhs);
-            emit("jmp", Ldone);
+            emit("b", "[" + Ldone + "]");
             emitLabel(Lelse);
             genExpr(*e.elseExpr);
             emitLabel(Ldone);
@@ -678,12 +678,16 @@ void TMS9900Codegen::genBinary(const ir::Expr &e) {
 // r0=value, r1=count on entry (either real order genBinary/genCompoundOp naturally produces);
 // the hardware shift instructions can only take their count from an immediate 1-15 or, when
 // the instruction's own count field is 0, from r0's own low nibble - so the value is moved out
-// of r0's way into r2 first, then the count into r0, before shifting.
+// of r0's way into r2 first, then the count into r0, before shifting. A count of 0 in r0 makes
+// the hardware shift by 16, so a zero count skips the shift instead.
 void TMS9900Codegen::genShiftCore(bool isLeft, bool isUnsigned) {
+    std::string Lskip = newLabel();
     emit("mov", "r0,r2");
     emit("mov", "r1,r0");
+    emit("jeq", Lskip);
     const char *insn = isLeft ? "sla" : (isUnsigned ? "srl" : "sra");
     emit(insn, "r2,0");
+    emitLabel(Lskip);
     emit("mov", "r2,r0");
 }
 
@@ -706,7 +710,7 @@ void TMS9900Codegen::genMul(const ir::Expr &lhs, const ir::Expr &rhs) {
 // r0=dividend, r1=divisor preset. The real hardware DIV is unsigned-only (a 32-bit dividend in
 // a register pair divided by a 16-bit divisor, giving a 16-bit quotient/remainder - the
 // dividend's own high word must be strictly less than the divisor, trivially true here since
-// it's always seeded to 0). Signed division negates both operands to magnitudes first, divides
+// it's always seeded to 0). Signed division takes both operands' magnitudes (ABS) first, divides
 // unsigned, then restores the quotient's sign (negative iff the original signs differed) and
 // the remainder's sign (always the dividend's own, matching C's truncating-division
 // convention) - the TMS9900 has no signed divide instruction at all.
@@ -718,17 +722,10 @@ void TMS9900Codegen::genDivMod(bool isUnsigned, bool wantRemainder) {
         emit("mov", cat(wantRemainder ? "r3" : "r2", ",r0"));
         return;
     }
-    std::string Lskip1 = newLabel(), Lskip2 = newLabel();
     emit("mov", "r0,r4");  // r4 = original dividend (sign + remainder-sign source)
     emit("mov", "r1,r5");  // r5 = original divisor (sign source)
-    emit("ci", "r0,0");
-    emit("jhe", Lskip1);
-    emit("neg", "r0");
-    emitLabel(Lskip1);
-    emit("ci", "r1,0");
-    emit("jhe", Lskip2);
-    emit("neg", "r1");
-    emitLabel(Lskip2);
+    emit("abs", "r0");
+    emit("abs", "r1");
     emit("li", "r2,0");
     emit("mov", "r0,r3");
     emit("div", "r1,r2");  // r2 = |quotient|, r3 = |remainder|
@@ -736,12 +733,14 @@ void TMS9900Codegen::genDivMod(bool isUnsigned, bool wantRemainder) {
     emit("xor", "r5,r6");  // r6's sign bit: original signs differed?
     std::string LnoQNeg = newLabel();
     emit("ci", "r6,0");
-    emit("jhe", LnoQNeg);
+    emit("jgt", LnoQNeg);
+    emit("jeq", LnoQNeg);
     emit("neg", "r2");
     emitLabel(LnoQNeg);
     std::string LnoRNeg = newLabel();
     emit("ci", "r4,0");
-    emit("jhe", LnoRNeg);
+    emit("jgt", LnoRNeg);
+    emit("jeq", LnoRNeg);
     emit("neg", "r3");
     emitLabel(LnoRNeg);
     emit("mov", cat(wantRemainder ? "r3" : "r2", ",r0"));
@@ -754,74 +753,68 @@ void TMS9900Codegen::genCompare(const std::string &op, const ir::Expr &lhs, cons
     if (op == "!=") return emitCompare(lhs, rhs, "jne");
     if (op == "<") return emitCompare(lhs, rhs, isUnsigned ? "jl" : "jlt");
     if (op == ">") return emitCompare(lhs, rhs, isUnsigned ? "jh" : "jgt");
-    // The TMS9900 has no direct signed ">=" or unsigned "<=" jump - computed instead by
-    // swapping which operand is the destination of `c` and testing the opposite-direction
-    // condition that *is* available (see emitCompare()'s own header comment): "lhs<=rhs"
-    // unsigned has no direct jump, but "rhs>=lhs" (jhe) does, and they're equivalent; signed
-    // "<=" already has a direct jle, so only the unsigned case needs the swap, and
-    // symmetrically only the signed case needs it for ">=".
-    if (op == "<=") return emitCompare(lhs, rhs, isUnsigned ? "jhe" : "jle", /*swapOperands=*/isUnsigned);
-    if (op == ">=") return emitCompare(lhs, rhs, isUnsigned ? "jhe" : "jle", /*swapOperands=*/!isUnsigned);
+    // JLE/JHE test the logical (unsigned) flag; the TMS9900 has no signed "<="/">=" jump, so
+    // those two are the negation of signed ">"/"<".
+    if (op == "<=") return isUnsigned ? emitCompare(lhs, rhs, "jle") : emitCompare(lhs, rhs, "jgt", true);
+    if (op == ">=") return isUnsigned ? emitCompare(lhs, rhs, "jhe") : emitCompare(lhs, rhs, "jlt", true);
     err(lhs.line, "internal: unhandled comparison operator '" + op + "'");
 }
 
-void TMS9900Codegen::emitCompare(const ir::Expr &lhs, const ir::Expr &rhs, const std::string &branchIfTrue,
-                                  bool swapOperands) {
+void TMS9900Codegen::emitCompare(const ir::Expr &lhs, const ir::Expr &rhs, const std::string &jump,
+                                  bool negate) {
     genExpr(lhs);
     pushR0();
     genExpr(rhs);
     popR1();  // r1 = lhs, r0 = rhs
-    // `c src,dst` sets condition codes for "dst compared to src". Ordinarily src=rhs(r0),
-    // dst=lhs(r1), so the codes directly read as "lhs <cond> rhs"; `swapOperands` computes
-    // "rhs <cond> lhs" instead (used only for the two conditions with no direct jump - see
-    // genCompare()'s own comment for why that's exactly equivalent).
-    if (swapOperands) {
-        emit("c", "r1,r0");
-    } else {
-        emit("c", "r0,r1");
-    }
-    std::string Ltrue = newLabel(), Ldone = newLabel();
-    emit(branchIfTrue, Ltrue);
-    emit("li", "r0,0");
+    // `c src,dst` sets the flags for "src compared to dst", so these read as "lhs <cond> rhs".
+    emit("c", "r1,r0");
+    std::string Ljump = newLabel(), Ldone = newLabel();
+    emit(jump, Ljump);
+    emit("li", negate ? "r0,1" : "r0,0");
     emit("jmp", Ldone);
-    emitLabel(Ltrue);
-    emit("li", "r0,1");
+    emitLabel(Ljump);
+    emit("li", negate ? "r0,0" : "r0,1");
     emitLabel(Ldone);
+}
+
+void TMS9900Codegen::emitJumpIfZero(const std::string &target) {
+    std::string Lskip = newLabel();
+    emit("jne", Lskip);
+    emit("b", "[" + target + "]");
+    emitLabel(Lskip);
 }
 
 void TMS9900Codegen::genLogicalAnd(const ir::Expr &lhs, const ir::Expr &rhs) {
     if (isWide(lhs.type) || isWide(rhs.type)) failWide(lhs.line);
-    std::string Lfalse = newLabel(), Ltrue = newLabel(), Ldone = newLabel();
+    std::string Lfalse = newLabel(), Ldone = newLabel();
     genExpr(lhs);
     emit("ci", "r0,0");
-    emit("jeq", Lfalse);
+    emitJumpIfZero(Lfalse);
     genExpr(rhs);
     emit("ci", "r0,0");
     emit("jeq", Lfalse);
-    emit("jmp", Ltrue);
+    emit("li", "r0,1");
+    emit("jmp", Ldone);
     emitLabel(Lfalse);
     emit("li", "r0,0");
-    emit("jmp", Ldone);
-    emitLabel(Ltrue);
-    emit("li", "r0,1");
     emitLabel(Ldone);
 }
 
 void TMS9900Codegen::genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs) {
     if (isWide(lhs.type) || isWide(rhs.type)) failWide(lhs.line);
-    std::string Ltrue = newLabel(), Lfalse = newLabel(), Ldone = newLabel();
+    std::string Ltrue = newLabel(), Lrhs = newLabel(), Ldone = newLabel();
     genExpr(lhs);
     emit("ci", "r0,0");
-    emit("jne", Ltrue);
+    emit("jeq", Lrhs);
+    emit("b", "[" + Ltrue + "]");
+    emitLabel(Lrhs);
     genExpr(rhs);
     emit("ci", "r0,0");
     emit("jne", Ltrue);
-    emit("jmp", Lfalse);
+    emit("li", "r0,0");
+    emit("jmp", Ldone);
     emitLabel(Ltrue);
     emit("li", "r0,1");
-    emit("jmp", Ldone);
-    emitLabel(Lfalse);
-    emit("li", "r0,0");
     emitLabel(Ldone);
 }
 

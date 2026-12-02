@@ -1,7 +1,7 @@
 // EXPECT: 99
 // Exercises variable-count shifts (CP1610Codegen.cpp's own single-bit `SLL`/`SLR`/`SAR` loop -
 // this CPU's own shift/rotate instructions only ever shift by 1 or 2 bits in one instruction,
-// never a runtime count), a deep local-variable frame (several locals below `r4`, each
+// never a runtime count), a deep local-variable frame (several locals above `r4`, each
 // addressed by computing `r4 +/- offset` into `r2` by hand - CP1610Codegen.h's own `addr()`),
 // recursion (a fresh `r4`/`r6` frame per call, with the real return address riding in `r5` -
 // `JSR`'s own real convention), and a computed call through a function pointer (built from a

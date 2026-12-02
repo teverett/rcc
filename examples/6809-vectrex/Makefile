@@ -25,10 +25,9 @@ $(VECTREX_LIB):
 $(BUILD_DIR)/main.rom: $(BUILD_DIR)/main.o $(VECTREX_LIB)
 	$(RCC) --debug-map --link --platform=6809-vectrex-vectrex --out="$@" "$(BUILD_DIR)/main.o" "$(VECTREX_LIB)"
 
-# No verified Vectrex emulator is wired into this project's CI - see docs/known-bugs.md - so this
-# only confirms the cartridge image was produced.
+# Runs the cartridge on tests/vectrex_sim.py's BIOS stand-ins - see test.py.
 test: all
-	test -s "$(BUILD_DIR)/main.rom"
+	python3 test.py "$(BUILD_DIR)/main.rom"
 
 clean:
 	rm -rf "$(BUILD_DIR)"

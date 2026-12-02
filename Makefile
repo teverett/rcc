@@ -88,7 +88,7 @@ SPACE +=
 # runs on every source file before ANTLR ever sees it) - not backend-
 # specific, but still their own subdirectories needing the same vpath
 # treatment.
-BACKEND_DIRS := $(SRC_DIR)/codegen/pdp1 $(SRC_DIR)/codegen/pdp7 $(SRC_DIR)/codegen/x86_8086 $(SRC_DIR)/codegen/m6502 $(SRC_DIR)/codegen/m65c02 $(SRC_DIR)/codegen/m68k $(SRC_DIR)/codegen/mc68328 $(SRC_DIR)/codegen/pdp11 $(SRC_DIR)/codegen/pdp10 $(SRC_DIR)/codegen/i8080 $(SRC_DIR)/codegen/pic16 $(SRC_DIR)/codegen/pic18 $(SRC_DIR)/codegen/z80 $(SRC_DIR)/codegen/i8008 $(SRC_DIR)/codegen/stm8 $(SRC_DIR)/codegen/m16c $(SRC_DIR)/codegen/m32c $(SRC_DIR)/codegen/r32c $(SRC_DIR)/codegen/mips $(SRC_DIR)/codegen/riscv32 $(SRC_DIR)/codegen/riscv64 $(SRC_DIR)/codegen/mcs51 $(SRC_DIR)/codegen/stm32 $(SRC_DIR)/codegen/i386 $(SRC_DIR)/codegen/i486 $(SRC_DIR)/codegen/i586 $(SRC_DIR)/codegen/armm $(SRC_DIR)/codegen/arm $(SRC_DIR)/codegen/arm64 $(SRC_DIR)/codegen/powerpc $(SRC_DIR)/codegen/sparc $(SRC_DIR)/codegen/vax $(SRC_DIR)/codegen/avr $(SRC_DIR)/codegen/alpha $(SRC_DIR)/codegen/saturn $(SRC_DIR)/codegen/tms320c6713 $(SRC_DIR)/codegen/m6809 $(SRC_DIR)/codegen/tms9900 $(SRC_DIR)/codegen/z8000 $(SRC_DIR)/codegen/cp1610 $(SRC_DIR)/codegen/parrotvm $(SRC_DIR)/codegen/vex $(SRC_DIR)/codegen/moarvm
+BACKEND_DIRS := $(SRC_DIR)/codegen/pdp1 $(SRC_DIR)/codegen/pdp7 $(SRC_DIR)/codegen/x86_8086 $(SRC_DIR)/codegen/m6502 $(SRC_DIR)/codegen/m65c02 $(SRC_DIR)/codegen/w65816 $(SRC_DIR)/codegen/m68k $(SRC_DIR)/codegen/mc68328 $(SRC_DIR)/codegen/pdp11 $(SRC_DIR)/codegen/pdp10 $(SRC_DIR)/codegen/i8080 $(SRC_DIR)/codegen/pic16 $(SRC_DIR)/codegen/pic18 $(SRC_DIR)/codegen/z80 $(SRC_DIR)/codegen/i8008 $(SRC_DIR)/codegen/stm8 $(SRC_DIR)/codegen/m16c $(SRC_DIR)/codegen/m32c $(SRC_DIR)/codegen/r32c $(SRC_DIR)/codegen/mips $(SRC_DIR)/codegen/riscv32 $(SRC_DIR)/codegen/riscv64 $(SRC_DIR)/codegen/mcs51 $(SRC_DIR)/codegen/stm32 $(SRC_DIR)/codegen/i386 $(SRC_DIR)/codegen/i486 $(SRC_DIR)/codegen/i586 $(SRC_DIR)/codegen/armm $(SRC_DIR)/codegen/arm $(SRC_DIR)/codegen/arm64 $(SRC_DIR)/codegen/powerpc $(SRC_DIR)/codegen/sparc $(SRC_DIR)/codegen/vax $(SRC_DIR)/codegen/avr $(SRC_DIR)/codegen/alpha $(SRC_DIR)/codegen/saturn $(SRC_DIR)/codegen/tms320c6713 $(SRC_DIR)/codegen/m6809 $(SRC_DIR)/codegen/tms9900 $(SRC_DIR)/codegen/z8000 $(SRC_DIR)/codegen/cp1610 $(SRC_DIR)/codegen/parrotvm $(SRC_DIR)/codegen/vex $(SRC_DIR)/codegen/moarvm $(SRC_DIR)/codegen/sm83
 AST_DIR      := $(SRC_DIR)/ast
 FRONTEND_DIR := $(SRC_DIR)/frontend
 FRONTEND_DIRS := $(FRONTEND_DIR)/c $(FRONTEND_DIR)/basic $(FRONTEND_DIR)/pascal
@@ -107,7 +107,7 @@ OPTIMIZERS_DIRS   := $(OPTIMIZERS_DIR)/constant_folding $(OPTIMIZERS_DIR)/consta
 # header comment - instead of being split across src/coff/, src/elf/,
 # src/objectformat/ and src/linker/format/ the way it used to be.
 FILEFORMAT_DIR  := $(SRC_DIR)/fileformat
-FILEFORMAT_DIRS := $(FILEFORMAT_DIR) $(FILEFORMAT_DIR)/archive $(FILEFORMAT_DIR)/coff $(FILEFORMAT_DIR)/elf $(FILEFORMAT_DIR)/macho $(FILEFORMAT_DIR)/aout $(FILEFORMAT_DIR)/raw $(FILEFORMAT_DIR)/rim $(FILEFORMAT_DIR)/ptr $(FILEFORMAT_DIR)/a7out $(FILEFORMAT_DIR)/list $(FILEFORMAT_DIR)/dos33 $(FILEFORMAT_DIR)/prodos $(FILEFORMAT_DIR)/cmd $(FILEFORMAT_DIR)/colecorom $(FILEFORMAT_DIR)/decb $(FILEFORMAT_DIR)/prg $(FILEFORMAT_DIR)/atari $(FILEFORMAT_DIR)/atari2600 $(FILEFORMAT_DIR)/nes $(FILEFORMAT_DIR)/a5200 $(FILEFORMAT_DIR)/sna $(FILEFORMAT_DIR)/amsdos $(FILEFORMAT_DIR)/vectrex $(FILEFORMAT_DIR)/dfs $(FILEFORMAT_DIR)/intvbin $(FILEFORMAT_DIR)/msxrom $(FILEFORMAT_DIR)/smsrom $(FILEFORMAT_DIR)/hex $(FILEFORMAT_DIR)/ace
+FILEFORMAT_DIRS := $(FILEFORMAT_DIR) $(FILEFORMAT_DIR)/archive $(FILEFORMAT_DIR)/coff $(FILEFORMAT_DIR)/elf $(FILEFORMAT_DIR)/macho $(FILEFORMAT_DIR)/aout $(FILEFORMAT_DIR)/raw $(FILEFORMAT_DIR)/rim $(FILEFORMAT_DIR)/ptr $(FILEFORMAT_DIR)/a7out $(FILEFORMAT_DIR)/list $(FILEFORMAT_DIR)/dos33 $(FILEFORMAT_DIR)/prodos $(FILEFORMAT_DIR)/cmd $(FILEFORMAT_DIR)/colecorom $(FILEFORMAT_DIR)/decb $(FILEFORMAT_DIR)/prg $(FILEFORMAT_DIR)/atari $(FILEFORMAT_DIR)/atari2600 $(FILEFORMAT_DIR)/nes $(FILEFORMAT_DIR)/a5200 $(FILEFORMAT_DIR)/sna $(FILEFORMAT_DIR)/amsdos $(FILEFORMAT_DIR)/vectrex $(FILEFORMAT_DIR)/dfs $(FILEFORMAT_DIR)/intvbin $(FILEFORMAT_DIR)/msxrom $(FILEFORMAT_DIR)/smsrom $(FILEFORMAT_DIR)/hex $(FILEFORMAT_DIR)/ace $(FILEFORMAT_DIR)/uf2 $(FILEFORMAT_DIR)/gameboyrom $(FILEFORMAT_DIR)/snesrom
 
 HAND_SRCS := \
     $(SRC_DIR)/main.cpp \
@@ -143,6 +143,9 @@ HAND_SRCS := \
     $(FILEFORMAT_DIR)/smsrom/SmsRomFormat.cpp \
     $(FILEFORMAT_DIR)/hex/IntelHexFormat.cpp \
     $(FILEFORMAT_DIR)/ace/AceFormat.cpp \
+    $(FILEFORMAT_DIR)/uf2/Uf2Format.cpp \
+    $(FILEFORMAT_DIR)/gameboyrom/GameboyRomFormat.cpp \
+    $(FILEFORMAT_DIR)/snesrom/SnesRomFormat.cpp \
     $(FILEFORMAT_DIR)/archive/ArchiveReader.cpp \
     $(FILEFORMAT_DIR)/coff/PeExportReader.cpp \
     $(FILEFORMAT_DIR)/coff/HostedCoffReader.cpp \
@@ -157,13 +160,18 @@ HAND_SRCS := \
     $(LINKER_DIR)/GenericLinker.cpp \
     $(FACTORY_DIR)/Z80LinkerFactory.cpp \
     $(FACTORY_DIR)/ColecoLinkerFactory.cpp \
+    $(FACTORY_DIR)/GameGearLinkerFactory.cpp \
+    $(FACTORY_DIR)/SmsLinkerFactory.cpp \
+    $(FACTORY_DIR)/Z80CartridgeLinker.cpp \
     $(FACTORY_DIR)/MsxLinkerFactory.cpp \
     $(FACTORY_DIR)/SordM5LinkerFactory.cpp \
     $(FACTORY_DIR)/MtxLinkerFactory.cpp \
+    $(FACTORY_DIR)/Zx81LinkerFactory.cpp \
     $(FACTORY_DIR)/M6809LinkerFactory.cpp \
     $(FACTORY_DIR)/VectrexLinkerFactory.cpp \
     $(FACTORY_DIR)/M6502LinkerFactory.cpp \
     $(FACTORY_DIR)/M65C02LinkerFactory.cpp \
+    $(FACTORY_DIR)/W65816LinkerFactory.cpp \
     $(FACTORY_DIR)/I8080LinkerFactory.cpp \
     $(FACTORY_DIR)/I8008LinkerFactory.cpp \
     $(FACTORY_DIR)/M68kLinkerFactory.cpp \
@@ -199,6 +207,7 @@ HAND_SRCS := \
     $(FACTORY_DIR)/I8086LinkerFactory.cpp \
     $(FACTORY_DIR)/Pdp7LinkerFactory.cpp \
     $(FACTORY_DIR)/VexLinkerFactory.cpp \
+    $(FACTORY_DIR)/SM83LinkerFactory.cpp \
     $(PREPROCESSOR_DIR)/Preprocessor.cpp \
     $(AST_DIR)/BuildAst.cpp \
     $(FRONTEND_DIR)/c/CFrontend.cpp \
@@ -233,6 +242,8 @@ HAND_SRCS := \
     $(SRC_DIR)/codegen/m6502/M6502Assembler.cpp \
     $(SRC_DIR)/codegen/m65c02/M65C02Codegen.cpp \
     $(SRC_DIR)/codegen/m65c02/M65C02Assembler.cpp \
+    $(SRC_DIR)/codegen/w65816/W65816Codegen.cpp \
+    $(SRC_DIR)/codegen/w65816/W65816Assembler.cpp \
     $(SRC_DIR)/codegen/m68k/M68kCodegen.cpp \
     $(SRC_DIR)/codegen/m68k/M68kAssembler.cpp \
     $(SRC_DIR)/codegen/tms9900/TMS9900Codegen.cpp \
@@ -306,7 +317,9 @@ HAND_SRCS := \
     $(SRC_DIR)/codegen/vex/VexCodegen.cpp \
     $(SRC_DIR)/codegen/vex/VexAssembler.cpp \
     $(SRC_DIR)/codegen/moarvm/MoarVmCodegen.cpp \
-    $(SRC_DIR)/codegen/moarvm/MoarVmAssembler.cpp
+    $(SRC_DIR)/codegen/moarvm/MoarVmAssembler.cpp \
+    $(SRC_DIR)/codegen/sm83/SM83Codegen.cpp \
+    $(SRC_DIR)/codegen/sm83/SM83Assembler.cpp
 
 ALL_SRCS := $(GENERATED_SRCS) $(HAND_SRCS)
 OBJS     := $(patsubst %,$(OBJ_DIR)/%.o,$(notdir $(ALL_SRCS)))
@@ -411,6 +424,10 @@ $(BIN_DIR)/ace_format_test: tests/ace_format_test.cpp $(FILEFORMAT_DIR)/ace/AceF
 	@mkdir -p $(BIN_DIR)
 	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) tests/ace_format_test.cpp $(FILEFORMAT_DIR)/ace/AceFormat.cpp -o $@
 
+$(BIN_DIR)/uf2_format_test: tests/uf2_format_test.cpp $(FILEFORMAT_DIR)/uf2/Uf2Format.cpp $(FILEFORMAT_DIR)/uf2/Uf2Format.h $(FILEFORMAT_DIR)/ObjectFile.h
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) tests/uf2_format_test.cpp $(FILEFORMAT_DIR)/uf2/Uf2Format.cpp -o $@
+
 $(BIN_DIR)/atari2600_rom_format_test: tests/atari2600_rom_format_test.cpp $(FILEFORMAT_DIR)/atari2600/Atari2600RomFormat.cpp $(FILEFORMAT_DIR)/atari2600/Atari2600RomFormat.h $(FILEFORMAT_DIR)/ObjectFile.h
 	@mkdir -p $(BIN_DIR)
 	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) tests/atari2600_rom_format_test.cpp $(FILEFORMAT_DIR)/atari2600/Atari2600RomFormat.cpp -o $@
@@ -446,6 +463,14 @@ $(BIN_DIR)/msxrom_format_test: tests/msxrom_format_test.cpp $(FILEFORMAT_DIR)/ms
 $(BIN_DIR)/smsrom_format_test: tests/smsrom_format_test.cpp $(FILEFORMAT_DIR)/smsrom/SmsRomFormat.cpp $(FILEFORMAT_DIR)/smsrom/SmsRomFormat.h $(FILEFORMAT_DIR)/ObjectFile.h
 	@mkdir -p $(BIN_DIR)
 	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) tests/smsrom_format_test.cpp $(FILEFORMAT_DIR)/smsrom/SmsRomFormat.cpp -o $@
+
+$(BIN_DIR)/gameboyrom_format_test: tests/gameboyrom_format_test.cpp $(FILEFORMAT_DIR)/gameboyrom/GameboyRomFormat.cpp $(FILEFORMAT_DIR)/gameboyrom/GameboyRomFormat.h $(FILEFORMAT_DIR)/ObjectFile.h $(SRC_DIR)/codegen/sm83/SM83GameboyEntry.h
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) tests/gameboyrom_format_test.cpp $(FILEFORMAT_DIR)/gameboyrom/GameboyRomFormat.cpp -o $@
+
+$(BIN_DIR)/snesrom_format_test: tests/snesrom_format_test.cpp $(FILEFORMAT_DIR)/snesrom/SnesRomFormat.cpp $(FILEFORMAT_DIR)/snesrom/SnesRomFormat.h $(FILEFORMAT_DIR)/ObjectFile.h
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) tests/snesrom_format_test.cpp $(FILEFORMAT_DIR)/snesrom/SnesRomFormat.cpp -o $@
 
 # Unlike the file-format tests above, this links against the generated
 # ANTLR grammar (M6809Assembler.cpp parses via grammar/rccasm/RccAsm.g4), so it
@@ -671,6 +696,10 @@ $(BIN_DIR)/m65c02_assembler_test: tests/m65c02_assembler_test.cpp $(SRC_DIR)/cod
 	@mkdir -p $(BIN_DIR)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/m65c02_assembler_test.cpp $(SRC_DIR)/codegen/m65c02/M65C02Assembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
 
+$(BIN_DIR)/w65816_assembler_test: tests/w65816_assembler_test.cpp $(SRC_DIR)/codegen/w65816/W65816Assembler.cpp $(SRC_DIR)/codegen/w65816/W65816Assembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/w65816_assembler_test.cpp $(SRC_DIR)/codegen/w65816/W65816Assembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
 # M68kAssembler.cpp parses its own Motorola syntax rather than the shared ANTLR grammar, so this
 # only links that one source file; reads its expected encodings from tests/isa/m68k.txt.
 $(BIN_DIR)/m68k_assembler_test: tests/m68k_assembler_test.cpp $(SRC_DIR)/codegen/m68k/M68kAssembler.cpp $(SRC_DIR)/codegen/m68k/M68kAssembler.h tests/isa/m68k.txt
@@ -721,6 +750,10 @@ $(BIN_DIR)/i8080_assembler_test: tests/i8080_assembler_test.cpp $(SRC_DIR)/codeg
 
 # Links against the generated ANTLR grammar, like i8080_assembler_test above; reads its expected
 # encodings from tests/isa/z80.txt.
+$(BIN_DIR)/sm83_assembler_test: tests/sm83_assembler_test.cpp $(SRC_DIR)/codegen/sm83/SM83Assembler.cpp $(SRC_DIR)/codegen/sm83/SM83Assembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/sm83_assembler_test.cpp $(SRC_DIR)/codegen/sm83/SM83Assembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
 $(BIN_DIR)/z80_assembler_test: tests/z80_assembler_test.cpp $(SRC_DIR)/codegen/z80/Z80Assembler.cpp $(SRC_DIR)/codegen/z80/Z80Assembler.h $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp tests/isa/z80.txt
 	@mkdir -p $(BIN_DIR)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/z80_assembler_test.cpp $(SRC_DIR)/codegen/z80/Z80Assembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
@@ -732,19 +765,22 @@ $(BIN_DIR)/vex_assembler_test: tests/vex_assembler_test.cpp $(SRC_DIR)/codegen/v
 	@mkdir -p $(BIN_DIR)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/vex_assembler_test.cpp $(SRC_DIR)/codegen/vex/VexAssembler.cpp $(GEN_DIR)/RccAsmLexer.cpp $(GEN_DIR)/RccAsmParser.cpp $(GEN_DIR)/RccAsmBaseVisitor.cpp $(GEN_DIR)/RccAsmVisitor.cpp $(LDFLAGS) $(LDLIBS) -o $@
 
-test-hosted-internal: all $(BIN_DIR)/archive_reader_test $(BIN_DIR)/macho_data_test $(BIN_DIR)/cmd_format_test $(BIN_DIR)/colecorom_format_test $(BIN_DIR)/msxrom_format_test $(BIN_DIR)/smsrom_format_test $(BIN_DIR)/decb_format_test $(BIN_DIR)/vectrex_format_test $(BIN_DIR)/intvbin_format_test $(BIN_DIR)/prg_format_test $(BIN_DIR)/hex_format_test $(BIN_DIR)/ace_format_test $(BIN_DIR)/atari_exe_format_test $(BIN_DIR)/atari2600_rom_format_test $(BIN_DIR)/nes_rom_format_test $(BIN_DIR)/a5200_rom_format_test $(BIN_DIR)/sna_format_test $(BIN_DIR)/amsdos_format_test $(BIN_DIR)/dfs_format_test $(BIN_DIR)/m6809_assembler_test $(BIN_DIR)/m6502_assembler_test $(BIN_DIR)/m32c_assembler_test $(BIN_DIR)/i486_assembler_test $(BIN_DIR)/i586_assembler_test $(BIN_DIR)/i286_assembler_test $(BIN_DIR)/x86_8086_assembler_test $(BIN_DIR)/r32c_assembler_test $(BIN_DIR)/riscv32_assembler_test $(BIN_DIR)/riscv64_assembler_test $(BIN_DIR)/z80_in_out_c_test $(BIN_DIR)/i8080_in_out_test $(BIN_DIR)/tms9900_assembler_test $(BIN_DIR)/z8000_assembler_test $(BIN_DIR)/cp1610_assembler_test $(BIN_DIR)/stm8_assembler_test $(BIN_DIR)/parrotvm_codegen_test $(BIN_DIR)/parrotvm_asm_test $(BIN_DIR)/moarvm_codegen_test $(BIN_DIR)/moarvm_assembler_test $(BIN_DIR)/vex_assembler_test $(BIN_DIR)/alpha_assembler_test $(BIN_DIR)/arm_assembler_test $(BIN_DIR)/arm64_assembler_test $(BIN_DIR)/armm_assembler_test $(BIN_DIR)/stm32_assembler_test $(BIN_DIR)/avr_assembler_test $(BIN_DIR)/i8008_assembler_test $(BIN_DIR)/pdp1_assembler_test $(BIN_DIR)/pdp7_assembler_test $(BIN_DIR)/pdp10_assembler_test $(BIN_DIR)/pdp11_assembler_test $(BIN_DIR)/vax_assembler_test $(BIN_DIR)/i8080_assembler_test $(BIN_DIR)/z80_assembler_test $(BIN_DIR)/m16c_assembler_test $(BIN_DIR)/m65c02_assembler_test $(BIN_DIR)/m68k_assembler_test $(BIN_DIR)/mc68328_assembler_test $(BIN_DIR)/mcs51_assembler_test $(BIN_DIR)/mips_assembler_test $(BIN_DIR)/powerpc_assembler_test $(BIN_DIR)/sparc_assembler_test $(BIN_DIR)/pic16_assembler_test $(BIN_DIR)/pic18_assembler_test $(BIN_DIR)/saturn_assembler_test $(BIN_DIR)/tms320c6713_assembler_test
+test-hosted-internal: all $(BIN_DIR)/archive_reader_test $(BIN_DIR)/macho_data_test $(BIN_DIR)/cmd_format_test $(BIN_DIR)/colecorom_format_test $(BIN_DIR)/msxrom_format_test $(BIN_DIR)/smsrom_format_test $(BIN_DIR)/gameboyrom_format_test $(BIN_DIR)/snesrom_format_test $(BIN_DIR)/decb_format_test $(BIN_DIR)/vectrex_format_test $(BIN_DIR)/intvbin_format_test $(BIN_DIR)/prg_format_test $(BIN_DIR)/hex_format_test $(BIN_DIR)/ace_format_test $(BIN_DIR)/uf2_format_test $(BIN_DIR)/atari_exe_format_test $(BIN_DIR)/atari2600_rom_format_test $(BIN_DIR)/nes_rom_format_test $(BIN_DIR)/a5200_rom_format_test $(BIN_DIR)/sna_format_test $(BIN_DIR)/amsdos_format_test $(BIN_DIR)/dfs_format_test $(BIN_DIR)/m6809_assembler_test $(BIN_DIR)/m6502_assembler_test $(BIN_DIR)/m32c_assembler_test $(BIN_DIR)/i486_assembler_test $(BIN_DIR)/i586_assembler_test $(BIN_DIR)/i286_assembler_test $(BIN_DIR)/x86_8086_assembler_test $(BIN_DIR)/r32c_assembler_test $(BIN_DIR)/riscv32_assembler_test $(BIN_DIR)/riscv64_assembler_test $(BIN_DIR)/z80_in_out_c_test $(BIN_DIR)/i8080_in_out_test $(BIN_DIR)/tms9900_assembler_test $(BIN_DIR)/z8000_assembler_test $(BIN_DIR)/cp1610_assembler_test $(BIN_DIR)/stm8_assembler_test $(BIN_DIR)/parrotvm_codegen_test $(BIN_DIR)/parrotvm_asm_test $(BIN_DIR)/moarvm_codegen_test $(BIN_DIR)/moarvm_assembler_test $(BIN_DIR)/vex_assembler_test $(BIN_DIR)/alpha_assembler_test $(BIN_DIR)/arm_assembler_test $(BIN_DIR)/arm64_assembler_test $(BIN_DIR)/armm_assembler_test $(BIN_DIR)/stm32_assembler_test $(BIN_DIR)/avr_assembler_test $(BIN_DIR)/i8008_assembler_test $(BIN_DIR)/pdp1_assembler_test $(BIN_DIR)/pdp7_assembler_test $(BIN_DIR)/pdp10_assembler_test $(BIN_DIR)/pdp11_assembler_test $(BIN_DIR)/vax_assembler_test $(BIN_DIR)/i8080_assembler_test $(BIN_DIR)/z80_assembler_test $(BIN_DIR)/sm83_assembler_test $(BIN_DIR)/m16c_assembler_test $(BIN_DIR)/m65c02_assembler_test $(BIN_DIR)/w65816_assembler_test $(BIN_DIR)/m68k_assembler_test $(BIN_DIR)/mc68328_assembler_test $(BIN_DIR)/mcs51_assembler_test $(BIN_DIR)/mips_assembler_test $(BIN_DIR)/powerpc_assembler_test $(BIN_DIR)/sparc_assembler_test $(BIN_DIR)/pic16_assembler_test $(BIN_DIR)/pic18_assembler_test $(BIN_DIR)/saturn_assembler_test $(BIN_DIR)/tms320c6713_assembler_test
 	$(BIN_DIR)/archive_reader_test
 	$(BIN_DIR)/macho_data_test
 	$(BIN_DIR)/cmd_format_test
 	$(BIN_DIR)/colecorom_format_test
 	$(BIN_DIR)/msxrom_format_test
 	$(BIN_DIR)/smsrom_format_test
+	$(BIN_DIR)/gameboyrom_format_test
+	$(BIN_DIR)/snesrom_format_test
 	$(BIN_DIR)/decb_format_test
 	$(BIN_DIR)/vectrex_format_test
 	$(BIN_DIR)/intvbin_format_test
 	$(BIN_DIR)/prg_format_test
 	$(BIN_DIR)/hex_format_test
 	$(BIN_DIR)/ace_format_test
+	$(BIN_DIR)/uf2_format_test
 	$(BIN_DIR)/atari_exe_format_test
 	$(BIN_DIR)/atari2600_rom_format_test
 	$(BIN_DIR)/nes_rom_format_test
@@ -785,8 +821,10 @@ test-hosted-internal: all $(BIN_DIR)/archive_reader_test $(BIN_DIR)/macho_data_t
 	$(BIN_DIR)/vax_assembler_test
 	$(BIN_DIR)/i8080_assembler_test
 	$(BIN_DIR)/z80_assembler_test
+	$(BIN_DIR)/sm83_assembler_test
 	$(BIN_DIR)/m16c_assembler_test
 	$(BIN_DIR)/m65c02_assembler_test
+	$(BIN_DIR)/w65816_assembler_test
 	$(BIN_DIR)/m68k_assembler_test
 	$(BIN_DIR)/mc68328_assembler_test
 	$(BIN_DIR)/mcs51_assembler_test
@@ -814,7 +852,7 @@ test-hosted-internal: all $(BIN_DIR)/archive_reader_test $(BIN_DIR)/macho_data_t
 	python3 tests/hosted_internal_linker_test.py $(TARGET)
 	python3 tests/hosted_linux_linker_test.py $(TARGET)
 
-test: all $(BIN_DIR)/preprocessor_test $(BIN_DIR)/archive_reader_test $(BIN_DIR)/macho_data_test $(BIN_DIR)/cmd_format_test $(BIN_DIR)/colecorom_format_test $(BIN_DIR)/msxrom_format_test $(BIN_DIR)/smsrom_format_test $(BIN_DIR)/decb_format_test $(BIN_DIR)/vectrex_format_test $(BIN_DIR)/intvbin_format_test $(BIN_DIR)/prg_format_test $(BIN_DIR)/hex_format_test $(BIN_DIR)/ace_format_test $(BIN_DIR)/atari_exe_format_test $(BIN_DIR)/atari2600_rom_format_test $(BIN_DIR)/nes_rom_format_test $(BIN_DIR)/a5200_rom_format_test $(BIN_DIR)/sna_format_test $(BIN_DIR)/amsdos_format_test $(BIN_DIR)/dfs_format_test $(BIN_DIR)/m6809_assembler_test $(BIN_DIR)/m6502_assembler_test $(BIN_DIR)/m32c_assembler_test $(BIN_DIR)/i486_assembler_test $(BIN_DIR)/i586_assembler_test $(BIN_DIR)/i286_assembler_test $(BIN_DIR)/x86_8086_assembler_test $(BIN_DIR)/r32c_assembler_test $(BIN_DIR)/riscv32_assembler_test $(BIN_DIR)/riscv64_assembler_test $(BIN_DIR)/z80_in_out_c_test $(BIN_DIR)/i8080_in_out_test $(BIN_DIR)/tms9900_assembler_test $(BIN_DIR)/z8000_assembler_test $(BIN_DIR)/cp1610_assembler_test $(BIN_DIR)/stm8_assembler_test $(BIN_DIR)/parrotvm_codegen_test $(BIN_DIR)/parrotvm_asm_test $(BIN_DIR)/moarvm_codegen_test $(BIN_DIR)/moarvm_assembler_test $(BIN_DIR)/vex_assembler_test $(BIN_DIR)/alpha_assembler_test $(BIN_DIR)/arm_assembler_test $(BIN_DIR)/arm64_assembler_test $(BIN_DIR)/armm_assembler_test $(BIN_DIR)/stm32_assembler_test $(BIN_DIR)/avr_assembler_test $(BIN_DIR)/i8008_assembler_test $(BIN_DIR)/pdp1_assembler_test $(BIN_DIR)/pdp7_assembler_test $(BIN_DIR)/pdp10_assembler_test $(BIN_DIR)/pdp11_assembler_test $(BIN_DIR)/vax_assembler_test $(BIN_DIR)/i8080_assembler_test $(BIN_DIR)/z80_assembler_test $(BIN_DIR)/m16c_assembler_test $(BIN_DIR)/m65c02_assembler_test $(BIN_DIR)/m68k_assembler_test $(BIN_DIR)/mc68328_assembler_test $(BIN_DIR)/mcs51_assembler_test $(BIN_DIR)/mips_assembler_test $(BIN_DIR)/powerpc_assembler_test $(BIN_DIR)/sparc_assembler_test $(BIN_DIR)/pic16_assembler_test $(BIN_DIR)/pic18_assembler_test $(BIN_DIR)/saturn_assembler_test $(BIN_DIR)/tms320c6713_assembler_test $(BIN_DIR)/basic_frontend_test $(BIN_DIR)/pascal_frontend_test $(BIN_DIR)/cfg_builder_test $(BIN_DIR)/dominators_test
+test: all $(BIN_DIR)/preprocessor_test $(BIN_DIR)/archive_reader_test $(BIN_DIR)/macho_data_test $(BIN_DIR)/cmd_format_test $(BIN_DIR)/colecorom_format_test $(BIN_DIR)/msxrom_format_test $(BIN_DIR)/smsrom_format_test $(BIN_DIR)/gameboyrom_format_test $(BIN_DIR)/snesrom_format_test $(BIN_DIR)/decb_format_test $(BIN_DIR)/vectrex_format_test $(BIN_DIR)/intvbin_format_test $(BIN_DIR)/prg_format_test $(BIN_DIR)/hex_format_test $(BIN_DIR)/ace_format_test $(BIN_DIR)/uf2_format_test $(BIN_DIR)/atari_exe_format_test $(BIN_DIR)/atari2600_rom_format_test $(BIN_DIR)/nes_rom_format_test $(BIN_DIR)/a5200_rom_format_test $(BIN_DIR)/sna_format_test $(BIN_DIR)/amsdos_format_test $(BIN_DIR)/dfs_format_test $(BIN_DIR)/m6809_assembler_test $(BIN_DIR)/m6502_assembler_test $(BIN_DIR)/m32c_assembler_test $(BIN_DIR)/i486_assembler_test $(BIN_DIR)/i586_assembler_test $(BIN_DIR)/i286_assembler_test $(BIN_DIR)/x86_8086_assembler_test $(BIN_DIR)/r32c_assembler_test $(BIN_DIR)/riscv32_assembler_test $(BIN_DIR)/riscv64_assembler_test $(BIN_DIR)/z80_in_out_c_test $(BIN_DIR)/i8080_in_out_test $(BIN_DIR)/tms9900_assembler_test $(BIN_DIR)/z8000_assembler_test $(BIN_DIR)/cp1610_assembler_test $(BIN_DIR)/stm8_assembler_test $(BIN_DIR)/parrotvm_codegen_test $(BIN_DIR)/parrotvm_asm_test $(BIN_DIR)/moarvm_codegen_test $(BIN_DIR)/moarvm_assembler_test $(BIN_DIR)/vex_assembler_test $(BIN_DIR)/alpha_assembler_test $(BIN_DIR)/arm_assembler_test $(BIN_DIR)/arm64_assembler_test $(BIN_DIR)/armm_assembler_test $(BIN_DIR)/stm32_assembler_test $(BIN_DIR)/avr_assembler_test $(BIN_DIR)/i8008_assembler_test $(BIN_DIR)/pdp1_assembler_test $(BIN_DIR)/pdp7_assembler_test $(BIN_DIR)/pdp10_assembler_test $(BIN_DIR)/pdp11_assembler_test $(BIN_DIR)/vax_assembler_test $(BIN_DIR)/i8080_assembler_test $(BIN_DIR)/z80_assembler_test $(BIN_DIR)/sm83_assembler_test $(BIN_DIR)/m16c_assembler_test $(BIN_DIR)/m65c02_assembler_test $(BIN_DIR)/w65816_assembler_test $(BIN_DIR)/m68k_assembler_test $(BIN_DIR)/mc68328_assembler_test $(BIN_DIR)/mcs51_assembler_test $(BIN_DIR)/mips_assembler_test $(BIN_DIR)/powerpc_assembler_test $(BIN_DIR)/sparc_assembler_test $(BIN_DIR)/pic16_assembler_test $(BIN_DIR)/pic18_assembler_test $(BIN_DIR)/saturn_assembler_test $(BIN_DIR)/tms320c6713_assembler_test $(BIN_DIR)/basic_frontend_test $(BIN_DIR)/pascal_frontend_test $(BIN_DIR)/cfg_builder_test $(BIN_DIR)/dominators_test
 	$(BIN_DIR)/preprocessor_test
 	$(BIN_DIR)/archive_reader_test
 	$(BIN_DIR)/macho_data_test
@@ -822,12 +860,15 @@ test: all $(BIN_DIR)/preprocessor_test $(BIN_DIR)/archive_reader_test $(BIN_DIR)
 	$(BIN_DIR)/colecorom_format_test
 	$(BIN_DIR)/msxrom_format_test
 	$(BIN_DIR)/smsrom_format_test
+	$(BIN_DIR)/gameboyrom_format_test
+	$(BIN_DIR)/snesrom_format_test
 	$(BIN_DIR)/decb_format_test
 	$(BIN_DIR)/vectrex_format_test
 	$(BIN_DIR)/intvbin_format_test
 	$(BIN_DIR)/prg_format_test
 	$(BIN_DIR)/hex_format_test
 	$(BIN_DIR)/ace_format_test
+	$(BIN_DIR)/uf2_format_test
 	$(BIN_DIR)/atari_exe_format_test
 	$(BIN_DIR)/atari2600_rom_format_test
 	$(BIN_DIR)/nes_rom_format_test
@@ -868,8 +909,10 @@ test: all $(BIN_DIR)/preprocessor_test $(BIN_DIR)/archive_reader_test $(BIN_DIR)
 	$(BIN_DIR)/vax_assembler_test
 	$(BIN_DIR)/i8080_assembler_test
 	$(BIN_DIR)/z80_assembler_test
+	$(BIN_DIR)/sm83_assembler_test
 	$(BIN_DIR)/m16c_assembler_test
 	$(BIN_DIR)/m65c02_assembler_test
+	$(BIN_DIR)/w65816_assembler_test
 	$(BIN_DIR)/m68k_assembler_test
 	$(BIN_DIR)/mc68328_assembler_test
 	$(BIN_DIR)/mcs51_assembler_test
@@ -949,8 +992,11 @@ test: all $(BIN_DIR)/preprocessor_test $(BIN_DIR)/archive_reader_test $(BIN_DIR)
 	./tests/run_tests.sh $(TARGET) --target=mc68328
 	./tests/run_tests.sh $(TARGET) --target=8080
 	./tests/run_tests.sh $(TARGET) --target=z80
-	# --target=6809 intentionally not run here yet: no verified Python 6809
-	# emulator is wired into tests/run_tests.sh's check_6809() (see docs/known-bugs.md).
+	./tests/run_tests.sh $(TARGET) --target=sm83
+	./tests/run_gameboy_rt_tests.sh $(TARGET)
+	./tests/run_tests.sh $(TARGET) --target=cp1610
+	./tests/run_tests.sh $(TARGET) --target=6809
+	./tests/run_tests.sh $(TARGET) --target=6809-vectrex
 	./tests/run_tests.sh $(TARGET) --target=8051
 	./tests/run_tests.sh $(TARGET) --target=stm32
 	./tests/run_tests.sh $(TARGET) --target=stm8
@@ -967,15 +1013,25 @@ test: all $(BIN_DIR)/preprocessor_test $(BIN_DIR)/archive_reader_test $(BIN_DIR)
 	./tests/run_apple2_format_tests.sh $(TARGET)
 	./tests/run_apple2_rom_wrapper_tests.sh $(TARGET)
 	./tests/run_apple2_prodos_tests.sh $(TARGET)
+	./tests/run_apple2_rt_tests.sh $(TARGET)
 	./tests/run_m6502_cross_object_global_test.sh $(TARGET)
 	./tests/run_vic20_format_tests.sh $(TARGET)
+	./tests/run_vic20_rt_tests.sh $(TARGET)
 	./tests/run_c64_format_tests.sh $(TARGET)
+	./tests/run_c64_rt_tests.sh $(TARGET)
 	./tests/run_atari400_format_tests.sh $(TARGET)
+	./tests/run_atari400_rt_tests.sh $(TARGET)
+	./tests/run_bbc_rt_tests.sh $(TARGET)
+	./tests/run_oric_rt_tests.sh $(TARGET)
 	./tests/run_atari2600_tests.sh $(TARGET)
 	./tests/run_2a03_tests.sh $(TARGET)
 	./tests/run_atari5200_tests.sh $(TARGET)
+	./tests/run_atari5200_rt_tests.sh $(TARGET)
 	./tests/run_zxspectrum_tests.sh $(TARGET)
 	./tests/run_trs80_rt_tests.sh $(TARGET)
+	./tests/run_coco_rt_tests.sh $(TARGET)
+	./tests/run_dragon32_rt_tests.sh $(TARGET)
+	./tests/run_vectrex_rt_tests.sh $(TARGET)
 	./tests/run_coleco_rt_tests.sh $(TARGET)
 	./tests/run_altair_rt_tests.sh $(TARGET)
 	./tests/run_imsai_rt_tests.sh $(TARGET)
@@ -991,17 +1047,23 @@ test: all $(BIN_DIR)/preprocessor_test $(BIN_DIR)/archive_reader_test $(BIN_DIR)
 	./tests/run_kaypro_rt_tests.sh $(TARGET)
 	./tests/run_einstein_rt_tests.sh $(TARGET)
 	./tests/run_ti994a_rt_tests.sh $(TARGET)
+	./tests/run_intv_rt_tests.sh $(TARGET)
+	./tests/run_cp1610_link_tests.sh $(TARGET)
 	./tests/run_cpc_rt_tests.sh $(TARGET)
 	./tests/run_zx81_rt_tests.sh $(TARGET)
 	./tests/run_ace_rt_tests.sh $(TARGET)
 	./tests/run_pcbios_tests.sh $(TARGET)
 	./tests/run_abios_tests.sh $(TARGET)
+	./tests/run_msdos_rt_tests.sh $(TARGET)
+	./tests/run_cast_warning_tests.sh $(TARGET)
 	./tests/run_const_tests.sh $(TARGET)
 	./tests/run_register_tests.sh $(TARGET)
 	./tests/run_float_tests.sh $(TARGET)
 	./tests/run_tests.sh $(TARGET) --target=vex
+	./tests/run_vex_rt_tests.sh $(TARGET)
 	./tests/run_tests.sh $(TARGET) --target=moarvm
 	./tests/run_moarvm_tests.sh $(TARGET)
 	./tests/run_tests.sh $(TARGET) --target=parrotvm
 	./tests/run_parrotvm_tests.sh $(TARGET)
 	$(MAKE) -C examples/vex test
+	$(MAKE) -C examples/sm83-gameboy test

@@ -35,9 +35,9 @@ namespace rcc {
 // constant (1-15) or, when the field is 0, taken from r0's own low nibble at runtime - used
 // here for a variable shift count (see genShift()).
 //
-// Comparisons use C (compare) and the real status-register condition codes (JEQ/JNE/JLT-family
-// for signed, JL/JLE/JH/JHE for unsigned - the TMS9900 has genuinely separate signed and
-// unsigned branch conditions, unlike the 6502/z80's own sign-bit-correction tricks).
+// Comparisons use C (compare) and the status-register condition codes: JLT/JGT for signed,
+// JL/JLE/JH/JHE for unsigned, and the negation of JGT/JLT for signed `<=`/`>=`, which have no
+// jump of their own.
 //
 // Deliberately not implemented, and left that way rather than guessed at under time pressure:
 // `long`/`long long` (wide) arithmetic - every wide-value code path throws a clear "not
@@ -76,18 +76,16 @@ class TMS9900Codegen : public Backend, protected TextCodegenBase {
 
     void genBinary(const ir::Expr &e);
     void genCompare(const std::string &op, const ir::Expr &lhs, const ir::Expr &rhs);
-    // Evaluates lhs then rhs, leaves 0/1 in r0 per whether `branchIfTrue` (a real TMS9900
-    // jump mnemonic) would fire. The TMS9900's own C instruction sets condition codes for
-    // "destination compared to source" (`c rhsReg,lhsReg` - rhs is the source, lhs the
-    // destination - leaves flags testable directly as "lhs <cond> rhs"); the TMS9900 has no
-    // direct signed->= or unsigned-<= jump, so `swapOperands` computes "rhs <cond> lhs"
-    // instead for exactly those two cases - see genCompare()'s own comment for why that's
-    // equivalent.
-    void emitCompare(const ir::Expr &lhs, const ir::Expr &rhs, const std::string &branchIfTrue,
-                      bool swapOperands = false);
+    // Evaluates lhs then rhs and leaves 1 in r0 if `jump` (a TMS9900 jump mnemonic) is taken
+    // after `c lhs,rhs`, 0 otherwise - or the reverse when `negate` is set.
+    void emitCompare(const ir::Expr &lhs, const ir::Expr &rhs, const std::string &jump,
+                     bool negate = false);
     void genLogicalAnd(const ir::Expr &lhs, const ir::Expr &rhs);
     void genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs);
     void genLogicalNot(const ir::Expr &rhs);
+    // After `ci r0,0`: branches to `target` when r0 is zero. Format 2 jumps reach only -128..127
+    // words, so control flow around statements and subexpressions of any size jumps over a `b`.
+    void emitJumpIfZero(const std::string &target);
     // r0=rhs, r1=lhs preset (genBinary's own arrangement) - see this function's own comment.
     void genMul(const ir::Expr &lhs, const ir::Expr &rhs);
     // r0=dividend, r1=divisor preset (genBinary/genCompoundOp's own arrangement).

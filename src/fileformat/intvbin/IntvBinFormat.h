@@ -18,8 +18,7 @@ namespace rcc {
 //
 // This is deliberately the plain `.bin` half of the real toolchain's `.bin`+`.cfg` pair, not the
 // pair itself: the `.cfg` side's own grammar has no primary-source specification this project
-// could find (not even MAME's own Intellivision driver parses one - see
-// `docs/known-bugs.md`), so rcc never emits one. A plain `.bin` fixed at $5000 is still a real,
+// could find (not even MAME's own Intellivision driver parses one), so rcc never emits one. A plain `.bin` fixed at $5000 is still a real,
 // loadable cartridge image for an unexpanded console (MAME's and jzIntv's own default mapping
 // when no `.cfg`/hashfile metadata is given).
 //

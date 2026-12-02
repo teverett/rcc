@@ -150,13 +150,16 @@ void testFormat9() {
 
 // --- Format 5: SRA/SRL/SLA/SRC - "register,count" --------------------------------------
 void testFormat5() {
-    // SRA r4,3: word = 0x0800 | (4<<4)|3 = 0x0843
-    expectBytes("sra r4,3\n", w(0x0843), "format5_sra");
-    expectBytes("srl r4,3\n", w(0x0943), "format5_srl");
-    expectBytes("sla r4,3\n", w(0x0A43), "format5_sla");
-    expectBytes("src r4,3\n", w(0x0B43), "format5_src");
+    // SRA r4,3: word = 0x0800 | (3<<4)|4 = 0x0834 - count in bits 4-7, register in bits 0-3
+    // (MAME tms9900.cpp: register = IR & 0x000f, count = (IR >> 4) & 0x000f).
+    expectBytes("sra r4,3\n", w(0x0834), "format5_sra");
+    expectBytes("srl r4,3\n", w(0x0934), "format5_srl");
+    expectBytes("sla r4,3\n", w(0x0A34), "format5_sla");
+    expectBytes("src r4,3\n", w(0x0B34), "format5_src");
     // Count 0 means "take the count from r0's own low nibble" - a real, legal field value.
-    expectBytes("sra r4,0\n", w(0x0840), "format5_sra_count_zero_means_from_r0");
+    expectBytes("sra r4,0\n", w(0x0804), "format5_sra_count_zero_means_from_r0");
+    expectBytes("srl r0,8\n", w(0x0980), "format5_srl_r0_by_8_register_in_low_nibble");
+    expectBytes("sla r2,0\n", w(0x0A02), "format5_sla_r2_by_r0_register_in_low_nibble");
 }
 
 // --- Format 6: every single-operand instruction, register-direct and one other mode ----

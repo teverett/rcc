@@ -1,7 +1,7 @@
 #include "vic20.h"
 
-// Staging cell for a KERNAL call's argument/result (see vic20.h's own
-// header comment for why this can't just be a local/parameter).
+// Staging cell for a KERNAL call's argument or result: only a global has a fixed address an
+// asm block can name.
 unsigned char rt_a;
 
 void v20_chrout(unsigned char c) {

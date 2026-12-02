@@ -12,17 +12,17 @@ yet - see `docs/using.md`'s own `--platform` entry),
 Makefile, then the two combine via `--link --platform=6502-prg
 --base=4097` into `build/main.prg` - `--base=4097` ($1001) is the
 unexpanded VIC-20's own BASIC-program start address, where the KERNAL's
-`LOAD` places (and, for a `prg` file whose own header matches, autoruns)
-a loaded program; the default `$0600` base instead sits inside the
-VIC-20's own zero-page/low-memory KERNAL work area, not this machine's
-program area at all. The real PRG convention has no length field of its
+`LOAD` places a loaded program; the default `$0600` base is in the
+unpopulated `$0400`-`$0FFF` gap of an unexpanded machine, not its program
+area at all. The PRG has no BASIC line in front of the code, so after
+loading it the program is started with `SYS 4097`, not `RUN` (see
+`docs/known-bugs.md`). The real PRG convention has no length field of its
 own - just the 2-byte load address, then the linked bytes verbatim; see
 `../../src/fileformat/prg/PrgFormat.h`'s own header comment. Getting
 `main.prg` onto a real/emulated disk or tape still needs an existing
 disk/tape-image tool (e.g. VICE's `c1541`) to inject it as a directory
 or tape entry - or it can just be loaded directly by any VIC-20
-emulator that reads a bare `.prg` file (VICE: `x64sc -autostart
-main.prg`, or `xvic` for the real VIC-20 profile).
+emulator that reads a bare `.prg` file (VICE's `xvic`).
 
 Since there's no VIC-20 KERNAL ROM in this project's own CI (`py65`'s
 `MPU` is just the bare 6502 core, no firmware loaded), CI instead links

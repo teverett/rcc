@@ -20,12 +20,17 @@ any DFS-based BBC Micro emulator and `*LOAD CODE`/`*RUN CODE` (or just
 option is set, so nothing runs automatically just from inserting the
 disc.
 
+rcc's 6502 frame storage starts at `$0200`, on MOS's page-2 vectors, and
+this program's frames overwrite `IRQ1V` (`$0204`), so on a real machine or
+a full-system emulator it crashes on the first timer interrupt - see
+`docs/known-bugs.md`.
+
 Since there's no BBC Micro MOS ROM in this project's own CI (`py65`'s
 `MPU` is just the bare 6502 core, no firmware loaded), CI instead links
 the same program as `build/main.raw` (`make build/main.raw`, identical
 bytes minus the disc image's own catalogue sectors) and patches tiny
 hand-written 6502 stubs into the simulator's memory at `OSWRCH`'s and
-`OSNEWL`'s real vector addresses before running it, so `main()`'s real
+`OSNEWL`'s real entry addresses before running it, so `main()`'s real
 `asm { jsr ... }` calls land somewhere that actually records what was
 printed instead of crashing into empty memory - see `test.py`'s own
 header comment for exactly what those stubs do and why each is only a

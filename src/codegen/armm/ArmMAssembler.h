@@ -10,7 +10,9 @@
 namespace rcc {
 
 // Custom COFF machine ID for this dialect; low byte names ARMv7-M, shared by
-// the cortex-m3/m4/m7 target names since they emit identical code.
+// the cortex-m3/m4/m7/cortex-m33 target names since they emit identical code (cortex-m33 is
+// ARMv8-M Mainline, whose non-secure Thumb/Thumb-2 instruction set is this same ARMv7-M set -
+// see ArmMCodegen.h's own comment on what's deliberately not modeled).
 constexpr uint16_t kArmMCoffMachine = 0xA007;
 
 // Load address for a linked whole program; matches kBaseAddress used by the

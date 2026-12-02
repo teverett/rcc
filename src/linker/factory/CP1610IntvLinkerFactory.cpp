@@ -11,19 +11,17 @@ namespace {
 // headerless .bin exactly there (see IntvBinFormat.h's own header comment).
 constexpr uint32_t kCP1610IntvBaseAddress = 0x5000;
 
-// R6 (the hardware stack pointer) starts at 864 decimal ($0360): one word past System RAM's own
-// confirmed top ($0200-$035F per the Intellivision memory map), growing down into the
-// $02F0-$035F range still free once BACKTAB ($0200-$02EF, the console's 20x12 background card
-// table - see src/rt/intv/intv.h) is excluded. Deliberately NOT inside Scratchpad RAM
-// ($0100-$01EF): this project couldn't independently verify from a primary source whether
-// Scratchpad is full 16 bits wide on real hardware, so the stack only ever uses the System RAM
-// range this project did confirm is 16 bits wide - see docs/known-bugs.md. CP1610Assembler.h's
-// own dialect takes decimal operands only, the same convention CP1610LinkerFactory.cpp's own
-// kEntryAsm uses.
+// R6 (the hardware stack pointer) starts at 752 decimal ($02F0): the first System RAM word
+// past BACKTAB ($0200-$02EF, the 20x12 background card table - see src/rt/intv/intv.h). The
+// CP1610 stack grows upward (PSHR writes then increments R6), so the stack has $02F0-$035F,
+// the 112 words left at the top of the 16-bit System RAM ($0200-$035F per the Intellivision
+// memory map). Scratchpad RAM ($0100-$01EF) is only 8 bits wide, so the stack never uses it.
+// CP1610Assembler.h's dialect takes decimal operands only, the same convention
+// CP1610LinkerFactory.cpp's kEntryAsm uses.
 constexpr const char *kEntryAsm =
     "org 0\n"
     "_start:\n"
-    "    mvii 864,r6\n"
+    "    mvii 752,r6\n"
     "    jsr r5,fn_main\n"
     "halt:\n"
     "    hlt\n";
@@ -35,6 +33,7 @@ std::unique_ptr<TargetLinker> makeCP1610IntvLinker() {
     config.machineType = kCP1610CoffMachine;
     config.entryObject = assembleCP1610Object(kEntryAsm);
     config.relocPatchers[kCP1610RelocAbs16] = RelocKinds::patchAbs16;
+    config.relocPatchers[kCP1610RelocJump] = patchCP1610Jump;
     config.addressUnitBytes = 2;
     config.outputUnitBits = 16;
     config.outputFormats = {"raw", "coff", "elf", "aout", "intvbin"};

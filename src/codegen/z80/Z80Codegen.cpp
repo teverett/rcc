@@ -1,10 +1,14 @@
 #include "Z80Codegen.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <tuple>
 #include <stdexcept>
 
 #include "Z80Assembler.h"
+#include "Z80ColecoEntry.h"
+#include "Z80MsxEntry.h"
+#include "Z80SegaEntry.h"
 #include "fileformat/FileFormat.h"
 
 namespace rcc {
@@ -21,7 +25,80 @@ constexpr uint32_t kBaseAddress = 0x8000;
 constexpr uint32_t kStackTop = 0xFF00;
 }  // namespace
 
-void Z80Codegen::declareTemp(const std::string &lbl) { trailer_.push_back(lbl + ": db 0, 0"); }
+void Z80Codegen::declareTemp(const std::string &lbl) {
+    trailer_.push_back(lbl + (variant_ != Variant::Plain ? ": ram 2" : ": db 0, 0"));
+}
+
+bool Z80Codegen::placesInRam(const ir::Slot *slot) const {
+    if (variant_ == Variant::Plain || slot->isConst) return false;
+    return slot->sourceName.find("__strlit") == std::string::npos;
+}
+
+void Z80Codegen::declareGlobal(const ir::Slot *slot) {
+    const std::string lbl = label(slot);
+    if (!placesInRam(slot)) {
+        emitGlobalData(slot, lbl);
+        return;
+    }
+    int count = slot->arraySize > 0 ? slot->arraySize : 1;
+    int bytes = std::max(1, count * widthOfType(slot->type));
+    bool initialized = slot->arraySize > 0 ? std::any_of(slot->arrayInit.begin(), slot->arrayInit.end(),
+                                                         [](const ir::ArrayInitElem &e) {
+                                                             return e.isSymbol || e.value != 0;
+                                                         })
+                                           : !isStructValue(slot->type) && slot->hasInit && slot->initValue != 0;
+    if (initialized) {
+        emitGlobalData(slot, lbl + "__rom");
+        ramInits_.emplace_back(lbl, lbl + "__rom", bytes);
+    }
+    trailer_.push_back(lbl + ": ram " + std::to_string(bytes) + "  ; " + slot->sourceName);
+}
+
+void Z80Codegen::emitGlobalData(const ir::Slot *slot, const std::string &lbl) {
+    if (slot->arraySize > 0) {
+        declareArray(lbl, slot->arrayInit, slot->type);
+    } else if (isStructValue(slot->type)) {
+        // No struct initializer exists in this subset, so this is
+        // always zero-filled; reuses declareArray's own element-list
+        // emission (one zero "db" per byte) rather than the width-
+        // bucketed logic below, which only handles even widths.
+        declareArray(lbl, std::vector<ir::ArrayInitElem>(slot->type.structSize), Type{BaseType::Char, false});
+    } else {
+        long v = slot->hasInit ? slot->initValue : 0;
+        int w = widthOfType(slot->type);
+        if (w == 1) {
+            trailer_.push_back(lbl + ": db " + std::to_string(static_cast<int>(static_cast<uint8_t>(v))) +
+                                "  ; " + slot->sourceName);
+        } else if (w == 2) {
+            uint16_t v16 = static_cast<uint16_t>(v);
+            trailer_.push_back(lbl + ": db " + std::to_string(v16 & 0xFF) + "  ; " + slot->sourceName);
+            trailer_.push_back("db " + std::to_string((v16 >> 8) & 0xFF));
+        } else {
+            auto uv = static_cast<unsigned long>(v);
+            std::ostringstream line;
+            line << lbl << ": dw ";
+            for (int i = 0; i < w / 2; i++) {
+                if (i > 0) line << ", ";
+                line << static_cast<uint16_t>((uv >> (16 * i)) & 0xFFFF);
+            }
+            line << "  ; " << slot->sourceName;
+            trailer_.push_back(line.str());
+        }
+    }
+}
+
+void Z80Codegen::emitRamInit(bool always) {
+    if (ramInits_.empty() && !always) return;
+    emitLabel(kZ80RamInitLabel);
+    for (const auto &[ram, rom, bytes] : ramInits_) {
+        emit("ld", "hl, " + rom);
+        emit("ld", "de, " + ram);
+        emit("ld", "bc, " + std::to_string(bytes));
+        emit("ldir");
+    }
+    emit("ret");
+    emitRaw("");
+}
 
 // A literal element's decimal text, or a symbol element's (dispatch-table
 // address-of-function/global) label text.
@@ -709,9 +786,26 @@ std::string Z80Codegen::generate(const ir::Program &prog, bool objectMode) {
     // that defines `main` - Z80Linker.cpp synthesizes exactly one once
     // every object is merged. An object file's own base is `org 0`;
     // placing it is the linker's job.
-    emitRaw("org " + std::to_string(objectMode ? 0 : kBaseAddress));
+    uint32_t origin = kBaseAddress;
+    if (objectMode || variant_ == Variant::GameGear || variant_ == Variant::Sms) origin = 0;
+    if (!objectMode && variant_ == Variant::Msx) origin = kMsxCartridgeBase;
+    emitRaw("org " + std::to_string(origin));
     emitRaw("");
-    if (!objectMode) {
+    ramInits_.clear();
+    if (!objectMode && variant_ == Variant::Coleco) {
+        emitRaw("rambase " + std::to_string(kColecoRamBase));
+        emitVerbatim(z80ColecoEntryAsm(std::string("    call ") + kZ80RamInitLabel + "\n"));
+        emitRaw("");
+    } else if (!objectMode && (variant_ == Variant::GameGear || variant_ == Variant::Sms)) {
+        emitRaw("rambase " + std::to_string(kSegaRamBase));
+        emitVerbatim(z80SegaEntryAsm(std::string("    call ") + kZ80RamInitLabel + "\n",
+                                     /*pauseCounter=*/variant_ == Variant::Sms));
+        emitRaw("");
+    } else if (!objectMode && variant_ == Variant::Msx) {
+        emitRaw("rambase " + std::to_string(kMsxRamBase));
+        emitVerbatim(z80MsxEntryAsm(std::string("    call ") + kZ80RamInitLabel + "\n"));
+        emitRaw("");
+    } else if (!objectMode) {
         emitLabel("_start");
         emit("ld", "sp, " + std::to_string(kStackTop));
         emit("call", label(mainFn));
@@ -764,38 +858,10 @@ std::string Z80Codegen::generate(const ir::Program &prog, bool objectMode) {
         size_t gTrailerStart = trailer_.size();
         const std::string lbl = label(slot.get());
         if (debugMapEnabled_) debugSymbols_.push_back({lbl, /*isFunc=*/false});
-        if (slot->arraySize > 0) {
-            declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (isStructValue(slot->type)) {
-            // No struct initializer exists in this subset, so this is
-            // always zero-filled; reuses declareArray's own element-list
-            // emission (one zero "db" per byte) rather than the width-
-            // bucketed logic below, which only handles even widths.
-            declareArray(lbl, std::vector<ir::ArrayInitElem>(slot->type.structSize), Type{BaseType::Char, false});
-        } else {
-            long v = slot->hasInit ? slot->initValue : 0;
-            int w = widthOfType(slot->type);
-            if (w == 1) {
-                trailer_.push_back(lbl + ": db " + std::to_string(static_cast<int>(static_cast<uint8_t>(v))) +
-                                    "  ; " + slot->sourceName);
-            } else if (w == 2) {
-                uint16_t v16 = static_cast<uint16_t>(v);
-                trailer_.push_back(lbl + ": db " + std::to_string(v16 & 0xFF) + "  ; " + slot->sourceName);
-                trailer_.push_back("db " + std::to_string((v16 >> 8) & 0xFF));
-            } else {
-                auto uv = static_cast<unsigned long>(v);
-                std::ostringstream line;
-                line << lbl << ": dw ";
-                for (int i = 0; i < w / 2; i++) {
-                    if (i > 0) line << ", ";
-                    line << static_cast<uint16_t>((uv >> (16 * i)) & 0xFFFF);
-                }
-                line << "  ; " << slot->sourceName;
-                trailer_.push_back(line.str());
-            }
-        }
+        declareGlobal(slot.get());
         trailerRanges.push_back({slot->sourceFile, gTrailerStart, trailer_.size()});
     }
+    emitRamInit(!objectMode && variant_ != Variant::Plain);
 
     std::string codeStr = code_.str();
     perFileAsm_.clear();

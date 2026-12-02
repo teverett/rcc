@@ -141,90 +141,110 @@ pair - see `docs/using.md`.
   (`0x0D86`), distinct from plain `8086`'s `0x0086`, since the two entry/exit
   conventions are link-incompatible - `GenericLinker`'s machine-type check is what
   catches an attempt to `--link` one target's objects against the other's entry
-  object. `src/rt/msdos/` provides an `INT 21h` runtime library - console
-  I/O (`dos_putchar`/`dos_puts`/`dos_print`/`dos_getchar`/`dos_gets`/
-  `dos_kbhit`), file I/O (`dos_create`/`dos_open`/`dos_close`/`dos_read`/
-  `dos_write`/`dos_delete`/`dos_rename`/`dos_seek`, each returning a
-  non-negative result on success or a negated DOS error code on failure),
-  date/time (`dos_date_year`/`_month`/`_day`/`_weekday`,
-  `dos_time_hour`/`_minute`/`_second`/`_hundredths`), the command tail
-  (`dos_cmdline_len`/`dos_cmdline_char`, read straight out of the PSP at
-  absolute addresses `0x80`/`0x81` - a `.com` program's own DS already is
-  the PSP segment), and `dos_exit` - the same role `src/rt/apple2/`'s
-  ROM/ProDOS-MLI wrapper plays for `6502`/`65c02`. Deliberately not
-  provided: environment-block access and `INT 21h`/48h-4Ah (DOS memory
-  allocation), both of which hand back a real-mode *segment* that a C
-  pointer (a 16-bit offset in the program's own segment) can't reach.
-  Every staging global is a full `int`, read/written through `[g_name]`
-  inside `asm { }`, never bare `g_name`; a function number or byte
-  argument that has to land in one specific byte of a register is folded
-  into one `mov ax/dx, imm16`, or extracted from one with
-  `and ax, 255`/`shr ax, 8` where DOS packs two fields into one register;
-  and this C subset's own number literals are decimal-only
-  (no `0x` hex, unlike the asm-text grammar inline `asm { }` blocks use),
-  so `dos_exit()`'s `INT 21h`/`4Ch` is built from `19456 + code`, not
-  `0x4C00 + code` - see `docs/language.md`'s own `NUMBER` note.
+  object. `src/rt/msdos/` provides an `INT 21h` runtime library covering the DOS 2.0
+  handle-based services (function numbers and register conventions from Ralf Brown's
+  Interrupt List): console and character devices (`dos_putchar`/`dos_puts`/`dos_print`/
+  `dos_getchar`/`dos_getch`/`dos_getch_raw`/`dos_gets`/`dos_kbhit`/`dos_direct_input`/
+  `dos_direct_output`/`dos_flush_input`, functions 01h-0Ch, plus AUX/PRN through
+  `dos_aux_getchar`/`dos_aux_putchar`/`dos_printer_putchar`, 03h-05h); files
+  (`dos_create`/`dos_open`/`dos_close`/`dos_read`/`dos_write`/`dos_delete`/`dos_rename`/
+  `dos_seek`/`dos_seek_long`, 3Ch-42h and 56h; `dos_get_attr`/`dos_set_attr`, 43h;
+  `dos_get_ftime`/`dos_set_ftime`, 57h; `dos_dup`/`dos_dup2`, 45h/46h;
+  `dos_ioctl_get_info`, 44h/00h); directory search (`dos_find_first`/`dos_find_next`
+  and `dos_find_name`/`_attr`/`_time`/`_date`/`_size`, 4Eh/4Fh through a private DTA set
+  with 1Ah, so the PSP's command tail is never overwritten); directories and drives
+  (`dos_mkdir`/`dos_rmdir`/`dos_chdir`/`dos_getcwd`, 39h-3Bh/47h; `dos_get_drive`/
+  `dos_set_drive`/`dos_disk_reset`, 19h/0Eh/0Dh; `dos_disk_free` and its geometry
+  accessors, 36h); date and time (`dos_date_*`/`dos_time_*` getters, 2Ah/2Ch, and
+  `dos_set_date`/`dos_set_time`, 2Bh/2Dh); system settings (`dos_version_major`/`_minor`,
+  30h; `dos_get_break`/`dos_set_break`, 33h; `dos_get_verify`/`dos_set_verify`, 54h/2Eh;
+  `dos_get_vector`/`dos_set_vector`, 35h/25h); processes (`dos_exit`, 4Ch; the command
+  tail via `dos_cmdline_len`/`dos_cmdline_char` from PSP offsets `0x80`/`0x81`;
+  `dos_exec` plus `dos_exec_exit_code`/`dos_exec_exit_type`, 4Bh/00h and 4Dh); memory
+  (`dos_shrink_program`/`dos_alloc`/`dos_free`/`dos_resize`, 4Ah/48h/49h); far memory
+  access (`dos_cs`, `dos_far_peek`/`dos_far_peekw`/`dos_far_poke`/`dos_far_pokew`/
+  `dos_far_read`/`dos_far_write`, through `es:` segment overrides); and the environment
+  (`dos_env_segment` from PSP offset `0x2C`, `dos_getenv`). Status-returning calls
+  return a non-negative result or a negated DOS error code. A `.com` program owns all
+  free memory when it starts, so `dos_alloc()` and `dos_exec()` first shrink the
+  program's block to the 64KB segment it runs in; `dos_exec()` saves SP in the code
+  segment and restores SS:SP after `INT 21h`/4Bh, which DOS 2.x returns from with every
+  register but CS:IP destroyed. Not provided: the FCB functions (superseded by the handle
+  functions), 31h (terminate and stay resident - an rcc function can't be an interrupt
+  handler), 38h (its buffer layout differs between DOS 2.x and 3.0+), 4Bh/01h and 03h
+  (load without executing, load overlay) and anything from DOS 3.0 on. Every staging
+  global is read/written through `[g_name]` inside `asm { }`; a bare `g_name` is the
+  global's address as an immediate. `tests/run_msdos_rt_tests.sh` runs the library
+  under DOSBox-X, with output and input checked through DOS redirection.
 
   `src/rt/pcbios/` is a second, independent runtime library for this same `8086-dos`
   target/ABI, for an IBM 5160 (PC/XT)-class machine calling the BIOS directly instead of
-  going through DOS. Grouped by interrupt: `INT 10h` video (`pcbios_set_mode`/
-  `pcbios_set_cursor_shape`/`pcbios_putchar`/`pcbios_puts`/`pcbios_set_cursor`/
-  `pcbios_cursor_row`/`pcbios_cursor_col`/`pcbios_write_attr`/`pcbios_write_char`/
-  `pcbios_select_active_page`/`pcbios_scroll_up`/`pcbios_scroll_down`/
-  `pcbios_clear_screen`/`pcbios_peek_char`/`pcbios_peek_attr`/`pcbios_get_video_mode`/
-  `pcbios_get_video_columns`/`pcbios_get_video_page`/`pcbios_write_pixel`/
-  `pcbios_read_pixel`/`pcbios_write_string`), `INT 11h`/`INT 12h` equipment/memory-size
-  (`pcbios_equipment`/`pcbios_memory_size_kb`), `INT 13h` disk, one 512-byte sector at a
-  time (`pcbios_disk_reset`/`pcbios_disk_read`/`pcbios_disk_write`/`pcbios_disk_verify`/
-  `pcbios_disk_changed`/`pcbios_disk_last_status`/`pcbios_disk_get_params`
-  plus its own decode-only accessors `pcbios_disk_cylinders`/`pcbios_disk_heads`/
-  `pcbios_disk_sectors_per_track`/`pcbios_disk_count`/`pcbios_buf_get`/`pcbios_buf_set`),
-  `INT 14h` serial (`pcbios_serial_init`/`pcbios_serial_send`/`pcbios_serial_receive`/
-  `pcbios_serial_receive_status`/`pcbios_serial_line_status`/`pcbios_serial_modem_status`),
-  `INT 16h` keyboard (`pcbios_getchar`/`pcbios_haskey`/`pcbios_key_shift_status`),
-  `INT 17h` printer (`pcbios_printer_putchar`/`pcbios_printer_init`/`pcbios_printer_status`),
-  `INT 1Ah` time/date (`pcbios_get_system_time`/`pcbios_time_midnight_flag`/
-  `pcbios_time_ticks_high`/`pcbios_time_ticks_low`/`pcbios_set_system_time`/
-  `pcbios_get_rtc_time`/`pcbios_rtc_hour_bcd`/`pcbios_rtc_minute_bcd`/
-  `pcbios_rtc_second_bcd`/`pcbios_rtc_dst_flag`/`pcbios_set_rtc_time`/
-  `pcbios_get_rtc_date`/`pcbios_rtc_century_bcd`/`pcbios_rtc_year_bcd`/
-  `pcbios_rtc_month_bcd`/`pcbios_rtc_day_bcd`/`pcbios_set_rtc_date`), plus its own
-  `pcbios_exit` (the one DOS call this library still makes - a `.com` process needs
-  `INT 21h`/`4Ch` to hand control back to DOS regardless of which runtime library it
-  otherwise uses). `EGA`/`VGA`-only `INT 10h` services (palette, character generator,
-  alternate select) and `INT 15h` (PC/XT-era cassette interface and AT-and-later services)
-  are out of scope - see `pcbios.h`'s own closing comment for exactly why. Still
-  `8086-dos`, not a separate target: rcc never builds a boot sector (see this entry's own
-  `8086`/`8088` note and `docs/known-bugs.md`), so a BIOS-calling program still needs DOS
-  (or an emulator standing in for it, such as DOSBox-X) to get the CPU into real mode with
-  the BIOS resident and the program loaded at all - it just never calls back into DOS for
-  video/keyboard/disk I/O once running. Its own staging globals are named with a
-  `pcbios_` prefix (`pcbios_rt_w` through `pcbios_rt_w5`, `pcbios_rt_disk_buf`,
-  `pcbios_rt_ptr`, unlike `msdos.c`'s own bare `rt_w`/`rt_w2`/`rt_w3`), so a program can
-  link both libraries together - `examples/8086-pcxt/` does exactly that, for one
-  `dos_create()` call - without two conflicting definitions of the same global.
-  `pcbios_disk_read()`/`pcbios_disk_write()` point `INT 13h` at `pcbios_rt_disk_buf` via a
-  bare `mov bx, g_pcbios_rt_disk_buf` with no segment override - this only works because a
-  `.com` program's `ES` still equals `DS` exactly as DOS set it at load, and this library
-  never changes `ES` - and assume the disk's cylinder count fits in one byte (any floppy
-  geometry; not a 256-or-more-cylinder hard disk). `INT 13h` can return status 6 ("disk
-  changed") on the very next operation after a write or media insert on real/emulated
-  floppy hardware; the documented recovery (`pcbios_disk_reset()`, then retry once) is in
-  `pcbios.h`'s own header comment, not `docs/known-bugs.md` - it's real `INT 13h`
-  behavior, not a defect in this wrapper. `pcbios_write_string()` is the one function that
-  needs `bp` as a general-purpose register (`INT 10h`/`13h`'s own `ES:BP` string pointer);
-  `bp` is this dialect's own frame pointer (`I8086Codegen.cpp`), so it's saved with `push
-  bp` and restored with `pop bp` around the call, inside the same `asm { }` block - any
-  future wrapper that needs `bp` for a BIOS call has to do the same, or every local
-  variable access for the rest of the caller's own function corrupts silently.
-  `tests/run_pcbios_tests.sh` runs every function in this library for real under DOSBox-X
-  (`brew install dosbox-x`/`apt-get install dosbox-x`) - video/keyboard/equipment/memory-
-  size/time/date against a mounted host directory, disk I/O against an
-  `imgmake`-created blank floppy image mounted via `imgmount` (not a boot sector or
-  anything bootable). One gotcha this surfaced: a test program can't be named `shift` (or
-  any other of `COMMAND.COM`'s own internal command names, like `dir`/`copy`/`type`) -
-  DOS runs its own internal command instead of ever launching a same-named external
-  `.com` at all.
+  going through DOS. Grouped by interrupt:
+  - `INT 10h` video: `pcbios_set_mode`, `pcbios_set_cursor_shape`, `pcbios_putchar`/
+    `pcbios_putchar_color`/`pcbios_puts` (teletype), `pcbios_set_cursor`/
+    `pcbios_cursor_row`/`pcbios_cursor_col`/`pcbios_cursor_shape_start`/
+    `pcbios_cursor_shape_end`, `pcbios_light_pen` and its four position accessors,
+    `pcbios_write_attr`/`pcbios_write_char`/`pcbios_write_string`,
+    `pcbios_select_active_page`, `pcbios_scroll_up`/`pcbios_scroll_down`/
+    `pcbios_clear_screen`, `pcbios_peek_char`/`pcbios_peek_attr`,
+    `pcbios_set_background`/`pcbios_set_palette` (CGA), `pcbios_get_video_mode`/
+    `pcbios_get_video_columns`/`pcbios_get_video_page`, `pcbios_write_pixel`/
+    `pcbios_read_pixel`.
+  - `INT 11h`/`12h`: `pcbios_equipment`, `pcbios_memory_size_kb`.
+  - `INT 13h` disk, one 512-byte sector at a time through a shared buffer
+    (`pcbios_buf_get`/`pcbios_buf_set`), addressed by CHS with the full 10-bit cylinder
+    (0-1023): `pcbios_disk_reset`, `pcbios_disk_read`/`pcbios_disk_write`/
+    `pcbios_disk_verify`, `pcbios_disk_format_track`, `pcbios_disk_seek`/
+    `pcbios_disk_ready`/`pcbios_disk_recalibrate` (fixed disks), `pcbios_disk_changed`,
+    `pcbios_disk_last_status`, `pcbios_disk_get_params` with `pcbios_disk_cylinders`/
+    `pcbios_disk_heads`/`pcbios_disk_sectors_per_track`/`pcbios_disk_count`, and
+    `pcbios_disk_type` with `pcbios_disk_type_sectors_high`/`_low`.
+  - `INT 14h` serial: `pcbios_serial_init`/`pcbios_serial_send`/`pcbios_serial_receive`/
+    `pcbios_serial_receive_status`/`pcbios_serial_line_status`/`pcbios_serial_modem_status`.
+  - `INT 16h` keyboard: `pcbios_getchar`/`pcbios_getkey` (ASCII only, or scan code and
+    ASCII), `pcbios_haskey`/`pcbios_peekkey`, `pcbios_store_key`, `pcbios_set_typematic`,
+    `pcbios_key_shift_status`, and the enhanced-keyboard `pcbios_getkey_ext`/
+    `pcbios_peekkey_ext`/`pcbios_key_shift_status_ext`.
+  - `INT 17h` printer: `pcbios_printer_putchar`/`pcbios_printer_init`/
+    `pcbios_printer_status`; `INT 05h`: `pcbios_print_screen`.
+  - `INT 1Ah` time/date: `pcbios_get_system_time`/`pcbios_time_midnight_flag`/
+    `pcbios_time_ticks_high`/`pcbios_time_ticks_low`/`pcbios_set_system_time`,
+    `pcbios_get_rtc_time`/`pcbios_rtc_hour_bcd`/`pcbios_rtc_minute_bcd`/
+    `pcbios_rtc_second_bcd`/`pcbios_rtc_dst_flag`/`pcbios_set_rtc_time`, and
+    `pcbios_get_rtc_date`/`pcbios_rtc_century_bcd`/`pcbios_rtc_year_bcd`/
+    `pcbios_rtc_month_bcd`/`pcbios_rtc_day_bcd`/`pcbios_set_rtc_date`.
+  - `pcbios_exit`, the one DOS call (`INT 21h`/`4Ch`) the library makes, since a `.com`
+    process hands control back to DOS that way.
+
+  Out of scope, with the reasons in `pcbios.h`'s closing comment: EGA/VGA/VESA-only
+  `INT 10h` services, `INT 13h`'s EDD LBA extensions and controller-specific or AT
+  format-preparation calls, `INT 15h`, the `INT 1Ah` RTC alarm and anything else that
+  needs an interrupt handler, and `INT 18h`/`19h`. Still `8086-dos`, not a separate target:
+  rcc never builds a boot sector, so a BIOS-calling program still needs DOS (or an
+  emulator standing in for it, such as DOSBox-X) to get the CPU into real mode with the
+  BIOS resident and the program loaded at all - it just never calls back into DOS for
+  video/keyboard/disk I/O once running. Its staging globals are named with a `pcbios_`
+  prefix, unlike `msdos.c`'s bare `rt_w` through `rt_w5`, so a program can link both
+  libraries together (`examples/8086-pcxt/` does). Every call that passes a buffer in `ES`
+  (`INT 13h` transfers and format, `INT 10h`/`13h`'s `ES:BP` string) sets `ES` from `DS`
+  around the call and restores it, so it works whatever `ES` the caller left. `INT 13h`
+  can return status 6 ("disk changed") on the very next operation after a write or media
+  insert on real/emulated floppy hardware; the documented recovery (`pcbios_disk_reset()`,
+  then retry once) is in `pcbios.h`. `pcbios_write_string()` needs `bp` as a
+  general-purpose register (`INT 10h`/`13h`'s `ES:BP` string pointer); `bp` is this
+  dialect's frame pointer (`I8086Codegen.cpp`), so it is saved and restored around the
+  call inside the same `asm { }` block - any wrapper that needs `bp` for a BIOS call has to
+  do the same, or every later local variable access in the caller corrupts silently.
+  `tests/run_pcbios_tests.sh` runs the library for real under DOSBox-X
+  (`brew install dosbox-x`/`apt-get install dosbox-x`): video/keyboard/equipment/memory-
+  size/time/date against a mounted host directory (keyboard reads use keys placed in the
+  BIOS buffer with `INT 16h`/`05h`), and disk I/O against a blank `imgmake` floppy image
+  and a blank 1000-cylinder fixed-disk image (neither bootable), checking sector
+  placement against the image file's own byte offsets. DOSBox-X doesn't emulate
+  `INT 13h`/`0Ch` (seek) or `10h` (test drive ready), so those two are checked only for
+  passing the BIOS's error status through. A test program can't be named `shift` (or any
+  other `COMMAND.COM` internal command name, like `dir`/`copy`/`type`) - DOS runs its own
+  internal command instead of launching a same-named external `.com`.
 
   `src/rt/abios/` is a third runtime library for this target: a client for IBM's Advanced
   BIOS (ABIOS), the request-block interface PS/2 Model 50/60/70/80 firmware provides
@@ -348,51 +368,179 @@ pair - see `docs/using.md`.
   `$1001`, the unexpanded VIC-20's own BASIC-program start address;
   `examples/6502-vic20/` for a worked "hello world") and `src/rt/c64/`
   (`--base=2049`, `$0801`, the C64's own BASIC-program start address;
-  `examples/6502-c64/`) - both KERNAL call runtime libraries built on
-  top of this target, duplicated between the two directories rather
-  than shared even though they call the identical jump-table addresses
-  (see `src/rt/c64/c64.h`'s own header comment for why). `--link
+  `examples/6502-c64/`; started with `SYS 2049`, since the PRG has no
+  BASIC line in front of the code) - both KERNAL call runtime libraries
+  built on top of this target, kept in separate directories although the
+  two machines share the same KERNAL jump-table addresses. `src/rt/vic20/`
+  is built from the VIC-20 Programmer's Reference Guide and Lee Davison's
+  commented VIC-20 ROM disassembly. The VIC-20's jump table runs from
+  `$FF8A` (`RESTOR`) to `$FFF3` (`IOBASE`): it has no `CINT`/`IOINIT`/
+  `RAMTAS` entries, so those are not wrapped. An unexpanded machine has
+  3583 bytes for the whole program (`$1001`-`$1DFF`, below the screen at
+  `$1E00`), so the library is eight small objects and each wrapper calls
+  its KERNAL entry point directly from an `asm { }` block: `vic20.lib`
+  (`CHROUT`, strings, clear screen, `GETIN`, blocking key read, `STOP`;
+  about 1.5K with a hello-world `main()`), `vic20_con.lib` (home, the
+  eight text colors, reverse text, `CHRIN` and line input, `PLOT` cursor
+  get/set, `SCREEN` (22x23), `READST`), `vic20_kernal.lib` (a generic
+  `v20_kernal()` call taking A/X/Y/carry and returning A, X, Y and carry,
+  through a `JMP` instruction built in RAM), `vic20_sys.lib` (`RDTIM`/
+  `SETTIM`/`UDTIM`, `SCNKEY`, `MEMTOP`/`MEMBOT` get/set, `IOBASE`,
+  `SETMSG`, `SETTMO`, `VECTOR` read/write, `RESTOR`), `vic20_file.lib`
+  (`SETLFS`/`SETNAM`/`OPEN`/`CLOSE`/`CHKIN`/`CHKOUT`/`CLRCHN`/`CLALL`,
+  `LOAD` at the file's address or a given one, verify, `SAVE`, all
+  returning the KERNAL error number), `vic20_iec.lib` (`LISTEN`/`SECOND`/
+  `CIOUT`/`UNLSN`/`TALK`/`TKSA`/`ACPTR`/`UNTLK`), `vic20_vic.lib` (the
+  6560/6561 VIC at `$9000`: register access, border/background/auxiliary
+  colors, inverse mode, volume, the three tone voices and the noise
+  voice, screen and color RAM cells (color RAM at `$9400` or `$9600`
+  following `$9002` bit 7), raster line and raster wait, light pen) and
+  `vic20_io.lib` (the joystick, read from VIA 1 port A and VIA 2 port B
+  bit 7 with interrupts off while that bit is an input, paddles and their
+  fire buttons). The file and VIC objects need a RAM expansion in
+  practice (8K or more moves BASIC to `$1201` and the screen to `$1000`;
+  link with `--base='$1201'`). `tests/run_vic20_rt_tests.sh` runs the
+  library on `py65` against a model of the VIC-20 KERNAL (`tests/
+  vic20_sim.py`), with the ROM's real jump table and RAM vector defaults
+  and the unexpanded memory map, not a real KERNAL ROM; under that model
+  rcc's frame storage at `$0200` collides with the KERNAL's page-2/3 work
+  area and runs into the unpopulated `$0400`-`$0FFF` - see
+  `docs/known-bugs.md`. rcc's zero-page registers at `$00`-`$2F` are BASIC's
+  work area, which the KERNAL doesn't use. `src/rt/c64/`
+  is built from the Commodore 64 Programmer's Reference Guide and split
+  into seven objects so a program links only what it uses: `c64.lib`
+  (a generic `c64_kernal()` call taking A/X/Y/carry and returning A, X,
+  Y and carry; `CHROUT`/`CHRIN`/`GETIN`/`STOP`, line input, text color,
+  `PLOT` cursor get/set, `SCREEN`, `READST`), `c64_sys.lib` (`RDTIM`/
+  `SETTIM`/`UDTIM`, `MEMTOP`/`MEMBOT` get/set, `IOBASE`, `SETMSG`,
+  `SETTMO`, `VECTOR` read/write, `RESTOR`, `CINT`, `IOINIT`, `SCNKEY`),
+  `c64_file.lib` (`SETLFS`/`SETNAM`/`OPEN`/`CLOSE`/`CHKIN`/`CHKOUT`/
+  `CLRCHN`/`CLALL`, `LOAD` at the file's address or a given one,
+  verify, `SAVE`, all returning the KERNAL error number), `c64_iec.lib`
+  (`LISTEN`/`SECOND`/`CIOUT`/`UNLSN`/`TALK`/`TKSA`/`ACPTR`/`UNTLK`),
+  `c64_sid.lib` (SID voice frequency, pulse width, control, ADSR,
+  filter, mode/volume, reset, and the POTX/POTY/OSC3/ENV3 reads),
+  `c64_vic.lib` (VIC-II register access, border/background colors,
+  screen and color RAM cells, raster line and raster wait, sprite
+  position/enable/color/pointer/expansion/multicolor/priority and
+  collisions, VIC bank and `$D018` memory setup, bitmap/multicolor/
+  extended color modes, screen blanking, light pen) and `c64_cia.lib`
+  (joysticks on both control ports, paddles and their fire buttons,
+  the CIA 1 time-of-day clock, CIA register access). `RAMTAS` is not
+  wrapped, since it clears the zero page and pages 2-3 the running
+  program lives in. KERNAL calls that return in X or Y (`RDTIM`,
+  `PLOT`, `SCREEN`, `MEMTOP`, `LOAD`'s end address) are read back with
+  absolute `stx`/`sty`. `tests/run_c64_rt_tests.sh` runs the library on
+  `py65` against a model of the KERNAL and the SID/VIC-II/CIA registers
+  (`tests/c64_sim.py`), not a real KERNAL ROM; under that model with the
+  6510 I/O port at $0000/$0001 and the KERNAL's real RAM vectors, rcc's
+  zero-page `ptr` register and its frame storage at $0200 both collide
+  with the machine - see `docs/known-bugs.md`. `--link
   --format=atari` wraps the same linked bytes in the Atari 400/800 DOS
   binary-load segment convention instead - see `src/rt/atari400/` for a
-  CIO call runtime library built on top of this target (`--base=8192`,
-  `$2000`; `examples/6502-atari400/`). Atari's CIO needs an IOCB number in
-  the X register, unlike every other 6502 runtime library here (which
-  only ever touch the accumulator), so the assembler supports `ldxi`
-  (immediate-only `LDX`, opcode `$A2`) for loading it (see
-  `M6502Assembler.cpp`'s own `encodeInstr()` comment); there is still no
-  `STX`/`TAX`/indexed addressing or other X-register support. `--link
+  runtime library built on top of this target (`--base=8192`, `$2000`;
+  `examples/6502-atari400/`), in four objects: `atari400.lib` (screen
+  editor text output/input on IOCB 0, cursor position/visibility,
+  margins, the keyboard buffer, PEEK/POKE), `atari400_cio.lib` (every CIO
+  command on any IOCB - OPEN/CLOSE, GET/PUT RECORD, GET/PUT CHARACTERS,
+  single-byte GET/PUT, STATUS, generic XIO, and DOS's
+  RENAME/DELETE/LOCK/UNLOCK/NOTE/POINT/FORMAT - for files on `D1:`-`D4:`,
+  cassette `C:`, the keyboard handler `K:` and line input),
+  `atari400_gfx.lib` (graphics modes 0-11, PLOT/DRAWTO/FILL/LOCATE
+  through the screen handler `S:` on IOCB 6 as Atari BASIC does it, and
+  the playfield/background/player color shadow registers) and
+  `atari400_hw.lib` (POKEY sound on voices 0-3 plus AUDCTL, joysticks,
+  triggers, paddles and the console keys through the OS's shadow
+  registers and CONSOL, the RTCLOK jiffy counter, and SIO sector
+  read/write/status). Player/missile graphics, custom display lists,
+  display-list/vertical-blank interrupts and the serial (R:) and printer
+  (P:) handlers' XIO commands have no wrappers; the color, display-list
+  and screen-memory addresses are exposed so a program can poke them
+  itself. CIO takes the IOCB number times 16 in X: the wrappers load it
+  with absolute `ldx` from a staging global (`ldxi` for the fixed IOCB 0)
+  and read CIO's status back from Y with `sty`. `tests/run_atari400_rt_tests.sh`
+  runs the library on `py65` against a model of CIO/SIO and the hardware
+  registers (`tests/atari400_sim.py`), not a real Atari OS ROM. `--link
   --format=ssd` wraps the same linked bytes in a real Acorn DFS
-  single-sided disc image instead - see `src/rt/bbc/` for an MOS-call
-  runtime library built on top of this target (`--base=6400`, `$1900`,
-  `PAGE`, the BBC Micro's own user-program start address once the Disc
-  Filing System is in use - the DFS workspace sits just below it,
-  between the OS's own fixed `$0E00` and `$1900`, on a Model B; a Master
-  with HAZEL filing-system RAM instead starts user programs at `$0E00`,
-  not modeled here; `examples/6502-bbc/`). MOS's own calling convention
-  needs a block/string address split across X (low byte) and Y (high
-  byte), unlike every ROM/KERNAL/CIO call above (which touch at most X),
-  so the assembler also supports `ldyi_hi` (the high-byte counterpart of
-  `ldai_hi`, added alongside `ldxi_hi` for symmetry) for loading Y, plus
-  absolute-addressing `ldx`/`ldy` (real opcodes `$AE`/`$AC`) for loading
-  X/Y from a *dynamic* byte (not a compile-time constant or a label's own
-  address) - OSBGET/OSBPUT/OSFIND's own file-handle argument, learned only
-  at run time from OSFIND's own return value in A (see
-  `M6502Assembler.cpp`'s own `encodeInstr()` comment). There is still no
-  `STX`/`STY`/`TAX`/`TXA`/`TAY`/`TYA` or indexed addressing, so an MOS
-  call whose own documented result comes back in X or Y rather than A
-  (most "read a system variable" OSBYTE calls, and OSWORD's INKEY-with-
-  time-limit convention) can't be read back into C-visible state - see
-  `src/rt/bbc/bbc.h`'s own header comment for exactly which calls that
-  rules out. `bbc.c` implements console/screen output (`OSWRCH`/
-  `OSASCI`/`OSNEWL`, plus `MODE`/`COLOUR`/`GCOL`/`PLOT`/cursor-position
-  VDU sequences through `OSWRCH`), keyboard input (`OSRDCH`), a curated
-  set of documented action-only `OSBYTE` calls (Escape enable/acknowledge,
-  keyboard auto-repeat, buffer flushing, vertical sync), `*` command
-  invocation (`OSCLI`), sound (`SOUND`/`ENVELOPE` via `OSWORD` 7/8), and
-  file I/O (`OSFIND`/`OSBGET`/`OSBPUT`/`OSGBPB`/`OSFILE`); OSARGS and
-  OSGBPB's own disc-title/directory-listing functions (5-8) are left out
-  for the same X/Y-readback reason, and every undocumented or
-  X/Y-returning OSBYTE/OSWORD call is left out rather than guessed.
+  single-sided disc image instead, for the BBC Micro: link at
+  `--base=6400` (`$1900`, `PAGE` on a Model B once the Disc Filing System
+  is in use; a Master with HAZEL filing-system RAM starts user programs at
+  `$0E00`, not modeled here; `examples/6502-bbc/`). `src/rt/bbc/` is an
+  MOS-call runtime library built from the BBC Microcomputer Advanced User
+  Guide, split into six objects so a program links only what it uses (the
+  linker keeps every byte of every object, and a MODE 7 program has
+  `$1900-$7BFF`): `bbc.lib` (`OSWRCH`/`OSASCI`/`OSNEWL`, the `MODE`/
+  `COLOUR`/`GCOL`/`PLOT`/cursor VDU sequences, `OSRDCH` with its carry,
+  a generic `OSBYTE` returning X, Y and carry, Escape set/clear/
+  acknowledge/disable/poll, keyboard auto-repeat, buffer flushing,
+  vertical sync, `OSCLI`), `bbc_vdu.lib` (`CLG`, bell, palette, text and
+  graphics windows, graphics origin, user-defined characters, cursor on/
+  off, VDU 4/5, printer, paged mode, VDU enable), `bbc_sys.lib` (`INKEY`
+  with a time limit and negative-`INKEY` key tests, keyboard scans, OS
+  version, input/output streams, cursor editing, VDU status, `OSHWM`/
+  `HIMEM`, `POS`/`VPOS`, the character and `MODE` at the cursor, buffer
+  insert/remove/count, FRED/JIM/SHEILA reads and writes, sound
+  suppression, `ADVAL` channels, fire buttons and conversion control),
+  `bbc_word.lib` (`OSWORD` 0-13: line input, the `TIME` clock and interval
+  timer, I/O processor memory, `SOUND`, `ENVELOPE`, `POINT`, character
+  definitions, palette read/write, graphics cursor positions),
+  `bbc_file.lib` (`OSFIND`, `OSBGET`/`OSBPUT`, end-of-file, `OSFILE`
+  save/load/info/delete and catalogue writes) and `bbc_args.lib`
+  (`OSARGS` `PTR#`/`EXT#`/flush/filing system/command tail, `OSGBPB` 1-8).
+  MOS takes a block or string address in X (low byte) and Y (high byte),
+  which the assembler loads with `ldxi`/`ldyi_hi`; a run-time byte such as
+  a file handle is loaded with absolute `ldx`/`ldy`, and results MOS
+  returns in X or Y are stored with absolute `stx`/`sty` (real opcodes
+  `$8E`/`$8C`). `OSARGS`'s zero-page control block is at `$70-$73`. The
+  entry points the Advanced User Guide marks as not documented by Acorn
+  (`NVWRCH`, `NVRDCH`, `GSINIT`, `GSREAD`, `OSEVEN`, `OSRDRM`, `OSBYTE`
+  `&A0`) are not wrapped. `tests/run_bbc_rt_tests.sh` runs the library on
+  `py65` against a model of the MOS calls (`tests/bbc_sim.py`), including
+  MOS 1.20's vectored entry points and timer interrupt, not a real MOS
+  ROM; rcc's frame storage at `$0200` overwrites MOS's page-2 vectors (see
+  `docs/known-bugs.md`).
+- **Apple ][** — `--target=6502` (or `--platform=6502-dos33`/`6502-prodos`)
+  plus `src/rt/apple2/`, four objects built by its Makefile. `apple2.lib`
+  (`apple2.h`) wraps the Monitor ROM's text output (COUT, COUT1, CROUT,
+  CROUT1, PRBYTE, PRHEX, PRNTAX, PRBLNK, PRBL2, PRERR, BELL), keyboard and
+  line input (RDKEY, RDCHAR, KEYIN, GETLN, GETLNZ, GETLN1, the prompt
+  character), the text window and cursor (HOME, INIT, TABV, CH/CV, the
+  WNDLFT/WNDWDTH/WNDTOP/WNDBTM window, CLREOL, CLREOP, SCROLL, SETINV,
+  SETNORM, SETTXT, SETGR), the I/O hooks (SETKBD, INPORT, SETVID, OUTPORT),
+  MOVE, VFY, cassette READ/WRITE and MONZ, lo-res graphics (CLRSCR, CLRTOP,
+  SETCOL, NEXTCOL, PLOT, HLINE, VLINE, SCRN), Applesoft's hi-res routines
+  (HGR, HGR2, clear, BKGND, HCOLOR= through Applesoft's color table, HPOSN,
+  HPLOT, HGLIN, shape SCALE=, DRAW, XDRAW), and the soft switches (keyboard
+  and strobe, push buttons, paddles via PREAD, annunciators, speaker, and the
+  display's text/graphics, mixed, page and lo-/hi-res switches).
+  `apple2_prodos.lib` (`apple2_prodos.h`) wraps every ProDOS 8 MLI command
+  (CREATE, DESTROY, RENAME, SET/GET_FILE_INFO, ON_LINE, SET/GET_PREFIX,
+  OPEN, NEWLINE, READ, WRITE, CLOSE, FLUSH, SET/GET_MARK, SET/GET_EOF,
+  SET/GET_BUF, READ_BLOCK, WRITE_BLOCK, GET_TIME, ALLOC/DEALLOC_INTERRUPT,
+  QUIT) and the system global page's DATE, TIME, LEVEL, MACHID, DEVNUM and
+  KVERSION; it's a separate object because the linker keeps or drops whole
+  objects, so a DOS 3.3 program linking only `apple2.lib` doesn't carry it.
+  `basic_apple2.lib` and `pascal_apple2.lib` are the BASIC and Pascal
+  frontends' PRINT/INPUT and write/read runtimes (`,` in PRINT tabs like
+  Applesoft's). Left out: routines that only make sense inside the Monitor
+  or Applesoft interpreters (the mini-assembler, disassembler, register
+  save/restore, Applesoft's expression evaluator), routines that return
+  their result only in X (GETLN's line length is found from the
+  terminating carriage return instead), and
+  80-column/IIe auxiliary-memory switches, which aren't on every Apple ][.
+  An interrupt handler passed to ALLOC_INTERRUPT has to follow ProDOS's
+  handler convention, so it can't be a C function. GETLN's buffer ($0200)
+  is also the bottom of the frame stack, so the line-input wrappers save and
+  restore that page; see `docs/known-bugs.md` for the remaining zero-page
+  and frame-stack overlaps with the Monitor. `tests/run_apple2_rt_tests.sh`
+  runs every function on py65 through `tests/apple2_sim.py`, which traps
+  the ROM entry points (modeling what COUT, TABV, KEYIN, GETLN and MOVE do
+  to memory), models the soft switches, and models the MLI over an
+  in-memory ProDOS volume; `run_apple2_rom_wrapper_tests.sh`,
+  `run_apple2_prodos_tests.sh` and `run_apple2_format_tests.sh` cover
+  register staging, parameter-list layout and the `dos33`/`prodos`
+  formats, and `examples/6502-dos33/` and `examples/basic-6502-dos33/` run
+  on py65 with stub ROM routines.
 - **atari2600** — same 6502 instruction encoding and dialect as `6502`
   above (the real Atari 2600 uses a 6507, electrically a 6502 with its
   top address pins removed - no instruction-level difference this
@@ -463,6 +611,60 @@ pair - see `docs/using.md`.
   computed value and, separately (`tests/run_2a03_tests.sh`), by linking/
   running a plain non-graphical program in py65's bare 6502 core, which
   simulates no PPU/APU/mapper hardware at all.
+- **5200** — same 6502 instruction encoding and dialect as `6502` above, for the Atari 5200
+  console. The 5200 BIOS owns zero page $00-$18 (interrupt-mask, clock, attract and display
+  shadows) and the RAM vectors at $0200-$020B (with further IRQ vector slots through $021B),
+  and its VBLANK NMI runs every frame from the moment the cartridge starts, so `5200` moves
+  the zero-page pseudo-registers to $0020-$004F and starts the frame stack at $0300 (see
+  `M6502Codegen.h`'s `Atari5200` comment), and gets its own machine ID
+  (`kM6502Atari5200CoffMachine`) so `--link` rejects mixing it with plain `6502` objects.
+  `--link --format=a5200` writes a bare 4K/8K/16K/32K cartridge image for `--base` $B000/
+  $A000/$8000/$4000, ending at $BFFF with the BIOS's cartridge header in its last 24 bytes (see
+  `src/fileformat/a5200/Atari5200RomFormat.h`). Globals are placed in that read-only image,
+  so a store to one is lost on real hardware (see `docs/known-bugs.md`). `src/rt/atari5200/`
+  has two objects. `atari5200.lib` covers GTIA colors (through the BIOS's color shadows, so the
+  VBLANK handler keeps them), the bottom fire buttons, POKEY sound, the analog sticks (the
+  PADDL0-7 shadows the VBLANK handler fills from each complete pot scan), the keypad
+  (0-9, `*`, `#`, START, PAUSE, RESET) and top fire buttons of a selected controller, polled
+  from POKEY's KBCODE/SKSTAT, plus the BIOS frame counter and attract-mode reset.
+  `atari5200_text.lib` replaces the BIOS splash screen with a 40x24 ANTIC mode 2 text screen
+  in the top 1K of RAM ($3C00-$3FE1), drawn with the BIOS's character set and printed through
+  `atari5200_putc()`/`atari5200_puts()`. Both work only through the BIOS's shadows and
+  polled registers: nothing installs an interrupt handler, so display list interrupts, POKEY
+  timer IRQs and player/missile graphics aren't provided. `examples/6502-5200/` prints
+  "HELLO, WORLD!" on that text screen. `tests/run_atari5200_tests.sh` checks the memory
+  layout, the cartridge format and the cross-target link check;
+  `tests/run_atari5200_rt_tests.sh` runs the library on py65 through
+  `tests/atari5200_sim.py`, a model of the BIOS's start-up state and VBLANK handler and of the
+  controller registers written from a disassembly of the BIOS, with the cartridge window
+  read-only - not the real BIOS ROM or a full-system emulator.
+- **Oric-1 / Oric Atmos** — `--target=6502`, no separate target, plus `src/rt/oric/`. Both
+  models share the CPU, memory map, 6522 VIA, AY-3-8912 and ULA video, but their ROMs (v1.0
+  and v1.1) put routines at different addresses, so the library never calls the ROM and
+  reaches only hardware at fixed addresses, taken from the Oric Atmos manual (chapters 7 and
+  11, appendices 1, 2 and 5), the Oric-1 48K schematic (Oric Products International drawing
+  8NO130), the 6522 datasheet and the General Instrument AY-3-8910/8912 data manual. It is
+  three objects: `oric.lib` (the 40x28 text screen at `$BB80`: character and attribute stores,
+  strings, a cursor with wrap and scroll, plus constants for the ink, paper, character-set,
+  inverse and video-mode attributes), `oric_hires.lib` (switching to and from the 240x200
+  HIRES screen at `$A000` by moving both RAM character sets between `$B400` and `$9800` and
+  storing the video-mode attribute in the last text cell, `$BFDF`; pixel set/clear/test, raw
+  pattern and attribute bytes, and redefining characters in the active standard or alternate
+  set) and `oric_via.lib` (AY register reads and writes through VIA port A with BC1/BDIR on
+  CA2/CB2; tone, noise, mixer, volume and envelope helpers; the keyboard matrix - row on
+  PB0-PB2, columns driven low through AY register 14, sense on PB3 - as single keys, whole
+  rows or any key; the Centronics printer port with PB4 strobe and CA1 acknowledge; the
+  cassette relay on PB6, cassette output on PB7 and the input edge flag on CB1). Every VIA/AY
+  sequence runs between `sei` and `cli`, because the ROM's interrupt handler scans the
+  keyboard through the same lines. Not covered: decoding a matrix position to a character
+  (none of the sources gives the keyboard PCB's key layout), the cassette data format
+  (defined only by the ROM's routines) and the Microdisc/Jasmin disk interfaces.
+  `examples/6502-oric/` prints "HELLO, WORLD!" on the text screen. `tests/run_oric_rt_tests.sh`
+  runs the library on py65 through `tests/oric_sim.py`, a model of the VIA and the AY bus
+  protocol, keyboard matrix, printer and cassette lines wired to it, with an optional stand-in
+  for the ROM's keyboard-scan interrupt - not the real ROM or a full-system emulator. rcc's
+  zero-page and frame-stack placement overlaps the ROM's page 0 and page 2 (see
+  `docs/known-bugs.md`).
 - **65c02** — WDC W65C02S, same platform choices as `6502` (load address `$0600`,
   zero-page pseudo-registers, `dos33`/`prodos`/`prg`/`atari`/`ssd` formats), with its own
   assembler (`M65C02Assembler.h`) covering the whole W65C02S instruction set: all 212 defined
@@ -490,6 +692,64 @@ pair - see `docs/using.md`.
   `tests/run_tests.sh --target=65c02`, `tests/run_m65c02_asm_tests.sh` (asm blocks, rejected
   asm, and execution of the CMOS instructions) and `tests/m65c02_link_test.py` (separately
   compiled objects) all execute on it.
+- **w65816** — WDC 65C816, the Super Nintendo/Super Famicom's CPU, targeted via
+  `--platform=w65816-snesrom` (or `--target=w65816 --format=raw`/`coff`/`elf`/`aout`/`objraw`).
+  Closest sibling: `65c02` (the 65816 is a strict superset). The one target-wide decision every
+  routine in `W65816Codegen.cpp` depends on: the entry sequence switches out of 6502-compatible
+  emulation mode into native mode once, at startup (`clc`/`xce`), and clears the M/X status bits
+  (`rep #0x30`) for a 16-bit accumulator and 16-bit X/Y permanently — every C `int`/pointer op is
+  one native instruction, unlike the 65C02 backend's byte-paired sequences. A `char` access is
+  narrowed to 8 bits via a `sep #0x20`/`rep #0x20` bracket (correctness-critical: a native
+  16-bit access would otherwise touch the adjacent byte, including an adjacent hardware
+  register).
+
+  Assembler (`W65816Assembler.h`): the complete WDC 65C816 instruction set — all 256 defined
+  opcodes (the 65816 has no reserved slots, unlike 6502/65C02) — every 65C02 mode plus the
+  65816's own additions (direct-page indirect long, absolute long/24-bit, stack-relative,
+  absolute indirect long, PEA/PEI/PER, PHB/PHD/PHK/PHX/PHY, PLB/PLD/PLX/PLY, REP/SEP, TCD/TDC/
+  TCS/TSC/TXY/TYX, WDM, XBA, XCE, COP, BRL, JML/JSL, MVN/MVP). A 16-bit immediate (`ldai`) is a
+  true single 2-byte operand (unlike M65C02's split `ldai`/`ldai_hi`), with an `i8` spelling for
+  8-bit. The Rockwell 65C02 bit instructions (`rmb`/`smb`/`bbr`/`bbs`) are rejected — the 65816
+  doesn't have them. A second, byte-free location counter (`rambase <addr>`/`label: ram <N>`)
+  reserves WRAM separately from `org`'s ROM counter. `tests/w65816_assembler_test.cpp` checks
+  every opcode produced exactly once, every addressing mode byte-exact, 24-bit bank-boundary
+  encoding, object relocations and the 65C02-quirk rejections.
+
+  Memory map: code/read-only data live in LoROM ROM at `$8000`-`$FFFF` of bank 0. Writable
+  storage lives in WRAM, reachable with no bank switching only through the 8KB window LoROM
+  hardwires into bank 0's low page (`$0000`-`$1FFF`) — globals and the software call-frame stack
+  share that 8KB. The 7 pseudo-registers are plain compile-time equates (46 bytes,
+  `$0000`-`$002D` — direct-page addressing can only take a constant, so this is the only way
+  they can work). Every object's globals are placed right after via the `rambase`/`ram`
+  mechanism and `GenericLinkerConfig::dataBaseAddress`, the same mechanism
+  `Z80CartridgeLinker.cpp` already uses for `z80-sms`/`coleco`/`msx`. A nonzero-initialized
+  global gets a ROM-resident copy, copied into WRAM once at startup via MVN; `const` globals/
+  string literals stay in ROM, read directly; an uninitialized global is not explicitly zeroed
+  (same simplification as `z80-sms`/`avr`/`stm8`/`pic16`/`pic18`).
+
+  Calling convention: identical to `65c02`'s software call-frame design. No hardware multiply/
+  divide (shift-and-add/repeated-subtraction, word- not byte-chunked for wide types). No
+  `float`/`double`. Single bank only — this codegen never emits JSL/JML/absolute-long for its
+  own code; a program needing more than one 32KB bank is out of scope.
+
+  File format (`src/fileformat/snesrom/SnesRomFormat.h`, `--format=snesrom`): a minimal 32KB
+  LoROM image, one bank, no bankswitching/SRAM. The documented header sits at `$FFC0`; checksum/
+  complement is the documented 16-bit algorithm; every interrupt vector points at the entry
+  point (safe since `snes.c` never enables NMI/IRQ). `tests/snesrom_format_test.cpp` covers a
+  hand-computed example, the vector table, round-trip, size boundaries, malformed-input
+  rejection.
+
+  Runtime (`src/rt/snes/`, `snes.lib`): display setup, VRAM/CGRAM/OAM access (CPU or DMA),
+  sprites, joypad auto-read, vblank by polling `$4212` (not NMI — avoids a second fixed-address
+  interrupt handler the file-format writer can't be told about), hardware multiply/divide, ROM-
+  speed/raw-APU-port access. Mode 7/windows/color-math/HDMA unwrapped; no SPC700/audio driver —
+  a wholly separate coprocessor/instruction set.
+
+  Example (`examples/w65816-snes/`): fills BG1 with a solid tile, cycles its color via joypad.
+  No headless SNES emulator exists in this environment, so `tests/w65816_sim.py` — a from-
+  scratch 65816 core covering exactly this backend's generated-instruction subset — stands in
+  for `tests/run_tests.sh`, while the example's own `test` only checks the ROM's structural
+  validity.
 - **68000** — Motorola MC68000 assembly in standard Motorola syntax
   (`M68kAssembler.h`, which parses it itself rather than through the
   shared grammar), a bare flat binary loaded/entered at `$1000` with no
@@ -604,34 +864,82 @@ pair - see `docs/using.md`.
   Z8000 core exists, so this backend isn't run by `make test` either —
   see `docs/known-bugs.md`.
 - **cp1610** — General Instrument CP1610 assembly (own dialect;
-  `CP1610Assembler.h`), the CPU inside the Mattel Intellivision, targeted
-  here as a bare processor with no machine/runtime (no accessible,
-  simulator-runnable Intellivision machine exists without copyrighted
-  EXEC/GROM ROM images this project can't bundle — see
-  `docs/known-bugs.md`). A genuinely unusual 1975-era design: *word*-
-  addressed, not byte-addressed (every memory location holds one full
-  16-bit value; `char`/`short`/`int` are all one native word — the same
-  convention `pdp7`/`pdp10` use), with no indexed/displacement
-  addressing mode at all (only Direct, `@Rn`, `@Rn+`, `@Rn-` and
-  Immediate), no multiply or divide instruction (`*`/`/`/`%` are
-  software shift-and-add/shift-and-subtract loops — see
-  `CP1610Codegen.cpp`'s own `genMul()`/`genDivMod()`), no `OR`
-  instruction (`|` is synthesized via De Morgan's law from `AND`/`COM`),
-  and shift/rotate instructions that only shift by 1 or 2 bits in one
-  instruction, and only on `r0`-`r3`. `r4` is the software frame
-  pointer, `r5` is `JSR`'s own real link register (every prologue's
-  first instruction is `PSHR r5`), `r6` is the real hardware stack
-  pointer (`PSHR`/`PULR`), and a `PULR r7` is this CPU's own documented
-  "return" idiom (there's no dedicated instruction for it, since `r7`
-  is the real PC). A computed call is built from a direct write to
-  `r7` (there's no register-indirect call instruction either) with a
-  by-hand-pushed return address, rather than `JSR`. `long`/`long long`
-  multiply/divide isn't implemented (a deliberate scope cut, matching
-  the Z8000/PDP-11 backends' own identical cut, and even more
-  justified here given there's no hardware multiply/divide for a
-  native-width value either). No pip-installable Python CP1610 core
-  exists, so this backend isn't run by `make test` either — see
-  `docs/known-bugs.md`.
+  `CP1610Assembler.h`), the CPU inside the Mattel Intellivision, as a bare
+  processor: a flat image loaded and entered at word $1000 that stops with
+  `HLT`, `r0` holding main's result. The CPU is *word*-addressed (every
+  memory location holds one 16-bit value; `char`/`short`/`int` are all
+  one word, the same convention `pdp7`/`pdp10` use), with no
+  indexed/displacement addressing mode (only Direct, `@Rn`, `@Rn+`,
+  `@R6` stack access and Immediate), no multiply or divide instruction
+  (`*`/`/`/`%` are software shift-and-add/shift-and-subtract loops — see
+  `CP1610Codegen.cpp`'s `genMul()`/`genDivMod()`), no `OR` instruction
+  (`|` is synthesized via De Morgan's law from `AND`/`COM`), and
+  shift/rotate instructions that shift by 1 or 2 bits on `r0`-`r3` only.
+  `r4` is the frame pointer, `r5` is `JSR`'s link register (every
+  prologue starts with `PSHR r5`), `r6` is the hardware stack pointer
+  and `PULR r7` is the return. The stack grows upward (`PSHR` writes then
+  increments `r6`): arguments are pushed last to first, then the saved
+  `r5` and `r4`, then the locals at `r4`..`r4+frameSize-1`; a
+  `long`/`long long` argument is stored least significant word first. A
+  computed call loads the return address into `r5` and writes the target
+  into `r7`. `long`/`long long` multiply/divide isn't implemented (a
+  deliberate scope cut, matching the Z8000/PDP-11 backends). Separate
+  compilation links `--format=coff`/`elf`/`aout` objects with `--link`;
+  J/JSR targets use their own relocation (the address is split across
+  the instruction's two extension words).
+
+  `make test` runs `tests/run_tests.sh --target=cp1610` on
+  `tests/cp1610_sim.py`, a CP1610 simulator written for this project from
+  MAME's `cp1610.cpp` instruction semantics (flags, decode, the J/JSR
+  address encoding, `@R4`/`@R5` post-increment and the upward `@R6`
+  stack), and `tests/run_cp1610_link_tests.sh` runs separately compiled
+  programs linked from COFF and ELF objects on the same simulator.
+- **cp1610-intv** — the Mattel Intellivision: `cp1610`'s code generator
+  with a linker entry that sets the stack to $02F0 (the 112 words of
+  16-bit System RAM above BACKTAB, up to $035F) and an image based at
+  $5000, the cartridge ROM address. `--format=intvbin`
+  (`src/fileformat/intvbin/IntvBinFormat.h`) writes the plain `.bin`
+  cartridge image (words low byte first, at most $5000-$6FFF). The image
+  starts with code, not the EXEC's cartridge header, and globals are
+  placed in the cartridge ROM, so programs run on the simulator but not
+  yet on a console (both in `docs/known-bugs.md`).
+
+  `src/rt/intv/` drives the hardware through its memory-mapped
+  registers, never the EXEC ROM. Addresses and bit layouts come from
+  Joe Zbiciak's SDK-1600 `gimini.asm` hardware definitions and MAME's
+  STIC/Intellivision/AY-3-8914 drivers, which agree on every field used,
+  with the Intellivision wiki confirming addresses and the GROM, picture
+  and controller encodings. It covers:
+  - STIC display control: color stack and border colors, display
+    enable, Color Stack vs Foreground/Background mode select (`$0021`
+    read/write), horizontal/vertical delay and edge masking.
+  - BACKTAB (20x12 at $0200): raw pokes and fills, Color Stack words for
+    GROM and GRAM cards (with the color-stack advance bit), Colored
+    Squares words, Foreground/Background words, and `intv_print()` for
+    ASCII text from the GROM font.
+  - MOBs 0-7: X/Y/attribute registers with their size, flip, visibility,
+    collision and priority flags, attribute words for GROM/GRAM cards in
+    any of the 16 colors, and reading/clearing the collision latches.
+  - GRAM card definition (64 cards at $3800, 8 row bytes each).
+  - The AY-3-8914 PSG at $01F0: raw registers, tone periods, volumes and
+    envelope select, the mixer (always leaving the I/O ports as inputs),
+    noise period, envelope period/shape and silencing.
+  - The hand controllers through PSG ports R14 (right) and R15 (left),
+    returned as the inverted bit pattern.
+
+  STIC registers and GRAM only accept writes while the display is off
+  or during the VBlank windows after each VBlank interrupt; the library
+  has no interrupt handler, so programs set them up before
+  `intv_enable_display()`. Not covered: decoding controller bit
+  patterns into keys and disc directions (the wiki gives that table only
+  as an image), the ECS's second PSG, the Intellivoice and EXEC services.
+  `tests/run_intv_rt_tests.sh` runs `tests/intv/*.c` against `intv.lib`
+  on `tests/cp1610_sim.py --machine=intv`, which models the STIC
+  registers (read-back masks, mode select, collision latches), 8-bit
+  Scratchpad RAM, the PSG's 8-bit registers and controller ports, System
+  RAM and GRAM, and stops on a write to ROM or unmapped memory; the tests
+  check return values and the words written. `examples/cp1610-intv`'s
+  `make test` runs its cartridge the same way.
 - **pdp10** — DEC PDP-10 machine code for the KL10 instruction set,
   assembled in process (`Pdp10Assembler.h`), as a bare flat binary
   loaded/entered at `010000` octal that stops with `HALT` (`JRST 4,`).
@@ -833,19 +1141,48 @@ pair - see `docs/using.md`.
   `read_port`/`write_port` callbacks standing in for the 2SIO;
   `examples/8080-altair/test.py` runs the example the same way as plain
   `8080` above.
-- **IMSAI 8080** — `--target=8080` plus `src/rt/imsai/`'s SIO-2 serial
-  runtime library (`imsai.h`/`imsai.c`): console I/O through the SIO-2
-  board's data port (`$02`) and status port (`$03`) via `IN`/`OUT`, the
-  convention Lifeboat CP/M's own BIOS and the IMSAI SIO-2 emulators
-  (IMSAI8080esp, z80pack's imsaisim) assume at the board's default jumper
-  address. The SIO-2's 8251 USART numbers its ready bits the other way
-  round from the Altair 2SIO's 6850 ACIA above (bit 0 is transmit-ready,
-  bit 1 is receive-ready), so this is a distinct status-bit convention,
-  not just a different port pair. Same "one board, no single fixed
-  address for the rest of the bus" caveat as Altair 8800 above, and no
-  native file/disk format either, for the same reason. Tested the same
-  way as plain `8080` above, with `read_port`/`write_port` callbacks
-  standing in for the SIO-2 (`examples/8080-imsai/test.py`).
+- **IMSAI 8080** — `--target=8080` plus `src/rt/imsai/`'s runtime
+  library (`imsai.h`/`imsai.c`), covering the two pieces of standard
+  IMSAI hardware with fixed addresses, both reached via `IN`/`OUT`:
+  - The SIO-2 serial board (IMSAI SIO 2-2 manual), at base address `$00`,
+    the one the manual calls normal: two Intel 8251 USARTs, channel A
+    (the console) at data `$02` / control-status `$03` and channel B at
+    `$04`/`$05`, plus the board's own control port at `$08` (interrupt
+    enables and carrier-detect output written; carrier-detect and CTS
+    inputs read). For each channel the library has raw status, data and
+    control access, an `init` that puts the 8251 back into its
+    expecting-a-mode-byte state from any state (three `0` bytes, then the
+    internal-reset command) before writing a mode and a command byte,
+    error reporting and clearing (the 8251 clears PE/OE/FE through the
+    command register's ER bit, so the library remembers the last command
+    byte), and busy-waiting `putc`/`puts`/`getc` plus `kbhit`. The 8251
+    numbers its ready bits the other way round from the Altair 2SIO's 6850
+    ACIA above (bit 0 is transmit-ready, bit 1 is receive-ready). Baud
+    rate is jumper-selected on the board, which clocks the 8251 at 16
+    times that rate, so asynchronous modes use the x16 factor;
+    `IMSAI_SIO_MODE_DEFAULT`/`IMSAI_SIO_COMMAND_DEFAULT` are the mode
+    (x16, 7 data bits, no parity, 2 stop bits) and command bytes from the
+    manual's own sample program. A program started without a monitor or
+    BIOS that already programmed the 8251 must call `imsai_sio_init()`
+    first.
+  - The CP-A front panel at port `$FF`: `imsai_sense_switches()` reads the
+    programmed-input switches (address switches A8-A15) and
+    `imsai_set_lights()` drives the eight programmed-output LEDs,
+    complementing the pattern because the hardware lights an LED for a 0
+    bit.
+
+  The rest of the S-100 bus (disk controllers, video, memory boards) has
+  no single fixed address, the same caveat as Altair 8800 above, so the
+  library leaves it out, and there is no native file/disk format either.
+  `tests/run_imsai_rt_tests.sh` checks every function's exact port traffic
+  on `z80-python` with `read_port`/`write_port` callbacks, and, when
+  z80pack's `imsaisim` (a real 8080 core with its own SIO-2 and front-panel
+  model) is on `PATH` or named by `$IMSAISIM`, also runs console output,
+  input, `kbhit`, sense switches and the board status port on it;
+  imsaisim ignores 8251 mode/command bytes and shows the lights only on
+  its graphical front panel, so those are checked on `z80-python` alone.
+  `examples/8080-imsai/test.py` runs the example the same way as plain
+  `8080` above.
 - **Heathkit H8** — `--target=8080` plus `src/rt/h8/`'s console runtime
   library (`h8.h`/`h8.c`): console I/O through the H8-4 serial card's
   console UART at base port `$E8` (data register) / `$ED` (line status
@@ -953,40 +1290,133 @@ pair - see `docs/using.md`.
   different `--target` name (same "one ISA, several platform
   conventions" pattern as `8086-dos`): a ColecoVision cartridge instead
   of a TRS-80 `/CMD` load module, linked by
-  `src/linker/factory/ColecoLinkerFactory.cpp` against a BIOS-readable
-  cartridge header (a `$55AA`/`$AA55` signature and pointer table, not
-  a plain `call fn_main`) and written out via `--format=colecorom`
-  (see `docs/using.md`'s own `--format` row and
-  `src/fileformat/colecorom/ColecoRomFormat.h`). Its VDP/controller/
-  sound hardware is entirely port-mapped (`IN`/`OUT`, not a memory
-  address), reached from `src/rt/coleco/`'s runtime through `IN`/`OUT`
-  in `asm{}` blocks.
-- **z80-msx** — the same `z80` backend under its own `--target` name
-  (same pattern as `z80-coleco`): an MSX cartridge instead of a
-  ColecoVision one, linked by `src/linker/factory/MsxLinkerFactory.cpp`
-  against a BIOS-readable cartridge header (an `"AB"` signature and an
-  INIT vector, not a plain `call fn_main` - the MSX BIOS scans every
-  slot's own $4000/$8000 for that signature during boot) and written out
-  via `--format=msxrom` (see `docs/using.md`'s own `--format` row and
-  `src/fileformat/msxrom/MsxRomFormat.h`). Unlike `z80-coleco`'s runtime,
-  `src/rt/msx/` reaches hardware entirely through documented MSX BIOS
-  `CALL` entry points (CHPUT/CHGET/GTSTCK/WRTVDP/WRTVRM/RDVRM/WRTPSG/
-  INITXT) rather than raw `IN`/`OUT` - a cartridge's own INIT routine
-  runs with the BIOS still mapped and "live", unlike a ZX Spectrum
-  `.sna` snapshot which boots straight past it. Every address/register
-  convention is cross-checked against the Konamiman MSX2 Technical
-  Handbook's own BIOS listing; one exception is GTSTCK's own direction
-  *encoding* (how its 0-8 output maps to a direction), which no source
-  consulted states - `msx_joystick()` returns that byte raw, undecoded,
-  rather than guess (see `src/rt/msx/msx.h`'s own header comment). There
-  is no MSX BIOS ROM dump bundled with this project (shipping one would
-  mean bundling copyrighted firmware), so CI verifies the calling
-  convention only - each BIOS entry point patched with a bare `RET` in
-  an independent Z80 core (`z80-python`), not real BIOS behavior.
+  `src/linker/factory/ColecoLinkerFactory.cpp` and written out via
+  `--format=colecorom` (see `docs/using.md`'s own `--format` row and
+  `src/fileformat/colecorom/ColecoRomFormat.h`).
+
+  `src/rt/trs80/` is a TRS-80 Model I/III runtime that touches only hardware the two machines
+  share, never a ROM entry point (the same logical ROM routine sits at different addresses on
+  the two models): 64x16 text output straight into video RAM (`$3C00`-`$3FFF`) with clear,
+  positioned and cursor-tracked printing, scrolling and newline; 128x48 block-graphics
+  set/reset/point on the same video RAM (a cell with bit 7 set and bit 6 clear, bits 0-5
+  lighting its 2x3 blocks top-left to bottom-right); the keyboard matrix (`$3800`-`$38FF`) as raw
+  rows, an any-key test, a SHIFT test, a keycap-legend ASCII decode and a wait-for-key; and the
+  cassette output latch (port `$FF` bits 0-1), the only one-bit sound output either machine has.
+  The keyboard layout and SHIFT wiring come from the keyboard schematics in Radio Shack's TRS-80
+  Micro Computer Technical Reference Handbook (Model I) and the Model III Technical Reference
+  Manual (Figure 10), which show the same matrix on both machines except that the Model III puts
+  the right SHIFT key on row 7 bit 1 instead of wiring both to bit 0. Codes for the non-printing
+  keys (BREAK 1, LEFT 8, RIGHT 9, DOWN 10, ENTER 13, CLEAR 31, UP 91) follow the Level II BASIC
+  Reference Manual's Appendix C. The graphics bit layout comes from the Model I schematic's Z8
+  graphics multiplexer; port `$FF` comes from both technical manuals. Not covered: cassette
+  load/save (a software-timed 500/1500-baud encoding whose timing depends on each model's CPU
+  clock), tone generation for the same reason, 32-column mode and the cassette motor (port `$FF`
+  bits 2-3 on a Model I but port `$EC` on a Model III), the Model III's 1500-baud cassette
+  interrupts, RS-232 and real-time clock, and disk I/O (the Expansion Interface on a Model I,
+  ports `$F0`-`$F4` on a Model III, normally reached through TRSDOS/LDOS). `make test` runs
+  `tests/run_trs80_rt_tests.sh`, which executes every function on z80-python, with poked
+  keyboard-matrix bytes and a port-write callback standing in for the hardware.
+
+  The cartridge header and entry sequence (`src/codegen/z80/Z80ColecoEntry.h`)
+  follow the BIOS's own "OS 7'" listing as reproduced in the ColecoVision
+  Coding Guide: test bytes `$AA,$55` at `$8000` (so the BIOS shows its logo
+  screen first), four BIOS-only table pointers left 0, the START_GAME
+  pointer at `$800A`, `ret`/`reti`/`retn` stubs in the RST, maskable-interrupt
+  and NMI soft vectors (`$800C`-`$8023`), and a fixed `RCC/C PROGRAM/2026`
+  GAME_NAME string at `$8024` for the logo screen. `_start` points SP at
+  `$7400`, clears all of RAM, copies initialized globals into place and
+  calls `main`.
+
+  The console has 1KB of RAM (`$7000`-`$73FF`, mirrored through
+  `$6000`-`$7FFF`) and runs the cartridge from ROM, so this target uses
+  `Z80Codegen::Variant::Coleco`: every writable global and every shared
+  scratch cell (`ac`, `ptr`, the wide-arithmetic `w*` cells, ...) is reserved
+  in RAM with the assembler's `ram` directive (see
+  `src/codegen/z80/Z80Assembler.h`) and placed by the linker from `$7000`
+  upward, while code, string literals and `const` globals stay in ROM. A
+  global with a nonzero initializer keeps a ROM copy that the object's
+  `__ram_init` routine copies into RAM before `main`. Globals may use RAM up
+  to `$72FF`; a link needing more fails with an error, leaving at least 256
+  bytes for the stack. Writing to a string literal has no effect, as on the
+  real machine.
+
+  `src/rt/coleco/` reaches the TMS9928A VDP, both controllers and the
+  SN76489 through `IN`/`OUT` in `asm{}` blocks, in four objects:
+  `coleco.lib` (port primitives, VDP register/VRAM access including block
+  copy/fill, display on/off, backdrop color, frame wait, Graphics Mode I
+  setup and name-table text), `coleco_video.lib` (Graphics Mode I tile
+  colors and patterns, the 32 hardware sprites - position, pattern, color,
+  early clock, list end, 8x8/16x16 size and magnification - and Graphics
+  Mode II as a 256x192 bitmap with per-row colors), `coleco_input.lib`
+  (decoded joystick directions and both fire buttons, and the keypad
+  decoded to 0-9/`*`/`#`) and `coleco_sound.lib` (tone period, Hz-to-period
+  conversion, attenuation and noise control for the SN76489). VDP register
+  bits follow the TMS9918A/9928A data sheet; the keypad codes match both
+  the BIOS's own DEC_KBD_TBL and MAME's ColecoVision hand-controller
+  model, and the joystick bits (up/right/down/left in bits 0-3, fire in
+  bit 6, all active low) follow MAME. The BIOS state the text functions
+  build on is taken from the same OS 7' listing: its logo screen leaves
+  Graphics Mode I with the name table at `$1800`, the color table at
+  `$2000`, the pattern table at `$0000` holding its font (tiles `$20`-`$7C`
+  match ASCII), and the sprite tables at `$1B00`/`$3800` - but with the
+  display blanked, so a program enables it (`coleco_vdp_init_text_mode()`
+  or `coleco_display_on()`) before its output is visible. The library
+  never enables the VDP's frame interrupt (the console's NMI). There is
+  no ColecoVision BIOS image or emulator in CI: `tests/run_coleco_rt_tests.sh`
+  and `examples/z80-coleco` run on `tests/coleco_sim.py`, a model of the
+  memory map (ROM writes are ignored and counted), VDP, sound chip and
+  controllers around z80-python's Z80 core, starting each cartridge
+  through its START_GAME pointer.
+- **z80-msx** — the `z80` backend in its MSX cartridge variant, linked
+  by `src/linker/factory/MsxLinkerFactory.cpp` and written out with
+  `--format=msxrom` (see `src/fileformat/msxrom/MsxRomFormat.h`). The
+  image starts at `$4000` with the cartridge header the BIOS looks for
+  during its slot scan (`"AB"` and an INIT vector, see
+  `src/codegen/z80/Z80MsxEntry.h`). The BIOS calls INIT with its own ROM
+  still in page 0, so the program reaches it with plain `call`s. The entry
+  sequence sets SP to `$F380`, the bottom of the BIOS work area, clears RAM
+  from `$C000` up to it, copies each initialized global into RAM and calls
+  `main`. Code, string literals and `const` data stay in the cartridge;
+  every writable global and the compiler's scratch cells are placed in
+  page 3 RAM from `$C000` (present on every MSX, since the BIOS work area
+  lives there), and a program whose globals would pass `$F000` fails to
+  link. This is the layout the MSX2 Technical Handbook allows stand-alone
+  cartridge software (RAM below `$F380`); a cartridge started this way
+  owns the machine, so disk drives are not available to it.
+  `src/rt/msx/` wraps the MSX1 MAIN-ROM BIOS entry points, with addresses
+  and register conventions from the MSX2 Technical Handbook's BIOS listing
+  (Appendix 1), cross-checked against the MSX Red Book: console text
+  (CHPUT, CHGET, CHSNS, KILBUF, CLS, POSIT, BEEP, BREAKX, INIFNK, DSPFNK,
+  ERAFNK), keyboard matrix rows (SNSMAT), joystick and cursor-key
+  directions (GTSTCK, with `MSX_STICK_*` codes 0-8 clockwise from up, the
+  values of BASIC's `STICK()`), triggers (GTTRIG), paddles (GTPDL) and
+  touch pads (GTPAD), the VDP (WRTVDP, RDVDP, WRTVRM, RDVRM, FILVRM,
+  LDIRVM, LDIRMV, DISSCR, ENASCR, CHGMOD, INITXT, INIT32, INIGRP, INIMLT,
+  CHGCLR through FORCLR/BAKCLR/BDRCLR, GRPPRT), sprites (CLRSPR, CALPAT,
+  CALATR, GSPSIZ), the PSG (WRTPSG, RDPSG, GICINI, CHGSND), the printer
+  (LPTOUT, LPTSTT), the cassette (TAPION, TAPIN, TAPIOF, TAPOON, TAPOUT,
+  TAPOOF, STMOTR), and system services (CHGCAP, RSLREG, RDSLT, WRSLT and
+  the JIFFY counter). Not wrapped: the BASIC interpreter's own helpers
+  (SYNCHR, CHRGTR, GETYPR, CALBAS, OUTDO, ISFLIO, FNKSB, TOTEXT, CNVCHR,
+  STRTMS), routines that report errors by jumping into BASIC (OUTDLP),
+  line input (PINLIN/INLIN/QINLIN: the Handbook and the Red Book disagree
+  on where the returned text starts, and neither says how it ends),
+  routines that switch the slot under the running cartridge (WSLREG,
+  ENASLT, CALSLT, CALLF), the reset and interrupt entries (CHKRAM, INITIO,
+  KEYINT, NMI), SETRD/SETWRT (only useful with direct VDP port I/O;
+  FILVRM/LDIRVM/LDIRMV cover block transfers), and disk access (PHYDIO
+  needs the disk ROM's own initialization, which a cartridge started from
+  INIT may run before). There is no MSX BIOS ROM or emulator in CI:
+  `tests/run_msx_rt_tests.sh` and `examples/z80-msx` run on
+  `tests/msx_sim.py`, a model of the memory map (writes below `$C000` are
+  ignored and counted) around z80-python's Z80 core that starts each
+  cartridge from its INIT vector and stands in for each BIOS routine with
+  its documented register interface and effect, so the tests check the
+  calls a program makes, not a real BIOS's output.
 - **z80-msx2** — a separate `--target` for MSX2, same backend/cartridge convention as `z80-msx`
-  (`src/linker/factory/MsxLinkerFactory.cpp`'s `makeMsxLinker()` is reused unchanged - MSX2
-  cartridges use the identical `"AB"` signature/INIT vector header, so there's nothing a
-  dedicated linker factory would do differently) and the same `--format=msxrom`. `src/rt/msx2/`
+  (`src/linker/factory/MsxLinkerFactory.cpp`'s `makeMsx2Linker()` writes the same `"AB"`
+  signature/INIT vector header, but keeps globals in the cartridge image - see
+  `docs/known-bugs.md`) and the same `--format=msxrom`. `src/rt/msx2/`
   reproduces every `src/rt/msx/` MSX1 primitive under the same name (MSX2 is backward compatible
   with the full MSX1 MAIN-ROM BIOS table, at the same addresses) rather than sharing that
   directory - the same "each machine gets its own runtime, even when it overlaps almost
@@ -1053,21 +1483,20 @@ pair - see `docs/using.md`.
 
   Every piece of hardware `src/rt/sordm5/` touches - the TMS9918 VDP (ports `$10`/`$11`, the same
   value-then-register|`$80` write and low-byte-then-high-byte address-set sequences
-  `z80-coleco`'s/`z80` (sms/gg)'s own VDP primitives use), the SN76489 sound chip (`$20`, a
+  `z80-coleco`'s/`z80-sms`'s own VDP primitives use), the SN76489 sound chip (`$20`, a
   single write port), and the seven-row keyboard matrix (`$30`-`$36`, one row per port, read
   through `IN A,(C)` since the port number is a runtime value, not a literal - see
   `sordm5_keyboard_row()`'s own header comment) - is port-mapped, reached the same
   "stage one byte through a global, `IN`/`OUT` immediately around it" way `coleco.c`'s own
   primitives are (see that file's own header comment for why a C expression can't name a port
-  directly). Deliberately not covered, for the same "no byte-identical ROM/BIOS to verify
-  against" reason `z80` (sms/gg)'s own entry above gives: any text/tile output (no Sord technical
+  directly). Deliberately not covered, since there is no byte-identical ROM/BIOS to verify
+  against: any text/tile output (no Sord technical
   manual bundled here confirms what VDP mode/font, if any, the monitor leaves set up before
   jumping to `$2000`, unlike `z80-coleco`'s documented BIOS state), the Centronics printer port
   (`$40`) and the i8255 PPI (`$70`-`$73`) behind it, and the cassette interface (`$50`) - none of
   their handshake protocols are described in any source consulted. `tests/run_sordm5_rt_tests.sh`
   and `examples/z80-sordm5/test.py` both run against an independent Z80 core (`z80-python`) with
-  a small synthetic VDP/sound/keyboard model standing in for the real chips, the same "no real
-  hardware to test against" situation `z80` (sms/gg)'s own entry describes.
+  a small synthetic VDP/sound/keyboard model standing in for the real chips.
 - **z80-mtx** — a separate `--target` (same shape as `z80-coleco`/`z80-msx`/`z80-kaypro`/
   `z80-sordm5`): the Memotech MTX (MTX500/MTX512), a Z80/TMS9929A/SN76489A British home computer.
   Every documented source agrees the bottom `$4000` of its address space is ROM - a monitor plus
@@ -1120,31 +1549,85 @@ pair - see `docs/using.md`.
   Guide rather than any Einstein-specific hardware. `examples/z80-einstein/test.py` runs the
   "hello world" example on `z80-python` with the same minimal BDOS stand-in `z80-kaypro`'s own
   test uses, intercepting `call 5` itself.
-- **z80 (sms/gg)** — the Sega Master System and Game Gear need no
-  separate `--target` (same "machine convention, not a new backend"
-  shape as `zx spectrum`/`amstrad cpc` below): their cartridge ROM
-  window starts at `$0000`, reached with `--base=0` (plain `z80`'s own
-  default base, `$8000`, is for machines whose ROM/RAM instead starts
-  higher up), and `--format=sms`/`--format=gg` write the real 16-byte
-  "TMR SEGA" cartridge header (signature, a checksum, and a region/size
-  byte - `$4`/`sms` vs. `$6`/`gg` for the region nibble) at whichever of
-  the three offsets smspower.org's own ROM Header page documents
-  (`$1ff0`/`$3ff0`/`$7ff0`, for an 8/16/32 KiB image) - see
-  `src/fileformat/smsrom/SmsRomFormat.h`'s own header comment for why
-  only those three sizes are supported (every larger size that page
-  documents is itself flagged "unused"/"buggy"/"rarely used"). Both
-  `src/rt/sms/` and `src/rt/gamegear/` reach their VDP/PSG/controller
-  ports entirely through `IN`/`OUT` - the same port-mapped shape
-  `src/rt/coleco/` uses, and (per nakardo's own SMS/GG port-map
-  document) the identical port numbers for everything but the Game
-  Gear's own dedicated Start-button port (`$00`). Neither runtime
-  attempts text/tile output: a cartridge here boots straight into user
-  code with no BIOS-supplied font or established VDP mode to rely on,
-  unlike ColecoVision's own BIOS-preloaded one - see `src/rt/sms/sms.h`'s
-  own header comment. Also not covered: the Pause button's NMI (this
-  backend has no interrupt-vector/ISR support to hook one with) and PSG
-  tone timing (the same cycle-exact-loop problem `atari2600`/`zx
-  spectrum` describe).
+- **z80-sms** — a separate `--target` (same shape as `z80-gamegear`)
+  for the Sega Master System, linked at `$0000` and written with
+  `--format=sms` (the real 16-byte "TMR SEGA" header - signature, a
+  checksum, and the `$4` SMS Export region nibble with a size code - at
+  whichever of the three offsets smspower.org's ROM Header page documents,
+  `$1ff0`/`$3ff0`/`$7ff0` for an 8/16/32 KiB image; see
+  `src/fileformat/smsrom/SmsRomFormat.h`). Plain `z80` does not offer
+  `sms`. The Master System has the Game Gear's memory map (SMS Power!,
+  "Memory map": cartridge ROM at `$0000`-`$BFFF`, 8KB of RAM at
+  `$C000`-`$DFFF` mirrored at `$E000`-`$FFFF`), so
+  `Z80Codegen::Variant::Sms` keeps every writable global and scratch cell
+  in that RAM and `SmsLinkerFactory.cpp` places them from `$C000` with
+  `makeZ80CartridgeLinker()`, failing the link once they would pass
+  `$DC00`. The entry sequence is `src/codegen/z80/Z80SegaEntry.h`'s (see
+  `z80-gamegear` below), except that the NMI handler at `$0066`, which the
+  Pause button triggers (SMS Power!, "Pause button"), increments a
+  one-byte counter in RAM before its `retn`. `src/rt/sms/` covers: raw VDP
+  port access and Mode 4 setup (`sms_vdp_init()`: name table at `$3800`,
+  sprite attribute table at `$3F00`, VRAM and CRAM cleared), VDP
+  registers with a shadow copy (display on/off, sprite size, scroll,
+  left-column blanking, backdrop), the 32-entry `%00BBGGRR` CRAM palette,
+  tile patterns and name table entries with flip/palette/priority flags,
+  sprites, VRAM block write/fill, the status register, vertical-blank
+  polling and frame waits, the V/H counters; both joypads decoded to
+  `SMS_*` button bits, the Reset button, Pause presses (from the NMI
+  counter), the I/O control port `$3F` and region detection through the
+  TH lines; and the SN76489 (tone periods, a frequency-to-period helper
+  for the NTSC 3579545 Hz clock, attenuation, noise, all-off) - each cited
+  in `sms.h`'s header comment to Charles MacDonald's VDP documentation
+  and SMS Power!'s palette, peripheral-port, region-detection,
+  Pause-button and SN76489 pages. Not covered: text output (no BIOS font;
+  a program loads its own tile patterns), interrupt-driven code (the IM 1
+  handler only acknowledges the VDP and returns; the C subset has no way
+  to write an interrupt handler), the memory control port `$3E` (it
+  enables and disables the cartridge, BIOS and RAM a running program
+  depends on), the light phaser and other TH/TR peripherals, the YM2413
+  FM unit, and mapper bank switching (images are at most 32 KiB).
+  `tests/run_sms_rt_tests.sh` and `examples/z80-sms` run on
+  `tests/sms_sim.py`, a model of the Master System's memory map (ROM
+  writes are counted and fail the test), VDP with its 32-byte CRAM,
+  SN76489, I/O control port and TH lines, controller ports and the Pause
+  NMI on `z80-python`.
+- **z80-gamegear** — a separate `--target` (same shape as `z80-coleco`)
+  for the Sega Game Gear, linked at `$0000` and written with
+  `--format=gg` (the same "TMR SEGA" header as `sms`, with the `$6` GG
+  Export region nibble). The console's memory map (SMS Power!, "Memory
+  map") puts cartridge ROM at `$0000`-`$BFFF` and 8KB of RAM at
+  `$C000`-`$DFFF`, so `Z80Codegen::Variant::GameGear` keeps every
+  writable global and scratch cell in that RAM, and the linker
+  (`GameGearLinkerFactory.cpp`, built on `Z80CartridgeLinker.h`'s
+  `makeZ80CartridgeLinker()`, which `z80-coleco` also uses) places them
+  from `$C000`, with a link error once they would pass `$DC00`. The entry
+  sequence at `$0000` (`src/codegen/z80/Z80SegaEntry.h`) runs `di`/`im 1`,
+  has an IM 1 handler at `$0038` that reads the VDP status port and
+  returns and a `retn` NMI handler at `$0066`, points SP at `$DFF0`
+  (below the RAM behind the mapper registers' `$FFFC`-`$FFFF` mirror),
+  clears RAM, copies initialized globals into it and calls `main`. Only
+  images up to 32 KiB are written, so no mapper bank switching is
+  needed. `src/rt/gamegear/` covers: raw VDP port access and Mode 4
+  setup (`gg_vdp_init()`: name table at `$3800`, sprite attribute table
+  at `$3F00`, VRAM and CRAM cleared), VDP registers with a shadow copy
+  (display on/off, sprite size, scroll, backdrop), the 32-entry 12-bit
+  CRAM palette, tile patterns and name table entries with flip/palette/
+  priority flags, sprites, VRAM block write/fill, the status register,
+  vertical-blank polling and frame waits, the V/H counters; the
+  controller port, Start button and region bit of port `$00`; and the
+  SN76489 (tone periods, a frequency-to-period helper for the 3579545 Hz
+  clock, attenuation, noise, all-off) plus the Game Gear stereo register
+  at port `$06` - each cited in `gamegear.h`'s header comment to Charles
+  MacDonald's VDP documentation and SMS Power!'s peripheral-port,
+  region-detection, SN76489 and Game Gear stereo pages. Not covered:
+  text output (no BIOS font; a program loads its own tile patterns),
+  interrupt-driven code (the entry sequence's handlers only acknowledge
+  and return), the Gear-to-Gear link port (`$01`-`$05`, whose bit
+  layout no source consulted documents), and mapper bank switching.
+  `tests/run_gamegear_rt_tests.sh` and `examples/z80-gamegear` run on
+  `tests/gamegear_sim.py`, a model of the Game Gear's memory map (ROM
+  writes are counted and fail the test), VDP with its latched CRAM,
+  SN76489, stereo register and input ports on `z80-python`.
 - **zx spectrum** — like `z80-coleco`, the same `z80` backend under a
   different machine convention rather than a separate `--target`: the
   48K ZX Spectrum has a full, uncontended RAM window at `$4000`-`$FFFF`
@@ -1162,84 +1645,103 @@ pair - see `docs/using.md`.
   of the whole 48K RAM window.
   Since a snapshot boots straight into user code and never runs the
   ROM's own reset sequence, `src/rt/zxspectrum/` only ever touches real
-  hardware the ROM's own system variables have no part in: the ULA port
-  (`$FE` - border color, speaker toggle, and the keyboard's 8 half-rows,
-  each read via `IN A,(n)` with the half-row select byte preloaded into
-  A, since a real Z80's `IN A,(n)`/`OUT (n),A` put that register on the
-  address bus's upper byte), and the screen's own two memory-mapped regions: attribute memory
-  (`$5800`-`$5AFF`, plain stores - no `asm{}` needed, like `z80-trs80`'s
-  video RAM) and the pixel bitmap (`$4000`-`$57FF`, using the real,
-  famously non-linear ZX Spectrum screen address formula, computed with
-  plain shifts/masks rather than a lookup table). Deliberately not
-  covered, each for a documented reason: the ROM's print routine
-  (`RST $16`, needs real system-variable state this project doesn't
-  fake), beeper tone/pitch generation and tape-signal decoding (both
-  need a precisely cycle-timed loop, the same "racing the beam" problem
-  `atari2600`/`2a03` describe), and the Kempston joystick (a common but
-  genuinely optional third-party add-on, not built into every real 48K
-  Spectrum).
+  hardware the ROM's own system variables have no part in. The ULA port
+  `$FE`: border color, MIC and speaker bits through one shadow byte
+  (output bits can't be read back; the shadow starts at border 7, the
+  color the snapshot header sets), the keyboard's 8 half-rows, and a
+  single untimed read of the EAR input (bit 6). Every port read uses
+  `IN A,(n)` with the upper address byte preloaded into A, since a real
+  Z80's `IN A,(n)`/`OUT (n),A` put that register on the address bus's
+  upper byte. The optional Kempston joystick interface (port `$1F`,
+  active-high right/left/down/up/fire bits) is read raw and returns
+  floating-bus data on a machine without one; a Sinclair Interface 2
+  joystick reads as keyboard half-rows 3 and 4. The screen's two
+  memory-mapped regions are read and written with plain loads/stores:
+  attribute memory (`$5800`-`$5AFF`) and the pixel bitmap
+  (`$4000`-`$57FF`, using the real, non-linear ZX Spectrum screen
+  address formula computed with shifts/masks). The program starts with
+  interrupts disabled (the header's IFF2 is clear) and the runtime never
+  enables them: the ROM's interrupt-mode-1 handler at `$0038` addresses
+  system variables through IY, which neither the snapshot nor this
+  backend sets up, so frame-interrupt waits are not offered. Also not
+  covered: the ROM's print routine (`RST $16`, needs real
+  system-variable state this project doesn't fake), beeper tone/pitch
+  generation and tape-signal decoding (both need a precisely
+  cycle-timed loop, the same "racing the beam" problem
+  `atari2600`/`2a03` describe), reading back the border color (no
+  readable register; the ROM's BORDCR copy is never initialized), and
+  the AY-3-8912 sound chip (128K models only; the 48K machine has just
+  the beeper).
 - **amstrad cpc** — like `z80-coleco`/`zx spectrum`, the same `z80` backend
-  under a different machine convention: the CPC's free RAM window
-  (`$4000`-`$BFFF`, clear of the lower ROM below it and screen memory
-  above it) comfortably contains plain `z80`'s own default link base,
-  `$8000`, so no separate target or base-address change is needed. The
-  only new piece is `--format=amsdos` (see `docs/using.md`'s own
-  `--format` row and `src/fileformat/amsdos/AmsdosFormat.h`): the real
-  128-byte header every CPC disk/tape binary carries, which AMSDOS's own
-  `LOAD`/`RUN` and most emulators read to find a program's own load/
-  entry address and length.
-  `src/rt/cpc/` reaches real, documented CPC hardware directly, no
-  firmware call: the Gate Array (port `$7F`) sets ink/border colors and
-  the screen mode via two sequential `OUT`s each; the screen bitmap
-  (`$C000`-`$FFFF`, ordinarily mapped RAM, plain stores like
-  `zx spectrum`'s own screen memory) only supports mode 2 (640x200,
-  monochrome) - modes 0/1 interleave each pixel's bits across a byte's
-  high and low nibbles, genuinely trickier to get right than mode 2's
-  flat 1-bit-per-pixel layout, with no CPC emulator in this project to
-  cross-check a candidate decoding against; and `cpc_psg_write()`
-  writes directly to the AY-3-8912 sound chip's registers through the
-  8255 PPI's own well-documented register-write bus sequence (ports
-  `$F4`/`$F6`), using `IN r,(C)`/`OUT (C),r` from `asm{}`. Reading the
-  keyboard matrix (through the same PSG/PPI bus) is deliberately not
-  implemented: the secondary sources consulted gave inconsistent detail
-  on the exact bit sequence that selects a keyboard row rather than a
-  PSG register, and there's no emulator here to verify a candidate
-  sequence against.
-  A real, previously-unknown hazard surfaced while building this:
-  `Z80Codegen.cpp`'s hardware stack starts at a fixed `$FF00` shared by
-  every z80 platform (see `docs/known-bugs.md`'s own entry), which
-  collides with the very top of the CPC's own screen RAM - writing
-  close enough to `$FF00` while any function is still on the call stack
-  corrupts that call's own return address/locals instead of the
-  intended byte. `cpc_cls()`/`cpc_set_pixel()` stay clear of it by
-  leaving the screen bitmap's last 512 bytes (and the bottom ~48 of its
-  200 scanlines) untouched - no other z80 platform here writes memory
-  that close to `$FF00`, so none of them hit this.
-- **zx81** — like the other z80 machine platforms above, plain `--target=z80`,
-  no separate target. Unlike them, it gets no native `--format` at all:
-  the ZX81's own tape/file format (".p") is, by every source consulted,
-  a dump of a *saved BASIC program and its workspace*, resumed by
-  re-entering BASIC's own continuation logic (recalculating `D_FILE`/
-  `RAMTOP` after loading) - not a general, BASIC-independent CPU-state
-  snapshot the way `zx spectrum`'s `.sna` is, and no source agreed
-  closely enough on its exact header/field layout to implement with any
-  real confidence. `--format=raw` is the only output this platform
-  gets.
-  `src/rt/zx81/` is correspondingly thin: the ZX81 has no border, no
-  bitmap, no attribute memory, and no sound chip - its entire display
-  is generated live by the ROM from a character-code "display file"
-  during precisely-timed CPU windows (`SLOW` mode), with no pixel byte
-  this runtime could poke directly the way `zx spectrum`'s/`amstrad
-  cpc`'s own runtimes do. The only two primitives offered -
-  `zx81_display_on()`/`zx81_display_off()` (port `$FE`/`$FD`, enabling/
-  disabling the NMI generator that drives that display loop) and
-  `zx81_key_row()` (port `$FE`, read with the row-select byte preloaded
-  into `A`, the same hardware quirk `zx spectrum`'s own `zx_key_row()`
-  uses) - carry a real confidence caveat the other z80 runtimes here
-  don't: every source agreed on *what* those ports do, but also warned
-  that keyboard reading from machine code is unreliable outside `SLOW`
-  mode, with no official technical reference or ZX81 emulator available
-  in this project to verify either claim against.
+  under a different machine convention: plain `z80`'s default link base,
+  `$8000`, is in the RAM AMSDOS loads a binary into, so code, globals and
+  scratch cells all land in RAM and no separate target is needed. The
+  image must end below `$A67C`, where AMSDOS's and the firmware's own RAM
+  begins (about 9.8KB); nothing checks this at link time (see
+  `docs/known-bugs.md`). `--format=amsdos` (see `docs/using.md`'s
+  `--format` row and `src/fileformat/amsdos/AmsdosFormat.h`) writes the
+  128-byte header every CPC disk/tape binary carries.
+  `src/rt/cpc/` drives the hardware directly, never calling the firmware.
+  The CPC decodes I/O on the upper address byte only, so every access is
+  `OUT (C),r`/`IN r,(C)` with B = `$7F` (Gate Array) or `$F4`/`$F6`/`$F7`
+  (8255 PPI). Covered: pens/border and the screen mode (which also pages
+  both ROMs out, since the bitmap and the stack sit under the upper ROM);
+  pixels in modes 0, 1 and 2 using the bit layouts in the Firmware Manual
+  (SOFT968 section 6.4); the 10-line keyboard matrix (joystick 0 is line
+  9), read through PSG register 14 with the firmware's own scan sequence;
+  and PSG register writes plus tone-period/tone/volume/noise/mixer
+  helpers. Any function that touches a port first disables interrupts and
+  leaves them off, because the firmware's interrupt handler rewrites the
+  Gate Array's mode/ROM register from BC', its frame-flyback event
+  rewrites the inks, and its keyboard scan shares the PPI/PSG bus. Not
+  covered: disk access, the CRTC, and timed sound playback. The pixel
+  functions and `cpc_cls()` stop at `$FDFF` (scanline 151): this backend's
+  hardware stack starts at a fixed `$FF00` shared by every z80 platform
+  (see `docs/known-bugs.md`), inside the CPC's screen RAM.
+  Tests run on `tests/cpc_sim.py`, a z80-python model of the CPC's port
+  decoding, Gate Array, ROM overlays, PPI, PSG, keyboard matrix and the
+  firmware's interrupt handler; no CPC emulator runs in CI.
+- **z80-zx81** — the Sinclair ZX81 with a 16K RAM pack, a separate `--target` with plain `z80`'s
+  code generator and its own linker (`src/linker/factory/Zx81LinkerFactory.h`). Sources: the ZX81
+  BASIC Programming manual's chapters 27-28 (memory layout, display file, system variables), Ian
+  Logan and Frank O'Hara's ROM disassembly, and Martin Korth's nocash ZX80/ZX81 specifications.
+  - **Loading and entry.** A program is loaded into RAM that BASIC leaves alone - by default
+    `$6000` (`POKE 16388,0: POKE 16389,96: NEW` lowers RAMTOP to there), any other address with
+    `--base` - and started from BASIC with `USR`. The ZX81 executes an opcode fetched from
+    `$8000`-`$FFFF` as a NOP (that address range is how the ROM drives the display), so a link
+    whose image reaches past `$8000` is an error. The entry object keeps BASIC's stack, IY
+    (`$4000`) and I (`$1E`), calls the ROM's FAST routine (`$0F23`) before `main`, calls SLOW
+    (`$0F2B`) after it when CDFLAG bit 6 showed SLOW mode on entry, and returns `main`'s result in
+    BC, which is what `USR` gives back to BASIC. C code always runs in FAST mode: in SLOW mode the
+    ROM's NMI handler ends each blank period with `JP (IX)` into its display routine, and compiled
+    code uses IX as its frame pointer.
+  - **No native file format.** `--format=raw` (plus the uniform `coff`/`elf`/`aout`) only. The
+    ZX81's `.p` tape format is BASIC's SAVE of `$4009` up to E_LINE, which leaves out memory
+    above RAMTOP where the program lives; code inside the saved area would have to sit in a REM
+    line, which may not contain the byte `$76`.
+  - **Runtime (`src/rt/zx81/`).** Text output writes ZX81 character codes (codes 0-63, bit 7 for
+    inverse; not ASCII - `zx81_char_code()` converts) into the display file the D_FILE system
+    variable points at: a NEWLINE (`$76`), then 24 lines each ended by NEWLINE. With RAMTOP under
+    3 1/4K above `$4000` the ROM keeps a collapsed display file (bare NEWLINEs); `zx81_cell()`,
+    `zx81_put_code()`, `zx81_print_at()` and `zx81_cls()` only write cells that already exist, so
+    they never move the display file. `zx81_show()` runs SLOW mode for a number of frames
+    (counted by the FRAMES system variable) so the screen is drawn while the program runs; it
+    saves the C frame pointer and leaves IX to the ROM until it is back in FAST mode. Rows 22-23 are
+    BASIC's lower screen, overwritten by its report line once the program returns.
+    `zx81_key_row()` reads a keyboard half-row from port `$FE` with the row select on the upper
+    address byte, the same read the ROM's KEYBOARD routine (`$02BB`) makes; in FAST mode that read
+    also starts a vertical sync pulse, which only matters while a picture is being drawn.
+    `zx81_copy()` prints the top 22 rows on the ZX Printer through the ROM's COPY routine
+    (`$0869`), which returns at once without a printer; BREAK during a copy ends the program with
+    report D. `zx81_ramtop()` reads RAMTOP. Not covered: driving the printer port `$FB` directly
+    (only its pixel bit is documented), LPRINT-style output, cassette SAVE/LOAD, and sound or
+    bitmap graphics, which the ZX81 doesn't have.
+  - **Tests.** `tests/run_zx81_rt_tests.sh` and `examples/z80-zx81/test.py` run on
+    `tests/zx81_sim.py`: z80-python with the 16K memory map, BASIC's USR entry state, and
+    stand-ins for the ROM's FAST/SLOW/COPY entry points. While its display runs, every simulated
+    frame checks that IX still holds the ROM's resume address and that A'F' is untouched, the two
+    things that crash a real ZX81 in SLOW mode. No ZX81 ROM runs in CI, so the ROM routines
+    themselves are modelled from the disassembly rather than executed.
 - **Heath/Zenith H89** — like the other z80 machine platforms above, plain
   `--target=z80`, no separate target, plus `src/rt/h89/`'s console runtime
   library (`h89.h`/`h89.c`): console I/O through the H89's onboard
@@ -1265,8 +1767,8 @@ pair - see `docs/using.md`.
   target, plus `src/rt/ace/`'s runtime library (`ace.h`/`ace.c`): the Jupiter Ace, a 1982 British
   Z80A home computer whose 8K ROM is a FORTH interpreter/compiler, not BASIC - this runtime never
   enters it, the same "flat binary, no firmware call" convention `z80-sol20`'s own entry above
-  uses. Unlike the ZX81's own ROM-generated display with no CPU-writable framebuffer at all (see
-  `zx81`'s own entry above), the Ace has a real memory-mapped character-cell screen: a 768-byte
+  uses. Unlike the ZX81's display file, which floats with BASIC's program and is drawn by the ROM
+  (see `z80-zx81`'s entry above), the Ace has a fixed memory-mapped character-cell screen: a 768-byte
   display file (`$2400`-`$26FF`, 32 columns by 24 rows, one byte per cell - bit 7 selects inverse
   video, bits 6-0 select a character) and a writable, 1K character generator (`$2C00`-`$2FFF`,
   128 characters, 8 bytes each) the ROM itself builds the initial font into but a program can
@@ -1276,13 +1778,12 @@ pair - see `docs/using.md`.
   built-in 3K (`$2000`-`$3FFF`) sits below both `z80`'s own `$8000` link base and its `$FF00`
   hardware stack. A single I/O port, `$FE` (k1.spdns.de's own ROM `io.txt` transcription),
   carries three things at once: the keyboard matrix (the half-row select byte on the upper
-  address bus, the same `IN A,(n)` quirk `zx81`'s/`zx spectrum`'s own entries above use, just with
+  address bus, the same `IN A,(n)` quirk `z80-zx81`'s/`zx spectrum`'s own entries above use, just with
   the Ace's own 8-half-row layout), the speaker (every `IN`/`OUT` on this port clicks it), and the
   cassette interface (bit 3 of an `OUT` drives MIC-OUT, bit 5 of an `IN` reports EAR-IN).
   `src/rt/ace/`'s own keyboard primitive is offered only as the undecoded raw half-row read, the
-  same `zx81_key_row()`-style "no ASCII table" choice `zx81`'s own entry above explains and for
-  the same reason: nothing consulted describes the ROM's own debounce/multi-key-rejection
-  behavior precisely enough to reproduce here.
+  same `zx81_key_row()`-style "no ASCII table" choice, because nothing consulted describes the
+  ROM's own debounce/multi-key-rejection behavior precisely enough to reproduce here.
 
   Also supports `--format=ace` (see `docs/using.md`'s own `--format` row and
   `src/fileformat/ace/AceFormat.h`): the real Jupiter Ace cassette "bytes file" layout, a sequence
@@ -1304,10 +1805,105 @@ pair - see `docs/using.md`.
   memory, keyboard/speaker/tape through `read_port`/`write_port`), and
   `examples/z80-ace/test.py` decodes `--format=ace`'s own output itself (an independent,
   from-spec parser checking both chunks' own checksums) before running it.
+- **sm83-gameboy** — real Sharp SM83 assembly/machine code (`SM83Assembler.h`), the Nintendo Game
+  Boy's own CPU: a cut-down Z80 variant, not object-code compatible with it (Pan Docs, "CPU
+  Instruction Set" and "CPU Comparison with Z80"). Dropped relative to the Z80: IX/IY and every
+  indexed addressing mode; the shadow register set (EXX, EX AF,AF', and EX DE,HL/EX (SP),HL,
+  which don't exist either); the I/R registers; IN/OUT (there are no I/O ports, only
+  memory-mapped registers); every ED-prefixed instruction (NEG, RLD, RRD, IM 0/1/2, RETN, and the
+  LDI/LDIR/LDD/LDDR/CPI/CPIR/CPD/CPDR/INI/INIR/IND/INDR/OUTI/OTIR/OUTD/OTDR block group - SM83 has
+  no 0xED prefix at all, so RETI is a plain one-byte opcode, 0xD9, the slot EXX occupies on Z80);
+  DJNZ (that opcode slot is STOP); the undocumented SLL shift; and four of the eight flow
+  conditions (PO/PE/P/M - SM83's F register has only Z, N, H and C). Added relative to the Z80:
+  `ld a, [hli]`/`ld a, [hld]`/`ld [hli], a`/`ld [hld], a` (the auto-increment/decrement forms at
+  the opcode slots Z80's `LD HL,(nn)`/`LD A,(nn)`/`LD (nn),HL`/`LD (nn),A` occupy - SM83 has no
+  direct `LD rr,(nn)`/`LD (nn),rr` for any pair at all, including HL, other than `LD (nn),SP`,
+  which is store-only); `ldh a, [n]`/`ldh [n], a`/`ldh a, [c]`/`ldh [c], a` (high-RAM/IO access,
+  `$FF00+n`/`$FF00+c`); `ld [nn], sp`; `add sp, e` and `ld hl, sp+e`/`ld hl, sp-e` (`e` a signed
+  byte); and `stop` (opcode `$10`, followed by a reserved zero byte). `swap r`/`swap [hl]` takes
+  the Z80's undocumented SLL's CB `$30`-`$37` slot with different semantics (swap a byte's two
+  nibbles). There is no ADC HL,ss/SBC HL,ss (ED-prefixed on the Z80) - only a plain ADD HL,ss -
+  so `SM83Codegen.cpp` builds a carry-in 16-bit add, and every 16-bit subtract (there's no SBC
+  HL,ss even without a carry-in), from the accumulator a byte at a time
+  (`emitAddHLDE()`/`emitSubHLDE()`); a multi-word `<`/`<=`/`>`/`>=` additionally captures that
+  subtract's borrow into a byte before the next word's equality test (`or`) would otherwise
+  clobber it (`emitWideCompareStep()`). `long`/`long long` multiply, divide and modulo are the
+  same bit-serial loops over the `wa*`/`wb*`/`wr*` scratch cells as the Z80/8080 backends use,
+  so a small divisor against a large dividend can take many thousands of iterations (see
+  `tests/sm83/div_large_small.c`). There is also no hardware frame-pointer register (no IX) at
+  all: unlike Z80's `ix`, the frame pointer is a plain memory cell, `fp`, following the 8080
+  backend's own pattern, except that SM83 has no single instruction to load/store a register
+  pair from/to a fixed address either (not even HL - see below), so every `fp` read/write goes
+  through a 4-instruction accumulator round trip (`loadPairFromCell()`/`storePairToCell()`).
+
+  Every named 16-bit cell this backend keeps (`ac`, `ptr`, `fp`, the wide scratch cells, even a
+  Global's own label) is read/written a byte at a time through `a`, never a bare `ld hl,
+  [cell]`: SM83 repurposes the Z80 opcodes for `LD HL,(nn)`/`LD (nn),HL` as the auto-increment
+  forms above, and has no ED-prefixed equivalent for BC/DE/SP. The assembler covers SM83's
+  complete documented instruction set: every 8-bit and 16-bit load including the auto-increment/
+  `ldh`/`sp`-relative forms above; PUSH/POP of BC/DE/HL/AF; the eight 8-bit ALU operations and
+  INC/DEC on a register, an immediate and (HL); 16-bit INC/DEC, ADD HL,ss and ADD SP,e; DAA, CPL,
+  CCF, SCF, NOP, HALT, STOP, DI, EI; the accumulator rotates, RLC/RRC/RL/RR/SLA/SRA/SWAP/SRL;
+  BIT/SET/RES; JP/JR/CALL/RET with their four real conditions, JP (HL), RETI, RST. Memory
+  operands are written in brackets (`ld a, [hli]`, `jp [hl]`), and `m` is a bracket-free synonym
+  for `[hl]` in an 8-bit register position. IX/IY forms, EXX, shadow-register ops, I/O, the
+  ED-prefixed block group and the four missing flow conditions are all compile errors naming the
+  offending mnemonic and explaining which Z80 feature it belongs to instead, not silently
+  accepted; `tests/sm83_assembler_test.cpp` checks every mnemonic group's exact encoding against
+  the opcode table above, including these rejections.
+
+  The program always runs from a 32KB "ROM ONLY" (no memory bank controller) cartridge, entered
+  at `$0100` (`src/codegen/sm83/SM83GameboyEntry.h`): `nop`/`jp start` there, the 48-byte Nintendo
+  logo bitmap the console's boot ROM checks byte-for-byte at `$0104`, the rest of the header left
+  zeroed (filled in by the format writer below), then `start`, which `di`s, points SP at `$E000`
+  (the top of Work RAM), zero-fills all of Work RAM below it in its own small loop (there's no
+  LDIR on this chip - see above), runs every linked object's own renamed ram-init routine, calls
+  `main`, and parks in a `jp` to itself. Work RAM (`$C000`-`$DFFF`) holds every writable global
+  and shared scratch cell, reserved with the assembler's `ram` directive (same convention as
+  `z80-coleco`'s own entry above) and placed by the linker from `$C000` upward; code, string
+  literals and `const` globals stay in ROM, so (as on a real cartridge) writing to a string
+  literal has no effect - `tests/run_tests.sh`'s `is_known_unsupported()` skips the handful of
+  shared tests that rely on being able to. A link needing more RAM than fits below `$DE00` fails
+  with an error. This is a genuine scope cut, not an oversight: a banked (`MBC1`/`MBC5`/...)
+  cartridge over 32KB isn't supported.
+
+  Also supports `--format=gbrom` (see `docs/using.md`'s own `--format` row and
+  `src/fileformat/gameboyrom/GameboyRomFormat.h`): the real Game Boy cartridge header (Pan Docs,
+  "The Cartridge Header") at `$0100`-`$014F` - the entry point and logo left exactly as the
+  linked program's own, a fixed title (`RCC PROGRAM`, this project having no per-program title
+  any more than `z80-coleco`'s own fixed `GAME_NAME` does), cartridge type `$00` (ROM ONLY), ROM
+  size `$00` (32 KiB), RAM size `$00` (none), destination code `$01`, and both checksums computed
+  over the finished image per the documented algorithms. Reading validates the logo and both
+  checksums.
+
+  `src/rt/gameboy/` (`gameboy.h`, split into `gameboy.c`/`gameboy_lcd.c`/`gameboy_timer.c`/
+  `gameboy_sound.c`) covers every piece of hardware this console memory-maps (Pan Docs, "Hardware
+  Registers"): LCD on/off and every LCDC/STAT/palette/scroll/window register, VBlank waiting,
+  background tile-map/tile-data access (`gameboy_set_tile()`/`gameboy_load_tile_pattern()`);
+  the joypad, as a single inverted bitmask; the timer (DIV/TIMA/TMA/TAC); and the sound
+  registers, as raw pokes (`gameboy_sound_poke()`/`gameboy_sound_peek()`) - sequencing a
+  real player on top of those is a program's own job, like every other target's runtime here.
+  There is no BIOS and no built-in font (the console itself draws nothing but the logo before
+  handing off to the cartridge), so there is no ready-made character set to draw into the
+  background tile map without this runtime inventing one - `gameboy_set_tile()`/
+  `gameboy_load_tile_pattern()` are the primitives a program builds its own text (or any other
+  graphics) from, and the one character output this runtime provides outright is
+  `gameboy_putc()`/`gameboy_puts()` over the serial (link cable) port with the chip's own
+  internal clock, the simplest hardware here that can carry a byte off the system with no font
+  of its own required. `make test` runs `tests/run_gameboy_rt_tests.sh`, which links every
+  function against the real cartridge header/entry sequence above and runs it on
+  [PyBoy](https://github.com/Baekalfen/PyBoy) (`pip install pyboy`), a real, independent Game Boy
+  emulator - not a stand-in - checking hardware registers and VRAM contents directly;
+  `tests/run_tests.sh --target=sm83` runs the full shared `tests/*.c` suite the same way, polling
+  for the entry sequence's own halt loop rather than a fixed tick count (a large-dividend small-
+  divisor division can legitimately take a while - see above); `examples/sm83-gameboy/` is an
+  end-to-end example exercising the runtime and checked the same way.
 - **6809** — real Motorola 6809 assembly/machine code (`M6809Assembler.h`),
   a bare flat binary loaded/entered at `$3000` (12288). Big-endian, unlike
   every other target documented so far on this page. Values live in the
-  same fixed memory cells (`ac`/`_bc`/`cx`/`dx`/`ptr`) as `z80`/`8080`,
+  same fixed memory cells (`ac`/`_bc`/`cx`/`dx`/`ptr`, plus `wa0`-`wa3`/
+  `wb0`-`wb3`/`wret0`-`wret3`/`wacc` for `long` values, all defined by the
+  linker's entry object in a `--link`ed program) as `z80`/`8080`,
   but a Local/Param's frame address is one `LEAX <off>,U` (`U` copied
   from `S` once per call) instead of `z80`'s multi-instruction push/pop-
   `ix` dance, since this chip has real indexed addressing `z80`/`8080`
@@ -1318,45 +1914,158 @@ pair - see `docs/using.md`.
   back to a shift-and-add loop (no 16x16 hardware multiply exists), and
   `/`/`%` are still repeated subtraction - no hardware divide, same as
   `z80`/`8080`. `long`/`long long` `*`/`/`/`%` are unsupported, same
-  reasoning as `z80`/`8080`. Also supports `--format=decb` (see
-  `docs/using.md`'s own `--format` row), the real CoCo `LOADM`/`CLOADM`
-  binary-file convention, and `src/rt/coco/` is a TRS-80 Color Computer
-  runtime that writes straight to the VDG's text-mode video RAM - unlike
-  `z80`'s TRS-80 runtime, the VDG's character ROM doesn't use plain
-  ASCII, so `coco_putc()` masks each code to 6 bits (`c & 0x3F`);
-  lowercase and codes above `$5F` aren't supported by this runtime as a
-  deliberate scope limitation, not a bug. No automated emulator-based
-  test exists yet for this target or its CoCo runtime - see
-  `docs/known-bugs.md`.
-- **6809-vectrex** — a separate `--target`, sharing `6809`'s own codegen
-  and calling convention but a different `GenericLinker` entry object and
-  base address ($0000, the address the cartridge is mapped at, instead of
-  $3000): the entry's first bytes are the GCE Vectrex cartridge header
-  the BIOS reads at $0000 before running anything else - a copyright
-  string starting "g GCE" and ending `$80`, a music pointer, title
-  size/position bytes, and a title string - all fixed boilerplate baked
-  into the linker (no way for a C program to customize it, the same
-  limitation `z80-coleco`'s own header has). Also supports
-  `--format=vectrex` (see `docs/using.md`'s own `--format` row), the real
-  cartridge ROM image (`src/fileformat/vectrex/VectrexFormat.h`), padded
-  with `$FF` up to the nearest of the conventional 4/8/16/32 KiB
-  non-bankswitched cartridge sizes.
+  reasoning as `z80`/`8080`. A binary operator's left operand waits on
+  the stack (`PSHS`/`PULS`) while its right operand is evaluated, so
+  nested expressions and calls can reuse the fixed cells freely. A `char`
+  parameter is pushed as a whole 16-bit word and read from its second
+  (low) byte. `tests/run_tests.sh --target=6809` runs the shared test
+  battery on `tests/m6809_cpu.py`, an MC6809 core written for this
+  project from the data sheet's opcode map. Also supports
+  `--format=decb` (see `docs/using.md`'s own `--format` row), the real
+  CoCo `LOADM`/`CLOADM` binary-file convention.
 
-  `src/rt/vectrex/` is a BIOS-call runtime, not a memory-mapped one - the
-  Vectrex has no video RAM; the display is an analog vector CRT the BIOS
-  drives through a DAC in real time - so every function is a thin inline-
-  `asm` wrapper around one fixed BIOS subroutine address (`Wait_Recal`,
-  `Reset0Ref`, `Intensity_5F`, `Moveto_d`, `Dot_d`, `Random`, and a
-  best-effort button-read routine). No official GCE technical reference
-  is bundled with this project to confirm those addresses/calling
-  conventions byte-for-byte - same best-effort caveat as `src/rt/trs80/`'s
-  own header comment, cross-checked against two independent community
-  sources where noted in `vectrex.h`. Text printing, sound (the
-  AY-3-8912 PSG), and low-level timed vector-list line drawing are out of
-  scope for this runtime - see that header's own comment for why - so
-  this runtime's only drawing primitive is a single dot. No verified
-  Vectrex emulator exists in this project's CI, so this target's example
-  is compile-only - see `docs/known-bugs.md`.
+  `src/rt/coco/` is a TRS-80 Color Computer (CoCo 1/2) runtime in four
+  objects, all reaching the hardware through fixed memory-mapped
+  addresses (video RAM, PIA0 `$FF00`, PIA1 `$FF20`, the SAM's set/clear
+  pairs at `$FFC0`-`$FFDF`) rather than ROM calls:
+  - `coco.lib`: the 32x16 text screen at `$0400` (direct writes with
+    and without a tracked cursor, scrolling, raw VDG codes) and Color
+    BASIC-style 64x32 semigraphics-4 `SET`/`RESET`/`POINT`. Characters
+    are written as the VDG's normal-video codes (`(c & 63) | 64`, since
+    data bit 6 drives the VDG's INV input); lowercase is shown as
+    inverse-video uppercase, as Color BASIC shows it.
+  - `coco_input.lib`: polled keyboard-matrix scanning (raw columns, one
+    key, ASCII decode with SHIFT, wait-for-key), the four joystick axes
+    read by successive approximation against the DAC through the
+    comparator, and the two fire buttons.
+  - `coco_sound.lib`: the analog multiplexer and sound enable, direct
+    6-bit DAC writes and a square-wave tone loop (pitch in delay-loop
+    iterations, not hertz).
+  - `coco_video.lib`: the eight VDG/SAM graphics modes (Color BASIC's
+    `PMODE` 0-4 among them) and text mode, the SAM display offset, and
+    pixel set/read and fill for whichever mode is current.
+
+  A program runs alongside Color BASIC after `LOADM`/`EXEC`, with
+  BASIC's IRQ still active. The backend uses no direct page: code,
+  globals and the fixed cells all live in the image from `$3000` up and
+  the stack starts at `$7F00`, so nothing touches BASIC's `$0000`-`$03FF`
+  workspace, the text screen, Disk BASIC's buffers or the graphics page
+  `COCO_GFX_PAGE` (`$0E00`); the machine needs 32K of RAM. The cassette
+  port, RS-232 bit-banger and floppy controller (all timing- or
+  NMI-dependent), the field-sync interrupt (owned by BASIC's IRQ
+  handler), single-bit sound and CoCo 3 GIME features are not covered.
+  `tests/run_coco_rt_tests.sh` runs the library on `tests/coco_sim.py`
+  (the CPU core plus a model of the PIAs, SAM and BASIC's post-`EXEC`
+  state, with a periodic IRQ), and `examples/6809-coco`'s `make test`
+  runs its program the same way.
+
+  `src/rt/dragon32/` is a Dragon 32 runtime in five objects. The Dragon
+  shares the CoCo's 6847 VDG, SAM and PIA addresses, so the text,
+  semigraphics, sound and video objects match `coco`'s, with these
+  differences:
+  - `dragon32.lib`: the text screen, normal-video character codes,
+    lowercase as inverse uppercase and 64x32 semigraphics-4, as `coco.lib`.
+  - `dragon32_input.lib`: the Dragon's keyboard matrix, whose rows differ
+    from the CoCo's (digits and punctuation on rows 0-1, letters and
+    arrows on rows 2-5, ENTER/CLEAR/BREAK/SHIFT on row 6), plus the
+    joystick axes and fire buttons.
+  - `dragon32_sound.lib` and `dragon32_video.lib`: the DAC and the
+    VDG/SAM modes, as `coco`'s. PIA1 port A bit 1 is the printer strobe
+    on the Dragon, so every DAC write keeps that bit as it was. The
+    graphics page `DRAGON32_GFX_PAGE` is `$0C00`, DragonDOS's first
+    graphics page.
+  - `dragon32_io.lib`: the parallel printer port (busy line, data on
+    PIA0 port B, inverted strobe), the cassette motor relay, cassette
+    block reads and writes through the BASIC ROM's vectors at
+    `$A004`-`$A00D` (CASSON, RDBLK, WRBLK, WRLDR), and BASIC's 50Hz
+    TIMER count at `$0112`.
+
+  Single-bit sound, bit-level cassette I/O, the printer acknowledge line
+  and the cartridge FIRQ are not covered. `tests/run_dragon32_rt_tests.sh`
+  runs the library on `tests/dragon32_sim.py` (`coco_sim.py`'s model plus
+  the printer port, motor relay, TIMER-counting IRQ and stand-ins for the
+  four ROM cassette routines), and `examples/6809-dragon32`'s `make test`
+  runs its program the same way. The cassette tests check the calling
+  sequence and register preservation against those stand-ins, not real
+  tape timing.
+
+  `src/rt/dragon64/` is a Dragon 64 runtime in six objects. The Dragon 64
+  is a Dragon 32 with 64K of RAM, a second BASIC ROM and a 6551 ACIA, so
+  `dragon64.lib`, `dragon64_input.lib`, `dragon64_sound.lib`,
+  `dragon64_video.lib` and `dragon64_io.lib` match `dragon32`'s objects
+  of the same role, with these differences:
+  - PIA1 port B bit 2 (`$FF22`) is an output selecting the 32K-mode or
+    64K-mode BASIC ROM. `dragon64_video_mode()` keeps bits 2-0 of `$FF22`
+    as they were, so it never switches the ROM.
+  - BASIC runs in 32K mode (SAM map type 0, the ROM at `$8000`-`$BFFF`,
+    indirect jump table at `$A000`) or, after a bare `EXEC`, in 64K mode
+    (map type 1, BASIC copied into RAM at `$C000`-`$FEFF`, jump table at
+    `$E000`). `dragon64_basic_64k()` tells them apart by whether a write
+    to `$A000` sticks (interrupts masked, byte restored), and the
+    cassette block routines call CSRDON, BLKIN, BLKOUT and WRTLDR through
+    the table of the mode found. The cassette parameters at `$007C` and
+    TIMER at `$0112` are the same in both modes.
+  - `dragon64_serial.lib`: the ACIA at `$FF04`-`$FF07` (data, status and
+    programmed reset, command, control), polled: set-up for 8 data bits,
+    2 stop bits, no parity at any of the fifteen crystal-derived rates
+    (50-19200 baud) with both ACIA interrupts disabled, baud-rate change,
+    status, transmit and receive readiness, blocking send and receive,
+    and a non-blocking receive.
+
+  Single-bit sound, bit-level cassette I/O, the printer acknowledge line,
+  the cartridge FIRQ, interrupt-driven serial I/O (the ACIA's IRQ shares
+  the CPU's IRQ line and BASIC's handler doesn't service it) and
+  switching between 32K and 64K mode are not covered.
+  `tests/run_dragon64_rt_tests.sh` runs the library on
+  `tests/dragon64_sim.py` (`dragon32_sim.py`'s model plus the ROM select
+  line, the ACIA, and BASIC's 64K mode with RAM above `$8000` and the
+  jump table at `$E000`), in both modes, and `examples/6809-dragon64`'s
+  `make test` runs its program the same way. As with the Dragon 32, the
+  cassette tests check the calling sequence against stand-ins, and the
+  serial tests check register use against the R6551's documented
+  behaviour, not a real line.
+- **6809-vectrex** — a separate `--target`, sharing `6809`'s codegen and calling convention but
+  building a GCE Vectrex cartridge at $0000 instead of a $3000 RAM image, both for a single-file
+  build and for `--link` (`VectrexLinkerFactory.cpp`). The image starts with the cartridge header
+  the BIOS reads before running anything (`M6809VectrexEntry.h`): a copyright string starting
+  "g GCE" and ending `$80`, a music pointer, title size/position bytes and a title string, all
+  fixed (a C program can't customize them, the same limitation `z80-coleco`'s header has). The
+  BIOS jumps to the byte after the title, where `_start` sets the stack to `$CBEA` (the BIOS's
+  `Vec_Default_Stk`) and calls `main`. `--link` also supports `--format=vectrex` (see
+  `docs/using.md`'s `--format` row), the cartridge ROM image
+  (`src/fileformat/vectrex/VectrexFormat.h`), padded with `$FF` up to the nearest of the
+  conventional 4/8/16/32 KiB non-bankswitched cartridge sizes. Globals and the compiler's scratch
+  cells are placed in the cartridge image, which real hardware can't write - see
+  `docs/known-bugs.md`.
+
+  `src/rt/vectrex/` wraps the console's BIOS ROM routines and RAM variables; the Vectrex has no
+  video RAM, the display being an analog vector CRT the BIOS drives through the VIA and DAC. Entry
+  addresses, register conventions and data formats come from the commented BIOS disassembly by
+  Bruce Tomlin and Fred Taft as revised by Christopher Salomon (`bios.asm` and `VECTREX.INC`,
+  playvectrex.com/designit/chrissalo/), which reassembles the production BIOS. Every wrapper sets
+  DP to `$D0` as the BIOS requires and saves U (the frame pointer) and Y where a routine changes
+  them. It covers:
+
+  | Area | Functions | BIOS routines / RAM |
+  |---|---|---|
+  | Frame and beam | `vectrex_wait_recal`, `vectrex_frame_count`, `vectrex_reset0ref`, `vectrex_intensity`, `vectrex_set_scale`, `vectrex_set_dot_dwell` | `Wait_Recal`, `Vec_Loop_Count`, `Reset0Ref`, `Intensity_a`, VIA T1 latch `$D004`, `Vec_Dot_Dwell` |
+  | Dots, moves and lines | `vectrex_moveto`, `vectrex_dot`, `vectrex_draw_line`, `vectrex_draw_vlc`, `vectrex_moveto_draw_vlc` | `Moveto_d`, `Dot_d`, `Draw_Line_d`, `Draw_VLc`, `Mov_Draw_VLc_a` |
+  | Text | `vectrex_text_size`, `vectrex_print_str` | `Vec_Text_HW`, `Print_Str_d` (character codes `$20`-`$6F`: ASCII space to `_`, then icons) |
+  | Buttons and joysticks | `vectrex_read_buttons`, `vectrex_buttons_held`, `vectrex_read_joysticks`, `vectrex_read_joysticks_analog`, `vectrex_joy1_x`/`_y`, `vectrex_joy2_x`/`_y` | `Read_Btns`, `Vec_Btn_State`, `Joy_Digital`, `Joy_Analog`, `Vec_Joy_1_X`-`Vec_Joy_2_Y` |
+  | Sound | `vectrex_sound_byte`, `vectrex_sound_off`, `vectrex_music_start`, `vectrex_music_update`, `vectrex_do_sound`, `vectrex_music_playing`, `VECTREX_MUSIC_*` tune addresses in the BIOS ROM | `Sound_Byte`, `Clear_Sound`, `Vec_Music_Flag`, `Init_Music_chk`, `Do_Sound` |
+  | Random numbers | `vectrex_random` | `Random` |
+
+  Coordinates are signed 8-bit offsets from the current beam position, scaled by the scale
+  factor. The score, rotation, rise/run, game-select, explosion-sound and patterned-vector-list
+  routines are not wrapped.
+
+  There is no Vectrex BIOS ROM image in this project. `tests/vectrex_sim.py` runs cartridge images
+  on `tests/m6809_cpu.py` with stand-ins at the BIOS entry points that check each routine's entry
+  conditions from the disassembly, apply its documented effect on registers and BIOS RAM, and
+  overwrite the registers it trashes. `tests/run_tests.sh --target=6809-vectrex` runs the shared C
+  test programs (and `tests/6809/`) this way, `tests/run_vectrex_rt_tests.sh` tests the runtime,
+  and `examples/6809-vectrex`'s `make test` runs its program for several frames. These check the
+  calling sequences, not the analog display, the sound chip or BIOS timing.
 - **tms9900** — real TMS9900 assembly/machine code (`TMS9900Assembler.h`),
   a genuinely different architecture from every other target on this
   page: its 16 "registers" (`r0`-`r15`) aren't real CPU registers at
@@ -1365,34 +2074,60 @@ pair - see `docs/using.md`.
   comment for the full register convention this backend adopts. Full
   orthogonal addressing (register/indirect/indirect-autoincrement/
   symbolic/indexed) reaches a Local/Param's own frame slot in one
-  instruction (`[r10+N]`/`[r10-N]`, the real Indexed mode) - no
-  software-pointer-staging workaround the 6502 backend needs. `*`/`/`
+  instruction (`[r10+N]`/`[r10-N]`, the real Indexed mode). `*`/`/`
   use the real hardware `MPY`/`DIV` (16x16→32 multiply, 32÷16→16r16
   divide); `DIV` is unsigned-only in hardware, so signed division
-  negates both operands to magnitudes first and fixes the quotient/
-  remainder's sign afterward - the chip has no signed divide at all.
-  `<<`/`>>` use the real hardware `SLA`/`SRL`/`SRA`, whose count comes
-  from an immediate or, when that field is 0, from `r0`'s own low
-  nibble at runtime. Genuinely separate signed (`JLT`/`JLE`/`JGT`) and
-  unsigned (`JL`/`JH`/`JHE`) branch conditions exist in hardware, unlike
-  the 6502/z80's sign-bit-correction tricks - but the chip has no
-  direct signed `>=` or unsigned `<=` jump at all, synthesized instead
-  by swapping which operand `C` compares against which (see
-  `TMS9900Codegen.cpp`'s own `genCompare()`/`emitCompare()` comments).
-  There's also no plain bitwise AND instruction - only `SZC` ("set
-  zeros corresponding", i.e. `dst &= ~src`) and `SOC` (`dst |= src`) -
-  so `&` is synthesized as `dst &= ~(~src)` via `INV` plus `SZC`. The
-  real documented subroutine-linkage convention is used directly: `BL`
-  sets `r11` to the return address (no hardware call stack exists at
-  all), and a nested call saves/restores `r11` around it, same as real
-  TMS9900 software always has to. `long`/`long long` aren't implemented
-  - every such code path throws a clear error rather than emitting
-  wrong code, a deliberate scope cut (see `TMS9900Codegen.h`'s own
-  header comment), not a bug. No pip-installable Python TMS9900 core
-  exists, so this target has no automated execution test - see
-  `docs/known-bugs.md` for exactly how it was verified anyway (a
-  disposable from-scratch interpreter, not checked into this project,
-  that caught two real bugs during development).
+  divides the operands' magnitudes (`ABS`) and fixes the quotient/
+  remainder's sign afterward. `<<`/`>>` use the real hardware
+  `SLA`/`SRL`/`SRA`, whose count comes from an immediate or, when that
+  field is 0, from `r0`'s low nibble at runtime (a zero count skips the
+  shift, since the hardware treats it as 16). Comparisons use `C lhs,rhs`
+  (flags describe the first operand against the second) with the signed
+  `JLT`/`JGT` and unsigned `JL`/`JLE`/`JH`/`JHE` jumps; signed `<=`/`>=`
+  have no jump of their own and are the negation of `JGT`/`JLT`. Format 2
+  jumps reach only -128..127 words, so control flow around statements and
+  subexpressions jumps over a `B` to the target. There's no plain bitwise
+  AND instruction - only `SZC` (`dst &= ~src`) and `SOC` (`dst |= src`) -
+  so `&` is `INV` plus `SZC`. `BL` sets `r11` to the return address (no
+  hardware call stack exists), and a nested call saves/restores `r11`
+  around it. `long`/`long long` aren't implemented - every such code path
+  throws an error rather than emitting wrong code. Code and data start at
+  `$2000` and the stack at `$F000`, inside the TI-99/4A's 32K memory
+  expansion; the linker doesn't check that an image ends by `$3FFF`, where
+  the low expansion ends (see `docs/known-bugs.md`). `tests/tms9900_sim.py`
+  executes programs (instruction semantics from MAME's `tms9900.cpp`,
+  plus a TI-99/4A machine model); `tests/run_ti994a_rt_tests.sh` runs the
+  code-generation and runtime tests on it, while `tests/run_tests.sh
+  --target=tms9900` is compile-only.
+
+  `src/rt/ti994a/` is the TI-99/4A runtime, in six objects:
+  `ti994a.lib` (VDP port primitives, register/VRAM access including block
+  copy/fill, display on/off, backdrop color, frame wait, `LIMI 0`,
+  Graphics Mode I and 40-column Text mode setup, name-table text) with
+  `ti994a_font.lib` (an 8x8 font for ASCII 32-126 that both text modes
+  load into the pattern table - the public-domain `font8x8_basic`, since
+  the console's own font sits in GROM at revision-dependent addresses),
+  `ti994a_video.lib` (Graphics Mode I tile colors and patterns, the 32
+  hardware sprites with position, pattern, color, early clock, list end,
+  size and magnification), `ti994a_bitmap.lib` (Graphics Mode II as a
+  256x192 bitmap with per-row colors, and Multicolor mode as 64x48
+  blocks), `ti994a_sound.lib` (tone period, Hz-to-period conversion,
+  attenuation and noise control for the sound chip at `$8400`) and
+  `ti994a_cru.lib` (single CRU bit read/write through `SBO`/`SBZ`/`TB` in
+  `asm{}`, the keyboard matrix as raw rows, single keys, any-key,
+  modifiers, Alpha Lock and ASCII decoding, both joysticks, the cassette
+  motor/audio-gate/tape-out/tape-in lines and the TMS9901's 14-bit
+  timer). The VDP and sound chip are memory-mapped, reached with plain
+  pointer stores and loads; the keyboard, joysticks, cassette and timer
+  are TMS9901 CRU bits, with assignments taken from MAME's TI-99/4A
+  driver and the Ninerpedia CRU table (`ti994a.h` lists them). The
+  program starts at rcc's own `_start`, not through the console's
+  cartridge boot, so a program calls one of the `ti_vdp_init_*_mode()`
+  functions before drawing. Not covered: cassette data encoding (its
+  bit timing isn't documented in a source this project has), the speech
+  synthesizer, GROM access and disk/peripheral DSRs. `examples/
+  tms9900-ti994a` prints a greeting and its `test` target runs it on the
+  simulator.
 - **8008** — Intel's first microprocessor, the most primitive target
   here: no stack pointer or PUSH/POP (`CALL`/`RET` use a real but
   internal 7-level return stack — a hardware ceiling on call-nesting
@@ -1813,6 +2548,35 @@ pair - see `docs/using.md`.
   lists and the exclusive instructions under qemu as part of
   `tests/run_tests.sh --target=cortex-m3`. Privileged, coprocessor and
   exception instructions are verified by encoding only, not executed.
+- **cortex-m33** — the same `ArmMCodegen`/`ArmMAssembler` backend as `cortex-m3`/`m4`/`m7` above,
+  reused unchanged for the Cortex-M33 (ARMv8-M Mainline). Non-secure ARMv8-M Mainline's
+  Thumb/Thumb-2 instruction set is a strict superset of ARMv7-M's, so every instruction this
+  backend emits or accepts already runs on a Cortex-M33; `asm { }` additionally defines
+  `__CORTEX_M33__` (and `__CORTEX_M3__`, same as `m4`/`m7`). The Security Extension
+  (TrustZone) - `sg`, `bxns`, `blxns`, the `tt`/`tta`/`ttat`/`ttt` family, and secure-state
+  stack handling - is not modeled: this project has no security-state model, so those
+  mnemonics are rejected like any other unknown instruction. Shares `cortex-m3`'s own known
+  bugs (`docs/known-bugs.md`) byte-for-byte, since it's the identical backend. No verified
+  RP2350 (or other Cortex-M33) emulator exists for this project to run it under - see
+  `docs/known-bugs.md`'s own entry - so this target is compile-only, same as `tms9900`.
+- **cortex-m33-rp2350** — the RP2350 (as on a Raspberry Pi Pico 2): `--target=cortex-m33`
+  plus `--format=uf2` (the real BOOTSEL-drive flashing format, `src/fileformat/uf2/
+  Uf2Format.h` - a sequence of 512-byte blocks, each with its own start/end magic, target
+  address and the RP2350-Arm-Secure family ID `0xe48bff59`) and `src/rt/rp2350/`'s SIO/UART0
+  runtime library (`rp2350.h`/`rp2350.c`): GPIO through SIO's single-cycle `GPIO_OUT_SET`/
+  `GPIO_OUT_CLR`/`GPIO_OE_SET`/`GPIO_OE_CLR` registers (after routing the pin to SIO via its
+  IO_BANK0 `CTRL` FUNCSEL field and configuring its PADS_BANK0 pad), and UART0 (a PL011-
+  compatible core) for `putc`-style output, both only reachable once their RESETS bit is
+  cleared. `--base=0x10000000` places a linked program at RP2350's real flash XIP base;
+  `cortex-m33`'s own `--target=cortex-m33` entry/exit stub sets the initial stack pointer to
+  `0x20081000`, near the top of RP2350's 520KB SRAM, instead of the bare `cortex-m3`/`m4`/`m7`
+  stub's arbitrary 1MB constant (`src/linker/factory/ArmMLinkerFactory.cpp`). Deliberately out
+  of scope: the Hazard3 RISC-V core RP2350 can alternatively boot into (this backend only
+  targets the Cortex-M33 side); the clock generator (XOSC/PLL) and power manager, so every
+  peripheral runs off whatever clock is already running (`docs/known-bugs.md` has the UART
+  baud-rate consequence); and anything needing them (USB, PIO blocks, precise timing). See
+  `examples/cortex-m33-rp2350/` for a working "hello world" (LED + UART) and its own README for
+  exactly what it does and doesn't verify.
 - **r10000**/**r4000** — MIPS assembly (`MipsAssembler.h`), big-endian, 32-bit.
   `--target=r4000` is a software-identical alias: the code generator emits only
   MIPS I instructions, which every MIPS I–IV and MIPS32 core runs. It uses
@@ -2349,39 +3113,39 @@ pair - see `docs/using.md`.
   addresses (`CAL` pushes, `RET` pops), `PSH`/`POP` scratch values, and interrupt
   entry/`IRET`'s saved PC, all sharing the same region of ordinary memory, addressed
   through `R8` - an ordinary register, read and redirected with `MOV`/`LD`/`ST`/
-  arithmetic exactly like `R0`-`R7`, with no separate `GSP`/`SSP` opcode. (An earlier
-  v0.x was a uxn-style stack machine with zero general-purpose registers; this backend
-  was rewritten, not patched, for the switch to a register machine.) This backend looks
+  arithmetic exactly like `R0`-`R7`, with no separate `GSP`/`SSP` opcode. This backend looks
   like every other small-register-file target here rather than a stack-machine port: a
   register holds one live value at a time, and a *separate*, backend-owned software
   stack - synthesized from `LD`/`ST` through a register this backend maintains as its
   own stack pointer - is the real spill area for anything beyond what its handful of
   named registers (see `VexCodegen.h`'s own class comment for the exact convention) can
-  hold live at once. `PSH`/`POP`/`IRET`/`SEI`/`CLI`/`HLT` are real instructions
-  (`VexAssembler.h`), available from an `asm { }` block for a hand-written interrupt
-  handler/scheduler, but ordinary C codegen never emits them itself: C has no notion of
-  an interrupt handler or scheduler, and spilling expressions or call frames through the
-  one return stack instead of this backend's own unbounded one would risk the
-  unbalanced-push hazard that stack's sharing brings, for no benefit. Every function,
+  hold live at once. `PSH`/`POP`/`IRET`/`HLT` are real instructions (`VexAssembler.h`),
+  available from an `asm { }` block for a hand-written interrupt handler/scheduler, but
+  ordinary C codegen never emits them itself: spilling expressions or call frames through
+  the one return stack instead of this backend's own unbounded one would risk the
+  unbalanced-push hazard that stack's sharing brings, for no benefit. The `_ion()`/`_iof()`
+  intrinsics compile to `SEI`/`CLI`. Every function,
   recursive or not, gets a uniform
   frame-pointer/stack-pointer-relative stack frame, reusing
-  `IRBuilder`'s generic `Slot::frameOffset` the same way `M6809Codegen.cpp` does - unlike
-  the old stack machine, a recursive function can have an array/struct Local or take `&`
-  of one (real, `LD`/`ST`-addressable memory now, not an unaddressable shared return
-  stack). `char`/`short`/`int`/`long` are all one 32-bit cell (the machine has no
+  `IRBuilder`'s generic `Slot::frameOffset` the same way `M6809Codegen.cpp` does, so a
+  recursive function can have an array Local or take `&` of one. `char`/`short`/`int`/`long` are all one 32-bit cell (the machine has no
   narrower `LD`/`ST`); an explicit or implicit narrowing conversion still masks and
   sign-extends correctly, but a bare `char`/`short` variable's own storage never
   silently wraps on overflow the same way real 8-/16-bit storage would. `long long` and
-  `struct` still aren't supported (see `VexCodegen.h`'s own class comment for the
-  former's reason - no carry/overflow flag at all; unrelated to the register redesign).
+  `struct` aren't supported (see `VexCodegen.h`'s own class comment for the former's
+  reason - no carry/overflow flag at all).
   `DIV` is unsigned-only and there's no shift instruction, so signed `/`/`%` and a
   variable-count `<<`/`>>` go through small shared runtime routines (software long
   division's sign-then-magnitude trick, and repeated doubling/halving) emitted once per
   program, or once in every object-mode link's entry object. `--format=raw` is a flat
   ROM a vendored reference interpreter (`tests/sim/vex/vex.c`) loads at `0x0100` and
   runs for real; `--format=coff`/`--link` support real separate compilation
-  (`src/rt/vex/` is a real runtime library: console I/O through the machine's own
-  `DEI`/`DEO` reference devices). `main`'s return value is left untouched in `R0` at the
+  (`src/rt/vex/` is a real runtime library covering the whole machine: console output to
+  stdout/stderr and input with an end-of-input test through the reference devices, `vex_exit()`,
+  raw `vex_in()`/`vex_out()` for any port, `vex_sei()`/`vex_cli()`/`vex_hlt()`, and
+  `vex_set_irq_handler()`/`vex_set_nmi_handler()`, which install a register-saving trampoline
+  below `0x0100` so an ordinary C function can serve as an interrupt handler;
+  `tests/run_vex_rt_tests.sh` runs all of it under the reference interpreter). `main`'s return value is left untouched in `R0` at the
   normal halt (`RET` popping a zero word off the return stack, which a program never
   legitimately writes there), rather than becoming a process exit code - this machine
   has no stronger OS/exit-code convention of its own; a program that wants a specific
@@ -2462,7 +3226,8 @@ target's macro and its own): `__PDP1__`, `__PDP7__`, `__8086__` (also for
 `__6502__` (also for `atari2600`/`2a03`/`65c02`, plus `__ATARI2600__`/
 `__2A03__`/`__65C02__`), `__68000__` (also for `mc68328`, plus
 `__MC68328__`), `__PDP11__`, `__PDP10__`, `__8080__`, `__Z80__` (also for
-`z80-coleco`, plus `__COLECO__`), `__6809__`, `__8008__`, `__STM8__`,
+`z80-coleco`/`z80-gamegear`/`z80-sms`, plus `__COLECO__`/`__GAMEGEAR__`/`__SMS__`), `__SM83__`
+(for `sm83-gameboy`, plus `__GAMEBOY__`), `__6809__`, `__8008__`, `__STM8__`,
 `__STM32__`, `__I386__`, `__M16C__` (also for `m30626fjpfp`, plus
 `__M30626FJPFP__`), `__PIC16__`, `__PIC18__`, `__R10000__` (also for
 `r4000`, plus `__R4000__`), `__riscv` (also `__riscv32__`/`__riscv64__`, for `riscv32`/`riscv64`

@@ -2,7 +2,7 @@
 
 A "hello world" for the Apple ][, compiled and linked against
 `src/rt/apple2/` (see that directory's own `apple2.h`/`apple2.c`): sets
-40-column text mode and tabs to row 10 (`SETTXT`/`VTAB`), then prints
+40-column text mode and tabs to row 10 (`SETTXT`/`TABV`), then prints
 `HELLO, WORLD!` in inverse video (`SETINV`/`SETNORM`) via the monitor
 ROM's `COUT`/`CROUT` calls, the same way any real Apple ][ program does.
 
@@ -31,7 +31,7 @@ Since there's no Apple ][ ROM in this project's own CI (`py65`'s `MPU` is
 just the bare 6502 core, no firmware loaded), CI instead links the same
 program as `build/main.raw` (`make build/main.raw`, identical bytes minus
 the `prodos` footer) and patches tiny hand-written 6502 stubs into the
-simulator's memory at `COUT`/`CROUT`/`HOME`/`SETTXT`/`VTAB`/`SETINV`/
+simulator's memory at `COUT`/`CROUT`/`HOME`/`SETTXT`/`TABV`/`SETINV`/
 `SETNORM`'s real addresses before running it, so `main()`'s real
 `asm { jsr ... }` calls land somewhere that actually records what was
 printed instead of crashing into empty memory - see

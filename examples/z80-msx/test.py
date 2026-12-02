@@ -1,40 +1,24 @@
-"""Verifies main.raw calls CHPUT ($00A2) once per character of "HELLO, WORLD!", in order, with
-the character code in A each time - run on a real Z80 core (z80-python). There's no real MSX
-BIOS ROM dump bundled with this project (see src/rt/msx/msx.h's own header comment), so CHPUT is
-patched with a bare RET: this can't verify what a real BIOS does with the character, only that
-msx_putc()/msx_puts() load A and CALL the documented address in the documented order - the same
-scope `tests/run_msx_rt_tests.sh` checks for each primitive individually.
+"""Runs main.raw on tests/msx_sim.py's MSX model (a z80-python Z80 core with the MSX memory map
+and the BIOS routines msx.c calls) and checks the program sets TEXT1 mode and its colors, prints
+"HELLO, WORLD!" through CHPUT at the home position, keeps its global in RAM, and never writes to
+ROM.
 
 Usage: test.py MAINRAW
 """
+import os
 import sys
 
-from z80_python import Z80CPU
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests"))
 
-with open(sys.argv[1], "rb") as f:
-    data = f.read()
+from msx_sim import MsxSim  # noqa: E402
 
-CHPUT = 0x00A2
-
-base = 0x4000
-memory = bytearray(0x10000)
-memory[base:base + len(data)] = data
-memory[CHPUT] = 0xC9  # RET
-
-seen = []
-cpu = Z80CPU(memory.__getitem__, memory.__setitem__, read_port=lambda p: 0xFF, write_port=lambda p, v: None)
-cpu.pc = base + 10  # skip the 10-byte cartridge header (sig+init+statement+device+text)
-cpu.sp = 0xF380
-for _ in range(2_000_000):
-    pc_before = cpu.pc
-    if cpu.pc == CHPUT:
-        seen.append(cpu.a)
-    cpu.step()
-    if cpu.pc == pc_before:  # "halt: jp halt"
-        break
-else:
-    raise SystemExit("simulator never reached the halt loop (step limit exceeded)")
-
-expected = [ord(c) for c in "HELLO, WORLD!"]
-assert seen == expected, (seen, expected)
+sim = MsxSim(sys.argv[1])
+ret = sim.run()
+assert sim.rom_writes == 0, f"wrote to ROM {sim.rom_writes} times"
+assert ret == 13, ret
+assert sim.screen_mode == 0
+assert sim.colors_applied == (0, 15, 1, 1), sim.colors_applied
+assert sim.cursor == (1, 1), sim.cursor
+assert bytes(sim.screen) == b"HELLO, WORLD!", bytes(sim.screen)
 print("PASS")

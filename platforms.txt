@@ -102,6 +102,11 @@ cortex-m3-aout    ARM Cortex-M (ARMv7-M) - a.out relocatable object
 cortex-m3-coff    ARM Cortex-M (ARMv7-M) - COFF relocatable object
 cortex-m3-elf    ARM Cortex-M (ARMv7-M) - ELF relocatable object
 cortex-m3-raw    ARM Cortex-M (ARMv7-M) - flat binary image, no container
+cortex-m33-aout    ARM Cortex-M33 (ARMv8-M Mainline, non-secure) - a.out relocatable object
+cortex-m33-coff    ARM Cortex-M33 (ARMv8-M Mainline, non-secure) - COFF relocatable object
+cortex-m33-elf    ARM Cortex-M33 (ARMv8-M Mainline, non-secure) - ELF relocatable object
+cortex-m33-raw    ARM Cortex-M33 (ARMv8-M Mainline, non-secure) - flat binary image, no container
+cortex-m33-uf2    ARM Cortex-M33 (ARMv8-M Mainline, non-secure) - UF2 (USB Flashing Format) - Raspberry Pi RP2350 BOOTSEL drive image
 cortex-m4-aout    ARM Cortex-M (ARMv7-M) - a.out relocatable object
 cortex-m4-coff    ARM Cortex-M (ARMv7-M) - COFF relocatable object
 cortex-m4-elf    ARM Cortex-M (ARMv7-M) - ELF relocatable object
@@ -245,6 +250,11 @@ rtvax300-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000,
 rtvax300-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
 saturn-coff    HP Saturn - COFF relocatable object
 saturn-raw    HP Saturn - flat binary image, no container
+sm83-gameboy-aout    Sharp SM83 (Nintendo Game Boy) - a.out relocatable object
+sm83-gameboy-coff    Sharp SM83 (Nintendo Game Boy) - COFF relocatable object
+sm83-gameboy-elf    Sharp SM83 (Nintendo Game Boy) - ELF relocatable object
+sm83-gameboy-gbrom    Sharp SM83 (Nintendo Game Boy) - Game Boy cartridge ROM image
+sm83-gameboy-raw    Sharp SM83 (Nintendo Game Boy) - flat binary image, no container
 sparc-aout    SPARC V8 (32-bit) - a.out relocatable object
 sparc-coff    SPARC V8 (32-bit) - COFF relocatable object
 sparc-elf    SPARC V8 (32-bit) - ELF relocatable object
@@ -360,6 +370,11 @@ vaxstation4000-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000
 vaxstation4000-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
 vex-coff    Vex virtual machine - COFF relocatable object
 vex-raw    Vex virtual machine - flat binary image, no container
+w65816-aout    WDC 65C816 - a.out relocatable object
+w65816-coff    WDC 65C816 - COFF relocatable object
+w65816-elf    WDC 65C816 - ELF relocatable object
+w65816-raw    WDC 65C816 - flat binary image, no container
+w65816-snesrom    WDC 65C816 - Super Nintendo/Super Famicom LoROM cartridge ROM image
 z80-ace    Zilog Z80 - Jupiter Ace cassette "bytes file" (header plus data chunk)
 z80-amsdos    Zilog Z80 - Amstrad CPC file header plus data
 z80-aout    Zilog Z80 - a.out relocatable object
@@ -375,7 +390,11 @@ z80-einstein-coff    Zilog Z80 - COFF relocatable object
 z80-einstein-elf    Zilog Z80 - ELF relocatable object
 z80-einstein-raw    Zilog Z80 - flat binary image, no container
 z80-elf    Zilog Z80 - ELF relocatable object
-z80-gg    Zilog Z80 - Sega Game Gear cartridge ROM image
+z80-gamegear-aout    Zilog Z80 - a.out relocatable object
+z80-gamegear-coff    Zilog Z80 - COFF relocatable object
+z80-gamegear-elf    Zilog Z80 - ELF relocatable object
+z80-gamegear-gg    Zilog Z80 - Sega Game Gear cartridge ROM image
+z80-gamegear-raw    Zilog Z80 - flat binary image, no container
 z80-kaypro-aout    Zilog Z80 - a.out relocatable object
 z80-kaypro-coff    Zilog Z80 - COFF relocatable object
 z80-kaypro-elf    Zilog Z80 - ELF relocatable object
@@ -395,12 +414,20 @@ z80-mtx-coff    Zilog Z80 - COFF relocatable object
 z80-mtx-elf    Zilog Z80 - ELF relocatable object
 z80-mtx-raw    Zilog Z80 - flat binary image, no container
 z80-raw    Zilog Z80 - flat binary image, no container
-z80-sms    Zilog Z80 - Sega Master System cartridge ROM image
+z80-sms-aout    Zilog Z80 - a.out relocatable object
+z80-sms-coff    Zilog Z80 - COFF relocatable object
+z80-sms-elf    Zilog Z80 - ELF relocatable object
+z80-sms-raw    Zilog Z80 - flat binary image, no container
+z80-sms-sms    Zilog Z80 - Sega Master System cartridge ROM image
 z80-sna    Zilog Z80 - ZX Spectrum 48K .sna snapshot
 z80-sordm5-aout    Zilog Z80 - a.out relocatable object
 z80-sordm5-coff    Zilog Z80 - COFF relocatable object
 z80-sordm5-elf    Zilog Z80 - ELF relocatable object
 z80-sordm5-raw    Zilog Z80 - flat binary image, no container
+z80-zx81-aout    Zilog Z80 - a.out relocatable object
+z80-zx81-coff    Zilog Z80 - COFF relocatable object
+z80-zx81-elf    Zilog Z80 - ELF relocatable object
+z80-zx81-raw    Zilog Z80 - flat binary image, no container
 z8000-aout    Zilog Z8000 (Z8002, non-segmented) - a.out relocatable object
 z8000-coff    Zilog Z8000 (Z8002, non-segmented) - COFF relocatable object
 z8000-elf    Zilog Z8000 (Z8002, non-segmented) - ELF relocatable object

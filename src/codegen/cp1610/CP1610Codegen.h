@@ -151,6 +151,13 @@ class CP1610Codegen : public Backend, protected TextCodegenBase {
     // Computes slot[idxExpr]'s effective address into r2 (see this file's own header comment on
     // why the CP1610 needs real arithmetic for this, unlike a displacement-addressing backend).
     int localArrayBase(const ir::Slot *slot);
+    // Signed word offset from r4 of a Local whose IR offset below the frame pointer is `below`
+    // (see genFunction()'s comment on the frame layout).
+    int localDelta(int below) const { return frameSize_ - below; }
+    // Signed word offset from r4 of word `wordIndex` of a Param.
+    int paramDelta(const ir::Slot *slot, int wordIndex) const;
+    // Emits `movr r4,reg` followed by an ADDI/SUBI of `delta`.
+    void emitFrameAddr(const std::string &reg, int delta);
     void genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr);
     // Computes `slot`'s own effective address into r2 (r4 plus/minus a compile-time-constant
     // offset for a Local/Param, or the slot's own label for a Global - a Global still needs this
@@ -193,6 +200,7 @@ class CP1610Codegen : public Backend, protected TextCodegenBase {
     // Debug-map-only - see Pdp7Codegen.h's own comment on the identical
     // members there, which this mirrors exactly.
     int lastDebugLine_ = 0;
+    int frameSize_ = 0;
     bool debugMapEnabled_ = false;
     std::vector<std::pair<std::string, bool>> debugSymbols_;
     void emitSourceLine(int line);

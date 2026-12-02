@@ -490,11 +490,12 @@ class Assembler {
     }
 
     // --- Format 5: SRA/SRL/SLA/SRC - "mnemonic register,count" ----------------------
+    // The count sits in bits 4-7 and the register in bits 0-3.
     void encodeFormat5(uint16_t base, const std::vector<Operand> &ops, const std::string &mnemonic) {
         uint8_t reg = requireReg(requireOperand(ops, 0, mnemonic), mnemonic);
         uint32_t count = requireImmValue(requireOperand(ops, 1, mnemonic), mnemonic);
         if (stage_ == 2 && count > 15) fail("'" + mnemonic + "': count must be 0-15 (0 means take it from r0)");
-        emit16(static_cast<uint16_t>(base | (reg << 4) | (count & 0xF)));
+        emit16(static_cast<uint16_t>(base | ((count & 0xF) << 4) | reg));
     }
 
     // --- Format 6: single-operand (any addressing mode), no byte variants ----------

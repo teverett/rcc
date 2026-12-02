@@ -1,52 +1,72 @@
 #ifndef RCC_RT_ZX81_H
 #define RCC_RT_ZX81_H
 
-// ZX81 (1K/16K+) runtime for rcc's Z80 backend (--target=z80, --format=raw).
+// ZX81 (16K) runtime for rcc's `--target=z80-zx81`.
 //
-// No separate --format exists for this platform, unlike src/rt/zxspectrum/'s `.sna` or
-// src/rt/cpc/'s AMSDOS header - and that's deliberate, not an oversight. Every source consulted
-// while writing this runtime describes the ZX81's own native tape/file format (".p") as a
-// direct dump of a *saved BASIC program and its workspace*, resumed by re-entering BASIC's own
-// continuation logic (recalculating `D_FILE`/`RAMTOP` after loading) - not a general, BASIC-
-// independent CPU-state snapshot the way the Spectrum's `.sna` is. Faking the BASIC-continuation
-// state well enough for an arbitrary machine-code entry point to work reliably is a different,
-// much less certain problem than the "bootstrap trick" `.sna` uses, and no single source agreed
-// on the exact header/field layout closely enough to implement with confidence - so this project
-// doesn't attempt it. `--format=raw` (plain `z80`'s own existing format) is the only output this
-// platform gets.
+// Sources: the ZX81 BASIC Programming manual (Steven Vickers, Sinclair Research), chapter 27
+// ("Organization of memory") and chapter 28 ("The system variables"); "The Complete Timex TS1000
+// / Sinclair ZX81 ROM Disassembly" (Ian Logan and Frank O'Hara); and Martin Korth's "nocash"
+// ZX80/ZX81 specifications (zxdocs).
 //
-// The ZX81 has no border, no bitmap, no attribute memory, and no sound chip - unlike the
-// Spectrum/CPC, there is no memory-mapped or port-mapped hardware that produces any visible or
-// audible effect on its own. Its entire display is generated live by the ROM, reading a
-// character-code "display file" (`D_FILE`) during precisely-timed CPU windows (`SLOW` mode) -
-// there's no pixel/attribute byte this runtime could poke directly, so none is offered.
+// Execution environment. A program is loaded below $8000 and started from BASIC with USR (see
+// src/linker/factory/Zx81LinkerFactory.h). In SLOW mode the ROM's NMI handler ($0066) ends each
+// blank period with `JP (IX)`, resuming its display routine through an address it keeps in IX
+// (DISPLAY-3 at $0292 loads it with `POP IX`). Compiled code uses IX as its frame pointer, so C
+// code only runs in FAST mode: the entry object switches to FAST before `main` and back to SLOW
+// after it if BASIC was in SLOW mode. IY ($4000, the system variables) and I ($1E, the ROM
+// character set) are left as BASIC set them; the ROM routines called below index CDFLAG and
+// MARGIN through IY.
 //
-// The two functions below are the only pieces of ZX81 hardware simple enough to reach without a
-// ROM call, and even these carry a real confidence caveat the Spectrum/CPC runtimes don't:
-// multiple independent sources agree on *what* port `$FE`/`$FD` do, but also that keyboard
-// reading from machine code is unreliable outside `SLOW` mode, with no official technical
-// reference bundled with this project to verify either claim against (same "trust what's
-// documented, no byte-identical reference to confirm it" stance src/rt/coleco/coleco.h's own
-// header comment takes, just with less agreement across sources than usual).
-//  - `zx81_display_on()`/`zx81_display_off()`: port `$FE`/`$FD` - enables/disables the NMI
-//    generator that drives the ROM's own display-generation loop (`SLOW` mode shows the screen
-//    while computing; `FAST` mode, the default after `OUT $FD`, runs faster with the display
-//    blanked).
-//  - `zx81_key_row()`: port `$FE`, read with the row-select byte preloaded into `A` first - the
-//    same "port is A:n" hardware quirk src/rt/zxspectrum/'s own `zx_key_row()` uses (see
-//    `Z80Assembler.h`'s own header comment). Reported reliable only in `SLOW` mode (call
-//    `zx81_display_on()` first) - unverified here either way, with no emulator available that
-//    models the ULA's own keyboard-read timing closely enough to check against.
+// Display. The screen is drawn by the ROM from the display file addressed by the D_FILE system
+// variable ($400C): a NEWLINE byte ($76), then 24 lines, each a run of character codes ended by
+// NEWLINE. When RAMTOP is under 3 1/4K above $4000 the ROM's CLS builds a collapsed file (25
+// NEWLINEs, lines grow as BASIC prints); otherwise every line holds 32 characters. The functions
+// here write only into character cells that already exist, so they never move the display file
+// or BASIC's program and variables around it. Character codes 0-63 are the ZX81 character set
+// (not ASCII); setting bit 7 shows the same character inverted. Rows 22 and 23 are the lower
+// screen BASIC uses for its report line when the program returns.
+//
+// The display is only drawn while SLOW mode runs. `zx81_show()` runs SLOW mode for a number of
+// frames from inside an `asm` block that saves the C frame pointer, lets the ROM own IX for the
+// duration, and restores it after switching back to FAST.
+//
+// Keyboard. `zx81_key_row()` reads port $FE with the half-row select byte on the upper address
+// byte, as the ROM's own KEYBOARD routine ($02BB) does. In FAST mode the same read also starts the
+// vertical sync pulse, which only matters while a picture is being drawn.
+//
+// Not covered: the `.p` tape format and the ROM's SAVE/LOAD (SAVE writes $4009 up to E_LINE,
+// which excludes memory above RAMTOP where a program here is loaded, and a REM line, the usual
+// place for machine code inside the saved area, may not contain $76); driving the printer port
+// ($FB) directly, whose output bits other than bit 7 (pixel) are undocumented in every source
+// consulted; LPRINT-style character output, which goes through BASIC's print-channel state;
+// sound (the ZX81 has none); bitmap graphics (the display is character cells only).
 
-// Enables the NMI generator (port $FE) - resumes `SLOW`-mode display generation.
-void zx81_display_on();
-// Disables the NMI generator (port $FD) - `FAST` mode: no display, full CPU speed.
-void zx81_display_off();
-// Reads one of the keyboard matrix's 8 half-rows raw (0-7; the real key layout is the
-// Spectrum-like "SHIFT, Z, X, C, V" / ... half-row scheme - see any ZX81 reference). Bits 0-4 of
-// the result are that row's own 5 keys (0 = pressed, active-low); bits 5-7 are always set. No
-// ASCII decode - same "undecoded raw bits" convention every keyboard-matrix function in this
-// project's runtime libraries uses.
+#define ZX81_ROWS 24
+#define ZX81_COLS 32
+#define ZX81_INVERSE 128
+
+// Runs SLOW mode (ROM $0F2B) for `frames` display frames, counted by the ROM's FRAMES system
+// variable ($4034), then returns to FAST mode (ROM $0F23).
+void zx81_show(unsigned int frames);
+// Reads keyboard half-row 0-7 raw: bits 0-4 are that row's five keys (0 = pressed), bits 5-7 set.
 unsigned char zx81_key_row(unsigned char row);
+// Converts an ASCII character to its ZX81 character code; lower-case letters map to upper case
+// and characters with no ZX81 glyph map to '?' (15).
+unsigned char zx81_char_code(unsigned char c);
+// Address of the display file cell at `row`, `col`, or 0 when the display file has no cell there.
+unsigned int zx81_cell(unsigned char row, unsigned char col);
+// Stores a ZX81 character code at `row`, `col`. Returns 1, or 0 when that cell doesn't exist.
+unsigned char zx81_put_code(unsigned char row, unsigned char col, unsigned char code);
+// Writes ASCII string `s` from `row`, `col`, converting each character with zx81_char_code() and
+// stopping at the end of the line. Returns the number of characters written.
+unsigned char zx81_print_at(unsigned char row, unsigned char col, const char *s);
+// Sets every existing character cell of the display file to space (code 0).
+void zx81_cls();
+// Prints the top 22 rows of the display file on the ZX Printer through the ROM's COPY routine
+// ($0869), which returns at once when port $FB bit 6 reports no printer. Pressing BREAK during the
+// copy makes the ROM stop with report D and return to BASIC, ending the program.
+void zx81_copy();
+// RAMTOP system variable ($4004): the first address above BASIC's memory.
+unsigned int zx81_ramtop();
 
 #endif

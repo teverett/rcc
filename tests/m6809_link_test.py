@@ -67,6 +67,103 @@ class M6809LinkTest(unittest.TestCase):
         self.assertIn("fn_helper", result.stderr)
         self.assertNotIn("fn_main", result.stderr)
 
+    def link(self, target, output, *objects):
+        return subprocess.run(
+            [str(RCC), "--link", f"--target={target}", "--format=raw", f"--out={output}"]
+            + [str(o) for o in objects],
+            capture_output=True, text=True,
+        )
+
+    def run_flat(self, path):
+        sys.path.insert(0, str(ROOT / "tests"))
+        from m6809_cpu import CPU6809
+        mem = bytearray(0x10000)
+        data = path.read_bytes()
+        mem[0x3000:0x3000 + len(data)] = data
+        cpu = CPU6809(mem.__getitem__, mem.__setitem__)
+        cpu.pc = 0x3000
+        for _ in range(200000):
+            pc = cpu.pc
+            cpu.step()
+            if cpu.pc == pc:
+                return cpu.d
+        self.fail("program never reached the halt loop")
+
+    # The wide (long) scratch cells wa0-wa3, wb0-wb3, wret0-wret3 and wacc are referenced by a
+    # separately compiled object and defined once, by the linker's entry object.
+    def test_long_arithmetic_across_objects_links_and_runs(self):
+        main_obj = self.compile(
+            "wide_main",
+            "long scale(long v);\nint main() {\n    long r;\n    r = scale(70000);\n"
+            "    if (r != 140005) return 2;\n    return 1;\n}\n",
+        )
+        lib_obj = self.compile("wide_lib", "long scale(long v) {\n    return v + v + 5;\n}\n")
+        output = BUILD / "wide.raw"
+        result = self.link("6809", output, main_obj, lib_obj)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.run_flat(output), 1)
+
+    def test_unsigned_compare_against_large_literal_links_and_runs(self):
+        obj = self.compile(
+            "wide_compare",
+            "unsigned v;\nint main() {\n    v = 0xABCD;\n    if (v != 0xABCD) return 2;\n"
+            "    if (v == 0xABCE) return 3;\n    return 1;\n}\n",
+        )
+        output = BUILD / "wide_compare.raw"
+        result = self.link("6809", output, obj)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.run_flat(output), 1)
+
+    def run_vectrex(self, path):
+        sys.path.insert(0, str(ROOT / "tests"))
+        from vectrex_sim import VectrexSim
+        return VectrexSim(str(path)).run(limit=200000)
+
+    def test_long_arithmetic_object_links_and_runs_for_vectrex(self):
+        obj = self.compile("wide_vectrex", "long v;\nint main() {\n    v = v + 70000;\n    return v == 70000;\n}\n")
+        output = BUILD / "wide_vectrex.raw"
+        result = self.link("6809-vectrex", output, obj)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.run_vectrex(output), 1)
+
+    def test_long_arithmetic_across_objects_links_and_runs_for_vectrex(self):
+        main_obj = self.compile(
+            "wide_vectrex_main",
+            "long scale(long v);\nint main() {\n    long r;\n    r = scale(-70000);\n"
+            "    if (r != -139995) return 2;\n    return 1;\n}\n",
+        )
+        lib_obj = self.compile("wide_vectrex_lib", "long scale(long v) {\n    return v + v + 5;\n}\n")
+        output = BUILD / "wide_vectrex_cross.raw"
+        result = self.link("6809-vectrex", output, main_obj, lib_obj)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.run_vectrex(output), 1)
+
+    def compile_whole(self, target, stem, source):
+        source_path = BUILD / f"{stem}.c"
+        output = BUILD / f"{stem}.raw"
+        source_path.write_text(source)
+        result = subprocess.run(
+            [str(RCC), f"--target={target}", "--format=raw", f"--out={output}", str(source_path)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return output
+
+    # A single-file --target=6809-vectrex build is a cartridge image: the header at $0000, then
+    # `lds #$CBEA` where the BIOS enters.
+    def test_whole_program_vectrex_image_is_a_cartridge(self):
+        output = self.compile_whole("6809-vectrex", "whole_vectrex", "int main() {\n    return 42;\n}\n")
+        data = output.read_bytes()
+        self.assertEqual(data[0:11], b"g GCE 2024\x80")
+        self.assertEqual(data[17:22], b"RCC\x80\x00")
+        self.assertEqual(data[22:26], bytes([0x10, 0xCE, 0xCB, 0xEA]))
+        self.assertEqual(self.run_vectrex(output), 42)
+
+    def test_whole_program_plain_6809_image_is_unchanged(self):
+        output = self.compile_whole("6809", "whole_6809", "int main() {\n    return 42;\n}\n")
+        data = output.read_bytes()
+        self.assertEqual(data[0:4], bytes([0x10, 0xCE, 0x7F, 0x00]))
+        self.assertEqual(self.run_flat(output), 42)
 
 if __name__ == "__main__":
     unittest.main()

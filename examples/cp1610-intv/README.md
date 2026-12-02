@@ -1,24 +1,20 @@
 # cp1610-intv
 
 A "hello world" for the Mattel Intellivision, compiled and linked against
-`src/rt/intv/` (see that directory's own `intv.h`/`intv.c`): sets the
-border/background colors, clears BACKTAB (the console's 20x12 background
-card table), and pokes two raw GROM card numbers for "HI" into its first
-two cells, via direct stores into STIC/System RAM addresses rather than
-any EXEC ROM call - see `src/rt/intv/intv.h`'s own header comment for
-exactly which facts are confirmed and which (the BACKTAB word's own bit
-layout) are deliberately left as a raw poke instead of guessed.
+`src/rt/intv/` (see `intv.h`): it selects Color Stack mode, sets the border
+and color stack, fills BACKTAB with blank cards, prints "HELLO WORLD" from
+the GROM font, defines a GRAM card and shows it next to a Colored Squares
+card, places MOB 0, starts a tone on PSG channel A and enables the display.
 
-`make` runs the same three-file pipeline `../6809-coco/Makefile` does:
-`main.c` compiles on its own (`--platform=cp1610-intv-raw`, which assumes
-`coff` since no `--link` is given yet), `src/rt/intv/intv.lib` is built
-(or reused) via that directory's own Makefile, then the two combine via
-`--link --platform=cp1610-intv-intvbin` into `build/main.bin` - a real,
-loadable Intellivision cartridge ROM image (see
+`make` compiles `main.c` on its own (`--platform=cp1610-intv-raw`, a COFF
+object), builds or reuses `src/rt/intv/intv.lib` through that directory's
+Makefile, and links the two with `--link --platform=cp1610-intv-intvbin`
+into `build/main.bin`, an Intellivision cartridge image at $5000 (see
 `../../src/fileformat/intvbin/IntvBinFormat.h`).
 
-No accessible, simulator-runnable Intellivision machine exists in this
-project's CI (jzIntv needs copyrighted EXEC/GROM ROM images this project
-can't bundle or install - see `docs/known-bugs.md`), so `test` only
-confirms `build/main.bin` exists and is non-empty; it doesn't execute it
-against anything.
+`make test` runs the image on `tests/cp1610_sim.py --machine=intv`, a CP1610
+simulator with the Intellivision memory map, and compares main's return
+value and the BACKTAB, GRAM, STIC and PSG words it wrote with the expected
+ones. The image starts with code rather than the EXEC's cartridge header,
+so it runs on the simulator but not on a real console (see
+`docs/known-bugs.md`).

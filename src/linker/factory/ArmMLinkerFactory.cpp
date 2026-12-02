@@ -1,5 +1,8 @@
 #include "ArmMLinkerFactory.h"
 
+#include <sstream>
+#include <string>
+
 #include "codegen/armm/ArmMAssembler.h"
 #include "linker/GenericLinker.h"
 
@@ -82,29 +85,42 @@ void patchArmMBranch(std::vector<uint8_t> &image, uint32_t siteOffset, uint32_t 
     put16(image, siteOffset + 2, h2);
 }
 
-// 16 << 16 == 0x100000, the initial stack pointer, built in r0 (MOVW/MOVT can't target sp)
-// and moved into sp.
-constexpr const char *kEntryAsm =
-    "org 0\n"
-    "_start:\n"
-    "    movw r0,0\n"
-    "    movt r0,16\n"
-    "    mov sp,r0\n"
-    "    bl fn_main\n"
-    "halt:\n"
-    "    b halt\n";
+// Builds `_start`: load `stackTop` into r0 via MOVW+MOVT (sp isn't a MOVW/MOVT destination) and
+// move it into sp, then call main and halt. `stackTop` is a plain bare-metal constant - this
+// model has no memory map to validate it against - and defaults to 0x100000 (16<<16), 1MB in
+// from `org 0`, comfortably past any program/data this project links. `--target=cortex-m33`
+// instead uses RP2350's real top-of-SRAM address (see makeArmMLinker()), so a `--format=uf2`
+// image's stack sits where the real chip's SRAM actually is.
+std::string entryAsm(uint32_t stackTop) {
+    std::ostringstream out;
+    out << "org 0\n"
+           "_start:\n"
+           "    movw r0,"
+        << (stackTop & 0xFFFFu) << "\n"
+        << "    movt r0," << (stackTop >> 16) << "\n"
+        << "    mov sp,r0\n"
+           "    bl fn_main\n"
+           "halt:\n"
+           "    b halt\n";
+    return out.str();
+}
 
 }  // namespace
 
-std::unique_ptr<TargetLinker> makeArmMLinker() {
+std::unique_ptr<TargetLinker> makeArmMLinker(bool includeUf2, uint32_t baseAddress) {
+    // RP2350's SRAM is 520KB at 0x20000000-0x20082000; 0x20081000 leaves 4KB of headroom below
+    // the top for whatever the real chip's boot ROM/bootloader itself might have reserved.
+    const uint32_t stackTop = includeUf2 ? 0x20081000u : 0x100000u;
+
     GenericLinkerConfig config;
-    config.baseAddress = kArmMBaseAddress;
+    config.baseAddress = baseAddress;
     config.machineType = kArmMCoffMachine;
-    config.entryObject = assembleArmMObject(kEntryAsm);
+    config.entryObject = assembleArmMObject(entryAsm(stackTop));
     config.relocPatchers[kArmMRelocMovWLo] = patchArmMMovWLo;
     config.relocPatchers[kArmMRelocMovTHi] = patchArmMMovTHi;
     config.relocPatchers[kArmMRelocBranch] = patchArmMBranch;
     config.outputFormats = {"raw", "coff", "elf", "aout"};
+    if (includeUf2) config.outputFormats.push_back("uf2");
     return std::make_unique<GenericLinker>(std::move(config));
 }
 

@@ -4,13 +4,13 @@
 # and checks --format=sna (src/fileformat/sna/SnaFormat.h) produces a correctly-sized, correctly-
 # bootstrapped 48K snapshot from the exact same linked program.
 #
-# zx_set_border()/zx_set_speaker() reach the ULA entirely through `OUT` (port $FE), and
-# zx_key_row() reads it back through `IN` (port is A:$FE - see zxspectrum.h's own header
-# comment), so those tests supply z80-python's own write_port/read_port callbacks instead of just
+# zx_set_border()/zx_set_speaker()/zx_set_mic() reach the ULA entirely through `OUT` (port $FE),
+# and zx_key_row()/zx_ear()/zx_kempston() read through `IN` (port is A:n - see zxspectrum.h's own
+# header comment), so those tests supply z80-python's own write_port/read_port callbacks instead of just
 # inspecting a plain memory array - same convention run_coleco_rt_tests.sh uses, including its
 # own 8-bit port-number masking (`OUT (n),A`/`IN A,(n)` both put a second byte on the address
-# bus - see that script's own header comment). zx_set_attr()/zx_fill_attrs()/zx_set_pixel()/
-# zx_cls_bitmap() are ordinary memory-mapped stores, so those tests just inspect the simulator's
+# bus - see that script's own header comment). zx_set_attr()/zx_get_attr()/zx_fill_attrs()/
+# zx_set_pixel()/zx_get_pixel()/zx_cls_bitmap() are ordinary memory-mapped stores, so those tests just inspect the simulator's
 # own memory array afterward, like run_trs80_rt_tests.sh does.
 #
 # Usage: tests/run_zxspectrum_tests.sh [path/to/rcc]
@@ -228,6 +228,133 @@ assert total_set_bits == 1, f"expected exactly one set bit in the whole bitmap, 
 print("PASS zx_cls_bitmap_and_zx_set_pixel_write_screen_memory")
 PY
 
+# Shared helper for the single-program checks below: compiles the C source
+# on stdin as $1.c, links it with zxspectrum.o, runs it with the optional
+# read_port spec $2, and checks field $3 (hl or writes) == $4.
+check_run() {
+    local name="$1" spec="$2" field="$3" want="$4"
+    cat >"$name.c"
+    "$RCC" --target=z80 --format=coff "$name.c" >/dev/null
+    "$RCC" --link --target=z80 --format=raw --out="$name.raw" "build/$name.o" build/zxspectrum.o
+    local result hl writes got
+    result="$(run_z80 "$PWD/$name.raw" "$spec")" || { echo "FAIL $name: $result" >&2; fail=1; return; }
+    IFS='|' read -r _ hl writes <<<"$result"
+    got="$hl"
+    [ "$field" = "writes" ] && got="$writes"
+    if [ "$got" = "$want" ]; then
+        echo "PASS $name"
+    else
+        echo "FAIL $name: expected $field $want, got $got" >&2
+        fail=1
+    fi
+}
+
+# zx_ula_shadow starts at the .sna header's border color (7), so a first
+# speaker/MIC write keeps the border white instead of turning it black.
+check_run zx_set_speaker_first_keeps_sna_border "" writes "254:23" <<'SRC'
+#include "zxspectrum.h"
+int main() {
+    zx_set_speaker(1);
+    return 0;
+}
+SRC
+check_run zx_set_mic_first_keeps_sna_border "" writes "254:15,254:7" <<'SRC'
+#include "zxspectrum.h"
+int main() {
+    zx_set_mic(1);
+    zx_set_mic(0);
+    return 0;
+}
+SRC
+
+# zx_set_mic() drives bit 3 through the same shadow byte as border/speaker:
+# border(2)=2, mic on=2|8=10, speaker on=10|16=26, mic off=26&~8=18.
+check_run zx_set_mic_shares_ula_shadow "" writes "254:2,254:10,254:26,254:18" <<'SRC'
+#include "zxspectrum.h"
+int main() {
+    zx_set_border(2);
+    zx_set_mic(1);
+    zx_set_speaker(1);
+    zx_set_mic(0);
+    return 0;
+}
+SRC
+
+# zx_ear() reads port $FE with no half-row selected ($FFFE) and returns bit
+# 6. Only port $FFFE answers the given value - every other port reads
+# 0xFF, so a 0 result also proves the upper address byte was $FF.
+ear_port=$(( 0xFFFE ))
+check_run zx_ear_reads_bit6_low "$ear_port:191" hl "0" <<'SRC'
+#include "zxspectrum.h"
+int main() {
+    return zx_ear();
+}
+SRC
+check_run zx_ear_reads_bit6_high "$ear_port:64" hl "1" <<'SRC'
+#include "zxspectrum.h"
+int main() {
+    return zx_ear();
+}
+SRC
+
+# zx_kempston() returns port $1F's raw byte (A = 0 on the upper address
+# byte). Only port $001F answers, so the default 0xFF elsewhere can't leak in.
+check_run zx_kempston_reads_port_1f "31:25" hl "25" <<'SRC'
+#include "zxspectrum.h"
+int main() {
+    return zx_kempston();
+}
+SRC
+check_run zx_kempston_bits_decode "31:18" hl "1" <<'SRC'
+#include "zxspectrum.h"
+int main() {
+    unsigned char j;
+    j = zx_kempston();
+    if ((j & ZX_KEMPSTON_FIRE) && (j & ZX_KEMPSTON_LEFT) && !(j & ZX_KEMPSTON_RIGHT)) return 1;
+    return 0;
+}
+SRC
+
+# zx_get_attr() reads back attribute memory: the one overwritten cell and
+# the last cell (row 23, col 31), which keeps the fill value.
+check_run zx_get_attr_reads_set_cell "" hl "71" <<'SRC'
+#include "zxspectrum.h"
+int main() {
+    zx_fill_attrs(0x38);
+    zx_set_attr(2, 5, 0x47);
+    return zx_get_attr(2, 5);
+}
+SRC
+check_run zx_get_attr_reads_last_cell "" hl "56" <<'SRC'
+#include "zxspectrum.h"
+int main() {
+    zx_fill_attrs(0x38);
+    zx_set_attr(2, 5, 0x47);
+    return zx_get_attr(23, 31);
+}
+SRC
+
+# zx_get_pixel() uses the same non-linear address as zx_set_pixel():
+# the result packs get(10,20), get(11,20), get(255,191) as bits 2, 1, 0.
+check_run zx_get_pixel_reads_set_pixels "" hl "5" <<'SRC'
+#include "zxspectrum.h"
+int main() {
+    zx_cls_bitmap();
+    zx_set_pixel(10, 20, 1);
+    zx_set_pixel(255, 191, 1);
+    return zx_get_pixel(10, 20) * 4 + zx_get_pixel(11, 20) * 2 + zx_get_pixel(255, 191);
+}
+SRC
+check_run zx_get_pixel_reads_cleared_pixel "" hl "0" <<'SRC'
+#include "zxspectrum.h"
+int main() {
+    zx_cls_bitmap();
+    zx_set_pixel(255, 191, 1);
+    zx_set_pixel(255, 191, 0);
+    return zx_get_pixel(255, 191);
+}
+SRC
+
 # --format=sna (SnaFormat.cpp) wraps the exact same linked program
 # --format=raw produces, via the bootstrap-trick convention that format's
 # own header comment describes - see sna_format_test.cpp for the format's
@@ -243,6 +370,8 @@ assert len(sna) == 27 + 49152, f"expected a 49179-byte snapshot, got {len(sna)} 
 
 sp = sna[23] | (sna[24] << 8)
 assert sp == 0xFFFE, f"header SP should point at the reserved bootstrap cell, got ${sp:04X}"
+assert sna[19] & 4 == 0, "header IFF2 should be clear: the program must start with interrupts disabled"
+assert sna[26] == 7, f"header border should be 7, matching zx_ula_shadow's initial value, got {sna[26]}"
 
 ram = sna[27:]
 bootstrap_off = 0xFFFE - 0x4000

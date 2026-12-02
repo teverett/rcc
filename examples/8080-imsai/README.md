@@ -1,10 +1,12 @@
 # 8080-imsai
 
 A "hello world" for the IMSAI 8080, compiled and linked against
-`src/rt/imsai/` (see that directory's own `imsai.h`/`imsai.c`): writes
-`HELLO, WORLD!\r\n` out through the SIO-2 serial board (data port `$02`,
-status port `$03` - the convention Lifeboat CP/M's own BIOS and the
-IMSAI SIO-2 emulators assume) via the 8080's `IN`/`OUT` instructions.
+`src/rt/imsai/` (see that directory's own `imsai.h`/`imsai.c`): programs
+the SIO-2 board's channel A 8251 for x16, 8 data bits, no parity, 1 stop
+bit, then writes `HELLO, WORLD!\r\n` out through it (data port `$02`,
+control/status port `$03` - the board's base address `$00`, which the SIO
+2-2 manual calls normal and the IMSAI SIO-2 emulators assume) via the 8080's
+`IN`/`OUT` instructions.
 
 `make` runs the two-file pipeline: `main.c` compiles on its own
 (`--platform=8080-raw`, which assumes `coff` since no `--link` is given yet

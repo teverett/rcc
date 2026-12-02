@@ -143,6 +143,40 @@ class Z80LinkTest(unittest.TestCase):
             image = self.link(f"cart_{fmt}", [obj], target=target, fmt=fmt)
             self.assertGreater(image.stat().st_size, 0)
 
+    def compile_fails(self, stem, source, target="z80-coleco"):
+        source_path = BUILD / f"{stem}.c"
+        source_path.write_text(source)
+        result = subprocess.run(
+            [str(RCC), f"--target={target}", "--format=coff", f"--out={BUILD / (stem + '.o')}", str(source_path)],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        return result.stderr
+
+    # `label: ram N` reserves RAM rather than image bytes: a 16-bit reference to it relocates
+    # against the object's RAM base, so it can't land in an 8-bit field, and it needs a label.
+    def test_ram_label_rejected_in_a_byte_field(self):
+        err = self.compile_fails("ram_byte", "int main() {\n    asm {\n        ld a, buf\n        ret\n"
+                                 "buf: ram 2\n    }\n    return 0;\n}\n")
+        self.assertIn("'ram' label's address only fits a 16-bit address or value field", err)
+
+    def test_ram_without_a_label_is_rejected(self):
+        err = self.compile_fails("ram_nolabel", "int main() {\n    asm {\n        ram 2\n    }\n    return 0;\n}\n")
+        self.assertIn("'ram' reserves storage for exactly one label", err)
+
+    def test_rambase_rejected_in_an_object(self):
+        err = self.compile_fails("rambase_obj", "int main() {\n    asm {\n        rambase 28672\n    }\n"
+                                 "    return 0;\n}\n")
+        self.assertIn("'rambase' can't be used in a relocatable object", err)
+
+    # Plain z80 keeps globals as bytes in the image; z80-coleco reserves them in RAM, so its
+    # object's image is smaller by the uninitialized global's size.
+    def test_coleco_globals_take_no_image_bytes(self):
+        source = "int table[100];\nint main() {\n    table[3] = 4;\n    return table[3];\n}\n"
+        plain = self.compile("img_plain", source).stat().st_size
+        coleco = self.compile("img_coleco", source, target="z80-coleco").stat().st_size
+        self.assertGreaterEqual(plain - coleco, 200)
+
 
 if __name__ == "__main__":
     unittest.main()
