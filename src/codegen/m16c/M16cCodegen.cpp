@@ -64,7 +64,11 @@ void M16cCodegen::genLocalArrayInit(const ir::Slot *slot) {
     int stride = widthOfType(slot->type) == 1 ? 1 : 2;
     bool isChar = stride == 1;
     for (size_t i = 0; i < slot->arrayInit.size(); i++) {
-        emit("mov.w", cat(arrayElemText(slot->arrayInit[i]), ",r0"));
+        const ir::ArrayInitElem &e = slot->arrayInit[i];
+        // A symbol element's bare label text is its address: a `mov.w` would instead read the
+        // word currently stored at that address, so it needs `mova`, the same instruction
+        // genAddrOf()/declareArray()'s own global-initializer path use for the same label text.
+        emit(e.isSymbol ? "mova" : "mov.w", cat(arrayElemText(e), ",r0"));
         int off = ir::localLowOffset(*slot, typeWidths()) - stride * static_cast<int>(i);
         std::string mem = fbMem(-off);
         emit((isChar ? "mov.b" : "mov.w"), cat((isChar ? "r0l," : "r0,"), mem));
