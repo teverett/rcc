@@ -234,10 +234,12 @@ jobs:
       # the conda-forge antlr4 runtime yet (that happens below), so it
       # still needs the conda environment active to resolve it at
       # runtime, same as the hosted-link tests above.
+      # 8051 is left out of both loops below: this runner's `sdcc-ucsim` package doesn't put
+      # `s51` on PATH, so check_8051() has no simulator to run against here.
       - name: Run rcc's own test suite against every simulator-backed target
         shell: bash -el {0}
         run: |
-          for target in pdp1 pdp7 pdp10 pdp11 vax780 8086 8086-dos i286 i286-dos 6502 65c02 w65816 68000 mc68328 8080 z80 sm83 6809 6809-vectrex 8051 stm32 stm8 i386 i486 i586 m16c sparc vex parrotvm tms320c6713; do
+          for target in pdp1 pdp7 pdp10 pdp11 vax780 8086 8086-dos i286 i286-dos 6502 65c02 w65816 68000 mc68328 8080 z80 sm83 6809 6809-vectrex stm32 stm8 i386 i486 i586 m16c sparc vex parrotvm tms320c6713; do
             echo "::group::--target=$target"
             ./tests/run_tests.sh build/bin/rcc --target="$target"
             echo "::endgroup::"
@@ -250,7 +252,7 @@ jobs:
       - name: Run rcc's own test suite against every simulator-backed target, with --optimize
         shell: bash -el {0}
         run: |
-          for target in pdp1 pdp7 pdp10 pdp11 vax780 8086 8086-dos i286 i286-dos 6502 65c02 w65816 68000 mc68328 8080 z80 sm83 6809 6809-vectrex 8051 stm32 stm8 i386 i486 i586 m16c sparc vex parrotvm tms320c6713; do
+          for target in pdp1 pdp7 pdp10 pdp11 vax780 8086 8086-dos i286 i286-dos 6502 65c02 w65816 68000 mc68328 8080 z80 sm83 6809 6809-vectrex stm32 stm8 i386 i486 i586 m16c sparc vex parrotvm tms320c6713; do
             echo "::group::--target=$target --optimize"
             ./tests/run_tests.sh build/bin/rcc --target="$target" --optimize
             echo "::endgroup::"
