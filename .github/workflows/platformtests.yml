@@ -168,6 +168,7 @@ jobs:
           make -C examples/6502-dos33 test
           ./tests/run_apple2_rt_tests.sh build/bin/rcc
           make -C examples/6502-a2boot test
+          make -C examples/i386-pcbios test
           make -C examples/6502-vic20 test
           ./tests/run_vic20_rt_tests.sh build/bin/rcc
           make -C examples/6502-c64 test

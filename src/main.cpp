@@ -335,7 +335,7 @@ std::string formatLinkedDebugMap(const rcc::ObjectFile &linked) {
 // --target" error messages and for --list-platforms.
 const std::vector<std::string> kTargetNames = {
     "pdp1", "pdp7", "8086", "8088", "8086-dos", "i286", "i286-dos", "6502", "65c02", "atari2600", "2a03", "5200", "68000", "mc68328", "pdp11", "pdp10", "8080", "z80", "z80-coleco", "z80-gamegear", "z80-sms", "z80-msx", "z80-msx2", "z80-kaypro", "z80-sordm5", "z80-mtx", "z80-einstein", "z80-zx81", "6809", "6809-vectrex", "8008",
-    "stm8", "stm32", "i386", "i486", "i586", "m16c", "m30626fjpfp", "m32c", "r32c", "pic16", "pic18", "r10000", "r4000", "cortex-m3",
+    "stm8", "stm32", "i386", "i386-pcbios", "i486", "i586", "m16c", "m30626fjpfp", "m32c", "r32c", "pic16", "pic18", "r10000", "r4000", "cortex-m3",
     "cortex-m4", "cortex-m7", "cortex-m33", "8051", "8052", "8031", "8032", "armv7a", "armv8a", "powerpc", "sparc",
     "vax780", "vax750", "vax730", "vax725", "vax782", "vax784", "vax785",
     "vax8600", "vax8650", "vax8200", "vax8250", "vax8300", "vax8350",
@@ -451,6 +451,7 @@ std::unique_ptr<rcc::Backend> makeBackend(const std::string &target) {
     if (target == "stm8") return std::make_unique<rcc::STM8Codegen>();
     if (target == "stm32") return std::make_unique<rcc::STM32Codegen>();
     if (target == "i386") return std::make_unique<rcc::I386Codegen>();
+    if (target == "i386-pcbios") return std::make_unique<rcc::I386Codegen>();
     if (target == "i486") return std::make_unique<rcc::I486Codegen>();
     if (target == "i586") return std::make_unique<rcc::I586Codegen>();
     if (target == "m16c" || target == "m30626fjpfp") return std::make_unique<rcc::M16cCodegen>();
@@ -541,6 +542,9 @@ std::unique_ptr<rcc::TargetLinker> makeLinker(const std::string &target,
     if (target == "m32c") return rcc::makeM32cLinker();
     if (target == "r32c") return rcc::makeR32cLinker();
     if (target == "i386" || target == "i486" || target == "i586") return rcc::makeI386Linker();
+    if (target == "i386-pcbios") {
+        return baseAddressWords ? rcc::makeI386PcBiosLinker(*baseAddressWords) : rcc::makeI386PcBiosLinker();
+    }
     if (target == "armv7a") return rcc::makeArmLinker();
     if (target == "armv8a") return rcc::makeArm64Linker();
     if (target == "cortex-m3" || target == "cortex-m4" || target == "cortex-m7") return rcc::makeArmMLinker();
@@ -623,9 +627,14 @@ std::vector<Platform> allPlatforms() {
 // host folded into `target` itself ("i386-linux") - makeBackend() only knows the bare
 // target name, so that suffix is stripped back off here.
 std::string backendTargetOf(const Platform &platform) {
-    for (const std::string &hostedTarget : {std::string("i386"), std::string("armv8a")}) {
-        if (platform.target == hostedTarget || platform.target.rfind(hostedTarget + "-", 0) == 0) {
-            return hostedTarget;
+    // Matched by the exact triple string, not a "starts with i386-"/"armv8a-" prefix check:
+    // a prefix check would also wrongly swallow a non-hosted target that merely happens to
+    // start with "i386-" (e.g. "i386-pcbios"), so this names hostsFor()'s own three real
+    // hosted triples exhaustively instead.
+    for (const std::string &hostedTriple : {std::string("i386-linux"), std::string("i386-windows"),
+                                             std::string("armv8a-macos")}) {
+        if (platform.target == hostedTriple) {
+            return hostedTriple.substr(0, hostedTriple.find('-'));
         }
     }
     return platform.target;
@@ -671,6 +680,7 @@ std::string formatDescription(const std::string &format) {
         {"uf2", "UF2 (USB Flashing Format) - Raspberry Pi RP2350 BOOTSEL drive image"},
         {"gbrom", "Game Boy cartridge ROM image"},
         {"snesrom", "Super Nintendo/Super Famicom LoROM cartridge ROM image"},
+        {"img", "bootable PC BIOS floppy disk image (no DOS/filesystem; see src/bootloader/i386pcbios)"},
     };
     auto it = kDescriptions.find(format);
     return it != kDescriptions.end() ? it->second : "";
@@ -1043,8 +1053,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (baseAddressWords && target != "pdp7" && target != "6502" && target != "65c02" && target != "atari2600" &&
-        target != "2a03" && target != "5200" && target != "z80" && target != "z80-zx81" && target != "cortex-m33") {
-        std::cerr << "--base is only supported for --target=pdp7/6502/65c02/atari2600/2a03/5200/z80/z80-zx81/cortex-m33 right now\n";
+        target != "2a03" && target != "5200" && target != "z80" && target != "z80-zx81" && target != "cortex-m33" &&
+        target != "i386-pcbios") {
+        std::cerr << "--base is only supported for --target=pdp7/6502/65c02/atari2600/2a03/5200/z80/z80-zx81/cortex-m33/i386-pcbios right now\n";
         return 1;
     }
 
@@ -1285,6 +1296,9 @@ int main(int argc, char **argv) {
         predefinedMacros["__STM32__"] = "1";
     } else if (target == "i386") {
         predefinedMacros["__I386__"] = "1";
+    } else if (target == "i386-pcbios") {
+        predefinedMacros["__I386__"] = "1";
+        predefinedMacros["__I386_PCBIOS__"] = "1";
     } else if (target == "i486") {
         predefinedMacros["__I386__"] = "1";
         predefinedMacros["__I486__"] = "1";

@@ -433,8 +433,8 @@ pair - see `docs/using.md`.
   absolute `stx`/`sty`. `tests/run_c64_rt_tests.sh` runs the library on
   `py65` against a model of the KERNAL and the SID/VIC-II/CIA registers
   (`tests/c64_sim.py`), not a real KERNAL ROM; under that model with the
-  6510 I/O port at $0000/$0001 and the KERNAL's real RAM vectors, rcc's
-  zero-page `ptr` register and its frame storage at $0200 both collide
+  6510 I/O port at `$0000`/`$0001` and the KERNAL's real RAM vectors, rcc's
+  zero-page `ptr` register and its frame storage at `$0200` both collide
   with the machine - see `docs/known-bugs.md`. `--link
   --format=atari` wraps the same linked bytes in the Atari 400/800 DOS
   binary-load segment convention instead - see `src/rt/atari400/` for a
@@ -529,7 +529,7 @@ pair - see `docs/using.md`.
   terminating carriage return instead), and
   80-column/IIe auxiliary-memory switches, which aren't on every Apple ][.
   An interrupt handler passed to ALLOC_INTERRUPT has to follow ProDOS's
-  handler convention, so it can't be a C function. GETLN's buffer ($0200)
+  handler convention, so it can't be a C function. GETLN's buffer (`$0200`)
   is also the bottom of the frame stack, so the line-input wrappers save and
   restore that page; see `docs/known-bugs.md` for the remaining zero-page
   and frame-stack overlaps with the Monitor. `tests/run_apple2_rt_tests.sh`
@@ -625,14 +625,14 @@ pair - see `docs/using.md`.
   running a plain non-graphical program in py65's bare 6502 core, which
   simulates no PPU/APU/mapper hardware at all.
 - **5200** — same 6502 instruction encoding and dialect as `6502` above, for the Atari 5200
-  console. The 5200 BIOS owns zero page $00-$18 (interrupt-mask, clock, attract and display
-  shadows) and the RAM vectors at $0200-$020B (with further IRQ vector slots through $021B),
+  console. The 5200 BIOS owns zero page `$00-$18` (interrupt-mask, clock, attract and display
+  shadows) and the RAM vectors at `$0200-$020B` (with further IRQ vector slots through `$021B`),
   and its VBLANK NMI runs every frame from the moment the cartridge starts, so `5200` moves
-  the zero-page pseudo-registers to $0020-$004F and starts the frame stack at $0300 (see
+  the zero-page pseudo-registers to `$0020-$004F` and starts the frame stack at `$0300` (see
   `M6502Codegen.h`'s `Atari5200` comment), and gets its own machine ID
   (`kM6502Atari5200CoffMachine`) so `--link` rejects mixing it with plain `6502` objects.
-  `--link --format=a5200` writes a bare 4K/8K/16K/32K cartridge image for `--base` $B000/
-  $A000/$8000/$4000, ending at $BFFF with the BIOS's cartridge header in its last 24 bytes (see
+  `--link --format=a5200` writes a bare 4K/8K/16K/32K cartridge image for `--base` `$B000`/
+  `$A000`/`$8000`/`$4000`, ending at `$BFFF` with the BIOS's cartridge header in its last 24 bytes (see
   `src/fileformat/a5200/Atari5200RomFormat.h`). Globals are placed in that read-only image,
   so a store to one is lost on real hardware (see `docs/known-bugs.md`). `src/rt/atari5200/`
   has two objects. `atari5200.lib` covers GTIA colors (through the BIOS's color shadows, so the
@@ -641,7 +641,7 @@ pair - see `docs/using.md`.
   (0-9, `*`, `#`, START, PAUSE, RESET) and top fire buttons of a selected controller, polled
   from POKEY's KBCODE/SKSTAT, plus the BIOS frame counter and attract-mode reset.
   `atari5200_text.lib` replaces the BIOS splash screen with a 40x24 ANTIC mode 2 text screen
-  in the top 1K of RAM ($3C00-$3FE1), drawn with the BIOS's character set and printed through
+  in the top 1K of RAM (`$3C00-$3FE1`), drawn with the BIOS's character set and printed through
   `atari5200_putc()`/`atari5200_puts()`. Both work only through the BIOS's shadows and
   polled registers: nothing installs an interrupt handler, so display list interrupts, POKEY
   timer IRQs and player/missile graphics aren't provided. `examples/6502-5200/` prints
@@ -878,7 +878,7 @@ pair - see `docs/using.md`.
   see `docs/known-bugs.md`.
 - **cp1610** — General Instrument CP1610 assembly (own dialect;
   `CP1610Assembler.h`), the CPU inside the Mattel Intellivision, as a bare
-  processor: a flat image loaded and entered at word $1000 that stops with
+  processor: a flat image loaded and entered at word `$1000` that stops with
   `HLT`, `r0` holding main's result. The CPU is *word*-addressed (every
   memory location holds one 16-bit value; `char`/`short`/`int` are all
   one word, the same convention `pdp7`/`pdp10` use), with no
@@ -908,11 +908,11 @@ pair - see `docs/using.md`.
   stack), and `tests/run_cp1610_link_tests.sh` runs separately compiled
   programs linked from COFF and ELF objects on the same simulator.
 - **cp1610-intv** — the Mattel Intellivision: `cp1610`'s code generator
-  with a linker entry that sets the stack to $02F0 (the 112 words of
-  16-bit System RAM above BACKTAB, up to $035F) and an image based at
-  $5000, the cartridge ROM address. `--format=intvbin`
+  with a linker entry that sets the stack to `$02F0` (the 112 words of
+  16-bit System RAM above BACKTAB, up to `$035F`) and an image based at
+  `$5000`, the cartridge ROM address. `--format=intvbin`
   (`src/fileformat/intvbin/IntvBinFormat.h`) writes the plain `.bin`
-  cartridge image (words low byte first, at most $5000-$6FFF). The image
+  cartridge image (words low byte first, at most `$5000-$6FFF`). The image
   starts with code, not the EXEC's cartridge header, and globals are
   placed in the cartridge ROM, so programs run on the simulator but not
   yet on a console (both in `docs/known-bugs.md`).
@@ -926,15 +926,15 @@ pair - see `docs/using.md`.
   - STIC display control: color stack and border colors, display
     enable, Color Stack vs Foreground/Background mode select (`$0021`
     read/write), horizontal/vertical delay and edge masking.
-  - BACKTAB (20x12 at $0200): raw pokes and fills, Color Stack words for
+  - BACKTAB (20x12 at `$0200`): raw pokes and fills, Color Stack words for
     GROM and GRAM cards (with the color-stack advance bit), Colored
     Squares words, Foreground/Background words, and `intv_print()` for
     ASCII text from the GROM font.
   - MOBs 0-7: X/Y/attribute registers with their size, flip, visibility,
     collision and priority flags, attribute words for GROM/GRAM cards in
     any of the 16 colors, and reading/clearing the collision latches.
-  - GRAM card definition (64 cards at $3800, 8 row bytes each).
-  - The AY-3-8914 PSG at $01F0: raw registers, tone periods, volumes and
+  - GRAM card definition (64 cards at `$3800`, 8 row bytes each).
+  - The AY-3-8914 PSG at `$01F0`: raw registers, tone periods, volumes and
     envelope select, the mixer (always leaving the I/O ports as inputs),
     noise period, envelope period/shape and silencing.
   - The hand controllers through PSG ports R14 (right) and R15 (left),
@@ -2038,7 +2038,7 @@ pair - see `docs/using.md`.
   serial tests check register use against the R6551's documented
   behaviour, not a real line.
 - **6809-vectrex** — a separate `--target`, sharing `6809`'s codegen and calling convention but
-  building a GCE Vectrex cartridge at $0000 instead of a $3000 RAM image, both for a single-file
+  building a GCE Vectrex cartridge at `$0000` instead of a `$3000` RAM image, both for a single-file
   build and for `--link` (`VectrexLinkerFactory.cpp`). The image starts with the cartridge header
   the BIOS reads before running anything (`M6809VectrexEntry.h`): a copyright string starting
   "g GCE" and ending `$80`, a music pointer, title size/position bytes and a title string, all
@@ -2405,6 +2405,49 @@ pair - see `docs/using.md`.
   neither of which this backend's own generated code ever sets up, so there's
   no safe whole-program execution test for those three the way `cpuid`/`rdtsc`
   get.
+- **i386-pcbios** — `i386`'s own backend, unmodified (`makeBackend()` hands it the plain
+  `I386Codegen`; only the *linker's* entry stub and output formats differ), targeting a real,
+  from-power-on, BIOS-booted PC: no GRUB, no Multiboot header, no DOS, no OS of any kind.
+  `--format=img` (`src/fileformat/pcbiosboot/PcBiosBootDisk.h`) writes a standard 1.44MB 3.5"
+  floppy image whose first sector is a hand-generated 16-bit boot sector
+  (`src/bootloader/i386pcbios/PcBiosBootSector.h`): it loads the rest of the program directly
+  off the disk via `INT 13h`, builds a flat GDT, switches to 32-bit protected mode, and jumps
+  straight into it — no second loader stage, no relocation copy (the program is loaded directly
+  at the address it will run from). The boot sector reloads `ds`/`es`/`ss` to the flat data
+  selector *before* the final far jump, not after: the payload is assembled by `I386Codegen`'s
+  usual 32-bit dialect, which assumes every segment register is already flat on entry, while the
+  boot sector itself is still assembling under the 16-bit `I8086Assembler` dialect (via
+  `assembleI286`, since `lgdt`/`lmsw` are 80286+ instructions) right up to that jump — reloading
+  segments afterward, under a 32-bit-default code segment, would assemble with the wrong operand
+  width.
+
+  Scope is deliberately track-0/head-0 only (the same restriction `6502-a2boot` uses, for the
+  same reason — no seek/track-stepping code): one `INT 13h` call reads physical sectors 2-18 of
+  cylinder 0, head 0, so the linked program is capped at 17*512 = 8,704 bytes;
+  `PcBiosBootDiskWriter::write()` rejects anything bigger outright. The load address
+  (`kI386PcBiosBaseAddress` = `0x7E00`, right after the boot sector itself, overridable with
+  `--base=`) must fit in 16 bits — it's used as both the `INT 13h` destination-buffer offset and
+  the final far jump's offset, neither of which this dialect ever emits as a 32-bit immediate.
+
+  Unlike `6502-a2boot` (which ships with an explicitly-flagged, unverified GCR-decode risk — see
+  that entry above — because this project has no Apple II disk-controller emulation), this
+  mechanism has **no unverified piece**: it was hand-verified end-to-end under
+  `qemu-system-i386`'s own GDB stub, booting a real compiled program from a cold reset through
+  real BIOS POST, the boot sector's own `INT 13h` load and protected-mode switch, and into the
+  payload — confirmed by reading back `CS=0x0008` (proving the mode switch actually happened)
+  and `EAX` holding `main()`'s real return value. `tests/run_pcbios_boot_tests.sh` (via
+  `tests/qemu_pcbios_boot_run.py`) repeats exactly this against the real `rcc` CLI output on
+  every test run.
+
+  Real-mode BIOS calls (`INT 10h`/`13h`/`16h`, what `src/rt/pcbios/` wraps for `8086-dos`) aren't
+  reachable once protected mode is entered, so this target has its own runtime library,
+  `src/rt/pcboot/` (`pcboot.c`/`.h`/`.lib`), which talks to the VGA card directly instead: text
+  output goes straight to the 80x25 text-mode buffer's fixed physical address `0xB8000` (the BIOS
+  already leaves the card in that mode from POST), with no real hardware cursor (`pcboot_set_
+  cursor()` only moves where the next character prints) and no scrolling. `examples/i386-pcbios/`
+  links it; `tests/run_pcboot_rt_tests.sh` boots two small programs under `qemu-system-i386` and
+  reads the VGA buffer back to confirm `pcboot_puts()`/`pcboot_clear_screen()`/`pcboot_set_attr()`/
+  `pcboot_set_cursor()` actually wrote what they should.
 - **armv7a** — real ARMv7-A A32 (32-bit ARM, not Thumb) assembly for an
   A-profile core such as the Cortex-A15: `r0`-`r12`, real `sp`/`lr`, a
   real hardware signed divide (`sdiv`, an optional ARMv7-A extension

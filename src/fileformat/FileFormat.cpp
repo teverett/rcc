@@ -35,6 +35,7 @@
 #include "fileformat/gameboyrom/GameboyRomFormat.h"
 #include "fileformat/snesrom/SnesRomFormat.h"
 #include "fileformat/apple2boot/Apple2BootDisk.h"
+#include "fileformat/pcbiosboot/PcBiosBootDisk.h"
 
 namespace rcc {
 
@@ -106,6 +107,8 @@ std::unique_ptr<FileFormatWriter> makeFileFormatWriter(FileFormatKind kind) {
             return std::make_unique<SnesRomFormatWriter>();
         case FileFormatKind::Apple2Boot:
             return std::make_unique<Apple2BootDiskWriter>();
+        case FileFormatKind::PcBiosImg:
+            return std::make_unique<PcBiosBootDiskWriter>();
     }
     return nullptr;
 }
@@ -177,6 +180,8 @@ std::unique_ptr<FileFormatReader> makeFileFormatReader(FileFormatKind kind) {
             return std::make_unique<SnesRomFormatReader>();
         case FileFormatKind::Apple2Boot:
             return std::make_unique<Apple2BootDiskReader>();
+        case FileFormatKind::PcBiosImg:
+            return std::make_unique<PcBiosBootDiskReader>();
     }
     return nullptr;
 }
@@ -216,6 +221,7 @@ std::optional<FileFormatKind> fileFormatKindFromName(const std::string &name) {
     if (name == "gbrom") return FileFormatKind::GameboyRom;
     if (name == "snesrom") return FileFormatKind::SnesRom;
     if (name == "a2boot") return FileFormatKind::Apple2Boot;
+    if (name == "img") return FileFormatKind::PcBiosImg;
     return std::nullopt;
 }
 
@@ -287,6 +293,8 @@ std::string fileFormatName(FileFormatKind kind) {
             return "snesrom";
         case FileFormatKind::Apple2Boot:
             return "a2boot";
+        case FileFormatKind::PcBiosImg:
+            return "img";
     }
     return "";
 }

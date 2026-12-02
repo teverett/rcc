@@ -27,6 +27,10 @@ directory with a `Makefile` and a `README.md` of its own:
 - `6502-a2boot` — Apple ][ self-booting "hello world" for `6502`, linked as
   `--platform=6502-a2boot` with no filesystem and no runtime library, calling
   the Monitor ROM directly from a hand-written boot sector
+- `i386-pcbios` — PC BIOS self-booting "hello world" for `i386`, linked as
+  `--platform=i386-pcbios-img` with no OS and no runtime library, switching
+  into 32-bit protected mode from a hand-written boot sector and printing
+  straight to VGA text memory
 - `6502-vic20` — Commodore VIC-20 "hello world" for `6502`, linked as
   `--platform=6502-prg` against `src/rt/vic20/`'s KERNAL-call runtime
   library

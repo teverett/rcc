@@ -137,6 +137,11 @@ i386-aout    Intel 386 - a.out relocatable object
 i386-coff    Intel 386 - COFF relocatable object
 i386-elf    Intel 386 - ELF relocatable object
 i386-linux    Intel 386
+i386-pcbios-aout    Intel 386 - a.out relocatable object
+i386-pcbios-coff    Intel 386 - COFF relocatable object
+i386-pcbios-elf    Intel 386 - ELF relocatable object
+i386-pcbios-img    Intel 386 - bootable PC BIOS floppy disk image (no DOS/filesystem; see src/bootloader/i386pcbios)
+i386-pcbios-raw    Intel 386 - flat binary image, no container
 i386-raw    Intel 386 - flat binary image, no container
 i386-windows    Intel 386
 i486-aout    Intel 486 - a.out relocatable object

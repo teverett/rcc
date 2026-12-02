@@ -572,9 +572,9 @@ Affects every Apple ][ program built with `--target=6502` that uses `long`/`long
 `/` or `%`. `M6502Codegen.cpp` binds `wtmp` to `$20-$27` and `wtmp2` to `$28-$2F`, which the
 wide multiply and divide routines overwrite; on an Apple ][ those cells are the Monitor's
 WNDLFT/WNDWDTH/WNDTOP/WNDBTM/CH/CV/GBASL/BASL/BAS2L/H2/V2/MASK. After `y = x * 3L;`, running
-the real Monitor ROM leaves WNDLFT = $C3, WNDWDTH = $A6, WNDTOP = 5, WNDBTM = 0, so later COUT,
-VTAB, HOME and SCROLL calls compute screen addresses from garbage. `wbc` ($18-$1F) likewise
-overlaps Applesoft's hi-res HGR_SHAPE/HGR_BITS/HGR_QUADRANT ($1A-$1D), so a wide operation between
+the real Monitor ROM leaves WNDLFT = `$C3`, WNDWDTH = `$A6`, WNDTOP = 5, WNDBTM = 0, so later COUT,
+VTAB, HOME and SCROLL calls compute screen addresses from garbage. `wbc` (`$18-$1F`) likewise
+overlaps Applesoft's hi-res HGR_SHAPE/HGR_BITS/HGR_QUADRANT (`$1A-$1D`), so a wide operation between
 `a2_hplot()` and `a2_hbkgnd()` changes the fill color. A fix needs an Apple ][ variant of
 `M6502Codegen.h`'s `zeroPageBase()` that places the 48 bytes in cells the Monitor, Applesoft's
 hi-res routines and ProDOS leave alone.
@@ -582,26 +582,26 @@ hi-res routines and ProDOS leave alone.
 ## `6502`'s frame stack starts in the Apple ][ input buffer and grows into its vectors and text screen
 
 Affects every Apple ][ program built with `--target=6502`. `M6502Codegen.h`'s `frameStackBase()`
-is $0200 for this target, so locals and parameters live in the Monitor's GETLN input buffer
-($0200-$02FF), then page 3 (whose $03D0-$03FF holds the DOS/ProDOS warm-start and reset
-vectors), then text page 1 ($0400-$07FF). `src/rt/apple2/apple2.c` saves and restores page 2
-around every GETLN call, so line input is safe, but a program whose live frames reach $03D0
+is `$0200` for this target, so locals and parameters live in the Monitor's GETLN input buffer
+(`$0200-$02FF`), then page 3 (whose `$03D0-$03FF` holds the DOS/ProDOS warm-start and reset
+vectors), then text page 1 (`$0400-$07FF`). `src/rt/apple2/apple2.c` saves and restores page 2
+around every GETLN call, so line input is safe, but a program whose live frames reach `$03D0`
 (about 470 bytes of locals and parameters) overwrites the reset vector, and one that reaches
-$0400 shares memory with the screen that COUT writes. A fix needs an Apple ][ variant of
+`$0400` shares memory with the screen that COUT writes. A fix needs an Apple ][ variant of
 `frameStackBase()` (or a linker-placed frame region after the program's own data).
 
 ## `5200` globals are placed in the cartridge ROM
 
 Affects every `--target=5200` program with a writable global or `static` variable.
 `M6502Codegen.cpp` emits each global as a `db`/`dw` in the same section as the code, and
-`makeAtari5200Linker()` lays everything out from `--base` ($4000-$B000), inside the
-cartridge window $4000-$BFFF, which is ROM on a real 5200. A store to such a global does
+`makeAtari5200Linker()` lays everything out from `--base` (`$4000-$B000`), inside the
+cartridge window `$4000-$BFFF`, which is ROM on a real 5200. A store to such a global does
 nothing: `int counter; int main() { counter = 5; return counter; }` returns 0 under
 `tests/atari5200_sim.py`, which makes that window read-only (reported as `KNOWN global_in_rom`
 by `tests/run_atari5200_rt_tests.sh`). The plain py65 runs in `tests/run_atari5200_tests.sh`
 and `examples/6502-5200/` don't notice because they treat the whole address space as RAM.
-Locals, parameters and the zero-page pseudo-registers are in RAM ($0020-$004F and the frame
-stack from $0300) and work; `src/rt/atari5200/` keeps its state at fixed RAM addresses for
+Locals, parameters and the zero-page pseudo-registers are in RAM (`$0020-$004F` and the frame
+stack from `$0300`) and work; `src/rt/atari5200/` keeps its state at fixed RAM addresses for
 this reason. A fix needs a data section placed in the 5200's RAM through
 `GenericLinkerConfig::dataBaseAddress`, clear of the frame stack, with initialized globals
 copied there by the entry code.
@@ -615,32 +615,32 @@ the same grammar's `enum` rule accepts one.
 ## `6502`'s zero-page pseudo-registers overlap the Atari 400/800 OS's own zero page
 
 Affects every Atari 400/800 program built with `--target=6502` (the target `src/rt/atari400/`
-and `examples/6502-atari400/` use). `M6502Codegen.h`'s `zeroPageBase()` is $0000 for this target,
-so the 48 bytes of pseudo-registers and wide-value buffers sit on $00-$2F, which the Atari OS
-owns: `fp`/`sp` ($0A-$0D) are DOSVEC/DOSINI, so RESET and a return to DOS jump through rcc's frame
-pointers; `aBase` ($0E/$0F) is APPMHI, which the screen handler checks when `atari_graphics()`
+and `examples/6502-atari400/` use). `M6502Codegen.h`'s `zeroPageBase()` is `$0000` for this target,
+so the 48 bytes of pseudo-registers and wide-value buffers sit on `$00-$2F`, which the Atari OS
+owns: `fp`/`sp` (`$0A-$0D`) are DOSVEC/DOSINI, so RESET and a return to DOS jump through rcc's frame
+pointers; `aBase` (`$0E`/`$0F`) is APPMHI, which the screen handler checks when `atari_graphics()`
 opens S:, so a graphics open can fail with "insufficient memory" depending on what `aBase` last
-held; `wac` ($10-$17) covers POKMSK, BRKKEY and RTCLOK, which the vertical blank interrupt
+held; `wac` (`$10-$17`) covers POKMSK, BRKKEY and RTCLOK, which the vertical blank interrupt
 increments 50-60 times a second, so a `long`/`long long` operation in progress can have its
-operand changed under it; `wtmp`/`wtmp2` ($20-$2F) are CIO's ZIOCB copy, which every CIO call
+operand changed under it; `wtmp`/`wtmp2` (`$20-$2F`) are CIO's ZIOCB copy, which every CIO call
 overwrites. Found by reading the Atari OS memory map against `M6502Codegen.cpp`'s equates; not
 reproduced on hardware or a full-system emulator (`tests/atari400_sim.py` models CIO and the
-RTCLOK tick, not the OS's interrupt handlers). A fix needs an Atari 400/800 variant of `zeroPageBase()` in the user area $80-$FF, which
+RTCLOK tick, not the OS's interrupt handlers). A fix needs an Atari 400/800 variant of `zeroPageBase()` in the user area `$80-$FF`, which
 means a separate `--target` the way `5200` has one.
 
 ## `6502`'s frame stack starts on the Atari 400/800 OS's interrupt vectors and shadow registers
 
 Affects every Atari 400/800 program built with `--target=6502`. `M6502Codegen.h`'s
-`frameStackBase()` is $0200 for this target, which on an Atari is the OS's page 2: the first
-bytes of live frames are the interrupt vectors (VDSLST $0200, VKEYBD $0208, VVBLKI $0222, VVBLKD
-$0224), so a call chain whose frames reach $0208 makes the next keypress jump through a local
-variable, and one reaching $0222 (34 bytes) crashes on the next vertical blank. Deeper frames hit
-the shadow registers the VBI copies from or into every frame (SDMCTL $022F, SDLSTL $0230,
-PADDL/STICK/PTRIG/STRIG $0270-$0287, PCOLR/COLOR $02C0-$02C8), CH ($02FC), SIO's device control
-block ($0300-$030B) and the IOCBs ($0340-$03BF). Under `tests/atari400_sim.py`, a program that
-prints a line and draws one line through `atari400_gfx.lib` already has frames up to $0219,
+`frameStackBase()` is `$0200` for this target, which on an Atari is the OS's page 2: the first
+bytes of live frames are the interrupt vectors (VDSLST `$0200`, VKEYBD `$0208`, VVBLKI `$0222`, VVBLKD
+`$0224`), so a call chain whose frames reach `$0208` makes the next keypress jump through a local
+variable, and one reaching `$0222` (34 bytes) crashes on the next vertical blank. Deeper frames hit
+the shadow registers the VBI copies from or into every frame (SDMCTL `$022F`, SDLSTL `$0230`,
+PADDL/STICK/PTRIG/STRIG `$0270-$0287`, PCOLR/COLOR `$02C0-$02C8`), CH (`$02FC`), SIO's device control
+block (`$0300-$030B`) and the IOCBs (`$0340-$03BF`). Under `tests/atari400_sim.py`, a program that
+prints a line and draws one line through `atari400_gfx.lib` already has frames up to `$0219`,
 past VKEYBD. A fix needs an Atari 400/800 variant of `frameStackBase()` (for example
-$0480-$06FF, free when Atari BASIC and the floating-point package aren't in use) and so, like
+`$0480-$06FF`, free when Atari BASIC and the floating-point package aren't in use) and so, like
 the zero-page entry above, a separate `--target`.
 
 ## `6502`'s assembler rejects most implied-mode instructions in `asm { }`
@@ -657,16 +657,16 @@ set.
 
 Affects every Oric-1/Atmos program built with `--target=6502` (the target `src/rt/oric/` and
 `examples/6502-oric/` use) and started from BASIC with its ROM still running. `M6502Codegen.h`'s
-`zeroPageBase()` is $0000 and `frameStackBase()` is $0200, and the Oric Atmos manual ("Down
+`zeroPageBase()` is `$0000` and `frameStackBase()` is `$0200`, and the Oric Atmos manual ("Down
 memory lane" and appendix 5) gives page 0 to the BASIC interpreter's pointers and page 2 to the
 ROM's run-time variables (cursor position, CAPS and keyclick state among them). Under
 `tests/oric_sim.py` a program that calls `oric_hires()`, `oric_text()`, `oric_print()`,
-`oric_key_row()` and `oric_lprint()` already has frames up to $0218, and frames deeper than 256
-bytes reach the VIA at $0300. Found by reading the manual's memory map against
+`oric_key_row()` and `oric_lprint()` already has frames up to `$0218`, and frames deeper than 256
+bytes reach the VIA at `$0300`. Found by reading the manual's memory map against
 `M6502Codegen.cpp`'s equates; not reproduced on hardware or a full-system emulator, since
 `tests/oric_sim.py` models the VIA and AY but not the ROM. A fix needs an Oric variant of
 `zeroPageBase()`/`frameStackBase()` placed in memory the ROM leaves alone (for example a frame
-stack above the program and below $9800), and so a separate `--target` like `5200`.
+stack above the program and below `$9800`), and so a separate `--target` like `5200`.
 
 ## The BASIC frontend can't compile any string variable
 
@@ -743,102 +743,102 @@ relocation kind for `cortex-m3` (turn on `relocateWords` with a `relocAbs32` kin
 ## `6502`'s frame stack starts on the BBC Micro MOS's page-2 vectors
 
 Affects every BBC Micro program built with `--target=6502` (`--platform=6502-ssd`, `src/rt/bbc/`).
-`M6502Codegen.h`'s `frameStackBase()` is $0200 for this target, which on a BBC Micro is MOS's page
-2 (BBC Microcomputer Advanced User Guide, section 11.3): $0200-$0235 are the OS vectors (USERV
-$0200, BRKV $0202, IRQ1V $0204, IRQ2V $0206, CLIV $0208, BYTEV $020A, WORDV $020C, WRCHV $020E,
-RDCHV $0210, FILEV $0212 through IND3V $0234), and $0236-$02FF the OS variables (OSBYTE &A6-&FF,
-the TIME clock at $0292, buffer indices). Every interrupt goes through IRQ1V, and every MOS call
+`M6502Codegen.h`'s `frameStackBase()` is `$0200` for this target, which on a BBC Micro is MOS's page
+2 (BBC Microcomputer Advanced User Guide, section 11.3): `$0200-$0235` are the OS vectors (USERV
+`$0200`, BRKV `$0202`, IRQ1V `$0204`, IRQ2V `$0206`, CLIV `$0208`, BYTEV `$020A`, WORDV `$020C`, WRCHV `$020E`,
+RDCHV `$0210`, FILEV `$0212` through IND3V `$0234`), and `$0236-$02FF` the OS variables (OSBYTE &A6-&FF,
+the TIME clock at `$0292`, buffer indices). Every interrupt goes through IRQ1V, and every MOS call
 enters through a `JMP (vector)` (OSASCI and OSNEWL through OSWRCH's), so a frame that
 reaches a vector breaks the next interrupt or call that uses it. Deeper frames reach page 3 (VDU
-workspace $0300-$037F, cassette workspace, the keyboard buffer at $03E0-$03FF). Under
+workspace `$0300-$037F`, cassette workspace, the keyboard buffer at `$03E0-$03FF`). Under
 `tests/bbc_sim.py` with MOS 1.20's vectored entry points, `examples/6502-bbc/`'s hello world
-already writes $0200-$0205 and overwrites IRQ1V, so the first 100 Hz timer interrupt would jump
-through a frame byte; a four-call recursive chain writes up to $0225 and its next OSWRCH goes through
+already writes `$0200-$0205` and overwrites IRQ1V, so the first 100 Hz timer interrupt would jump
+through a frame byte; a four-call recursive chain writes up to `$0225` and its next OSWRCH goes through
 a garbage WRCHV. `tests/run_bbc_rt_tests.sh`'s `known_bug_frames_overwrite_irq1v` and
 `known_bug_frames_overwrite_wrchv` reproduce both. Not reproduced on hardware or a full-system
 emulator (none is installed, and the MOS ROM isn't distributed with this project). Pages 4-7
-($0400-$07FF) are the current language's workspace and free to a machine-code program that
-doesn't return to BASIC, as is zero page $00-$8F (where rcc's pseudo-registers already sit), so a
-fix needs a BBC Micro variant of `frameStackBase()` inside $0400-$07FF (1 KB, not the 1.5 KB
-$0200-$05FF gives) and so, like the Atari 400/800 entry above, a separate `--target`.
+(`$0400-$07FF`) are the current language's workspace and free to a machine-code program that
+doesn't return to BASIC, as is zero page `$00-$8F` (where rcc's pseudo-registers already sit), so a
+fix needs a BBC Micro variant of `frameStackBase()` inside `$0400-$07FF` (1 KB, not the 1.5 KB
+`$0200-$05FF` gives) and so, like the Atari 400/800 entry above, a separate `--target`.
 
 ## `6502`'s zero-page pointer register `ptr` is the Commodore 64's 6510 I/O port
 
 Affects every Commodore 64 program built with `--target=6502` (`--platform=6502-prg`,
-`src/rt/c64/`, `examples/6502-c64/`). `M6502Codegen.h`'s `zeroPageBase()` is $0000 for this target,
-so `ptr` is $0000/$0001, which on a C64 is not RAM but the 6510's on-chip I/O port (Mapping the
-Commodore 64, locations 0 and 1): $0000 is the port's data direction register and $0001 the port,
+`src/rt/c64/`, `examples/6502-c64/`). `M6502Codegen.h`'s `zeroPageBase()` is `$0000` for this target,
+so `ptr` is `$0000`/`$0001`, which on a C64 is not RAM but the 6510's on-chip I/O port (Mapping the
+Commodore 64, locations 0 and 1): `$0000` is the port's data direction register and `$0001` the port,
 whose bits 0-2 (LORAM/HIRAM/CHAREN) switch the BASIC ROM, KERNAL ROM and I/O in and out. Every
 Local/Param access and every pointer dereference sets `ptr` and then indirects through it with
-`LDA (ptr),Y`/`STA (ptr),Y`, and the CPU reads $0000/$0001 from the port, not from RAM: the high
+`LDA (ptr),Y`/`STA (ptr),Y`, and the CPU reads `$0000`/`$0001` from the port, not from RAM: the high
 byte comes back as the output latch on the bits the low byte (just written to the direction
 register) made outputs and as the input lines on the rest, so the access goes to the wrong page.
 Writing a pointer's bytes there can also switch the KERNAL ROM out (HIRAM low) or the I/O area out
-(CHAREN low), and the KERNAL's IRQ handler rewrites $0001 every 1/60 s (cassette motor control,
-$EA61-$EA79). Under `tests/c64_sim.py` with the port modeled, `examples/6502-c64/`'s hello world
+(CHAREN low), and the KERNAL's IRQ handler rewrites `$0001` every 1/60 s (cassette motor control,
+`$EA61-$EA79`). Under `tests/c64_sim.py` with the port modeled, `examples/6502-c64/`'s hello world
 prints `$18 $A0 $8D $09 O` instead of `HELLO, WORLD!` (input lines LORAM/HIRAM/CHAREN and cassette
 sense high, the rest low), or nothing between the clear-screen and the RETURN (all input lines
 high). `tests/run_c64_rt_tests.sh`'s `known_bug_ptr_on_6510_port` and
 `known_bug_ptr_on_6510_port_any_inputs` reproduce it. Not reproduced on hardware or VICE (neither
 is installed, and the KERNAL ROM isn't distributed with this project). A fix needs a C64 variant of
-`zeroPageBase()` clear of $0000/$0001, such as $02-$31 (unused or BASIC's working storage, free to
+`zeroPageBase()` clear of `$0000`/`$0001`, such as `$02-$31` (unused or BASIC's working storage, free to
 a program that doesn't return to BASIC), and so, like the Atari 400/800 entries above, a separate
 `--target`.
 
 ## `6502`'s frame stack starts in the Commodore 64 KERNAL's page-2 and page-3 work area
 
 Affects every Commodore 64 program built with `--target=6502`. `M6502Codegen.h`'s
-`frameStackBase()` is $0200 for this target, and frames grow up through memory the KERNAL uses
-(Mapping the Commodore 64 / Programmer's Reference Guide memory map): $0200-$0258 is BASIC's input
-buffer BUF (unused unless the program returns to BASIC), but $0259-$0276 are the KERNAL's logical
-file tables LAT/FAT/SAT, $0277-$0280 the keyboard buffer KEYD that the IRQ's keyboard scan fills,
-$0281-$02A6 KERNAL variables (MEMSTR/MEMSIZ, COLOR $0286, HIBASE $0288, XMAX $0289, the KEYLOG
-vector $028F-$0290 that every decoded keypress jumps through, RS-232 state), $0314-$0315 the IRQ
-vector CINV taken 60 times a second, $031A-$0333 the vectors every OPEN/CLOSE/CHKIN/CHKOUT/CLRCHN/
-CHRIN/CHROUT/STOP/GETIN/CLALL/LOAD/SAVE call jumps through, $033C-$03FB the cassette buffer, and
-from $0400 the default screen memory, so live frames past 512 bytes are on screen. ($02A7-$02FF
-and $0334-$033B are unused.) Under `tests/c64_sim.py` with the real jump table and vectors, a
+`frameStackBase()` is `$0200` for this target, and frames grow up through memory the KERNAL uses
+(Mapping the Commodore 64 / Programmer's Reference Guide memory map): `$0200-$0258` is BASIC's input
+buffer BUF (unused unless the program returns to BASIC), but `$0259-$0276` are the KERNAL's logical
+file tables LAT/FAT/SAT, `$0277-$0280` the keyboard buffer KEYD that the IRQ's keyboard scan fills,
+`$0281-$02A6` KERNAL variables (MEMSTR/MEMSIZ, COLOR `$0286`, HIBASE `$0288`, XMAX `$0289`, the KEYLOG
+vector `$028F-$0290` that every decoded keypress jumps through, RS-232 state), `$0314-$0315` the IRQ
+vector CINV taken 60 times a second, `$031A-$0333` the vectors every OPEN/CLOSE/CHKIN/CHKOUT/CLRCHN/
+CHRIN/CHROUT/STOP/GETIN/CLALL/LOAD/SAVE call jumps through, `$033C-$03FB` the cassette buffer, and
+from `$0400` the default screen memory, so live frames past 512 bytes are on screen. (`$02A7-$02FF`
+and `$0334-$033B` are unused.) Under `tests/c64_sim.py` with the real jump table and vectors, a
 function with a 280-byte local array overwrites CINV and the next interrupt jumps through it; 320
 bytes overwrites IBSOUT and the next CHROUT does; 160 bytes overwrites KEYLOG and the next keypress
 does; 130 bytes of live locals gets a keypress written into them through KEYD (and the key itself
 is lost if a frame then writes over it); and 120 bytes after an OPEN wipes the file's LAT entry,
 so CHKOUT fails with FILE NOT OPEN. `tests/run_c64_rt_tests.sh`'s `known_bug_frames_overwrite_*`
-and `known_bug_keypress_corrupts_frame` reproduce each. Not reproduced on hardware or VICE. $C000-
-$CFFF is 4K of RAM that neither BASIC nor the KERNAL uses, so a fix needs a C64 variant of
+and `known_bug_keypress_corrupts_frame` reproduce each. Not reproduced on hardware or VICE. `$C000`-
+`$CFFF` is 4K of RAM that neither BASIC nor the KERNAL uses, so a fix needs a C64 variant of
 `frameStackBase()` there and, like the zero-page entry above, a separate `--target`.
 
 ## `6502`'s frame stack starts in the VIC-20 KERNAL's page-2/3 work area and runs into unpopulated memory
 
 Affects every VIC-20 program built with `--target=6502` (`--platform=6502-prg`, `src/rt/vic20/`,
-`examples/6502-vic20/`). `M6502Codegen.h`'s `frameStackBase()` is $0200 for this target. The
+`examples/6502-vic20/`). `M6502Codegen.h`'s `frameStackBase()` is `$0200` for this target. The
 VIC-20 KERNAL's page 2 and 3 have the same layout as the C64's (Lee Davison's commented VIC-20 ROM
-disassembly, and the VIC-20 Programmer's Reference Guide memory map): $0200-$0258 is BASIC's
-input buffer, then the logical file tables LAT/FAT/SAT ($0259-$0276), the keyboard buffer KEYD
-($0277-$0280) the IRQ's keyboard scan fills, MEMSTR/MEMHIGH, COLOR, HIBASE, the KEYLOG vector
-($028F) every decoded keypress jumps through, RS-232 state, the IRQ vector CINV ($0314) taken 60
+disassembly, and the VIC-20 Programmer's Reference Guide memory map): `$0200-$0258` is BASIC's
+input buffer, then the logical file tables LAT/FAT/SAT (`$0259-$0276`), the keyboard buffer KEYD
+(`$0277-$0280`) the IRQ's keyboard scan fills, MEMSTR/MEMHIGH, COLOR, HIBASE, the KEYLOG vector
+(`$028F`) every decoded keypress jumps through, RS-232 state, the IRQ vector CINV (`$0314`) taken 60
 times a second, the vectors every OPEN/CLOSE/CHKIN/CHKOUT/CLRCHN/CHRIN/CHROUT/STOP/GETIN/CLALL/
-LOAD/SAVE call jumps through ($031A-$0333) and the cassette buffer ($033C-$03FB). On an
-unexpanded VIC-20 (and one with only 8K or more of expansion) $0400-$0FFF has no RAM at all (the
-3K expansion area; the KERNAL's RAM test starts at $0401), so frames past 512 bytes are written
+LOAD/SAVE call jumps through (`$031A-$0333`) and the cassette buffer (`$033C-$03FB`). On an
+unexpanded VIC-20 (and one with only 8K or more of expansion) `$0400-$0FFF` has no RAM at all (the
+3K expansion area; the KERNAL's RAM test starts at `$0401`), so frames past 512 bytes are written
 nowhere and read back as whatever is on the bus. Under `tests/vic20_sim.py` with the real jump
 table, vectors and unexpanded memory map, ten nested 34-byte frames overwrite CINV and the next
 interrupt jumps through it, five overwrite KEYLOG and the next keypress does, four after an OPEN
 wipe the file's LAT entry so CHKOUT fails with FILE NOT OPEN, and 21 lose their locals in
-$0400-$04C9; `tests/run_vic20_rt_tests.sh`'s `known_bug_frames_overwrite_cinv`,
+`$0400-$04C9`; `tests/run_vic20_rt_tests.sh`'s `known_bug_frames_overwrite_cinv`,
 `known_bug_frames_overwrite_keylog`, `known_bug_frames_overwrite_file_table` and
 `known_bug_frames_reach_unpopulated_ram` reproduce each. Not reproduced on hardware or VICE
 (neither is installed, and the KERNAL ROM isn't distributed with this project). rcc's zero-page
-registers at $00-$2F do not collide: the VIC-20's 6502 has RAM at $0000/$0001 (no 6510 port), and
-$00-$8F is BASIC's work area, which no KERNAL routine from $E500 up touches. The only free RAM on
-an unexpanded machine is the program area itself ($1000-$1DFF), so a fix needs a VIC-20 variant
+registers at `$00-$2F` do not collide: the VIC-20's 6502 has RAM at `$0000`/`$0001` (no 6510 port), and
+`$00-$8F` is BASIC's work area, which no KERNAL routine from `$E500` up touches. The only free RAM on
+an unexpanded machine is the program area itself (`$1000-$1DFF`), so a fix needs a VIC-20 variant
 of `frameStackBase()` placed by the linker after the program's own data (or at the top of the
-program area, below the screen at $1E00) and so, like the C64 entries above, a separate
+program area, below the screen at `$1E00`) and so, like the C64 entries above, a separate
 `--target`.
 
 ## A Commodore 64 or VIC-20 PRG from rcc can't be started with RUN
 
-Affects `--platform=6502-prg` programs linked at `--base=2049` ($0801, `examples/6502-c64/`) or
-`--base=4097` ($1001, `examples/6502-vic20/`). `PrgFormat.cpp` writes the load address and the
+Affects `--platform=6502-prg` programs linked at `--base=2049` (`$0801`, `examples/6502-c64/`) or
+`--base=4097` (`$1001`, `examples/6502-vic20/`). `PrgFormat.cpp` writes the load address and the
 linked machine code with no BASIC line in front of it, so after `LOAD"MAIN",8` (or VICE's
 `-autostart`, which loads and types RUN) BASIC interprets the machine code as program text. The
 program has to be started with `SYS 2049` (C64) or `SYS 4097` (VIC-20) instead. A fix needs the
@@ -1063,24 +1063,24 @@ above).
 ## `--target=cp1610-intv` cartridge images have no EXEC header
 
 Logged 2026-12-02 while auditing `src/rt/intv`. A real Intellivision runs the EXEC ROM first,
-which reads a cartridge header at $5000 (pointers to the MOB/GRAM picture tables, the program
+which reads a cartridge header at `$5000` (pointers to the MOB/GRAM picture tables, the program
 start address, the title and a flags word - see the Intellivision wiki's Hello World Tutorial).
 `CP1610IntvLinkerFactory.cpp`'s entry sequence instead puts code (`mvii 752,r6` / `jsr r5,main`
-/ `hlt`) at $5000, so the EXEC misreads it and the program never starts on a console or a
+/ `hlt`) at `$5000`, so the EXEC misreads it and the program never starts on a console or a
 full-system emulator such as jzIntv. The image runs on `tests/cp1610_sim.py --machine=intv`,
-which starts execution at $5000 directly. Not fixed; needs an entry object that lays out the
+which starts execution at `$5000` directly. Not fixed; needs an entry object that lays out the
 header and gives its start address as the entry point.
 
 ## `--target=cp1610-intv` places global variables in cartridge ROM
 
 Logged 2026-12-02 while auditing `src/rt/intv`. The linker lays every global (and the
 `__w0`-`__w3`/`__v0`-`__v3`/`__dsign`/`__ssign` scratch cells `CP1610Codegen.cpp` uses for
-`long` arithmetic and signed division) out after the code, inside the $5000 cartridge ROM
+`long` arithmetic and signed division) out after the code, inside the `$5000` cartridge ROM
 window, so a store to a global is lost on real hardware. Constant data that is only read
 (string literals, `const` tables) works. `tests/cp1610_sim.py --machine=intv` stops with
 "write to cartridge ROM" when a program does this, which is why `tests/run_tests.sh
 --target=cp1610-intv` doesn't run the generic tests. Not fixed; needs writable data placed in
-System RAM ($02F0-$035F is free besides the stack) or Scratchpad RAM ($0100-$01EF, 8 bits wide)
+System RAM (`$02F0-$035F` is free besides the stack) or Scratchpad RAM (`$0100-$01EF`, 8 bits wide)
 and initialized by the entry code.
 
 ## `--link` reads z8000, riscv32 and riscv64 COFF objects as raw images

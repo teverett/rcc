@@ -17,6 +17,11 @@ constexpr uint16_t kI386CoffMachine = 0x3386;
 // program loads identically to a single-file one.
 constexpr uint32_t kI386LoadAddr = 0x100000;
 
+// `--target=i386-pcbios`'s default load address: right after the 512-byte PC BIOS boot sector
+// (PcBiosBootSector.h) that loads a program here directly via INT 13h, in real-mode-addressable
+// conventional memory - see PcBiosBootDisk.h's own header comment.
+constexpr uint32_t kI386PcBiosBaseAddress = 0x7E00;
+
 // Plain contiguous 32-bit relocation fields (no hi/lo split), patched via
 // GenericLinker.h's RelocKinds::patchAbs32/patchRel32.
 constexpr uint16_t kI386RelocAbs32 = 1;  // [label] direct memory operand

@@ -44,4 +44,32 @@ std::unique_ptr<TargetLinker> makeI386Linker() {
     return std::make_unique<GenericLinker>(std::move(config));
 }
 
+namespace {
+// No Multiboot header: there is no Multiboot-aware loader involved here (PcBiosBootSector.cpp's
+// boot sector IS the loader, and it already reloads DS/ES/SS to the flat data selector before
+// jumping here - see that file's own header comment), so entryAddr == baseAddress exactly, not
+// baseAddress+32 the way makeI386Linker()'s Multiboot entryAsm() needs.
+std::string pcBiosEntryAsm() {
+    return "org 0\n"
+           "_start:\n"
+           "    mov al,0xFF\n    out 0x21,al\n"
+           "    mov al,0xFF\n    out 0xA1,al\n"
+           "    fninit\n"
+           "    call fn_main\n"
+           "    hlt\n"
+           "halt:\n    jmp halt\n";
+}
+}  // namespace
+
+std::unique_ptr<TargetLinker> makeI386PcBiosLinker(uint32_t baseAddress) {
+    GenericLinkerConfig config;
+    config.baseAddress = baseAddress;
+    config.machineType = kI386CoffMachine;  // same machine ID as plain i386 - identical ABI/ISA
+    config.entryObject = assembleI386Object(pcBiosEntryAsm());
+    config.relocPatchers[kI386RelocAbs32] = RelocKinds::patchAbs32;
+    config.relocPatchers[kI386RelocRel32] = RelocKinds::patchRel32;
+    config.outputFormats = {"raw", "coff", "elf", "aout", "img"};
+    return std::make_unique<GenericLinker>(std::move(config));
+}
+
 }  // namespace rcc
