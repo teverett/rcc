@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "fileformat/FileFormat.h"
 
 namespace rcc {
