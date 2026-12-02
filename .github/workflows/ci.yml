@@ -156,11 +156,14 @@ jobs:
       # `--break-system-packages`: ubuntu-latest's system Python is
       # PEP 668 "externally managed" the same way the macOS runner's
       # is, and nothing else on this runner depends on its system
-      # Python packages.
+      # Python packages. `sudo`: these packages need to land in the
+      # system site-packages directory, not a user-site install -
+      # tests/run_tests.sh invokes the simulator scripts under
+      # `python3 -I`, whose isolated mode excludes user site-packages.
       - name: Install target simulators (qemu, ucsim, gpsim, py65, z80-python, pyboy)
         run: |
           sudo apt-get install -y --no-install-recommends qemu-system sdcc sdcc-ucsim gpsim
-          pip3 install --break-system-packages py65 z80-python pyboy
+          sudo pip3 install --break-system-packages py65 z80-python pyboy
 
       # No Ubuntu/Debian package ships the open-simh (4.x) fork
       # tests/run_tests.sh's `pdp1`/`pdp7` targets need - only the much

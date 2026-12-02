@@ -94,17 +94,21 @@ jobs:
             mingw-w64-ucrt-x86_64-make
             mingw-w64-ucrt-x86_64-gcc
 
+      # `sudo`: these need to land in the system site-packages
+      # directory, not a user-site install - the example tests below
+      # invoke simulator scripts under `python3 -I`, whose isolated
+      # mode excludes user site-packages.
       - name: Install py65 (6502 emulator)
         if: matrix.name == 'linux'
-        run: pip3 install --break-system-packages py65
+        run: sudo pip3 install --break-system-packages py65
 
       - name: Install z80-python (Z80 emulator)
         if: matrix.name == 'linux'
-        run: pip3 install --break-system-packages z80-python
+        run: sudo pip3 install --break-system-packages z80-python
 
       - name: Install pyboy (Game Boy emulator)
         if: matrix.name == 'linux'
-        run: pip3 install --break-system-packages pyboy
+        run: sudo pip3 install --break-system-packages pyboy
 
       - name: Install qemu (68000 emulator)
         if: matrix.name == 'linux'
