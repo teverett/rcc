@@ -1130,3 +1130,26 @@ compiler doesn't target); `src/rt/snes/snes.h` documents the four raw APU commun
 provided instead of a real audio driver. Not fixed; each would need real new work this backend
 doesn't have.
 
+## `--format=a2boot`'s GCR nibble decode is unverified against real Disk II timing
+
+Logged 2026-12-02 while building `--platform=6502-a2boot` (a self-booting Apple ][ disk image
+with no DOS 3.3/ProDOS filesystem - see `docs/platforms.md`'s own `a2boot` entry). The boot
+sector `buildApple2BootSector()` generates (`src/bootloader/apple2/Apple2BootSector.cpp`) reads
+342 raw GCR nibbles per sector and has to reconstruct them into 256 real bytes: a 6-and-2 GCR
+decode of each nibble, a running XOR to undo the on-disk dewhitening, and a de-interleave of 86
+"secondary" bytes (each nibble-encoding 3 data bytes' low 2 bits) against 256 "primary" bytes
+(each nibble-encoding one data byte's high 6 bits, in reverse order). This was written from the
+textbook description of the classic Apple 6-and-2 algorithm, not from running it against real
+Disk II hardware/timing or a byte-level trace of a known-good ROM, and this repo's own Apple II
+simulator (`tests/apple2_sim.py`) explicitly doesn't model the Disk II controller's
+`$C0E0`-`$C0EF` soft switches, so nothing here can execute or verify the real nibble protocol.
+Two known, deliberate departures from the textbook algorithm, both forced by the boot sector's
+fixed 256-byte budget: the GCR decode is a 64-byte table plus a linear search rather than a
+dense 256-byte inverse table (the dense table alone would leave no room for any code), and the
+86 secondary bytes' low-2-bit payload is read and folded into the running XOR to stay in sync
+with the 342-byte stream, then discarded rather than reassembled into the final bytes - every
+byte this boot sector loads has its low 2 bits wrong (always 0) even if everything else about
+the decode is bit-exact. Affects every program linked with `--format=a2boot`; not fixed, and not
+fixable without either a real Disk II (hardware or an accurately-timed emulator) to verify
+against, or a verified reference disassembly/trace to compare byte-for-byte.
+

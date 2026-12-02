@@ -1,8 +1,8 @@
 EXAMPLES_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 
-.PHONY: all hosted-hello m30626fjpfp-freestanding 6502-freestanding 68000-freestanding pdp7-freestanding 6502-dos33 6502-vic20 6502-c64 6502-atari400 6502-bbc 6502-atari2600 6502-2a03 6502-5200 6502-oric 8086-msdos 8086-pcxt i286-dos z80-trs80 z80-coleco z80-zxspectrum z80-cpc z80-zx81 z80-msx z80-msx2 z80-sms z80-gamegear z80-sol20 z80-h89 z80-kaypro z80-sordm5 z80-mtx z80-einstein z80-ace 8080-altair 8080-imsai 8080-h8 8080-mod80 6809-coco 6809-dragon32 6809-dragon64 6809-vectrex cp1610-intv tms9900-ti994a cortex-m33-rp2350 vex moarvm-hello sm83-gameboy w65816-snes test clean
+.PHONY: all hosted-hello m30626fjpfp-freestanding 6502-freestanding 68000-freestanding pdp7-freestanding 6502-dos33 6502-a2boot 6502-vic20 6502-c64 6502-atari400 6502-bbc 6502-atari2600 6502-2a03 6502-5200 6502-oric 8086-msdos 8086-pcxt i286-dos z80-trs80 z80-coleco z80-zxspectrum z80-cpc z80-zx81 z80-msx z80-msx2 z80-sms z80-gamegear z80-sol20 z80-h89 z80-kaypro z80-sordm5 z80-mtx z80-einstein z80-ace 8080-altair 8080-imsai 8080-h8 8080-mod80 6809-coco 6809-dragon32 6809-dragon64 6809-vectrex cp1610-intv tms9900-ti994a cortex-m33-rp2350 vex moarvm-hello sm83-gameboy w65816-snes test clean
 
-all: hosted-hello m30626fjpfp-freestanding 6502-freestanding 68000-freestanding pdp7-freestanding 6502-dos33 6502-vic20 6502-c64 6502-atari400 6502-bbc 6502-atari2600 6502-2a03 6502-5200 6502-oric 8086-msdos 8086-pcxt i286-dos z80-trs80 z80-coleco z80-zxspectrum z80-cpc z80-zx81 z80-msx z80-msx2 z80-sms z80-gamegear z80-sol20 z80-h89 z80-kaypro z80-sordm5 z80-mtx z80-einstein z80-ace 8080-altair 8080-imsai 8080-h8 8080-mod80 6809-coco 6809-dragon32 6809-dragon64 6809-vectrex cp1610-intv tms9900-ti994a cortex-m33-rp2350 vex moarvm-hello sm83-gameboy w65816-snes
+all: hosted-hello m30626fjpfp-freestanding 6502-freestanding 68000-freestanding pdp7-freestanding 6502-dos33 6502-a2boot 6502-vic20 6502-c64 6502-atari400 6502-bbc 6502-atari2600 6502-2a03 6502-5200 6502-oric 8086-msdos 8086-pcxt i286-dos z80-trs80 z80-coleco z80-zxspectrum z80-cpc z80-zx81 z80-msx z80-msx2 z80-sms z80-gamegear z80-sol20 z80-h89 z80-kaypro z80-sordm5 z80-mtx z80-einstein z80-ace 8080-altair 8080-imsai 8080-h8 8080-mod80 6809-coco 6809-dragon32 6809-dragon64 6809-vectrex cp1610-intv tms9900-ti994a cortex-m33-rp2350 vex moarvm-hello sm83-gameboy w65816-snes
 
 hosted-hello:
 	$(MAKE) -C $(EXAMPLES_DIR)hosted-hello
@@ -21,6 +21,9 @@ pdp7-freestanding:
 
 6502-dos33:
 	$(MAKE) -C $(EXAMPLES_DIR)6502-dos33
+
+6502-a2boot:
+	$(MAKE) -C $(EXAMPLES_DIR)6502-a2boot
 
 6502-vic20:
 	$(MAKE) -C $(EXAMPLES_DIR)6502-vic20

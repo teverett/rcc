@@ -663,6 +663,7 @@ std::string formatDescription(const std::string &format) {
         {"amsdos", "Amstrad CPC file header plus data"},
         {"vectrex", "GCE Vectrex cartridge ROM image"},
         {"ssd", "Acorn DFS single-sided disc image"},
+        {"a2boot", "self-booting Apple ][ disk image (no DOS 3.3/ProDOS filesystem; see src/bootloader/apple2)"},
         {"msxrom", "MSX cartridge ROM image"},
         {"sms", "Sega Master System cartridge ROM image"},
         {"gg", "Sega Game Gear cartridge ROM image"},
@@ -1404,20 +1405,21 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    // --dump-asm/--dump-ir write build/<name><ext>/.ir; an --out naming the same file would be
-    // silently overwritten by one or the other.
-    if (!outPath.empty()) {
-        std::vector<std::pair<std::string, std::string>> dumps;
-        if (dumpAsm) dumps.push_back({"--dump-asm", "build/" + baseName(srcPaths[0]) + backend->sourceExtension()});
-        if (dumpIr) dumps.push_back({"--dump-ir", "build/" + baseName(srcPaths[0]) + ".ir"});
-        for (const auto &[flag, dumpPath] : dumps) {
-            std::error_code ec1, ec2;
-            auto a = std::filesystem::weakly_canonical(std::filesystem::absolute(dumpPath, ec1), ec1);
-            auto b = std::filesystem::weakly_canonical(std::filesystem::absolute(outPath, ec2), ec2);
-            if (!ec1 && !ec2 && a == b) {
-                std::cerr << "--out=" << outPath << " is the file " << flag << " writes; choose another output path\n";
-                return 1;
-            }
+    // --dump-ir writes build/<name>.ir, always IR text distinct from any real program output,
+    // so an --out naming that same file would silently lose the dump to whichever write lands
+    // second - checked before compiling even starts. --dump-asm is checked separately, after
+    // compiling (see below): for a backend whose "assembly" text already is the real program
+    // (e.g. --target=parrotvm's --format=raw, a PIR text file with no further binary encoding),
+    // --dump-asm and --out naming the same path is the intended, lossless behavior (see
+    // tests/run_parrotvm_tests.sh's own "dump_asm" case), not a collision.
+    if (!outPath.empty() && dumpIr) {
+        std::error_code ec1, ec2;
+        auto a = std::filesystem::weakly_canonical(
+            std::filesystem::absolute("build/" + baseName(srcPaths[0]) + ".ir", ec1), ec1);
+        auto b = std::filesystem::weakly_canonical(std::filesystem::absolute(outPath, ec2), ec2);
+        if (!ec1 && !ec2 && a == b) {
+            std::cerr << "--out=" << outPath << " is the file --dump-ir writes; choose another output path\n";
+            return 1;
         }
     }
 
@@ -1429,6 +1431,20 @@ int main(int argc, char **argv) {
             compileOneFile(srcPaths[0], predefinedMacros, *backend, allowExternal, optimize, dumpIr, dumpAsm,
                             verbose);
         std::string bytes = assembleOne(*backend, asmText, format);
+        // See the --dump-ir check above's own comment: --dump-asm colliding with --out is only
+        // a real loss when the two writes would actually differ - for a backend whose assembled
+        // output is the same text as the dump (parrotvm's --format=raw), the second write is a
+        // no-op repeat, not a silent overwrite.
+        if (dumpAsm && !outPath.empty() && bytes != asmText) {
+            std::error_code ec1, ec2;
+            auto a = std::filesystem::weakly_canonical(
+                std::filesystem::absolute("build/" + baseName(srcPaths[0]) + backend->sourceExtension(), ec1), ec1);
+            auto b = std::filesystem::weakly_canonical(std::filesystem::absolute(outPath, ec2), ec2);
+            if (!ec1 && !ec2 && a == b) {
+                std::cerr << "--out=" << outPath << " is the file --dump-asm writes; choose another output path\n";
+                return 1;
+            }
+        }
         if (dumpDebugMap && !allowExternal) {
             if (std::optional<std::string> dbg = backend->debugMap(asmText, format, srcPaths[0])) {
                 writeToBuildDir(baseName(srcPaths[0]) + ".dbgmap", *dbg);

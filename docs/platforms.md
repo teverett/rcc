@@ -541,6 +541,19 @@ pair - see `docs/using.md`.
   register staging, parameter-list layout and the `dos33`/`prodos`
   formats, and `examples/6502-dos33/` and `examples/basic-6502-dos33/` run
   on py65 with stub ROM routines.
+  `--platform=6502-a2boot` (`--format=a2boot`) is a different shape entirely: a self-booting
+  35-track disk image with no DOS 3.3/ProDOS filesystem at all - track 0, sector 0 is
+  hand-generated 6502 machine code (`src/bootloader/apple2/Apple2BootSector.h`) that replays the
+  Disk II controller's own GCR nibble protocol by hand to load the rest of the program off the
+  raw disk and jump to it. v1 loads from track 0 only (at most 15*256 = 3,840 bytes; a bigger
+  program is rejected, not truncated) - see `Apple2BootDisk.h`'s own header comment
+  (`src/fileformat/apple2boot/`) for the exact container layout. The 342-nibble GCR decode this
+  generates is this project's own best-effort reconstruction of the classic Apple 6-and-2
+  algorithm, UNVERIFIED against real Disk II timing or a reference disassembly (see
+  `Apple2BootSector.cpp`'s own header comment and `docs/known-bugs.md`), and there is no
+  hardware/emulator boot test anywhere in this repo - `tests/apple2_sim.py` explicitly doesn't
+  model the Disk II controller's `$C0E0-$C0EF` soft switches, so nothing here exercises the
+  actual boot sequence end to end.
 - **atari2600** — same 6502 instruction encoding and dialect as `6502`
   above (the real Atari 2600 uses a 6507, electrically a 6502 with its
   top address pins removed - no instruction-level difference this

@@ -24,6 +24,9 @@ directory with a `Makefile` and a `README.md` of its own:
 - `6502-dos33` — Apple ][ "hello world" for `6502`, linked as
   `--platform=6502-prodos` against `src/rt/apple2/`'s ROM-call runtime
   library
+- `6502-a2boot` — Apple ][ self-booting "hello world" for `6502`, linked as
+  `--platform=6502-a2boot` with no filesystem and no runtime library, calling
+  the Monitor ROM directly from a hand-written boot sector
 - `6502-vic20` — Commodore VIC-20 "hello world" for `6502`, linked as
   `--platform=6502-prg` against `src/rt/vic20/`'s KERNAL-call runtime
   library
