@@ -29,6 +29,8 @@
 #include "fileformat/dfs/DfsFormat.h"
 #include "fileformat/msxrom/MsxRomFormat.h"
 #include "fileformat/smsrom/SmsRomFormat.h"
+#include "fileformat/hex/IntelHexFormat.h"
+#include "fileformat/ace/AceFormat.h"
 
 namespace rcc {
 
@@ -88,6 +90,10 @@ std::unique_ptr<FileFormatWriter> makeFileFormatWriter(FileFormatKind kind) {
             return std::make_unique<SmsRomFormatWriter>(/*isGameGear=*/false);
         case FileFormatKind::GameGear:
             return std::make_unique<SmsRomFormatWriter>(/*isGameGear=*/true);
+        case FileFormatKind::IntelHex:
+            return std::make_unique<IntelHexFormatWriter>();
+        case FileFormatKind::Ace:
+            return std::make_unique<AceFormatWriter>();
     }
     return nullptr;
 }
@@ -147,6 +153,10 @@ std::unique_ptr<FileFormatReader> makeFileFormatReader(FileFormatKind kind) {
         case FileFormatKind::Sms:
         case FileFormatKind::GameGear:
             return std::make_unique<SmsRomFormatReader>();
+        case FileFormatKind::IntelHex:
+            return std::make_unique<IntelHexFormatReader>();
+        case FileFormatKind::Ace:
+            return std::make_unique<AceFormatReader>();
     }
     return nullptr;
 }
@@ -180,6 +190,8 @@ std::optional<FileFormatKind> fileFormatKindFromName(const std::string &name) {
     if (name == "msxrom") return FileFormatKind::MsxRom;
     if (name == "sms") return FileFormatKind::Sms;
     if (name == "gg") return FileFormatKind::GameGear;
+    if (name == "hex") return FileFormatKind::IntelHex;
+    if (name == "ace") return FileFormatKind::Ace;
     return std::nullopt;
 }
 
@@ -239,6 +251,10 @@ std::string fileFormatName(FileFormatKind kind) {
             return "sms";
         case FileFormatKind::GameGear:
             return "gg";
+        case FileFormatKind::IntelHex:
+            return "hex";
+        case FileFormatKind::Ace:
+            return "ace";
     }
     return "";
 }

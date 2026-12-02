@@ -108,6 +108,8 @@
 #include "linker/factory/Z80LinkerFactory.h"
 #include "linker/factory/ColecoLinkerFactory.h"
 #include "linker/factory/MsxLinkerFactory.h"
+#include "linker/factory/SordM5LinkerFactory.h"
+#include "linker/factory/MtxLinkerFactory.h"
 #include "linker/factory/M6809LinkerFactory.h"
 #include "linker/factory/VectrexLinkerFactory.h"
 #include "linker/factory/M6502LinkerFactory.h"
@@ -325,7 +327,7 @@ std::string formatLinkedDebugMap(const rcc::ObjectFile &linked) {
 // independently valid on the command line). Used both for "unknown
 // --target" error messages and for --list-platforms.
 const std::vector<std::string> kTargetNames = {
-    "pdp1", "pdp7", "8086", "8088", "8086-dos", "i286", "i286-dos", "6502", "65c02", "atari2600", "2a03", "5200", "68000", "mc68328", "pdp11", "pdp10", "8080", "z80", "z80-coleco", "z80-msx", "6809", "6809-vectrex", "8008",
+    "pdp1", "pdp7", "8086", "8088", "8086-dos", "i286", "i286-dos", "6502", "65c02", "atari2600", "2a03", "5200", "68000", "mc68328", "pdp11", "pdp10", "8080", "z80", "z80-coleco", "z80-msx", "z80-msx2", "z80-kaypro", "z80-sordm5", "z80-mtx", "z80-einstein", "6809", "6809-vectrex", "8008",
     "stm8", "stm32", "i386", "i486", "i586", "m16c", "m30626fjpfp", "m32c", "r32c", "pic16", "pic18", "r10000", "r4000", "cortex-m3",
     "cortex-m4", "cortex-m7", "8051", "8052", "8031", "8032", "armv7a", "armv8a", "powerpc", "sparc",
     "vax780", "vax750", "vax730", "vax725", "vax782", "vax784", "vax785",
@@ -426,7 +428,9 @@ std::unique_ptr<rcc::Backend> makeBackend(const std::string &target) {
     if (target == "pdp11") return std::make_unique<rcc::Pdp11Codegen>();
     if (target == "pdp10") return std::make_unique<rcc::Pdp10Codegen>();
     if (target == "8080") return std::make_unique<rcc::I8080Codegen>();
-    if (target == "z80" || target == "z80-coleco" || target == "z80-msx") return std::make_unique<rcc::Z80Codegen>();
+    if (target == "z80" || target == "z80-coleco" || target == "z80-msx" || target == "z80-msx2" ||
+        target == "z80-kaypro" || target == "z80-sordm5" || target == "z80-mtx" || target == "z80-einstein")
+        return std::make_unique<rcc::Z80Codegen>();
     if (target == "6809" || target == "6809-vectrex") return std::make_unique<rcc::M6809Codegen>();
     if (target == "8008") return std::make_unique<rcc::I8008Codegen>();
     if (target == "stm8") return std::make_unique<rcc::STM8Codegen>();
@@ -479,7 +483,14 @@ std::unique_ptr<rcc::TargetLinker> makeLinker(const std::string &target,
     if (target == "i286-dos") return rcc::makeI8086DosLinker();
     if (target == "z80") return baseAddressWords ? rcc::makeZ80Linker(*baseAddressWords) : rcc::makeZ80Linker();
     if (target == "z80-coleco") return rcc::makeColecoLinker();
-    if (target == "z80-msx") return rcc::makeMsxLinker();
+    // z80-msx2 reuses the same MSX cartridge entry object/header as z80-msx - MSX2 cartridges use
+    // the identical "AB" signature/INIT vector convention (see MsxLinkerFactory.cpp's own header
+    // comment), so there's nothing a dedicated Msx2LinkerFactory would do differently.
+    if (target == "z80-msx" || target == "z80-msx2") return rcc::makeMsxLinker();
+    if (target == "z80-kaypro") return rcc::makeZ80KayproLinker();
+    if (target == "z80-sordm5") return rcc::makeSordM5Linker();
+    if (target == "z80-mtx") return rcc::makeMtxLinker();
+    if (target == "z80-einstein") return rcc::makeZ80EinsteinLinker();
     if (target == "6809") return rcc::makeM6809Linker();
     if (target == "6809-vectrex") return rcc::makeVectrexLinker();
     if (target == "6502") {
@@ -633,6 +644,7 @@ std::string formatDescription(const std::string &format) {
         {"msxrom", "MSX cartridge ROM image"},
         {"sms", "Sega Master System cartridge ROM image"},
         {"gg", "Sega Game Gear cartridge ROM image"},
+        {"ace", "Jupiter Ace cassette \"bytes file\" (header plus data chunk)"},
     };
     auto it = kDescriptions.find(format);
     return it != kDescriptions.end() ? it->second : "";
@@ -1188,6 +1200,24 @@ int main(int argc, char **argv) {
     } else if (target == "z80-msx") {
         predefinedMacros["__Z80__"] = "1";
         predefinedMacros["__MSX__"] = "1";
+    } else if (target == "z80-msx2") {
+        predefinedMacros["__Z80__"] = "1";
+        predefinedMacros["__MSX__"] = "1";
+        predefinedMacros["__MSX2__"] = "1";
+    } else if (target == "z80-kaypro") {
+        predefinedMacros["__Z80__"] = "1";
+        predefinedMacros["__KAYPRO__"] = "1";
+        predefinedMacros["__CPM__"] = "1";
+    } else if (target == "z80-sordm5") {
+        predefinedMacros["__Z80__"] = "1";
+        predefinedMacros["__SORDM5__"] = "1";
+    } else if (target == "z80-mtx") {
+        predefinedMacros["__Z80__"] = "1";
+        predefinedMacros["__MTX__"] = "1";
+    } else if (target == "z80-einstein") {
+        predefinedMacros["__Z80__"] = "1";
+        predefinedMacros["__EINSTEIN__"] = "1";
+        predefinedMacros["__CPM__"] = "1";
     } else if (target == "6809") {
         predefinedMacros["__6809__"] = "1";
     } else if (target == "6809-vectrex") {

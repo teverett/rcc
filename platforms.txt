@@ -62,6 +62,7 @@
 8080-aout    Intel 8080 - a.out relocatable object
 8080-coff    Intel 8080 - COFF relocatable object
 8080-elf    Intel 8080 - ELF relocatable object
+8080-hex    Intel 8080 - Intel HEX records
 8080-raw    Intel 8080 - flat binary image, no container
 8086-aout    Intel 8086/8088 - a.out relocatable object
 8086-coff    Intel 8086/8088 - COFF relocatable object
@@ -359,6 +360,7 @@ vaxstation4000-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000
 vaxstation4000-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
 vex-coff    Vex virtual machine - COFF relocatable object
 vex-raw    Vex virtual machine - flat binary image, no container
+z80-ace    Zilog Z80 - Jupiter Ace cassette "bytes file" (header plus data chunk)
 z80-amsdos    Zilog Z80 - Amstrad CPC file header plus data
 z80-aout    Zilog Z80 - a.out relocatable object
 z80-cmd    Zilog Z80 - TRS-80 DOS "/CMD" load-module byte stream
@@ -368,16 +370,37 @@ z80-coleco-coff    Zilog Z80 - COFF relocatable object
 z80-coleco-colecorom    Zilog Z80 - ColecoVision cartridge ROM image
 z80-coleco-elf    Zilog Z80 - ELF relocatable object
 z80-coleco-raw    Zilog Z80 - flat binary image, no container
+z80-einstein-aout    Zilog Z80 - a.out relocatable object
+z80-einstein-coff    Zilog Z80 - COFF relocatable object
+z80-einstein-elf    Zilog Z80 - ELF relocatable object
+z80-einstein-raw    Zilog Z80 - flat binary image, no container
 z80-elf    Zilog Z80 - ELF relocatable object
 z80-gg    Zilog Z80 - Sega Game Gear cartridge ROM image
+z80-kaypro-aout    Zilog Z80 - a.out relocatable object
+z80-kaypro-coff    Zilog Z80 - COFF relocatable object
+z80-kaypro-elf    Zilog Z80 - ELF relocatable object
+z80-kaypro-raw    Zilog Z80 - flat binary image, no container
 z80-msx-aout    Zilog Z80 - a.out relocatable object
 z80-msx-coff    Zilog Z80 - COFF relocatable object
 z80-msx-elf    Zilog Z80 - ELF relocatable object
 z80-msx-msxrom    Zilog Z80 - MSX cartridge ROM image
 z80-msx-raw    Zilog Z80 - flat binary image, no container
+z80-msx2-aout    Zilog Z80 - a.out relocatable object
+z80-msx2-coff    Zilog Z80 - COFF relocatable object
+z80-msx2-elf    Zilog Z80 - ELF relocatable object
+z80-msx2-msxrom    Zilog Z80 - MSX cartridge ROM image
+z80-msx2-raw    Zilog Z80 - flat binary image, no container
+z80-mtx-aout    Zilog Z80 - a.out relocatable object
+z80-mtx-coff    Zilog Z80 - COFF relocatable object
+z80-mtx-elf    Zilog Z80 - ELF relocatable object
+z80-mtx-raw    Zilog Z80 - flat binary image, no container
 z80-raw    Zilog Z80 - flat binary image, no container
 z80-sms    Zilog Z80 - Sega Master System cartridge ROM image
 z80-sna    Zilog Z80 - ZX Spectrum 48K .sna snapshot
+z80-sordm5-aout    Zilog Z80 - a.out relocatable object
+z80-sordm5-coff    Zilog Z80 - COFF relocatable object
+z80-sordm5-elf    Zilog Z80 - ELF relocatable object
+z80-sordm5-raw    Zilog Z80 - flat binary image, no container
 z8000-aout    Zilog Z8000 (Z8002, non-segmented) - a.out relocatable object
 z8000-coff    Zilog Z8000 (Z8002, non-segmented) - COFF relocatable object
 z8000-elf    Zilog Z8000 (Z8002, non-segmented) - ELF relocatable object

@@ -730,10 +730,13 @@ void I8086Codegen::genIndex(const ir::Expr &e) {
 
 // &operand: a variable/array, an array element, or a bare function name. A Global's
 // address is a compile-time immediate; a Local/Param's needs `lea` since it's only
-// known at runtime relative to bp.
+// known at runtime relative to bp. A wide scalar's address is its word 0, which
+// genWideSlotAddr() finds.
 void I8086Codegen::genAddrOf(const ir::Expr &operand) {
     if (operand.kind == ir::ExprKind::Var) {
-        if (operand.slot->kind == ir::SlotKind::Global) {
+        if (operand.slot->arraySize == 0 && isWide(operand.slot->type) && !isStructValue(operand.slot->type)) {
+            genWideSlotAddr(operand.slot);
+        } else if (operand.slot->kind == ir::SlotKind::Global) {
             emit("mov", cat("ax, ", label(operand.slot)));
         } else {
             emit("lea", cat("ax, ", addr(operand.slot)));

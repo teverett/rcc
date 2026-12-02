@@ -164,10 +164,20 @@ jobs:
           make -C examples/z80-cpc test
           make -C examples/z80-zx81 test
           make -C examples/z80-msx test
+          make -C examples/z80-msx2 test
           make -C examples/z80-sms test
           make -C examples/z80-gamegear test
           make -C examples/8080-altair test
           make -C examples/8080-imsai test
+          make -C examples/8080-h8 test
+          make -C examples/8080-mod80 test
+          make -C examples/z80-sol20 test
+          make -C examples/z80-h89 test
+          make -C examples/z80-kaypro test
+          make -C examples/z80-sordm5 test
+          make -C examples/z80-mtx test
+          make -C examples/z80-einstein test
+          make -C examples/z80-ace test
           make -C examples/tms9900-ti994a test
           make -C examples/moarvm-hello test
 

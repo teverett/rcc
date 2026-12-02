@@ -25,4 +25,18 @@ extern const char *const kZ80SharedCellsAsm;
 // zero-page-style region baked into the codegen the way `M6502Codegen.h`'s is.
 std::unique_ptr<TargetLinker> makeZ80Linker(uint32_t baseAddress = kZ80BaseAddress);
 
+// Builds a GenericLinker for `--target=z80-kaypro`: same Z80 instruction set/relocations as
+// plain `z80`, but based at $0100 with a CP/M `.com`-style entry object (no stack setup, `jp 0`
+// instead of a halt loop) and only the plain container formats (`.com` has no header to write,
+// so there's no dedicated `--format` the way `z80-coleco`'s `colecorom` is - see
+// src/rt/kaypro/kaypro.h's own header comment).
+std::unique_ptr<TargetLinker> makeZ80KayproLinker();
+
+// Builds a GenericLinker for `--target=z80-einstein`: the same CP/M `.com` entry/exit shape as
+// `makeZ80KayproLinker()` above - Xtal DOS, the Tatung Einstein's own native disk operating
+// system, is documented as CP/M-compatible (see src/rt/einstein/einstein.h's own header comment),
+// so a program it loads follows the identical CP/M 2.2 convention: based at $0100, no stack
+// setup, `jp 0` to return.
+std::unique_ptr<TargetLinker> makeZ80EinsteinLinker();
+
 }  // namespace rcc

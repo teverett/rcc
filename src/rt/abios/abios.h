@@ -1,121 +1,212 @@
 #ifndef RCC_RT_ABIOS_H
 #define RCC_RT_ABIOS_H
 
-// Advanced BIOS (ABIOS) client library for rcc's `--target=8086-dos` backend, built
-// against IBM's own "PS/2 and PC BIOS Interface Technical Reference" (May 1988), Advanced
-// BIOS part - the real protected-mode-aware interface IBM PS/2 Model 50/60/70/80 firmware
-// exposed, and the one OS/2 used, as distinct from the conventional `INT 10h`/`13h`/`16h`
-// BIOS `src/rt/pcbios/` wraps. See `docs/platforms.md`'s own `8086-dos` entry for why no
-// emulator available to this project (DOSBox-X, QEMU) implements real ABIOS: every
-// function here is built strictly to the manual's documented field layouts and transfer
-// conventions, verified by compiling/linking/disassembling the output bytes, but never by
-// running against real or emulated ABIOS firmware. Treat it as a faithful, inspectable
-// client skeleton, not as hardware-verified code.
+// Advanced BIOS (ABIOS) client library for `--target=8086-dos`, built from IBM's "PS/2 and
+// PC BIOS Interface Technical Reference" (May 1988), Advanced BIOS part. ABIOS is the
+// request-block interface PS/2 Model 50/60/70/80 firmware exposes alongside the
+// conventional `INT 10h`/`13h`/`16h` BIOS that `src/rt/pcbios/` wraps. No emulator
+// available to this project implements ABIOS, so the library has never run against real
+// firmware; `tests/run_abios_tests.sh` runs it under DOSBox-X against a mock ABIOS that
+// follows the manual's data structures and transfer convention.
 //
-// ABIOS's own initialization protocol (Section 3 of the manual) requires the caller to:
-// build the System Parameters Table (`INT 15h`/`04h`), build the Initialization Table
-// (`INT 15h`/`05h`), then allocate and build its own Common Data Area, Device Blocks, and
-// Function Transfer Tables from that information, before any device request can be made.
-// This is real-mode-only initialization (the manual's own words): this library never
-// builds the protected-mode tables a bimodal/protected-mode OS would also need.
+// abios_init() performs the manual's real-mode initialization (Section 3): it builds the
+// System Parameters Table (`INT 15h`/`04h`) and Initialization Table (`INT 15h`/`05h`),
+// builds a Common Data Area, allocates Device Blocks and Function Transfer Tables from a
+// fixed pool, calls every entry's Initialize Device Block and Function Transfer Table
+// routine, then converts the data pointers ABIOS stored as physical addresses into
+// segment:offset form. Every device the Initialization Table reports is initialized, as
+// long as it fits the fixed capacity below; an entry that doesn't fit is left as a null
+// Common Data Area entry. Protected-mode tables are never built.
 //
-// Only a small, fixed capacity is supported, since this C subset has no dynamic
-// allocation: at most ABIOS_MAX_LOGICAL_IDS Logical IDs total (every device ABIOS
-// reports, not just the ones this library initializes - Logical ID numbering is
-// positional across every Initialization Table entry, so the Common Data Area has to
-// reserve a slot for each one even if left null) and at most
-// ABIOS_MAX_INIT_ENTRIES Initialization Table entries. If a real system reports more
-// than either, abios_init() fails rather than silently truncating.
+// Requests use the ABIOS Transfer Convention (a far call through the Common Start
+// Routine with one shared Request Block). Only single-staged functions can be completed
+// this way. A multistaged function (one whose Return Code can be 0001h Stage On Interrupt,
+// 0002h Stage On Time, 0005h or 0009h) needs the caller to field the device's hardware
+// interrupt and call the Interrupt routine, which this library does not do. That rules
+// out the data-transfer functions of Diskette, Disk, Keyboard, Parallel Port,
+// Asynchronous Communications, System Timer, Pointing Device and the NMI Continuous Read,
+// plus the Real-Time Clock's alarm, periodic and update-ended interrupts. The typed
+// wrappers below cover every single-staged function of Video, Real-Time Clock, System
+// Services, NMI, NVRAM, DMA, POS and Keyboard Security. The single-staged configuration
+// and status functions of the other devices (for example Read Device Parameters, Async
+// Return Line Status) are reachable through the generic abios_rb_* interface. System
+// Services' Switch To Real Mode (0Bh) only applies to a protected-mode caller and is not
+// wrapped.
 //
-// This library only initializes two devices beyond the mandatory one: ABIOS Internal
-// Calls (Device ID 0, always required - see the manual's own "Initialize Pointers"
-// section), Keyboard (Device ID 4), and Video (Device ID 3). Every other Device ID
-// (Diskette, Disk, Parallel, Asynchronous Communications, System Timer, Real-Time Clock,
-// System Services, NMI, Pointing Device, NVRAM, DMA, POS, Keyboard Security) is left
-// uninitialized (a null Common Data Area entry), which the manual documents as always
-// valid - ABIOS only requires initializing the devices an operating system actually wants
-// operational.
+// Capacity: 48 Logical IDs, 32 Initialization Table entries, a 6144-byte pool for Device
+// Blocks and Function Transfer Tables, 16 data pointers, and a 256-byte Request Block.
+// abios_init() returns ABIOS_INIT_TOO_LARGE if the Initialization Table needs more Logical
+// IDs or entries than that, or if a Device ID 0 entry doesn't fit.
 //
-// Only the one function every ABIOS device supports identically - Function 01h, Return
-// Logical ID Parameters, a standard single-staged function - is wrapped here
-// (abios_ping_keyboard()/abios_ping_video()). Every other device-specific function
-// (Keyboard's Continuous Read, Video's Reset/Initialize, etc.) is either itself
-// multistaged (needs the caller to field a real hardware interrupt through the Function
-// Transfer Table's own Interrupt Routine, which this library does not hook - see this
-// header's own closing comment) or was simply out of scope for this pass; Return Logical
-// ID Parameters alone is enough to prove the full chain - System Parameters Table,
-// Initialization Table, Common Data Area, Device Block/Function Transfer Table
-// allocation, and the ABIOS Transfer Convention's own far-call dispatch - is wired
-// together correctly end to end.
-//
-// Real-mode addressing note: ABIOS requires its Common Data Area Anchor Pointer to be a
-// segment value whose offset-0 address is the CDA's own true start address - but a `.com`
-// program has only one segment (DS = CS = ES = SS), and that segment's own offset 0 is
-// the Program Segment Prefix, not this library's data. abios_init() instead computes a
-// synthetic segment value at runtime: `CS + (byte_offset_of(abios_cda) >> 4)`, rounded up
-// to the next 16-byte (paragraph) boundary via a 15-byte pad built into abios_cda's own
-// storage, so the computed segment's offset 0 always lands exactly on (or within that
-// pad, immediately before) the CDA's real start - never on unrelated preceding data. The
-// same trick is used for every other structure (Device Blocks, Function Transfer Tables,
-// Request Blocks) a far pointer has to name.
+// Every structure ABIOS addresses by segment alone (the Common Data Area and the RAM
+// extension terminator passed to `INT 15h`) sits at a runtime-computed segment whose
+// offset 0 is the first paragraph boundary inside its own array.
 
-// Return codes abios_init() itself can return (every device-specific function below has
-// its own, separate Return Code value - see each one's own comment).
 #define ABIOS_INIT_OK 0
-// INT 15h/04h or /05h returned a carry (exception error) or AH != 0 - ABIOS isn't
-// present on this machine, or this emulator's BIOS doesn't implement it (expected under
-// DOSBox-X/QEMU - see this header's own opening comment).
 #define ABIOS_INIT_NOT_PRESENT 1
-// The real System Parameters Table reported more Initialization Table entries, or an
-// Initialization Table entry reported a larger Device Block/Function Transfer Table than
-// this library's fixed capacity supports (see the opening comment's "ABIOS_MAX_*"
-// constants).
 #define ABIOS_INIT_TOO_LARGE 2
-// Device ID 0 (ABIOS Internal Calls) was not found in the Initialization Table - every
-// real ABIOS implementation must report it (the manual's own requirement), so its
-// absence means something else is already wrong.
 #define ABIOS_INIT_NO_INTERNAL 3
 
-// Performs the full real-mode initialization sequence (System Parameters Table,
-// Initialization Table, Common Data Area, Device Blocks/Function Transfer Tables for
-// Device ID 0/3/4 only) described in this header's own opening comment. Must be called
-// exactly once, before any other function in this library. Returns one of the
-// ABIOS_INIT_* codes above.
+#define ABIOS_DEV_INTERNAL 0
+#define ABIOS_DEV_DISKETTE 1
+#define ABIOS_DEV_DISK 2
+#define ABIOS_DEV_VIDEO 3
+#define ABIOS_DEV_KEYBOARD 4
+#define ABIOS_DEV_PARALLEL 5
+#define ABIOS_DEV_ASYNC 6
+#define ABIOS_DEV_TIMER 7
+#define ABIOS_DEV_RTC 8
+#define ABIOS_DEV_SYSTEM 9
+#define ABIOS_DEV_NMI 10
+#define ABIOS_DEV_POINTING 11
+#define ABIOS_DEV_NVRAM 14
+#define ABIOS_DEV_DMA 15
+#define ABIOS_DEV_POS 16
+#define ABIOS_DEV_KBD_SECURITY 22
+
+#define ABIOS_RC_OK 0
+#define ABIOS_RC_INVALID_LID 0xC000u
+#define ABIOS_RC_INVALID_FUNCTION 0xC001u
+#define ABIOS_RC_INVALID_RB_LENGTH 0xC004u
+#define ABIOS_RC_INVALID_PARAMETER 0xC005u
+#define ABIOS_RC_NOT_VALID 0xFFFFu
+
 int abios_init();
 
-// Whether abios_init() found and initialized the Keyboard (Device ID 4) / Video
-// (Device ID 3) Logical ID. abios_ping_keyboard()/abios_ping_video() are only meaningful
-// when the corresponding one of these returns nonzero.
+// The `index`-th (0-based) initialized Logical ID with this Device ID, or -1.
+int abios_lid(int deviceId, int index);
+// Device ID / Request Block length the Initialization Table gave Logical ID `lid`
+// (-1 / 0 for a Logical ID abios_init() did not initialize).
+int abios_lid_device(int lid);
+int abios_lid_rb_length(int lid);
+
+// Generic request interface. abios_rb_begin() zeroes the Request Block and fills its
+// functional parameters (length, Logical ID, unit, function, Return Code = FFFFh);
+// abios_rb_set_*() fill service-specific fields at their manual offsets;
+// abios_rb_start() calls the Common Start Routine and returns the Return Code. If `lid`
+// was not initialized, abios_rb_start() returns ABIOS_RC_INVALID_LID without calling
+// ABIOS; if the Logical ID's Request Block is longer than 256 bytes it returns
+// ABIOS_RC_INVALID_RB_LENGTH.
+void abios_rb_begin(int lid, int unit, int function);
+void abios_rb_set_byte(int offset, int value);
+void abios_rb_set_word(int offset, int value);
+void abios_rb_set_long(int offset, long value);
+// A real-mode logical (segment:offset) pointer to `p`.
+void abios_rb_set_ptr(int offset, unsigned char *p);
+// Data Pointer 1 (logical, +12h) and/or Data Pointer 2 (physical, +1Ah) for a Read,
+// Write or Additional Data Transfer function, as selected by bits 1-0 of the Logical ID
+// flags Return Logical ID Parameters reports (abios_ping_flags()).
+void abios_rb_set_data_ptrs(int lidFlags, unsigned char *p);
+unsigned int abios_rb_start();
+int abios_rb_byte(int offset);
+unsigned int abios_rb_word(int offset);
+long abios_rb_long(int offset);
+
+// Function 01h, Return Logical ID Parameters, for any Logical ID; the accessors decode
+// the reply.
+unsigned int abios_ping(int lid);
+int abios_ping_interrupt_level();
+int abios_ping_arbitration_level();
+int abios_ping_device_id();
+int abios_ping_unit_count();
+int abios_ping_flags();
+int abios_ping_rb_length();
+int abios_ping_secondary_device_id();
+int abios_ping_revision();
+
 unsigned char abios_keyboard_available();
 unsigned char abios_video_available();
+unsigned int abios_ping_keyboard();
+unsigned int abios_ping_video();
 
-// Issues Function 01h (Return Logical ID Parameters) to the Keyboard/Video Logical ID
-// via the ABIOS Transfer Convention (a real far call through the Common Start Routine -
-// see this header's own opening comment on why this is the one function exercised).
-// Returns the Return Code field (0 = Operation Completed Successfully; see the manual's
-// own Figure 4-3 for every other value - 0xC000 "Invalid Logical ID" is what a
-// not-actually-present ABIOS or an unimplemented BIOS call under an emulator will leave
-// behind, since the Start Routine pointer itself then points at uninitialized/garbage
-// memory). On success, abios_ping_device_id()/abios_ping_secondary_device_id()/
-// abios_ping_revision() decode the reply (same "one call, several decode-only accessors"
-// shape `src/rt/pcbios/pcbios.h`'s own pcbios_disk_get_params() uses).
-unsigned char abios_ping_keyboard();
-unsigned char abios_ping_video();
-int abios_ping_device_id();
-unsigned char abios_ping_secondary_device_id();
-unsigned char abios_ping_revision();
+// Video (Device ID 3). Read Device Parameters' outputs are read with abios_rb_byte()/
+// abios_rb_word() at these offsets.
+#define ABIOS_VIDEO_SCAN_LINES 0x1C
+#define ABIOS_VIDEO_MODE 0x1E
+#define ABIOS_VIDEO_MONITOR 0x20
+#define ABIOS_VIDEO_CHAR_HEIGHT 0x22
+#define ABIOS_VIDEO_CHAR_BLOCKS 0x24
+#define ABIOS_VIDEO_FONT_INFO_SIZE 0x2A
+#define ABIOS_VIDEO_SAVE_HEADER_SIZE 0x2E
+#define ABIOS_VIDEO_SAVE_HW_SIZE 0x30
+#define ABIOS_VIDEO_SAVE_DEVBLOCK_SIZE 0x32
+#define ABIOS_VIDEO_SAVE_DAC_SIZE 0x34
+unsigned int abios_video_read_params();
+unsigned int abios_video_set_mode(int mode, int scanLines, int controlFlags, int charBlocks, int blocksToLoad);
+unsigned int abios_video_rom_fonts(unsigned char *buf);
+unsigned int abios_video_save_env(unsigned char *buf, int states);
+unsigned int abios_video_restore_env(unsigned char *buf, int states, int clearBuffer);
+unsigned int abios_video_select_char_blocks(int charBlocks);
+unsigned int abios_video_alpha_load(unsigned char *font, int count, int genType, int height, int block, int first);
+unsigned int abios_video_enhanced_alpha_load(unsigned char *font, int count, int genType, int height, int block, int first);
+unsigned int abios_video_read_palette(int reg, int *value);
+unsigned int abios_video_write_palette(int reg, int value);
+unsigned int abios_video_read_color(int reg, int *red, int *green, int *blue);
+unsigned int abios_video_write_color(int reg, int red, int green, int blue, int controlFlags);
+unsigned int abios_video_read_color_block(unsigned char *buf, int first, int count);
+unsigned int abios_video_write_color_block(unsigned char *buf, int first, int count, int controlFlags);
 
-// Deliberately not provided:
-// - Any device-specific function beyond Return Logical ID Parameters (Keyboard's
-//   Continuous Read, Video's Reset/Initialize, Read Device Parameters, palette/font
-//   functions, etc.) - seethis header's own opening comment.
-// - Hooking the hardware interrupt vector (`INT 09h`/IRQ1 for keyboard, etc.) that every
-//   multistaged ABIOS function needs its own Interrupt Routine driven from - this would
-//   mean replacing/chaining a real interrupt vector, which this library doesn't attempt
-//   with no way to verify the result against real or emulated ABIOS hardware at all.
-// - Building the protected-mode Common Data Area/Function Transfer Tables a bimodal or
-//   protected-mode-only operating system needs (the manual's own Section 3, "Build
-//   Protected Mode Tables") - this library is real-mode-only.
-// - Any Device ID besides 0 (ABIOS Internal Calls), 3 (Video), and 4 (Keyboard).
+// Real-Time Clock (Device ID 8). Times and dates are BCD; `buf` holds hours, minutes,
+// seconds, century, year, month, day.
+#define ABIOS_RTC_RATE 0x10
+#define ABIOS_RTC_STATUS 0x11
+#define ABIOS_RTC_ALARM_HOURS 0x12
+#define ABIOS_RTC_ALARM_MINUTES 0x13
+#define ABIOS_RTC_ALARM_SECONDS 0x14
+unsigned int abios_rtc_read_params();
+unsigned int abios_rtc_set_24_hour(int on);
+unsigned int abios_rtc_cancel_alarm();
+unsigned int abios_rtc_cancel_periodic();
+unsigned int abios_rtc_cancel_update_ended();
+unsigned int abios_rtc_read_time_date(unsigned char *buf);
+unsigned int abios_rtc_write_time_date(unsigned char *buf);
+
+// System Services (Device ID 9).
+unsigned int abios_a20_enable();
+unsigned int abios_a20_disable();
+unsigned int abios_speaker(int divisor, int duration);
+
+// NMI (Device ID 0Ah).
+unsigned int abios_nmi_enable();
+unsigned int abios_nmi_disable();
+
+// NVRAM (Device ID 0Eh). `flags` is the manual's Flag Word: bit 0 selects extended RAM,
+// bit 15 leaves NMI disabled on exit.
+unsigned int abios_nvram_read_params(int *userStart, int *userLength);
+unsigned int abios_nvram_read(unsigned char *buf, int flags, int address, int count);
+unsigned int abios_nvram_write(unsigned char *buf, int flags, int address, int count);
+unsigned int abios_nvram_recompute_checksum(int flags);
+
+// DMA (Device ID 0Fh). Read Device Parameters' outputs are read with abios_rb_byte()/
+// abios_rb_word() at these offsets.
+#define ABIOS_DMA_MAX_ADDRESS_MB 0x10
+#define ABIOS_DMA_MAX_TRANSFER_KB 0x12
+#define ABIOS_DMA_LEVELS 0x14
+#define ABIOS_DMA_CHANNELS 0x15
+unsigned int abios_dma_read_params();
+unsigned int abios_dma_allocate(int level);
+unsigned int abios_dma_deallocate(int level);
+unsigned int abios_dma_disable(int level);
+unsigned int abios_dma_status(int level, long *remaining);
+unsigned int abios_dma_abort(int level, long *address, long *remaining);
+unsigned int abios_dma_mem_to_io(long memory, long io, long count, int mode, int control1, int control2, int level);
+unsigned int abios_dma_io_to_mem(long memory, long io, long count, int mode, int control1, int control2, int level);
+unsigned int abios_dma_verify(long memory, long io, long count, int mode, int control1, int control2, int level);
+
+// POS (Device ID 10h). Slot 0 is the system board (1 byte of data), slots 1-8 adapters
+// (4 bytes).
+unsigned int abios_pos_read_stored(int slot, unsigned char *buf, int *adapterId);
+unsigned int abios_pos_write_stored(int slot, unsigned char *buf, int adapterId);
+unsigned int abios_pos_read_dynamic(int slot, unsigned char *buf, int *cardId);
+unsigned int abios_pos_write_dynamic(int slot, unsigned char *buf);
+
+// Keyboard Security (Device ID 16h). A password is 1 to 7 scan codes.
+unsigned int abios_kbdsec_max_password(int *length);
+unsigned int abios_kbdsec_enable();
+unsigned int abios_kbdsec_write_password(unsigned char *scanCodes, int length);
+unsigned int abios_kbdsec_write_invocation(int scanCode);
+unsigned int abios_kbdsec_write_match(int scanCode);
+unsigned int abios_kbdsec_write_filter1(int scanCode);
+unsigned int abios_kbdsec_write_filter2(int scanCode);
 
 #endif

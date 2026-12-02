@@ -226,59 +226,57 @@ pair - see `docs/using.md`.
   DOS runs its own internal command instead of ever launching a same-named external
   `.com` at all.
 
-  `src/rt/abios/` is a third, independent runtime library for this same `8086-dos`
-  target/ABI: a client for IBM's real Advanced BIOS (ABIOS), the protected-mode-aware
-  interface PS/2 Model 50/60/70/80 firmware exposed and the one OS/2 used, as distinct
-  from the conventional BIOS `src/rt/pcbios/` wraps - see this project's own research into
-  IBM's "PS/2 and PC BIOS Interface Technical Reference" (May 1988) for why these are two
-  genuinely different interfaces, not two names for the same thing. Unlike `pcbios`,
-  **no emulator available to this project (DOSBox-X, QEMU) implements real ABIOS** - every
-  function here is built strictly to the manual's own documented field layouts and
-  transfer conventions, verified by compiling, linking, and disassembling the output
-  bytes against the Intel 8086 reference encoding, but never by running against real or
-  emulated ABIOS firmware. Treat it as a faithful, inspectable client skeleton, not as
-  hardware-verified code - see `src/rt/abios/abios.h`'s own opening comment for the full
-  scope and every limitation.
+  `src/rt/abios/` is a third runtime library for this target: a client for IBM's Advanced
+  BIOS (ABIOS), the request-block interface PS/2 Model 50/60/70/80 firmware provides
+  alongside the conventional BIOS `src/rt/pcbios/` wraps, built from IBM's "PS/2 and PC
+  BIOS Interface Technical Reference" (May 1988). No emulator available to this project
+  (DOSBox-X, QEMU) implements ABIOS, so the library has never run against real ABIOS
+  firmware.
 
-  `abios_init()` performs ABIOS's own real-mode-only initialization protocol (`INT 15h`/
-  `04h` then `05h` to build the System Parameters Table and Initialization Table, then
-  this library builds its own Common Data Area, Device Blocks, and Function Transfer
-  Tables and far-calls each one's own Initialize Device Block and Function Transfer Table
-  Routine) for exactly 3 of ABIOS's Device IDs: ABIOS Internal Calls (mandatory - every
-  real ABIOS implementation must report it), Keyboard, and Video. Every other Device ID
-  (Diskette, Disk, Parallel Port, Asynchronous Communications, System Timer, Real-Time
-  Clock, System Services, NMI, Pointing Device, NVRAM, DMA, POS, Keyboard Security) is
-  left as a null Common Data Area entry, which the manual documents as always valid - an
-  operating system only has to initialize the devices it actually wants operational.
-  `abios_ping_keyboard()`/`abios_ping_video()` (plus their `abios_ping_device_id()`/
-  `abios_ping_secondary_device_id()`/`abios_ping_revision()` accessors) are the only
-  device-specific functions provided: Function 01h, Return Logical ID Parameters, the one
-  function the manual specifies identically for every ABIOS device. Every other
-  device-specific function needs the caller to field a real hardware interrupt through
-  the Function Transfer Table's own Interrupt Routine (Keyboard's Continuous Read chief
-  among them - ABIOS keyboard input is fundamentally interrupt-driven, not a poll/blocking
-  read like `pcbios_getchar()`), which this library doesn't attempt to hook, with no way
-  to verify the result against real or emulated hardware at all.
+  `abios_init()` follows the manual's real-mode initialization: `INT 15h`/`04h` and `05h`
+  build the System Parameters Table and Initialization Table (with DS pointing at a RAM
+  extension terminator header, signature AA55h and length 0), then the library builds a
+  Common Data Area (Logical ID k's Device Block and Function Transfer Table pointers at
+  8*k, data pointers stored downward from Data Pointer 0), allocates Device Blocks and
+  Function Transfer Tables from a 6144-byte pool, calls every Initialization Table entry's
+  Initialize Device Block and Function Transfer Table routine with CX/DX/DS set as the
+  manual specifies, nulls the entries of any routine that fails, and converts the data
+  pointers ABIOS stored as physical addresses into segment:offset form. Every device the
+  table reports is initialized if it fits (48 Logical IDs, 32 entries, 16 data pointers).
+  A `.com` program has one segment whose offset 0 is the PSP, while ABIOS takes the
+  Common Data Area as a segment alone, so the anchor segment is computed at runtime as
+  the first paragraph boundary inside the Common Data Area's array.
 
-  The library relies on `push`/`pop` of a segment register (one-byte opcodes, e.g.
-  `push ds` = `0x1E`, to pass a segment value on the stack without first copying it
-  through a general register) and `callf [mem]` (rcc's spelling of `call far [mem]`,
-  `0xFF`/3 - a far indirect call through a stored real-mode far pointer, to call a routine
-  address only known at runtime, such as ABIOS's own Common Start Routine). A `.com`
-  program has only one segment, whose own offset 0 is the Program Segment Prefix, not any
-  of this library's own data - but ABIOS's Common Data Area Anchor Pointer is a segment
-  value alone, with offset 0 assumed. `abios_init()` resolves this by computing a
-  synthetic segment at runtime (`cs + (byte_offset_of(abios_cda_raw) rounded up to the
-  next 16-byte boundary) / 16`), landing offset 0 of that segment inside a 16-byte pad
-  built into the Common Data Area's own storage - see `abios_cda_skew`'s own comment in
-  `abios.c`. Every other far pointer this library builds (Device Block/Function Transfer
-  Table pointers, the Request Block pointer) is an ordinary offset+segment pair using the
-  program's own natural `cs`, with no alignment trick needed.
+  Requests use the ABIOS Transfer Convention: one 256-byte Request Block, a far call
+  through the Common Start Routine with the anchor, Request Block pointer and 8
+  placeholder bytes on the stack. Only single-staged functions complete this way.
+  Multistaged ones (Return Code 0001h/0002h/0005h/0009h) need the caller to field the
+  device's hardware interrupt and call its Interrupt routine, which the library doesn't
+  do; that excludes the data-transfer functions of Diskette, Disk, Keyboard, Parallel
+  Port, Asynchronous Communications, System Timer and Pointing Device, NMI Continuous
+  Read, and the Real-Time Clock's alarm, periodic and update-ended interrupts. Typed
+  wrappers cover every single-staged function of Video (Read Device Parameters,
+  Reset/Initialize, ROM fonts, save/restore environment, character blocks, alpha loads,
+  palette and color registers), Real-Time Clock (parameters, 24-hour mode, interrupt
+  cancels, read/write time and date), System Services (A20 enable/disable, speaker), NMI
+  (enable/disable), NVRAM (parameters, read, write, checksum), DMA (parameters,
+  arbitration levels, status, abort, memory/I/O transfers, verify), POS (stored and
+  dynamic read/write) and Keyboard Security (password, invocation/match/filter bytes,
+  enable). `abios_ping()` issues Return Logical ID Parameters to any Logical ID. The
+  single-staged configuration and status functions of the other devices are reachable
+  through the generic `abios_rb_begin()`/`abios_rb_set_*()`/`abios_rb_start()` interface.
+  System Services' Switch To Real Mode only applies to a protected-mode caller and isn't
+  wrapped.
 
-  `tests/run_abios_tests.sh` covers what actually can be checked without real ABIOS
-  firmware: a clean build, a client program linking against every public function, link
-  determinism, byte-exact encoding of those two instructions against the Intel
-  reference, and that `pop cs` (not a valid 8086 instruction) is rejected.
+  `tests/run_abios_tests.sh` checks a warning-free build, a client calling every public
+  function, link determinism, and the exact bytes of the transfer convention call, the
+  init routine call (its far pointer read through `cs:` while DS holds the anchor) and
+  the `INT 15h` register setup. It then runs `tests/abios/init_test.c` and
+  `request_test.c` under DOSBox-X against `tests/abios/mock_abios.h`, a mock ABIOS
+  written from the same manual that hooks `INT 15h`, implements an init routine and a
+  Common Start Routine, records every Request Block it receives and writes through the
+  buffer pointers it is given. Those checks confirm the library matches this reading of
+  the manual; they can't confirm real firmware behaves the same way.
 - **i286** — the 80286, one step up the same family `8086`/`8086-dos` already sit in
   (not grown-up-a-generation the way `i386` is a step beyond `8086` - the 80286 is still
   a 16-bit real-mode-compatible chip, just with a larger instruction set and an
@@ -808,18 +806,33 @@ pair - see `docs/using.md`.
   multi-object programs run on a real 8080 core (open-simh's `altair`,
   via `tests/i8080_sim.py`).
 - **Altair 8800** — `--target=8080` plus `src/rt/altair/`'s 88-2SIO
-  serial runtime library (`altair.h`/`altair.c`): console I/O through the
-  2SIO board's status port (`$10`) and data port (`$11`) via `IN`/`OUT`,
-  the convention Altair BASIC's and CP/M's own BIOS assume. No other
-  Altair hardware is standard enough across real S-100 setups to give a
-  single fixed address (disk controllers, memory-mapped video, and the
-  front-panel's own sense switches are all optional add-ins), so this
-  runtime covers only that one board. No native file/disk format either
-  - a real Altair loads a flat binary (the same `--format=raw` this
-  project already has) off the front panel or a paper tape, with no
-  bootstrap convention of its own to emulate. Tested the same way as
-  plain `8080` above, with `read_port`/`write_port` callbacks standing in
-  for the 2SIO (`examples/8080-altair/test.py`).
+  and front-panel runtime library (`altair.h`/`altair.c`), via `IN`/`OUT`.
+  The 2SIO sits at base address `$10`, the address MITS's own software,
+  Altair BASIC and CP/M's BIOS assume, and carries two MC6850 ACIAs: port
+  A (the console) at control/status `$10`, data `$11`, and port B at
+  control/status `$12`, data `$13`. For each port the runtime covers the
+  raw status/control/data registers, ACIA initialization (master reset
+  plus a mode byte built from the clock-divide, word-format,
+  transmit-control and receive-interrupt fields, with
+  `ALTAIR_SIO_MODE_DEFAULT` matching MITS's own bootstrap loader: divide
+  by 16, 8 data bits, no parity, 2 stop bits), the framing/overrun/parity
+  error bits and clearing them, and blocking `putc`/`puts`/`getc` plus a
+  non-blocking `kbhit`. The baud rate itself is jumper-selected on the
+  board, not programmable. The front panel's sense switches (A8-A15) are
+  read at port `$FF`, the address the 2SIO manual reserves for them. No
+  other Altair hardware is standard enough across real S-100 setups to
+  give a single fixed address (disk controllers and memory-mapped video
+  are optional add-ins), so the runtime stops there. No native file/disk
+  format either - a real Altair loads a flat binary (the same
+  `--format=raw` this project already has) off the front panel or a paper
+  tape, with no bootstrap convention of its own to emulate.
+  `tests/run_altair_rt_tests.sh` runs the console, sense-switch and
+  initialization paths on open-simh's `altair` simulator (a real 8080
+  core with its own 2SIO model), and checks the exact port traffic of
+  the control, error and port-B functions on `z80-python` with
+  `read_port`/`write_port` callbacks standing in for the 2SIO;
+  `examples/8080-altair/test.py` runs the example the same way as plain
+  `8080` above.
 - **IMSAI 8080** — `--target=8080` plus `src/rt/imsai/`'s SIO-2 serial
   runtime library (`imsai.h`/`imsai.c`): console I/O through the SIO-2
   board's data port (`$02`) and status port (`$03`) via `IN`/`OUT`, the
@@ -833,6 +846,73 @@ pair - see `docs/using.md`.
   native file/disk format either, for the same reason. Tested the same
   way as plain `8080` above, with `read_port`/`write_port` callbacks
   standing in for the SIO-2 (`examples/8080-imsai/test.py`).
+- **Heathkit H8** — `--target=8080` plus `src/rt/h8/`'s console runtime
+  library (`h8.h`/`h8.c`): console I/O through the H8-4 serial card's
+  console UART at base port `$E8` (data register) / `$ED` (line status
+  register) via `IN`/`OUT`. Unlike the Altair/IMSAI's add-in S-100 boards,
+  the H8's own proprietary 50-pin bus has one standard serial path to a
+  terminal, but Heath's own H8-4/H8-5 card manuals survive only as
+  unreadable scanned images, so this runtime instead follows the base
+  address and 8250-compatible register layout documented by the SEBHC
+  Heath8080A project's own H8 emulator (`design_io.html`/`design_h8.html`
+  at sebhc.github.io/sebhc/project8080/). No native file/disk format
+  either - a real H8 loads a flat binary (the same `--format=raw` this
+  project already has) off the front panel, with no bootstrap convention
+  of its own to emulate. Tested the same way as plain `8080` above, with
+  `read_port`/`write_port` callbacks standing in for the console UART
+  (`examples/8080-h8/test.py`), and directly against `h8.c`'s own
+  primitives (`tests/run_h8_rt_tests.sh`). The front-panel display/switches
+  and the H8-5 cassette interface are also standard H8 hardware, but the
+  sources above give only isolated facts about them (one front-panel
+  control bit, one pair of cassette port numbers), not a register map
+  complete enough to implement without inventing behavior, so this runtime
+  leaves them out.
+- **Intellec 8/MOD 80** — `--target=8080` plus `src/rt/mod80/`'s console
+  runtime library (`mod80.h`/`mod80.c`): console I/O through the
+  resident monitor's own console UART at data port `$00` / status port
+  `$01` via `IN`/`OUT`, following the `TTI`/`TTO`/`TTS`/`TTC` port
+  equates and the busy-wait polarity (both ready bits are *clear*-means-
+  ready, the opposite sense from the H8's LSR above) and the byte-wise
+  `CMA` data complementing in Bill Beech's OCR transcription of Intel's
+  own MON-80 V3.0 monitor source (`mon8_80v30.asm`, linked from
+  retrotechnology.com/restore/mon80_proms.html). Also supports
+  `--format=hex` (`src/fileformat/hex/IntelHexFormat.h`): standard Intel
+  HEX ASCII records, the same byte layout the monitor's own tape
+  `W`(rite)/`R`(ead) commands punch and read, and the same name/format
+  the PIC16/PIC18 codegens already write for a single compiled file (see
+  `PIC16Assembler.cpp`'s own `toIntelHex()`) - this is that format's
+  first `--link`-level `FileFormatKind`, reached through `GenericLinker`
+  the same way `raw`/`coff`/`elf`/`aout` are. Tested the same way as
+  plain `8080` above, with `read_port`/`write_port` callbacks standing in
+  for the console UART and a small from-spec Intel HEX parser decoding
+  `--format=hex`'s own output before running it (`examples/8080-mod80/
+  test.py`), and directly against `mod80.c`'s own primitives
+  (`tests/run_mod80_rt_tests.sh`). The transcribed monitor source also
+  equates ports for a PROM-programmer module and a paper-tape reader/
+  punch sharing status port `$01` with the console, but its own
+  checksum-verification branch for the tape `R` command reads as
+  inconsistent between its own comment and its own code, so this runtime
+  leaves tape I/O out rather than guess at it.
+- **Sol-20** — `--target=z80` plus `src/rt/sol20/`'s runtime library
+  (`sol20.h`/`sol20.c`): console I/O through the on-motherboard SDI serial
+  port's status port (`$F8`) and data port (`$F9`) via `IN`/`OUT`, plus a
+  memory-mapped Display RAM (`$CC00`-`$CFFF`, a 64-column by 16-row grid
+  laid out exactly like `src/rt/trs80/`'s TRS-80 video RAM) and the
+  keyboard data port (`$FC`)/auxiliary status port (`$FA`), all addressed
+  per Section VIII ("Theory of Operation") of the Sol Systems Manual
+  (bitsavers, `730000_Sol_Systems_Manual_Jan1978.pdf`). Unlike the
+  Altair/IMSAI's add-in S-100 boards, these are standard motherboard
+  hardware present on every real Sol-20, with a single fixed address
+  across machines. The front-panel sense switches (`$FF`) are also
+  covered; the parallel port and the separate cassette-tape (CDI) UART are
+  not, kept out of scope the same way the H8 above leaves out its
+  cassette interface. No native file/disk format either - a real Sol-20
+  loads a flat binary (the same `--format=raw` this project already has)
+  off the front panel, a cassette, or paper tape through its SOLOS/CONSOL
+  monitor's own "load" command, with no bootstrap convention of its own
+  to emulate. Tested on `z80-python` (not plain `8080` substitution, since
+  this is the real Z80 backend), with `read_port`/`write_port` callbacks
+  standing in for the SDI serial port (`examples/z80-sol20/test.py`).
 - **z80** — real Z80 assembly/machine code (`Z80Assembler.h`), its own
   independent backend (unlike the `8086`/`8088` alias) since it uses
   Z80-only instructions: real 16-bit `ADD HL,rr`/`SBC HL,rr`, direct
@@ -903,6 +983,143 @@ pair - see `docs/using.md`.
   mean bundling copyrighted firmware), so CI verifies the calling
   convention only - each BIOS entry point patched with a bare `RET` in
   an independent Z80 core (`z80-python`), not real BIOS behavior.
+- **z80-msx2** — a separate `--target` for MSX2, same backend/cartridge convention as `z80-msx`
+  (`src/linker/factory/MsxLinkerFactory.cpp`'s `makeMsxLinker()` is reused unchanged - MSX2
+  cartridges use the identical `"AB"` signature/INIT vector header, so there's nothing a
+  dedicated linker factory would do differently) and the same `--format=msxrom`. `src/rt/msx2/`
+  reproduces every `src/rt/msx/` MSX1 primitive under the same name (MSX2 is backward compatible
+  with the full MSX1 MAIN-ROM BIOS table, at the same addresses) rather than sharing that
+  directory - the same "each machine gets its own runtime, even when it overlaps almost
+  completely" precedent `src/rt/sms/` vs `src/rt/gamegear/` and `src/rt/vic20/` vs `src/rt/c64/`
+  already set - plus a handful of MSX2-only primitives verified against the same Konamiman MSX2
+  Technical Handbook Appendix 1 BIOS listing `z80-msx` cites (cross-checked against the openMSX
+  project's own `mcp-openmsx` mirror of that appendix): `msx2_vdp_read_status()` (VDPSTA, SUB-ROM
+  `$0131`, reading any of the V9938's S#0-S#9 status registers, unlike MSX1's RDVDP which always
+  reads S#0), `msx2_set_screen_mode()` (CHGMDP, SUB-ROM `$01B5`, selecting any of screen modes
+  0-8 including the V9938-only graphic modes 5-8, with the palette reinitialized), and
+  `msx2_get_palette()`/`msx2_set_palette()` (GETPLT/SETPLT, SUB-ROM `$0149`/`$014D`, reading or
+  writing one of the V9938's 16 programmable palette entries). A SUB-ROM routine's address can't
+  be `call`ed directly - these all stage their call through EXTROM (`$015F`, in MAIN-ROM, the
+  same way any MSX1 entry point is `call`ed), which performs the inter-slot switch into SUB-ROM
+  itself. `msx2_vram_read()`/`msx2_vram_write()` (NRDVRM/NWRVRM, `$0174`/`$0177`) are MAIN-ROM
+  entries reached directly, extending `msx_vram_read()`/`msx_vram_write()`'s TMS9918A-era 14-bit
+  (16KB) VRAM address range to the full 16-bit (64KB) range HL can hold - not the V9938's complete
+  128KB, since Appendix 1 never states how NRDVRM/NWRVRM would address anything past what HL
+  alone reaches (see `src/rt/msx2/msx2.h`'s own header comment, and `docs/known-bugs.md`). As
+  with `z80-msx`, there is no MSX2 BIOS ROM dump bundled with this project, so CI verifies the
+  calling convention only, patching each entry point (including EXTROM itself, for the SUB-ROM
+  primitives - SUB-ROM is never mapped into the test's flat address space at all) with a bare
+  `RET` in `z80-python`.
+- **z80-kaypro** — a separate `--target` (same shape as `z80-coleco`/`z80-msx`): the Kaypro II,
+  a Z80/CP/M 2.2 portable computer. Unlike every machine convention above, this one is a real OS
+  ABI, not hardware: a Kaypro II program is a CP/M `.com` file, loaded by the CCP at `$0100`
+  (256) with no header at all - `--format=raw` (the only format this target offers; see
+  `docs/using.md`'s own `--format` row) already writes exactly that. `Z80LinkerFactory.cpp`'s
+  `makeZ80KayproLinker()` builds the entry object accordingly: no stack setup (the CCP has
+  already pointed SP at its own small reserved stack below the BDOS by the time a `.com`
+  program gets control, per the CP/M 2.2 Interface Guide, the same "trust the caller's own
+  setup" reasoning `--target=8086-dos`'s PSP-provided stack uses), and `jp 0` instead of a halt
+  loop to exit - CP/M transfers control with a bare `jp`, not a `call`, so there's no return
+  address on the stack to `ret` to; `$0000` is CP/M's own warm-boot vector, which reloads the
+  CCP.
+
+  The Kaypro II has no documented, fixed memory-mapped screen or keyboard address the way
+  `z80-trs80`'s video RAM does - its 80x24 display is a Z-19-compatible serial terminal, reached
+  only through CP/M's own BDOS console calls, not Kaypro-specific hardware. `src/rt/kaypro/`
+  is accordingly a CP/M 2.2 BDOS runtime first and a Kaypro II one only incidentally: every one
+  of its functions is a direct wrapper around one of the documented CP/M 2.2 BDOS calls (`call
+  5`, function number in `C`, covering console and list-device I/O, the buffered line-input and
+  direct-console-I/O calls, and the full file/disk-management call set - open/close/make/
+  delete/rename/search, sequential and random read/write, DMA address, disk/user selection, and
+  the login/read-only/allocation-vector and version queries), cross-checked against Digital
+  Research's own CP/M 2.2 Interface Guide - the stable, documented ABI every real CP/M 2.2
+  machine implements identically, unlike a BIOS call table. `examples/z80-kaypro/test.py` runs
+  the "hello world" example on `z80-python` with a minimal BDOS stand-in of its own (just the two
+  console-output functions that example reaches), intercepting `call 5` itself rather than
+  patching in a bare `RET` the way `z80-msx`'s CI check does, since this test needs the call to
+  actually do something, not just be reachable.
+- **z80-sordm5** — a separate `--target` (same shape as `z80-coleco`/`z80-msx`/`z80-kaypro`):
+  the Sord M5, a Z80/TMS9918/SN76489 Japanese home computer. Its monitor ROM maps a cartridge's
+  ROM straight into a fixed window, `$2000`-`$6FFF` (up to 20 KiB), and jumps there on reset with
+  no header or signature to check first - unlike `z80-coleco`'s BIOS-readable cartridge header or
+  `z80-msx`'s `"AB"` signature - so `--format=raw` (the only format this target offers, like
+  `z80-kaypro`; see `docs/using.md`'s own `--format` row) already writes exactly what a real
+  cartridge's ROM holds. `SordM5LinkerFactory.cpp`'s `makeSordM5Linker()` links at `$2000`
+  accordingly, and sets SP to `$8000` - one past the top of the M5's own 4K internal RAM
+  (`$7000`-`$7FFF`), the only writable memory a plain cartridge has, unlike plain `z80`'s own
+  entry stub, which assumes `$FF00` is itself ordinary RAM. Memory map and I/O port numbers come
+  from MAME's own `src/mame/sord/m5.cpp` (its `m5_mem`/`m5_io` address maps); there is no
+  Sord-published technical reference bundled with this project to cross-check them against.
+
+  Every piece of hardware `src/rt/sordm5/` touches - the TMS9918 VDP (ports `$10`/`$11`, the same
+  value-then-register|`$80` write and low-byte-then-high-byte address-set sequences
+  `z80-coleco`'s/`z80` (sms/gg)'s own VDP primitives use), the SN76489 sound chip (`$20`, a
+  single write port), and the seven-row keyboard matrix (`$30`-`$36`, one row per port, read
+  through `IN A,(C)` since the port number is a runtime value, not a literal - see
+  `sordm5_keyboard_row()`'s own header comment) - is port-mapped, reached the same
+  "stage one byte through a global, `IN`/`OUT` immediately around it" way `coleco.c`'s own
+  primitives are (see that file's own header comment for why a C expression can't name a port
+  directly). Deliberately not covered, for the same "no byte-identical ROM/BIOS to verify
+  against" reason `z80` (sms/gg)'s own entry above gives: any text/tile output (no Sord technical
+  manual bundled here confirms what VDP mode/font, if any, the monitor leaves set up before
+  jumping to `$2000`, unlike `z80-coleco`'s documented BIOS state), the Centronics printer port
+  (`$40`) and the i8255 PPI (`$70`-`$73`) behind it, and the cassette interface (`$50`) - none of
+  their handshake protocols are described in any source consulted. `tests/run_sordm5_rt_tests.sh`
+  and `examples/z80-sordm5/test.py` both run against an independent Z80 core (`z80-python`) with
+  a small synthetic VDP/sound/keyboard model standing in for the real chips, the same "no real
+  hardware to test against" situation `z80` (sms/gg)'s own entry describes.
+- **z80-mtx** — a separate `--target` (same shape as `z80-coleco`/`z80-msx`/`z80-kaypro`/
+  `z80-sordm5`): the Memotech MTX (MTX500/MTX512), a Z80/TMS9929A/SN76489A British home computer.
+  Every documented source agrees the bottom `$4000` of its address space is ROM - a monitor plus
+  resident BASIC, bank-switched for extra ROM pages - with RAM starting at `$4000` on every
+  configuration, the smallest being the MTX500's own 32KB (`$4000`-`$BFFF`); `MtxLinkerFactory.cpp`'s
+  `makeMtxLinker()` links there accordingly, and sets SP to `$C000` - one past the top of that
+  smallest config - so the same binary is safe on an MTX512 or RS128 too. `--format=raw` (the
+  only format this target offers, like `z80-sordm5`/`z80-kaypro`; see `docs/using.md`'s own
+  `--format` row) already writes exactly that flat image - there's no byte-exact native MTX
+  tape/disk container documented in any source consulted. Port numbers come from the MEMU
+  emulator's own source (`github.com/Memotech-Bill/MEMU`, `src/memu/memu.c`'s port dispatch and
+  the `mem.c`/`vdp.c`/`snd.c`/`kbd2.c` handlers it calls); there is no Memotech-published
+  technical reference bundled with this project to cross-check them against - the same situation
+  `z80-sordm5`'s own entry above describes for the Sord M5.
+
+  Every piece of hardware `src/rt/mtx/` touches - the TMS9929A/TMS9928A VDP (ports `$01`/`$02`,
+  the same value-then-register|`$80` write and low-byte-then-high-byte address-set sequences
+  `z80-sordm5`'s own VDP primitives use), the SN76489A sound chip (`$06`, a single write port),
+  and the 8x10 keyboard matrix (a drive/row-select write port, `$05`, plus two sense read ports,
+  `$05`/`$06`) - is port-mapped, reached the same "stage one byte through a global, `IN`/`OUT`
+  immediately around it" way `coleco.c`'s own primitives are. Deliberately not covered, for the
+  same "no byte-identical ROM/BIOS to verify against" reason `z80-sordm5`'s own entry gives: the
+  cassette tape interface (`$03`) and the Centronics-style printer port (`$00`/`$04`) - neither
+  one's handshake protocol is described in any source consulted - and the unimplemented PIO port
+  (`$07`), which MEMU itself stubs out. `tests/run_mtx_rt_tests.sh` and `examples/z80-mtx/test.py`
+  both run against an independent Z80 core (`z80-python`) with a small synthetic VDP/sound/
+  keyboard model standing in for the real chips, the same "no real hardware to test against"
+  situation `z80-sordm5`'s own entry describes.
+- **z80-einstein** — a separate `--target` (same shape as `z80-coleco`/`z80-msx`/`z80-kaypro`/
+  `z80-sordm5`): the Tatung Einstein TC-01, a Z80 British home computer. Like `z80-kaypro`, this
+  one is a real OS ABI, not hardware: a program is a `.com` file loaded by Xtal DOS, the
+  Einstein's own native disk operating system, at `$0100` (256) with no header at all -
+  `--format=raw` (the only format this target offers; see `docs/using.md`'s own `--format` row)
+  already writes exactly that. `Z80LinkerFactory.cpp`'s `makeZ80EinsteinLinker()` builds the
+  entry object identically to `makeZ80KayproLinker()` - no stack setup, `jp 0` instead of a halt
+  loop to exit - since both rest on the same CP/M 2.2 convention.
+
+  The Einstein has its own real hardware - a TMS9129 VDP, an AY-3-8910 sound chip that also scans
+  the keyboard matrix, and a 1770-family floppy disk controller among it - but every source
+  consulted (Wikipedia, the cpcwiki/oldwiki Einstein pages, and the James Kingdom "tatung
+  computers" page) names only the chips, with no port address, register layout, or interrupt
+  wiring for any of them, and no Einstein emulator is available in this environment to derive or
+  check a candidate port map against - the same "no byte-identical reference to verify against"
+  situation `z80-sordm5`'s own entry above describes for several of its own ports. What every one
+  of those sources agrees on instead is that the Einstein's native OS, Xtal DOS, is
+  CP/M-compatible, so `src/rt/einstein/` is a CP/M 2.2 BDOS runtime first and an Einstein one only
+  incidentally - the same shape as `src/rt/kaypro/`, covering the same documented CP/M 2.2 BDOS
+  call set (console and list-device I/O, buffered line-input and direct-console-I/O, and the full
+  file/disk-management set), cross-checked against Digital Research's own CP/M 2.2 Interface
+  Guide rather than any Einstein-specific hardware. `examples/z80-einstein/test.py` runs the
+  "hello world" example on `z80-python` with the same minimal BDOS stand-in `z80-kaypro`'s own
+  test uses, intercepting `call 5` itself.
 - **z80 (sms/gg)** — the Sega Master System and Game Gear need no
   separate `--target` (same "machine convention, not a new backend"
   shape as `zx spectrum`/`amstrad cpc` below): their cartridge ROM
@@ -1023,6 +1240,70 @@ pair - see `docs/using.md`.
   that keyboard reading from machine code is unreliable outside `SLOW`
   mode, with no official technical reference or ZX81 emulator available
   in this project to verify either claim against.
+- **Heath/Zenith H89** — like the other z80 machine platforms above, plain
+  `--target=z80`, no separate target, plus `src/rt/h89/`'s console runtime
+  library (`h89.h`/`h89.c`): console I/O through the H89's onboard
+  8250-compatible console UART at base port `$E8` (data register) / `$ED`
+  (line status register) via `IN`/`OUT` - the same base address and
+  register layout `--target=8080`'s own Heathkit H8 runtime above uses,
+  since the H89 keeps the same console UART wiring its predecessor the H8
+  does, and the ports the H89's own MTR-88/MTR-90 ROM monitor, HDOS and
+  CP/M all use for the console (`TT:`) device. No native file/disk format
+  either - a real H89 running HDOS or CP/M loads a flat binary at `$0100`
+  (CP/M's TPA, and HDOS's own program load address too), the same
+  `--format=raw --base='$100'` convention `8080-altair`'s own example
+  uses for the Altair's CP/M-compatible TPA. Tested the same way as plain
+  `z80` above, with `read_port`/`write_port` callbacks standing in for the
+  console UART (`examples/z80-h89/test.py`), covering both the transmit
+  path (`h89_putc()`/`h89_puts()`) and the receive path (`h89_getc()`).
+  The H89's floppy controller, front-panel bank-select port (`$F2`) and
+  other onboard hardware are also standard, but this runtime leaves them
+  out: console I/O is the only piece this project found a solid,
+  corroborated register map for (the port table, LSR bit layout, and
+  cross-check against the already-implemented H8 console UART above).
+- **z80-ace** — like the other z80 machine platforms above, plain `--target=z80`, no separate
+  target, plus `src/rt/ace/`'s runtime library (`ace.h`/`ace.c`): the Jupiter Ace, a 1982 British
+  Z80A home computer whose 8K ROM is a FORTH interpreter/compiler, not BASIC - this runtime never
+  enters it, the same "flat binary, no firmware call" convention `z80-sol20`'s own entry above
+  uses. Unlike the ZX81's own ROM-generated display with no CPU-writable framebuffer at all (see
+  `zx81`'s own entry above), the Ace has a real memory-mapped character-cell screen: a 768-byte
+  display file (`$2400`-`$26FF`, 32 columns by 24 rows, one byte per cell - bit 7 selects inverse
+  video, bits 6-0 select a character) and a writable, 1K character generator (`$2C00`-`$2FFF`,
+  128 characters, 8 bytes each) the ROM itself builds the initial font into but a program can
+  freely redefine - genuinely unlike the Spectrum's/ZX81's own ROM-resident, read-only fonts.
+  Assumes the 48K RAM expansion (RAM `$4000`-`$FFFF`), the same "assume the platform's maximum
+  configuration" convention `zx spectrum`'s own entry above takes, since the unexpanded Ace's
+  built-in 3K (`$2000`-`$3FFF`) sits below both `z80`'s own `$8000` link base and its `$FF00`
+  hardware stack. A single I/O port, `$FE` (k1.spdns.de's own ROM `io.txt` transcription),
+  carries three things at once: the keyboard matrix (the half-row select byte on the upper
+  address bus, the same `IN A,(n)` quirk `zx81`'s/`zx spectrum`'s own entries above use, just with
+  the Ace's own 8-half-row layout), the speaker (every `IN`/`OUT` on this port clicks it), and the
+  cassette interface (bit 3 of an `OUT` drives MIC-OUT, bit 5 of an `IN` reports EAR-IN).
+  `src/rt/ace/`'s own keyboard primitive is offered only as the undecoded raw half-row read, the
+  same `zx81_key_row()`-style "no ASCII table" choice `zx81`'s own entry above explains and for
+  the same reason: nothing consulted describes the ROM's own debounce/multi-key-rejection
+  behavior precisely enough to reproduce here.
+
+  Also supports `--format=ace` (see `docs/using.md`'s own `--format` row and
+  `src/fileformat/ace/AceFormat.h`): the real Jupiter Ace cassette "bytes file" layout, a sequence
+  of 2-byte-length-prefixed chunks - a 25-byte header block (file type, a 10-byte space-padded
+  filename, 16-bit file length and start address, five unused 16-bit sysvar fields filled with
+  spaces) plus its own XOR checksum, then the program's own bytes plus their own XOR checksum -
+  the same two-chunk shape every Ace emulator's own `.tap` file uses (jupiter-ace.co.uk's own
+  "Ace Tape Format"/"TAP file format" pages; the checksum rule - XOR over the type byte too,
+  unlike the Spectrum's own convention of excluding its leading flag byte - comes from
+  k1.spdns.de's own zxsp emulator source). No FORTH dictionary save is attempted (file type 0):
+  this runtime never touches the interpreter's own live vocabulary/stack state, so there is
+  nothing of that shape to serialize - every file this writer produces is a type-0xFF bytes file.
+
+  There is no verified Jupiter Ace emulator wired into this project (see `docs/known-bugs.md`'s
+  own entry) - MAME's own `ace` driver and the standalone Ace emulators found while researching
+  this platform (xAce, SpudACE, EightyOne) have no confirmed scriptable/headless mode. Tested
+  the same way as plain `z80` above, on `z80-python`: `tests/run_ace_rt_tests.sh` exercises every
+  function in `ace.c` directly (video/character-set writes read back straight out of simulated
+  memory, keyboard/speaker/tape through `read_port`/`write_port`), and
+  `examples/z80-ace/test.py` decodes `--format=ace`'s own output itself (an independent,
+  from-spec parser checking both chunks' own checksums) before running it.
 - **6809** — real Motorola 6809 assembly/machine code (`M6809Assembler.h`),
   a bare flat binary loaded/entered at `$3000` (12288). Big-endian, unlike
   every other target documented so far on this page. Values live in the

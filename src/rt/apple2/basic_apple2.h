@@ -2,22 +2,26 @@
 #define RCC_RT_BASIC_APPLE2_H
 
 // Apple ][ implementation of the runtime calls src/frontend/basic/
-// BasicFrontend.cpp's PRINT lowering emits (see that file's own header
-// comment and docs/basic-language.md) - the BASIC-frontend analog of
-// apple2.c/apple2.h, built on top of them (a2_cout()/a2_puts()/
-// a2_crout()) rather than calling the monitor ROM directly.
-//
-// Only PRINT's own calls are implemented here - no INPUT (__basic_
-// input_int/__basic_input_str) yet, since reading GETLN's buffer back
-// into a value hasn't been written; a BASIC program that only PRINTs
-// needs just this file linked alongside apple2.lib, not those two names
-// at all (see BasicFrontend.cpp's own ensureExternFn - a runtime call
-// only gets declared, and so only needs to resolve, when the construct
-// that needs it actually appears in the source).
+// BasicFrontend.cpp emits for PRINT and INPUT (see docs/basic-language.md),
+// built on apple2.c. Link it alongside apple2.lib.
 
+// PRINT: an integer in decimal, a NUL-terminated string, the `,` separator
+// and the end-of-statement newline. `,` follows Applesoft: from a cursor
+// column (CH) below 24 it moves CH to the next multiple of 16, otherwise it
+// starts a new line.
 void __basic_print_int(int v);
 void __basic_print_str(char *s);
 void __basic_print_tab();
 void __basic_print_newline();
+
+// INPUT: each call reads a fresh line with the Monitor's GETLN1 (no prompt
+// character - the program's own INPUT prompt string is printed first).
+// __basic_input_int() parses optional blanks, an optional sign and decimal
+// digits, stopping at the first other character (0 if there are none).
+// __basic_input_str() returns the line's address as an int, NUL-terminated
+// with bit 7 cleared and truncated to 63 characters, in one of four rotating
+// buffers: a string stays valid until four more string INPUTs.
+int __basic_input_int();
+int __basic_input_str();
 
 #endif

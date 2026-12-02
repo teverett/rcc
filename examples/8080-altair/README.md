@@ -14,9 +14,10 @@ combine via `--link --platform=8080-raw` into `build/main.raw` - a flat
 binary loaded/entered at `$0100`, the same convention a real Altair's
 front-panel switches or a paper-tape loader would deposit a program at.
 
-Since there's no Altair emulator in this project's own CI, CI instead runs
-`build/main.raw` on a real, independent Z80 core (`z80-python`, object-code
+`make test` runs `build/main.raw` on a real, independent Z80 core (`z80-python`, object-code
 compatible with the 8080 - see `src/codegen/i8080/I8080Assembler.h`'s own
 header comment), with `test.py`'s own `read_port`/`write_port` callbacks
 standing in for the 2SIO board: every byte written to the data port is
 captured and compared against the expected string.
+`tests/run_altair_rt_tests.sh` covers the rest of `src/rt/altair/`,
+partly on open-simh's `altair` simulator.

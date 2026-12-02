@@ -1,8 +1,8 @@
 EXAMPLES_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 
-.PHONY: all hosted-hello m30626fjpfp-freestanding 6502-freestanding 68000-freestanding pdp7-freestanding 6502-dos33 6502-vic20 6502-c64 6502-atari400 6502-bbc 6502-atari2600 6502-2a03 6502-5200 6502-oric 8086-msdos 8086-pcxt i286-dos z80-trs80 z80-coleco z80-zxspectrum z80-cpc z80-zx81 z80-msx z80-sms z80-gamegear 8080-altair 8080-imsai 6809-coco 6809-dragon32 6809-dragon64 6809-vectrex cp1610-intv tms9900-ti994a vex moarvm-hello test clean
+.PHONY: all hosted-hello m30626fjpfp-freestanding 6502-freestanding 68000-freestanding pdp7-freestanding 6502-dos33 6502-vic20 6502-c64 6502-atari400 6502-bbc 6502-atari2600 6502-2a03 6502-5200 6502-oric 8086-msdos 8086-pcxt i286-dos z80-trs80 z80-coleco z80-zxspectrum z80-cpc z80-zx81 z80-msx z80-msx2 z80-sms z80-gamegear z80-sol20 z80-h89 z80-kaypro z80-sordm5 z80-mtx z80-einstein z80-ace 8080-altair 8080-imsai 8080-h8 8080-mod80 6809-coco 6809-dragon32 6809-dragon64 6809-vectrex cp1610-intv tms9900-ti994a vex moarvm-hello test clean
 
-all: hosted-hello m30626fjpfp-freestanding 6502-freestanding 68000-freestanding pdp7-freestanding 6502-dos33 6502-vic20 6502-c64 6502-atari400 6502-bbc 6502-atari2600 6502-2a03 6502-5200 6502-oric 8086-msdos 8086-pcxt i286-dos z80-trs80 z80-coleco z80-zxspectrum z80-cpc z80-zx81 z80-msx z80-sms z80-gamegear 8080-altair 8080-imsai 6809-coco 6809-dragon32 6809-dragon64 6809-vectrex cp1610-intv tms9900-ti994a vex moarvm-hello
+all: hosted-hello m30626fjpfp-freestanding 6502-freestanding 68000-freestanding pdp7-freestanding 6502-dos33 6502-vic20 6502-c64 6502-atari400 6502-bbc 6502-atari2600 6502-2a03 6502-5200 6502-oric 8086-msdos 8086-pcxt i286-dos z80-trs80 z80-coleco z80-zxspectrum z80-cpc z80-zx81 z80-msx z80-msx2 z80-sms z80-gamegear z80-sol20 z80-h89 z80-kaypro z80-sordm5 z80-mtx z80-einstein z80-ace 8080-altair 8080-imsai 8080-h8 8080-mod80 6809-coco 6809-dragon32 6809-dragon64 6809-vectrex cp1610-intv tms9900-ti994a vex moarvm-hello
 
 hosted-hello:
 	$(MAKE) -C $(EXAMPLES_DIR)hosted-hello
@@ -73,17 +73,47 @@ z80-zx81:
 z80-msx:
 	$(MAKE) -C $(EXAMPLES_DIR)z80-msx
 
+z80-msx2:
+	$(MAKE) -C $(EXAMPLES_DIR)z80-msx2
+
 z80-sms:
 	$(MAKE) -C $(EXAMPLES_DIR)z80-sms
 
 z80-gamegear:
 	$(MAKE) -C $(EXAMPLES_DIR)z80-gamegear
 
+z80-sol20:
+	$(MAKE) -C $(EXAMPLES_DIR)z80-sol20
+
+z80-h89:
+	$(MAKE) -C $(EXAMPLES_DIR)z80-h89
+
+z80-kaypro:
+	$(MAKE) -C $(EXAMPLES_DIR)z80-kaypro
+
+z80-sordm5:
+	$(MAKE) -C $(EXAMPLES_DIR)z80-sordm5
+
+z80-mtx:
+	$(MAKE) -C $(EXAMPLES_DIR)z80-mtx
+
+z80-einstein:
+	$(MAKE) -C $(EXAMPLES_DIR)z80-einstein
+
+z80-ace:
+	$(MAKE) -C $(EXAMPLES_DIR)z80-ace
+
 8080-altair:
 	$(MAKE) -C $(EXAMPLES_DIR)8080-altair
 
 8080-imsai:
 	$(MAKE) -C $(EXAMPLES_DIR)8080-imsai
+
+8080-h8:
+	$(MAKE) -C $(EXAMPLES_DIR)8080-h8
+
+8080-mod80:
+	$(MAKE) -C $(EXAMPLES_DIR)8080-mod80
 
 6809-coco:
 	$(MAKE) -C $(EXAMPLES_DIR)6809-coco
@@ -133,10 +163,20 @@ test:
 	$(MAKE) -C $(EXAMPLES_DIR)z80-cpc test
 	$(MAKE) -C $(EXAMPLES_DIR)z80-zx81 test
 	$(MAKE) -C $(EXAMPLES_DIR)z80-msx test
+	$(MAKE) -C $(EXAMPLES_DIR)z80-msx2 test
 	$(MAKE) -C $(EXAMPLES_DIR)z80-sms test
 	$(MAKE) -C $(EXAMPLES_DIR)z80-gamegear test
+	$(MAKE) -C $(EXAMPLES_DIR)z80-sol20 test
+	$(MAKE) -C $(EXAMPLES_DIR)z80-h89 test
+	$(MAKE) -C $(EXAMPLES_DIR)z80-kaypro test
+	$(MAKE) -C $(EXAMPLES_DIR)z80-sordm5 test
+	$(MAKE) -C $(EXAMPLES_DIR)z80-mtx test
+	$(MAKE) -C $(EXAMPLES_DIR)z80-einstein test
+	$(MAKE) -C $(EXAMPLES_DIR)z80-ace test
 	$(MAKE) -C $(EXAMPLES_DIR)8080-altair test
 	$(MAKE) -C $(EXAMPLES_DIR)8080-imsai test
+	$(MAKE) -C $(EXAMPLES_DIR)8080-h8 test
+	$(MAKE) -C $(EXAMPLES_DIR)8080-mod80 test
 	$(MAKE) -C $(EXAMPLES_DIR)8086-msdos test
 	$(MAKE) -C $(EXAMPLES_DIR)8086-pcxt test
 	$(MAKE) -C $(EXAMPLES_DIR)i286-dos test
@@ -173,10 +213,20 @@ clean:
 	$(MAKE) -C $(EXAMPLES_DIR)z80-cpc clean
 	$(MAKE) -C $(EXAMPLES_DIR)z80-zx81 clean
 	$(MAKE) -C $(EXAMPLES_DIR)z80-msx clean
+	$(MAKE) -C $(EXAMPLES_DIR)z80-msx2 clean
 	$(MAKE) -C $(EXAMPLES_DIR)z80-sms clean
 	$(MAKE) -C $(EXAMPLES_DIR)z80-gamegear clean
+	$(MAKE) -C $(EXAMPLES_DIR)z80-sol20 clean
+	$(MAKE) -C $(EXAMPLES_DIR)z80-h89 clean
+	$(MAKE) -C $(EXAMPLES_DIR)z80-kaypro clean
+	$(MAKE) -C $(EXAMPLES_DIR)z80-sordm5 clean
+	$(MAKE) -C $(EXAMPLES_DIR)z80-mtx clean
+	$(MAKE) -C $(EXAMPLES_DIR)z80-einstein clean
+	$(MAKE) -C $(EXAMPLES_DIR)z80-ace clean
 	$(MAKE) -C $(EXAMPLES_DIR)8080-altair clean
 	$(MAKE) -C $(EXAMPLES_DIR)8080-imsai clean
+	$(MAKE) -C $(EXAMPLES_DIR)8080-h8 clean
+	$(MAKE) -C $(EXAMPLES_DIR)8080-mod80 clean
 	$(MAKE) -C $(EXAMPLES_DIR)6809-coco clean
 	$(MAKE) -C $(EXAMPLES_DIR)6809-dragon32 clean
 	$(MAKE) -C $(EXAMPLES_DIR)6809-dragon64 clean

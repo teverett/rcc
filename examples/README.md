@@ -45,12 +45,48 @@ directory with a `Makefile` and a `README.md` of its own:
 - `z80-coleco` — ColecoVision "hello world" for `z80-coleco`, linked as
   `--platform=z80-coleco-colecorom` against `src/rt/coleco/`'s
   port-mapped VDP/controller/sound runtime library
+- `z80-msx` — MSX "hello world" for `z80-msx`, linked as
+  `--platform=z80-msx-msxrom` against `src/rt/msx/`'s MSX BIOS `CALL`
+  runtime library
+- `z80-msx2` — MSX2 "hello world" for `z80-msx2`, linked as
+  `--platform=z80-msx2-msxrom` (the same cartridge convention as
+  `z80-msx`) against `src/rt/msx2/`'s runtime library - every MSX1
+  primitive plus a handful of MSX2-only SUB-ROM calls (palette/VDP
+  status/extended screen modes) reached through EXTROM
 - `8080-altair` — MITS Altair 8800 "hello world" for `8080`, linked as
   `--platform=8080-raw` against `src/rt/altair/`'s port-mapped 88-2SIO
   serial runtime library
 - `8080-imsai` — IMSAI 8080 "hello world" for `8080`, linked as
   `--platform=8080-raw` against `src/rt/imsai/`'s port-mapped SIO-2
   serial runtime library
+- `8080-h8` — Heathkit H8 "hello world" for `8080`, linked as
+  `--platform=8080-raw` against `src/rt/h8/`'s port-mapped console UART
+  runtime library
+- `8080-mod80` — Intel Intellec 8/MOD 80 "hello world" for `8080`, linked
+  as `--platform=8080-hex` (the machine's own native tape-load format)
+  against `src/rt/mod80/`'s port-mapped console UART runtime library
+- `z80-sol20` — Processor Technology Sol-20 "hello world" for `z80`, linked as
+  `--platform=z80-raw` against `src/rt/sol20/`'s port-mapped SDI serial
+  runtime library
+- `z80-h89` — Heath/Zenith H89 "hello world" for `z80`, linked as
+  `--platform=z80-raw` against `src/rt/h89/`'s port-mapped console UART
+  runtime library
+- `z80-kaypro` — Kaypro II "hello world" for `z80-kaypro`, linked as
+  `--platform=z80-kaypro-raw` (a CP/M `.com` program) against
+  `src/rt/kaypro/`'s BDOS-call runtime library
+- `z80-sordm5` — Sord M5 cartridge for `z80-sordm5`, linked as
+  `--platform=z80-sordm5-raw` against `src/rt/sordm5/`'s port-mapped
+  VDP/sound/keyboard runtime library
+- `z80-mtx` — Memotech MTX "hello world" for `z80-mtx`, linked as
+  `--platform=z80-mtx-raw` against `src/rt/mtx/`'s port-mapped
+  VDP/sound/keyboard runtime library
+- `z80-einstein` — Tatung Einstein TC-01 "hello world" for `z80-einstein`, linked as
+  `--platform=z80-einstein-raw` (a CP/M `.com` program) against
+  `src/rt/einstein/`'s BDOS-call runtime library
+- `z80-ace` — Jupiter Ace "hello world" for `z80`, linked as
+  `--platform=z80-ace` (the machine's own native cassette "bytes file"
+  format) against `src/rt/ace/`'s memory-mapped display/keyboard/speaker
+  runtime library
 - `6809-coco` — TRS-80 Color Computer "hello world" for `6809`, linked as
   `--platform=6809-raw` against `src/rt/coco/`'s video-RAM runtime
   library

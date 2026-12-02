@@ -929,6 +929,20 @@ inside a comparison. Other backends that keep wide values on a stack the same wa
 checked. `pdp11` leaves the assigned words on the stack as the value and discards a wide
 expression statement's value in `ExprStmt` (`tests/pdp11/wide_assign_value*.c`).
 
+## `z80-msx2`'s VRAM primitives can't reach the V9938's full 128KB range
+
+Logged 2026-12-01 while adding `--target=z80-msx2`. The V9938/9958 VDP has up to 128KB of VRAM
+(17 bits of address), but the Konamiman MSX2 Technical Handbook's own Appendix 1 (BIOS Listing -
+cross-checked against the openMSX project's `mcp-openmsx` mirror of the same appendix) never
+states how its MSX2-new VRAM entries (NSETRD/NSTWRT/NRDVRM/NWRVRM) would carry address bits past
+what HL alone holds - only that, unlike MSX1's SETRD/SETWRT/RDVRM/WRTVRM/FILVRM, they aren't
+limited to the TMS9918A's 14-bit range. `msx2_vram_read()`/`msx2_vram_write()` in
+`src/rt/msx2/msx2.c` are accordingly documented and implemented as reaching only the full 16-bit
+(64KB) range HL can address, not the complete 128KB - nothing in the only source checked says
+what, if anything, selects the V9938's banked upper 64KB. Not fixed; would need a real MSX2 BIOS
+disassembly or another primary source (e.g. the V9938 Technical Data Book's own R#14 page-select
+documentation plus confirmation of how the BIOS itself exposes it, if at all) to verify.
+
 ## `ctests/test*/run_on_target.sh` runs the whole `tests/` suite instead of its own test
 
 Logged 2026-11-30 while auditing the `pdp11` backend. The script sources `tests/run_tests.sh`
@@ -937,3 +951,17 @@ but `tests/run_tests.sh` has no such line, so the whole script is sourced: it ru
 `tests/*.c` and `tests/<target>/*.c` file for the target and exits before the
 `case "$TARGET"` dispatch, so `ctests/test1/test1.c` (and test2/test3) never runs. Affects every
 target.
+
+## No verified Jupiter Ace emulator to run `z80-ace` examples/tests against
+
+Logged 2026-12-01 while adding `z80-ace` (the Jupiter Ace). MAME's `ace` driver and the
+standalone Ace emulators found while researching this platform (xAce, SpudACE, EightyOne) have
+no confirmed scriptable/headless mode this project could drive from a test script the way
+`z80-python` drives every other `z80` example - none advertise a documented command-line batch
+mode or scripting API, unlike MAME's own `-listxml`/general automation support for drivers that
+do. `tests/run_ace_rt_tests.sh` and `examples/z80-ace/test.py` instead run `src/rt/ace/`'s own
+compiled output on `z80-python` (a real, independent Z80 core, not the Ace's own hardware),
+checking the exact memory/port sequence `ace.h` documents rather than byte-identical Ace ROM/
+hardware behavior - the same confidence limit `docs/platforms.md`'s own `zx81`/`z80-mtx` entries
+already carry for the same reason. Not fixed; would need a verified scriptable Ace emulator to
+close.

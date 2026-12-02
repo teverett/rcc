@@ -3,7 +3,7 @@
 #include "apple2.h"
 
 void __pascal_write_int(int v) {
-    char digits[6];  // 6502's int is 16-bit (see M6502Codegen::typeWidths) - "-32768" is 6 characters.
+    char digits[6];  // 6502's int is 16-bit - "-32768" is 6 characters.
     int count;
     int n;
     if (v < 0) {
@@ -29,16 +29,64 @@ void __pascal_write_int(int v) {
     }
 }
 
-// `c` is a Pascal char value (an int here - PascalFrontend.cpp's own
-// char type lowers onto BaseType::Char, but write()'s own extern
-// prototype for this call takes a plain int - see its ensureExternFn
-// call). Passed on as-is, not an explicit cast: an explicit int ->
-// unsigned char cast warns here (IRBuilder's own warnRiskyCast), while
-// an implicit narrowing conversion like this argument-passing one
-// doesn't - and every value this is ever called with already fits a
-// byte.
+// An implicit int -> unsigned char conversion rather than a cast: rcc warns
+// on an explicit narrowing cast, and every char value fits a byte.
 void __pascal_write_char(int c) { a2_cout(c); }
 
 void __pascal_write_str(char *s) { a2_puts(s); }
 
 void __pascal_write_newline() { a2_crout(); }
+
+// Position of the next unread character in GETLN's buffer; 255 means no
+// line has been read yet or the last one is used up.
+unsigned char pascal_pos = 255;
+
+// The next character of the input, without consuming it; 13 at a line end.
+unsigned char pascal_peek() {
+    if (pascal_pos == 255) {
+        a2_getln1();
+        pascal_pos = 0;
+    }
+    return a2_getln_char(pascal_pos);
+}
+
+void pascal_advance() {
+    if (a2_getln_char(pascal_pos) == 13) {
+        pascal_pos = 255;
+    } else {
+        pascal_pos = pascal_pos + 1;
+    }
+}
+
+int __pascal_read_char() {
+    unsigned char c;
+    c = pascal_peek();
+    pascal_advance();
+    if (c == 13) return ' ';
+    return c;
+}
+
+int __pascal_read_int() {
+    unsigned char c;
+    int v;
+    int negative;
+    c = pascal_peek();
+    while (c == ' ' || c == 13) {
+        pascal_advance();
+        c = pascal_peek();
+    }
+    negative = 0;
+    if (c == '-' || c == '+') {
+        negative = c == '-';
+        pascal_advance();
+        c = pascal_peek();
+    }
+    v = 0;
+    while (c >= '0' && c <= '9') {
+        v = v * 10 + (c - '0');
+        pascal_advance();
+        c = pascal_peek();
+    }
+    if (negative) return -v;
+    return v;
+}

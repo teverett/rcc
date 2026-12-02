@@ -2,25 +2,23 @@
 #define RCC_RT_PASCAL_APPLE2_H
 
 // Apple ][ implementation of the runtime calls src/frontend/pascal/
-// PascalFrontend.cpp's write/writeln lowering emits (see that file's
-// own header comment and docs/pascal-language.md) - the Pascal-
-// frontend analog of apple2.c/apple2.h, built on top of them
-// (a2_cout()/a2_puts()/a2_crout()) rather than calling the monitor ROM
-// directly.
-//
-// Only write/writeln's own calls are implemented here - no read/readln
-// (__pascal_read_int/__pascal_read_char) yet, same deferral
-// basic_apple2.h's own header comment already made for BASIC's INPUT
-// (GETLN's line buffer isn't read back into a value yet); a Pascal
-// program that only writes needs just this file linked alongside
-// apple2.lib, not those two names at all - see PascalFrontend.cpp's
-// own ensureExternFn (a runtime call only gets declared, and so only
-// needs to resolve, when the construct that needs it actually appears
-// in the source).
+// PascalFrontend.cpp emits for write/writeln and read/readln (see
+// docs/pascal-language.md), built on apple2.c. Link it alongside
+// apple2.lib.
 
 void __pascal_write_int(int v);
 void __pascal_write_char(int c);
 void __pascal_write_str(char *s);
 void __pascal_write_newline();
+
+// read/readln take their input from one line at a time, read with the
+// Monitor's GETLN1 when the current line is used up. __pascal_read_char()
+// returns the next character (bit 7 cleared), and a blank at the end of a
+// line, as standard Pascal's eoln does. __pascal_read_int() skips blanks and
+// line ends, then reads an optional sign and decimal digits, leaving the
+// first other character for the next read. PascalFrontend.cpp lowers readln
+// the same way as read, so the rest of a line isn't discarded.
+int __pascal_read_int();
+int __pascal_read_char();
 
 #endif
