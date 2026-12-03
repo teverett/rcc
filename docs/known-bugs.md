@@ -456,7 +456,7 @@ pieces rather than trusting a single hardware instruction.
 Confirmed via `tests/struct_packed_basic.c` and `tests/struct_packed_array.c`
 failing on `r10000`/`mips` with a qemu monitor crash (not a wrong
 value - a real trap), while every other simulator-verified backend
-(`i386`, `vax780`, `pdp7`, `pdp10`, `pdp11`, `armv7a`, `armv8a`/`arm64`,
+(`i386`, `vax-KA780`, `pdp7`, `pdp10`, `pdp11`, `armv7a`, `armv8a`/`arm64`,
 `armv7a-m`/`cortex-m3`, `powerpc`, `alpha`, `saturn`)
 tolerates the same misalignment, either in hardware or via this
 codegen's own byte-composed load/store. Not yet fixed; both tests are

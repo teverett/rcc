@@ -15,7 +15,7 @@ ROOT := $(HERE)../..
 RCC ?= $(ROOT)/build/bin/rcc
 
 TEST_TARGETS := \
-	pdp1 pdp7 pdp11 pdp10 vax780 avr alpha saturn tms320c6713 \
+	pdp1 pdp7 pdp11 pdp10 vax-KA780 avr alpha saturn tms320c6713 \
 	r10000 powerpc cortex-m3 \
 	6502 65c02 68000 mc68328 8080 z80 8008 8051 stm32 i386 \
 	armv7a armv8a vex

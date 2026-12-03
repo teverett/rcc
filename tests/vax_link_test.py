@@ -105,7 +105,7 @@ class VaxLinkTest(unittest.TestCase):
             object_path.unlink()
         source_path.write_text(source)
         result = subprocess.run(
-            [str(RCC), "--target=vax780", f"--format={fmt}", f"--out={object_path}", str(source_path)],
+            [str(RCC), "--target=vax-KA780", f"--format={fmt}", f"--out={object_path}", str(source_path)],
             capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -114,7 +114,7 @@ class VaxLinkTest(unittest.TestCase):
     def link_and_run(self, stem, objects, extra=()):
         output = BUILD / f"{stem}.raw"
         result = subprocess.run(
-            [str(RCC), "--link", "--target=vax780", "--format=raw", f"--out={output}", *extra] + [str(o) for o in objects],
+            [str(RCC), "--link", "--target=vax-KA780", "--format=raw", f"--out={output}", *extra] + [str(o) for o in objects],
             capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)

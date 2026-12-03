@@ -19,7 +19,7 @@ Supported `--target` values: `pdp1`, `pdp7`, `8086`/`8088`, `i286`, `6502`/`65c0
 `8051`/`8052`/`8031`/`8032`, `pic16`, `pic18`, `stm32`, `i386`, `i486`, `i586`,
 `armv7a`, `armv8a`, `cortex-m3`/`cortex-m4`/`cortex-m7`/`cortex-m33`,
 `r10000`/`r4000`, `riscv32`, `riscv64`, `powerpc`, `sparc`,
-`vax780` (and 32 other VAX model-number aliases - see `docs/platforms.md`), `avr`, `alpha`, `saturn`,
+`vax-KA780` (and 32 other VAX model-number aliases - see `docs/platforms.md`), `avr`, `alpha`, `saturn`,
 `tms320c6713`, `vex`, `moarvm` — see
 [`docs/platforms.md`](docs/platforms.md) for what each target's real
 hardware is and how it's tested.

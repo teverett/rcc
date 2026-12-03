@@ -57,7 +57,7 @@ namespace rcc {
 class VaxCodegen : public Backend, protected TextCodegenBase {
    public:
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
-    std::string name() const override { return "vax780"; }
+    std::string name() const override { return "vax-KA780"; }
     std::string description() const override { return "DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series)"; }
     TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8}; }
     std::string sourceExtension() const override { return ".svax"; }

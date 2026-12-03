@@ -239,7 +239,7 @@ jobs:
       - name: Run rcc's own test suite against every simulator-backed target
         shell: bash -el {0}
         run: |
-          for target in pdp1 pdp7 pdp10 pdp11 vax780 8086 8086-dos i286 i286-dos 6502 65c02 w65816 68000 mc68328 8080 z80 sm83 6809 6809-vectrex stm32 stm8 i386 i486 i586 m16c sparc vex parrotvm tms320c6713; do
+          for target in pdp1 pdp7 pdp10 pdp11 vax-KA780 8086 8086-dos i286 i286-dos 6502 65c02 w65816 68000 mc68328 8080 z80 sm83 6809 6809-vectrex stm32 stm8 i386 i486 i586 m16c sparc vex parrotvm tms320c6713; do
             echo "::group::--target=$target"
             ./tests/run_tests.sh build/bin/rcc --target="$target"
             echo "::endgroup::"
@@ -252,7 +252,7 @@ jobs:
       - name: Run rcc's own test suite against every simulator-backed target, with --optimize
         shell: bash -el {0}
         run: |
-          for target in pdp1 pdp7 pdp10 pdp11 vax780 8086 8086-dos i286 i286-dos 6502 65c02 w65816 68000 mc68328 8080 z80 sm83 6809 6809-vectrex stm32 stm8 i386 i486 i586 m16c sparc vex parrotvm tms320c6713; do
+          for target in pdp1 pdp7 pdp10 pdp11 vax-KA780 8086 8086-dos i286 i286-dos 6502 65c02 w65816 68000 mc68328 8080 z80 sm83 6809 6809-vectrex stm32 stm8 i386 i486 i586 m16c sparc vex parrotvm tms320c6713; do
             echo "::group::--target=$target --optimize"
             ./tests/run_tests.sh build/bin/rcc --target="$target" --optimize
             echo "::endgroup::"
@@ -271,6 +271,7 @@ jobs:
           make build/bin/vax_assembler_test ANTLR4_RUNTIME_PREFIX="$CONDA_PREFIX" && build/bin/vax_assembler_test
           ./tests/run_vax_asm_tests.sh build/bin/rcc
           python3 tests/vax_link_test.py build/bin/rcc
+          ./tests/run_vax780_rt_tests.sh build/bin/rcc
 
       - name: Run sparc assembler manifest, asm-block and separate-compilation checks
         shell: bash -el {0}

@@ -11,7 +11,7 @@
 # declarations": extern only means anything under real separate
 # compilation).
 #
-# Usage: tests/run_link_tests.sh [path/to/rcc] [--target=pdp7|8086|8088|8086-dos|i286|i286-dos|i386|i486|vax780|avr|alpha|saturn|68000]
+# Usage: tests/run_link_tests.sh [path/to/rcc] [--target=pdp7|8086|8088|8086-dos|i286|i286-dos|i386|i486|vax-KA780|avr|alpha|saturn|68000]
 
 set -u
 
@@ -49,7 +49,7 @@ case "$TARGET" in
             exit 1
         fi
         ;;
-    vax780)
+    vax-KA780)
         if ! command -v vax780 >/dev/null 2>&1; then
             echo "vax780 (open-simh) not found on PATH - install it (e.g. 'brew install open-simh' or 'apt install simh')" >&2
             exit 1
@@ -78,7 +78,7 @@ case "$TARGET" in
         fi
         ;;
     *)
-        echo "unknown --target '$TARGET' for run_link_tests.sh (known: pdp7, 8086, 8088, 8086-dos, i286, i286-dos, i386, i486, vax780, avr, alpha, saturn, 68000 - the targets this harness's own link flow is wired up for so far)" >&2
+        echo "unknown --target '$TARGET' for run_link_tests.sh (known: pdp7, 8086, 8088, 8086-dos, i286, i286-dos, i386, i486, vax-KA780, avr, alpha, saturn, 68000 - the targets this harness's own link flow is wired up for so far)" >&2
         exit 1
         ;;
 esac
@@ -570,7 +570,7 @@ for a in "$LINK_DIR"/*_a.c; do
         8086-dos) check_x86 "$a" "$b" "$base" coff raw 0 || fail=1 ;;
         i386) check_x86 "$a" "$b" "$base" coff raw 1 || fail=1 ;;
         i486) check_x86 "$a" "$b" "$base" coff raw 1 || fail=1 ;;
-        vax780) check_vax "$a" "$b" "$base" || fail=1 ;;
+        vax-KA780) check_vax "$a" "$b" "$base" || fail=1 ;;
         avr) check_avr "$a" "$b" "$base" || fail=1 ;;
         alpha) check_alpha "$a" "$b" "$base" || fail=1 ;;
         saturn) check_saturn "$a" "$b" "$base" || fail=1 ;;

@@ -278,6 +278,10 @@ tms9900-aout    Texas Instruments TMS9900 - a.out relocatable object
 tms9900-coff    Texas Instruments TMS9900 - COFF relocatable object
 tms9900-elf    Texas Instruments TMS9900 - ELF relocatable object
 tms9900-raw    Texas Instruments TMS9900 - flat binary image, no container
+vax-KA780-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
+vax-KA780-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
+vax-KA780-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
+vax-KA780-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
 vax4000-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
 vax4000-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
 vax4000-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
@@ -302,10 +306,6 @@ vax750-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, 
 vax750-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
 vax750-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
 vax750-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
-vax780-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
-vax780-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
-vax780-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
-vax780-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
 vax782-aout    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - a.out relocatable object
 vax782-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - COFF relocatable object
 vax782-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object

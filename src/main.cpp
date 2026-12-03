@@ -337,7 +337,7 @@ const std::vector<std::string> kTargetNames = {
     "pdp1", "pdp7", "8086", "8088", "8086-dos", "i286", "i286-dos", "6502", "65c02", "atari2600", "2a03", "5200", "68000", "mc68328", "pdp11", "pdp10", "8080", "z80", "z80-coleco", "z80-gamegear", "z80-sms", "z80-msx", "z80-msx2", "z80-kaypro", "z80-sordm5", "z80-mtx", "z80-einstein", "z80-zx81", "6809", "6809-vectrex", "8008",
     "stm8", "stm32", "i386", "i386-pcbios", "i486", "i586", "m16c", "m30626fjpfp", "m32c", "r32c", "pic16", "pic18", "r10000", "r4000", "cortex-m3",
     "cortex-m4", "cortex-m7", "cortex-m33", "8051", "8052", "8031", "8032", "armv7a", "armv8a", "powerpc", "sparc",
-    "vax780", "vax750", "vax730", "vax725", "vax782", "vax784", "vax785",
+    "vax-KA780", "vax750", "vax730", "vax725", "vax782", "vax784", "vax785",
     "vax8600", "vax8650", "vax8200", "vax8250", "vax8300", "vax8350",
     "vax8800", "vax8820", "vax8830", "vax8840",
     "microvax1", "microvax2", "microvax3300", "microvax3400", "microvax3500",
@@ -390,7 +390,7 @@ ParsedTarget parseTargetTriple(const std::string &value) {
 // Several --target names below are deliberate, software-identical aliases
 // for another target rather than distinct backends (8088->8086, r4000->
 // r10000, cortex-m4/m7->cortex-m3, 8031/8032/8051/8052 all share one
-// backend, every VAX model name below->vax780): each pair's real hardware
+// backend, every VAX model name below->vax-KA780): each pair's real hardware
 // differences are invisible to any instruction this compiler emits, so
 // there's nothing for a separate Codegen to do differently.
 //
@@ -402,7 +402,7 @@ ParsedTarget parseTargetTriple(const std::string &value) {
 // below for the only thing that tells them apart in source.
 bool isVaxTarget(const std::string &target) {
     static const std::unordered_set<std::string> kVaxTargets = {
-        "vax780", "vax750", "vax730", "vax725", "vax782", "vax784", "vax785",
+        "vax-KA780", "vax750", "vax730", "vax725", "vax782", "vax784", "vax785",
         "vax8600", "vax8650", "vax8200", "vax8250", "vax8300", "vax8350",
         "vax8800", "vax8820", "vax8830", "vax8840",
         "microvax1", "microvax2", "microvax3300", "microvax3400", "microvax3500",
@@ -1359,6 +1359,7 @@ int main(int argc, char **argv) {
         std::string specific = target;
         std::transform(specific.begin(), specific.end(), specific.begin(),
                         [](unsigned char c) { return std::toupper(c); });
+        std::replace(specific.begin(), specific.end(), '-', '_');  // vax-KA780 -> VAX_KA780
         predefinedMacros["__" + specific + "__"] = "1";
     } else if (target == "avr") {
         predefinedMacros["__AVR__"] = "1";

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # VAX instruction coverage through C `asm { }` blocks.
 #
-# tests/vax/asm/*.c: each file must compile to --format=raw (--target=vax780); every
+# tests/vax/asm/*.c: each file must compile to --format=raw (--target=vax-KA780); every
 # "// EXPECT_BYTES:" line is a run of hex bytes that must appear contiguously in the image. The
 # image then runs on open-simh's `vax780` (via tests/vax_sim.py) and every "// EXPECT_REG:" line
 # ("name hex", a register or a hex memory address) is compared after it halts, which must be at
@@ -35,7 +35,7 @@ passed=0
 for src in "$SCRIPT_DIR"/vax/asm/*.c; do
     name="$(basename "$src" .c)"
     bin="$tmpdir/$name.bin"
-    if ! "$RCC" --target=vax780 --format=raw --out="$bin" "$src" >"$tmpdir/$name.log" 2>&1; then
+    if ! "$RCC" --target=vax-KA780 --format=raw --out="$bin" "$src" >"$tmpdir/$name.log" 2>&1; then
         echo "FAIL asm/$name: compile error"
         sed 's/^/    /' "$tmpdir/$name.log"
         fail=1
@@ -101,7 +101,7 @@ for src in "$SCRIPT_DIR"/vax/asm_errors/*.c; do
     out="$tmpdir/$name.bin"
     want="$(grep -m1 '^// EXPECT_ERROR:' "$src" | sed 's#^// EXPECT_ERROR: *##')"
     line="$(grep -m1 '^// EXPECT_ERROR_LINE:' "$src" | grep -oE '[0-9]+')"
-    if "$RCC" --target=vax780 --format=raw --out="$out" "$src" >"$tmpdir/$name.log" 2>&1; then
+    if "$RCC" --target=vax-KA780 --format=raw --out="$out" "$src" >"$tmpdir/$name.log" 2>&1; then
         echo "FAIL asm_errors/$name: compiled successfully"
         fail=1
         continue

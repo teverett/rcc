@@ -1,4 +1,4 @@
-# DEC VAX instruction manifest for rcc's VAX targets (vax780 and every VAX model alias).
+# DEC VAX instruction manifest for rcc's VAX targets (vax-KA780 and every VAX model alias).
 #
 # Source: Digital Equipment Corporation, "VAX Architecture Reference Manual", ed. Timothy E.
 # Leonard (Digital Press, 1987; order number EY-3459E-DP): chapter 2 (operand specifiers, Table

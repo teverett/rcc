@@ -6,7 +6,7 @@
 # on every target (see ../src/Backend.h: a .c file means the same
 # thing regardless of --target).
 #
-# Usage: tests/run_tests.sh [path/to/rcc] [--target=pdp1|pdp7|pdp11|pdp10|vax780|avr|alpha|saturn|tms320c6713|r10000|sparc|riscv32|riscv64|powerpc|cortex-m3|8086|8088|8086-dos|i286|i286-dos|6502|65c02|w65816|68000|mc68328|8080|z80|sm83|6809|6809-vectrex|tms9900|z8000|cp1610|cp1610-intv|8008|8051|stm32|stm8|i386|i486|i586|armv7a|armv8a|m16c|m32c|r32c|vex|moarvm|parrotvm|pic16|pic18] [--optimize]
+# Usage: tests/run_tests.sh [path/to/rcc] [--target=pdp1|pdp7|pdp11|pdp10|vax-KA780|avr|alpha|saturn|tms320c6713|r10000|sparc|riscv32|riscv64|powerpc|cortex-m3|8086|8088|8086-dos|i286|i286-dos|6502|65c02|w65816|68000|mc68328|8080|z80|sm83|6809|6809-vectrex|tms9900|z8000|cp1610|cp1610-intv|8008|8051|stm32|stm8|i386|i486|i586|armv7a|armv8a|m16c|m32c|r32c|vex|moarvm|parrotvm|pic16|pic18] [--optimize]
 #
 # --optimize passes rcc's own --optimize straight through to every
 # compile below, so the exact same checks also confirm the IR
@@ -66,7 +66,7 @@ case "$TARGET" in
             exit 1
         fi
         ;;
-    vax780)
+    vax-KA780)
         if ! command -v vax780 >/dev/null 2>&1; then
             echo "vax780 (open-simh) not found on PATH - install it (e.g. 'brew install open-simh' or 'apt install simh')" >&2
             exit 1
@@ -462,7 +462,7 @@ case "$TARGET" in
         # docs/known-bugs.md. check_r32c() below is genuinely compile-only for the same reason.
         ;;
     *)
-        echo "unknown --target '$TARGET' (known: pdp7, pdp11, pdp10, vax780, avr, alpha, saturn, tms320c6713, r10000, sparc, riscv32, riscv64, powerpc, cortex-m3, 8086, 8088, 8086-dos, i286, i286-dos, 6502, 65c02, w65816, 68000, mc68328, 8080, z80, sm83, 6809, 6809-vectrex, tms9900, z8000, cp1610, cp1610-intv, 8008, 8051, stm32, stm8, i386, i486, i586, armv7a, armv8a, m16c, m32c, r32c, vex, moarvm, parrotvm)" >&2
+        echo "unknown --target '$TARGET' (known: pdp7, pdp11, pdp10, vax-KA780, avr, alpha, saturn, tms320c6713, r10000, sparc, riscv32, riscv64, powerpc, cortex-m3, 8086, 8088, 8086-dos, i286, i286-dos, 6502, 65c02, w65816, 68000, mc68328, 8080, z80, sm83, 6809, 6809-vectrex, tms9900, z8000, cp1610, cp1610-intv, 8008, 8051, stm32, stm8, i386, i486, i586, armv7a, armv8a, m16c, m32c, r32c, vex, moarvm, parrotvm)" >&2
         exit 1
         ;;
 esac
@@ -772,7 +772,7 @@ check_vax() {
     local src="$1" name="$2"
     local binfile="$tmpdir/$name.bin"
 
-    if ! "$RCC" --target=vax780 --format=raw \
+    if ! "$RCC" --target=vax-KA780 --format=raw \
             $OPTFLAGS --dump-ir --out="$binfile" "$src" >"$tmpdir/$name.log" 2>&1; then
         echo "FAIL $name: compile error"
         sed 's/^/    /' "$tmpdir/$name.log"
@@ -3112,11 +3112,11 @@ is_known_unsupported() {
 # release), which throws "unbound variable" on `"${arr[@]}"` under `set -u` when `arr` is empty
 # (fixed in bash 4) - "$SCRIPT_DIR"/*.c is never empty, so seeding `all_sources` from that glob
 # first sidesteps the bug entirely rather than needing bash 3.2's own `+` workaround idiom.
-# A target's own cases live in tests/<target>/, except vax780's, which live in tests/vax/, and
+# A target's own cases live in tests/<target>/, except vax-KA780's, which live in tests/vax/, and
 # 6809-vectrex's, which share tests/6809/.
 all_sources=("$SCRIPT_DIR"/*.c)
 target_dir="$TARGET"
-[ "$TARGET" = "vax780" ] && target_dir="vax"
+[ "$TARGET" = "vax-KA780" ] && target_dir="vax"
 [ "$TARGET" = "6809-vectrex" ] && target_dir="6809"
 if [ -d "$SCRIPT_DIR/$target_dir" ]; then
     all_sources+=("$SCRIPT_DIR/$target_dir"/*.c)
@@ -3138,7 +3138,7 @@ for src in "${all_sources[@]}"; do
         pdp7) check_pdp7 "$src" "$name" || fail=1 ;;
         pdp11) check_pdp11 "$src" "$name" || fail=1 ;;
         pdp10) check_pdp10 "$src" "$name" || fail=1 ;;
-        vax780) check_vax "$src" "$name" || fail=1 ;;
+        vax-KA780) check_vax "$src" "$name" || fail=1 ;;
         avr) check_avr "$src" "$name" || fail=1 ;;
         alpha) check_alpha "$src" "$name" || fail=1 ;;
         saturn) check_saturn "$src" "$name" || fail=1 ;;

@@ -2811,7 +2811,7 @@ pair - see `docs/using.md`.
   ASR accesses, quad-precision floating point (not implemented by the MB86904), MULScc, the
   tagged-trap forms, STDFQ and FLUSH's effect are verified by encoding only: the `-M none`
   machine has no trap table, and with traps disabled at reset a taken trap halts the CPU.
-- **vax780** — 32-bit VAX machine code, assembled in process
+- **vax-KA780** — 32-bit VAX machine code, assembled in process
   (`VaxAssembler.h`), one shared backend (`isVaxTarget()` in
   `src/main.cpp`) for every VAX model DEC ever shipped: `vax750`/
   `vax730`/`vax725`/`vax782`/`vax784`/`vax785` (the rest of the TTL/ECL
@@ -2824,9 +2824,10 @@ pair - see `docs/using.md`.
   era) and `rtvax300` (embedded) all alias it. The compiler only emits
   kernel-set instructions every model implements, so there's nothing
   for a separate Codegen to emit differently - each model's own
-  predefined macro (`__VAX8650__`, `__MICROVAX3900__`, etc., always
-  alongside the family's `__VAX__`/`__vax__`) is the only thing that
-  tells them apart in source. The assembler, and so `asm { }`, accepts
+  predefined macro (`__VAX8650__`, `__MICROVAX3900__`, etc. - `vax-KA780`
+  itself gets `__VAX_KA780__`, its dash turned into an underscore to make
+  a valid macro name - always alongside the family's `__VAX__`/`__vax__`)
+  is the only thing that tells them apart in source. The assembler, and so `asm { }`, accepts
   the full instruction set of the VAX Architecture Reference Manual on
   every alias: the 304 native-mode instructions (the kernel set; F, D, G
   and H floating point; octaword; the character string, decimal string,
@@ -2870,11 +2871,18 @@ pair - see `docs/using.md`.
   process control block), `tests/vax/asm_errors/` checks rejected asm,
   and `tests/vax_link_test.py` links separately compiled objects
   (`coff`/`elf`/`aout`). `tests/vax/*.c` holds the VAX-only C cases, run
-  alongside the shared corpus by `tests/run_tests.sh --target=vax780`,
-  and `tests/run_link_tests.sh --target=vax780` covers more cross-object
+  alongside the shared corpus by `tests/run_tests.sh --target=vax-KA780`,
+  and `tests/run_link_tests.sh --target=vax-KA780` covers more cross-object
   linking. `vax_assembler_test` runs under `make test`; the simulator
   checks run in CI. None of its 32 aliases listed above are separately
-  runnable here - same backend, provably byte-identical output.
+  runnable here - same backend, provably byte-identical output. There's
+  no OS, BIOS, or modeled device to call for I/O, so `src/rt/vax780/`
+  (`vax780.c`/`vax780.h`) is a small general-purpose library instead of a
+  hardware-specific one: `memset`/`memcpy`/`memmove`/`memcmp`,
+  `strlen`/`strcpy`/`strncpy`/`strcmp`/`strncmp`, `abs`, `itoa`/`utoa`
+  (all prefixed `vax780_`), and `vax780_halt()` to stop the CPU from
+  anywhere via a one-instruction `asm { }` block. `tests/run_vax780_rt_tests.sh`
+  checks it on open-simh, in CI.
 - **avr** — real ATmega328P machine code, scoped to that one chip within the AVR family (own
   operand dialect; `AVRAssembler.h`): 16-bit little-endian instruction words, two words for
   `call`/`jmp`/`lds`/`sts`. The in-process assembler, and so `asm { }`, covers the full avr5
@@ -3292,8 +3300,8 @@ respectively), `__CORTEX_M3__` (also for `cortex-m4`/
 `8051`/`8052`/`8031`/`8032`, plus each one's own `__8051__`/`__8052__`/
 `__8031__`/`__8032__`), `__ARMV7A__`, `__ARMV8A__` (also `__aarch64__`),
 `__POWERPC__` (also `__ppc__`), `__SPARC__` (also `__sparc__`), `__VAX__`
-(also `__vax__`, for every VAX alias listed under `vax780` above, plus
-each one's own uppercased name as its own macro - `__VAX780__`,
+(also `__vax__`, for every VAX alias listed under `vax-KA780` above, plus
+each one's own uppercased name as its own macro - `__VAX_KA780__`,
 `__VAX8650__`, `__MICROVAX3900__`, `__VAXSTATION4000__`, `__RTVAX300__`,
 etc.),
 `__AVR__` (also `__AVR_ATmega328P__`), `__ALPHA__`
