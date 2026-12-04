@@ -3,9 +3,16 @@
 A build produces a single `rcc` binary (`build/bin/rcc`) that runs in
 one of two modes:
 
-- **Compile mode** (the default): turns one or more `.c` files into
+- **Compile mode** (the default): turns one or more source files into
   target assembly and, unless asked for raw assembly text, assembles
-  that into a real binary format.
+  that into a real binary format. The source language is chosen per
+  file by its extension (`makeFrontend()` in `src/main.cpp`): `.c` is
+  the C subset described in [`docs/language.md`](language.md), `.bas`
+  is the BASIC dialect in [`docs/basic-language.md`](basic-language.md),
+  and `.pas` is the Pascal subset in
+  [`docs/pascal-language.md`](pascal-language.md). Every frontend
+  lowers to the same `rcc::AST`/IR, so everything past AST-building -
+  optimization, codegen, linking - is shared and language-independent.
 - **Link mode** (`--link`): combines separately-compiled `.o` files
   (COFF/ELF/Mach-O/a.out objects produced by `--format=coff`/`elf`/
   `macho`/`aout`) into one linked image.
@@ -17,7 +24,8 @@ and what each one's own hardware/instruction set actually is.
 
 ```
 rcc [--target=<name>] [--format=asm|<target-specific>] [--out=file]
-    [--optimize] [--dump-ir] [--dump-asm] [--debug-map] file.c [file2.c ...]
+    [--optimize] [--dump-ir] [--dump-asm] [--debug-map] [--verbose]
+    file.c|file.bas|file.pas [file2.c|file2.bas|file2.pas ...]
 ```
 
 | Switch | Meaning |
@@ -32,7 +40,8 @@ rcc [--target=<name>] [--format=asm|<target-specific>] [--out=file]
 `.moarvm.lst` (moarvm - a human-readable per-frame op listing, not the real bytecode, since this
 target has no textual assembly form at all; see `docs/platforms.md`). An `--out` naming that same
 file (or `--dump-ir`'s `build/<name>.ir`) is refused. |
-| `--debug-map` | Also write a lightweight FILE/SYM/LINE debug map to `build/<name>.dbgmap` (see `docs/debug-map.md` for the full list of 38 supported targets - everything except `parrotvm`/`moarvm`). Works for a whole-program-final format (`rim`/`raw`/`hex`) directly, and also under real separate compilation (`--format=coff` + `--link`): a compile step writes a pre-link sidecar (`<obj>.dbgpre`) that a later `--link` with `--debug-map` reads back and resolves to final addresses - see `docs/debug-map.md`'s own section on this. Not supported for a hosted target's `--link` (goes through a different linker). |
+| `--debug-map` | Also write a lightweight FILE/SYM/LINE debug map to `build/<name>.dbgmap` (see `docs/debug-map.md` for the full list of 39 supported targets - everything except `parrotvm`/`moarvm`). Works for a whole-program-final format (`rim`/`raw`/`hex`) directly, and also under real separate compilation (`--format=coff` + `--link`): a compile step writes a pre-link sidecar (`<obj>.dbgpre`) that a later `--link` with `--debug-map` reads back and resolves to final addresses - see `docs/debug-map.md`'s own section on this. Not supported for a hosted target's `--link` (goes through a different linker). |
+| `--verbose` | Prints each IR-to-IR optimizer's own before/after effect (only meaningful together with `--optimize`) and other internal diagnostic detail as the compile runs, to stderr. Off by default. |
 | `-h`, `--help` | Print usage and exit. |
 
 Real separate compilation is the only way to combine more than one
@@ -165,6 +174,6 @@ there. `6809` supports the uniform set plus `decb`, the real CoCo Disk Extended 
 | `--gc-sections` | Drops any input object's own function/global that's never reached from the entry point's own call graph (a real `extern` reference used purely to take a function's address, not to call it, still counts as reached), instead of linking every object in full. Only valid with a non-hosted `--target` (e.g. `pdp7`): each object's own cross-file-visible names (`g_`/`p_`/`fn_`, pdp7's own `G_`/`P_`/`FN_`) mark where one function/global ends and the next begins, so dropping one never removes part of another still in use - an object whose own backend gives no way to tell a same-object address reference's real target apart from any other symbol in it is linked in full regardless, the same as without this flag. |
 | `--base=<word-addr>` | Links the given objects to run starting at this word address instead of the target's own ordinary default (`pdp7`: 4096, the start of the real machine's swappable "user" region; `6502`/`65c02`: 1536/`$0600`, a plain byte address for these byte-addressed targets - word and byte coincide; `atari2600`: 61440/`$F000`; `2a03`: 32768/`$8000`; `z80-zx81`: 24576/`$6000`). Only supported for `--target=pdp7`/`6502`/`65c02`/`atari2600`/`2a03`/`5200`/`z80`/`z80-zx81`/`cortex-m33` right now. On `pdp7` this lets kernel-resident code (e.g. a boot-time entry sequence, or anything that must stay outside whatever a swappable region's own transfers might overwrite) link starting near word address 0, matching where the real kernel's own low-memory-resident code lives - the entry sequence itself (`jms FN_main; hlt` plus the shared runtime) is unchanged, so this moves *where* a program runs, not *what* runs first. Avoid literal `--base=0` for anything that makes real function calls: this runtime's own `__addr` scratch cell (used for every computed pointer dereference) sits at relative offset 9 from the entry, landing exactly on the real PDP-7's own hardware autoindex register 9 at base 0 (any *indirect* reference to word address 8 or 9 auto-increments it first - see `../../UnixV0-C/src-c/sys/s4.c`'s own header) - confirmed directly to hang real code. A small nonzero base (e.g. 16, clear of both that hazard and whatever a swappable region above it needs) is both safe and matches the real kernel's own layout, which reserves roughly that much low memory for its interrupt vector table anyway. On `6502`/`65c02` this is instead for a `--format=prodos` image meant to become a ProDOS `SYS` file, which ProDOS's own loader always enters at `$2000` (8192) regardless of the directory entry's `aux_type` - see `src/linker/factory/M6502LinkerFactory.h`'s own comment; any address above `$0600` is safe (below that collides with the frame-storage region `M6502Codegen.h`'s `frameStackBase()` reserves at `$0200-$05FF`, which `--base` doesn't move). On `atari2600` this instead picks the cartridge size for `--format=a26`: `$F000` for a 4K image, `$F800` for a 2K one - any other value is rejected by that format (see `src/fileformat/atari2600/Atari2600RomFormat.h`'s own header comment); `--format=raw`/`coff`/`elf`/`aout` accept any value, but only those two actually correspond to a real, loadable cartridge layout. On `2a03` this must be `$8000` for `--format=nes` - NROM's own fixed PRG-ROM window, the only base that format accepts (see `src/fileformat/nes/NesRomFormat.h`'s own header comment); `--format=raw`/`coff`/`elf`/`aout` accept any value. On `z80-zx81` this is where the program is loaded in RAM, which must be memory BASIC leaves alone (above RAMTOP) and below `$8000`. |
 
-Every other flag (`--optimize`, `--dump-ir`, `--dump-asm`) applies only to
-compile mode. `--debug-map` applies to both - see its own row above - and
-is the one `--link`-mode flag in this table.
+Every other flag (`--optimize`, `--dump-ir`, `--dump-asm`, `--verbose`)
+applies only to compile mode. `--debug-map` applies to both - see its own
+row above - and is the one `--link`-mode flag in this table.

@@ -1,26 +1,26 @@
-# The rcc Pascal frontend (scope)
+# The rcc Pascal frontend
 
-This is the Phase 0 scoping document for a Pascal frontend: it fixes,
-before any grammar work starts, exactly what Pascal subset the frontend
-will accept. Nothing here is implemented yet - this is a decision
-record, in the same spirit as `docs/language.md`'s C subset and
-`docs/basic-language.md`'s BASIC dialect. Once a frontend exists it
-will plug into `src/frontend/Frontend.h` the same way BASIC does:
-source -> grammar/parser -> `rcc::AST` (`src/ast/AST.h`) -> the same
+This is the language-level reference for rcc's Pascal frontend
+(`src/frontend/pascal/PascalFrontend.h`/`.cpp`, built from
+`grammar/pascal/PascalLexer.g4`/`PascalParser.g4` via ANTLR): a `.pas`
+source file lowers to the same `rcc::AST` (`src/ast/AST.h`) the C and
+BASIC frontends build, and from there onto the same
 language-independent `ir::Program`, optimizers, and every target
-`Codegen`. Everything past the AST-building step is shared and needs
-no Pascal-specific changes.
+`Codegen` - see `src/frontend/Frontend.h`. Nothing below this
+frontend's own grammar/AST-building step is specific to Pascal. Every
+top-level `procedure`/`function` becomes its own `FunctionDecl`
+(Pascal has no nested routines in this subset); the program's own
+statement part becomes a synthesized `main`.
 
-## v1 scope: in
+## Scope: in
 
 - **Ordinal types**: `integer`, `char`, `boolean`. These map directly
   onto `BaseType::Int`/`Char` (`src/Type.h`) - rcc has no dedicated
   `Bool` either, so Pascal `boolean` lowers the same way C's `int`-
   valued conditions already do (0/1).
 - **Real numbers**: `real` maps onto `BaseType::Float`/`Double` - but
-  see "Deferred to a later version" below: no backend currently
-  supports it, so `real` is in the *grammar* but not usable until a
-  target does.
+  see "Numeric model" below: no backend currently supports it, so
+  `real` is in the *grammar* but not usable until a target does.
 - **Pointers**: `^T`, any depth, same as C's `T*` (`ptrDepth` in
   `Type.h`). `@x`/`@arr[i]` (Turbo Pascal's own spelling, not ISO
   7185's `New`) is the only way to give one a value - there's no heap
@@ -44,9 +44,8 @@ no Pascal-specific changes.
   `docs/language.md`'s "Enums" - `BuildAst.cpp`'s `g_enumTags`/
   `g_enumConstants` approach generalizes directly).
 - **Subranges**: `1..10` as a type is accepted syntactically; no
-  runtime range-checking is performed in v1 (a subrange is just its
-  base ordinal type under the hood - optional for a later version, see
-  below).
+  runtime range-checking is performed (a subrange is just its base
+  ordinal type under the hood - see below).
 - **Sets**: `set of T` (`T` an ordinal/subrange), with `+` (union),
   `*` (intersection), `-` (difference), `in` (membership). No bitset
   type exists anywhere in rcc, so this is synthesized entirely in the
@@ -60,26 +59,24 @@ no Pascal-specific changes.
   with a fixed, by-value (or `var`) parameter list and (for `function`)
   a single scalar/pointer return type - this maps directly onto
   `FunctionDecl`. Nested procedures (a Pascal procedure declared inside
-  another) are **not** supported in v1 - see below.
+  another) are **not** supported - see below.
 - **Control flow**: `if/then/else`, `while/do`, `repeat/until`,
   `for ... to/downto ... do`, `case ... of`, all desugaring onto the
   same `Stmt` node kinds (`If`/`While`/`For`-as-`While`/`Switch`) the C
   frontend already builds.
 - **Statement sequencing**: `begin ... end` blocks, `:=` assignment.
 
-## v1 scope: deferred to a later version (not an IR limitation - just cut for v1)
+## Scope: not yet supported, but no IR limitation
 
 - **Variant records** (`case tag: T of ...`): `computeStructLayout` is
   strictly sequential/monotonic-offset; there's no concept anywhere in
   rcc of two fields sharing overlapping storage. Supporting this needs
   new, shared (target-independent) logic in `StructLayout.cpp` - real
-  work, not reuse, so it's out of v1 by choice, not because it's
-  impossible.
-- **Range-checked subranges**: accept the syntax in v1, add the actual
-  bounds check later; this is a frontend-only addition whenever it
-  happens.
+  work, not reuse.
+- **Range-checked subranges**: the syntax is accepted; no bounds check
+  is performed. Adding one is a frontend-only change.
 
-## v1 scope: out, and blocked on a real IR gap
+## Scope: out, and blocked on a real IR gap
 
 - **Procedural types / passing a procedure or function as a value**
   (`procedure p(f: function(x: integer): integer)`, or any indirect
@@ -90,21 +87,20 @@ no Pascal-specific changes.
   restriction baked into `ir::Call`/`CallPtr`'s own contract, not a
   missing frontend feature - lifting it risks touching call-lowering
   in every backend's `Codegen.cpp`. Out of scope until that IR-level
-  work happens, independent of any Pascal-specific plan.
+  work happens.
 - **Nested procedures** (one `procedure`/`function` declared lexically
   inside another, closing over the outer one's locals): rcc's AST has
   no nested-function/closure concept - `FunctionDecl`s are always
   flat, file-scope - and faking lexical capture would need its own new
-  scope-threading machinery through IRBuilder. Out of v1; every
-  procedure/function in the v1 subset is file-scope-flat, same as a C
-  function.
+  scope-threading machinery through IRBuilder. Every procedure/function
+  this frontend accepts is file-scope-flat, same as a C function.
 
 ## Numeric model: real numbers are grammar-legal but unusable until a backend supports them
 
 Checked against the current tree
 (`src/Type.h`'s `TypeWidths::floatUnits`/`doubleUnits`, both default
-`0`): no backend sets either above `0` today. The same contradiction
-flagged in the BASIC plan applies here unchanged - `AST.h`/`IR.h`
+`0`): no backend sets either above `0` today. The same restriction
+`docs/basic-language.md` flags applies here unchanged - `AST.h`/`IR.h`
 already carry float plumbing (`FloatLit`, `isFloat`), but nothing
 downstream can emit real arithmetic yet. `real` stays in the Pascal
 grammar (it's too central to drop) but a program using it fails to
@@ -131,20 +127,27 @@ C:
 
 Scoped against `src/Type.h` + `src/ast/AST.h` + `src/ir/IR.h` +
 `src/StructLayout.cpp`, the only machinery below this frontend's own
-grammar/AST-building step that v1 Pascal needs and C/BASIC don't
-already exercise:
+grammar/AST-building step that Pascal needs and C/BASIC don't already
+exercise:
 
 - Sets (bit-vector synthesis, entirely frontend-local).
 - `var` parameters (implicit-pointer-plus-deref, entirely
   frontend-local).
 
-Everything else in the v1 "in" list rides unchanged on AST/IR/codegen
+Everything else in the "in" list above rides unchanged on AST/IR/codegen
 machinery the C and BASIC frontends already use.
 
-## Next steps (Phase 1+)
+## Runtime
 
-Grammar (`grammar/PascalLexer.g4`/`PascalParser.g4`), a
-`BuildPascalAst.cpp` lowering pass, runtime additions under `src/rt/`
-for `write`/`writeln`/`read`/`readln`, driver/build integration
-(`.pas` dispatch + grammar Makefile rule + CI + example program), and
-tests (minimum two per construct per `AGENTS.md`) - not started yet.
+`write`/`writeln` lower to `__pascal_write_int`/`__pascal_write_char`/
+`__pascal_write_str`/`__pascal_write_newline` extern calls
+(`PascalFrontend.cpp`'s `ensureExternFn`, the same pattern the BASIC
+frontend's own runtime calls use). `read`/`readln` are parsed and
+lowered the same way, but no target's runtime implements the
+corresponding `__pascal_read_*` calls yet - a Pascal program that calls
+`read`/`readln` fails to link.
+
+Two targets currently provide the `write`/`writeln` runtime:
+`src/rt/vex/pascal_vex.c`/`.h` (built on `vex.c`'s own `vex_putc()`/
+`vex_puts()`) and `src/rt/apple2/pascal_apple2.c`/`.h`. `examples/pascal-vex/`
+is a working "hello world" built against the Vex backend.

@@ -9,7 +9,7 @@ real emulators/debuggers don't consume DWARF anyway). This is exactly the
 altitude of information those tools actually want: `address <-> line`,
 `address <-> symbol`.
 
-39 of rcc's 41 backends implement this today - `pdp7`, `pdp1`, `pdp10`,
+39 of rcc's 41 backends implement this - `pdp7`, `pdp1`, `pdp10`,
 `pdp11`, `6502` (also covers `atari2600`/`2a03`/`5200`, which share
 `M6502Codegen` via `Variant`), `65c02`, `z80`, `z8000`, `i386`,
 `arm`/`arm64`/`armm`, `m68k`/`mc68328`, `mips`, `riscv32`/`riscv64`,
@@ -18,15 +18,14 @@ altitude of information those tools actually want: `address <-> line`,
 `vex`, `i8086`, `saturn`, `tms320c6713`, `m6809` (covers both `6809` and
 `6809-vectrex`) - for a whole-program-final `--format` (`rim` for
 pdp7/pdp1, `raw` for everything else except `pic16`/`pic18`'s own `hex`),
-same as always, **and** now also under real separate compilation
-(`--format=coff` + `--link`) - see "`--debug-map` under real separate
-compilation" below for how a relocatable object's own not-yet-final
-addresses get resolved once `--link` actually runs. `pdp1` has no
-object/`--link` format at all, so every format it supports gets a debug
-map the first way.
+and also under real separate compilation (`--format=coff` + `--link`) -
+see "`--debug-map` under real separate compilation" below for how a
+relocatable object's own not-yet-final addresses get resolved once
+`--link` actually runs. `pdp1` has no object/`--link` format at all, so
+every format it supports gets a debug map the first way.
 
-Not yet done: `parrotvm` and `moarvm`, both investigated and found to
-need more than a port - see "Why not parrotvm/moarvm" below.
+`parrotvm` and `moarvm` are the two exceptions - see "Why not
+parrotvm/moarvm" below.
 
 ## Format
 
