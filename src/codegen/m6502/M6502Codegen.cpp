@@ -354,6 +354,25 @@ std::string M6502Codegen::generate(const ir::Program &prog, bool objectMode) {
     for (const auto &fn : prog.functions) {
         if (fn->sourceName == "main") mainFn = fn.get();
     }
+
+    // --dump-asm wants one file per input, not one combined dump - see
+    // Pdp7Codegen.cpp's own generate() for the pattern this mirrors
+    // (tellp()-position ranges into code_, index ranges into trailer_,
+    // sliced into perFileAsm_ at the end). `homeFile` is --dump-asm's own
+    // attribution for the org/equate header below (and the entry sequence,
+    // in whole-program mode) - neither has a single owning Slot/Function,
+    // and generate() only ever sees one input file's own Functions/Slots at
+    // a time (compileOneFile() in main.cpp), so whichever file this call is
+    // for is always the right one to attribute them to.
+    std::string homeFile = mainFn ? mainFn->sourceFile
+                            : !prog.functionBodies.empty() ? prog.functionBodies.front().func->sourceFile
+                            : !prog.slots.empty() ? prog.slots.front()->sourceFile
+                                                   : std::string();
+
+    std::vector<std::tuple<std::string, size_t, size_t>> codeRanges;
+    std::vector<std::tuple<std::string, size_t, size_t>> trailerRanges;
+
+    size_t headerStart = static_cast<size_t>(code_.tellp());
     // Real separate compilation means `prog` may not define `main` at all.
     // `objectMode` means no object file emits this entry sequence; the
     // linker synthesizes exactly one once every object is merged. An
@@ -400,13 +419,7 @@ std::string M6502Codegen::generate(const ir::Program &prog, bool objectMode) {
         emit("jmp", "halt");
         emitRaw("");
     }
-
-    // --dump-asm wants one file per input, not one combined dump - see
-    // Pdp7Codegen.cpp's own generate() for the pattern this mirrors
-    // (tellp()-position ranges into code_, index ranges into trailer_,
-    // sliced into perFileAsm_ at the end).
-    std::vector<std::tuple<std::string, size_t, size_t>> codeRanges;
-    std::vector<std::tuple<std::string, size_t, size_t>> trailerRanges;
+    if (!homeFile.empty()) codeRanges.push_back({homeFile, headerStart, static_cast<size_t>(code_.tellp())});
 
     for (const auto &fb : prog.functionBodies) {
         size_t fCodeStart = static_cast<size_t>(code_.tellp());
@@ -448,8 +461,6 @@ std::string M6502Codegen::generate(const ir::Program &prog, bool objectMode) {
     return out.str();
 }
 
-// Single-file-only (no `--format=coff` for this target), so the whole
-// generated text is attributed to whichever file defines `main`.
 std::map<std::string, std::string> M6502Codegen::perFileAsm() const { return perFileAsm_; }
 
 // `paramBytes` is the caller's already-reserved argument-area size;

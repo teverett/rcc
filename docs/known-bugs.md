@@ -1368,3 +1368,51 @@ merges objects, patches `call0`/flash/RAM relocations, and the ESP8266-specific 
 dispatch, and there's no `tests/esp8266_link_test.py` checking multi-object linking (cross-object
 calls, globals, recursion, long long arguments) byte-exact or end to end the way those targets'
 own link tests do.
+
+## `--dump-asm` drops the org/entry header for most backends, unlike `pdp7`/`avr`
+
+`Backend::perFileAsm()`'s documented contract (`src/codegen/Codegen.h`) is that text with no
+single owning Slot/Function - the `org`/base-address line, any fixed-register equates, and the
+whole-program entry/halt sequence - is attributed to whichever file defines `main`, so a
+single-file `--dump-asm` always gets a complete, reassemblable `.s`. `Pdp7Codegen.cpp` and
+`AVRCodegen.cpp` implement this (a `homeFile` computed from `mainFn`, with the header's own code
+range pushed onto `codeRanges` under it); confirmed by inspection, every other `Codegen.cpp`
+checked - `Z80Codegen.cpp`, `W65816Codegen.cpp`, `STM8Codegen.cpp`, `I8080Codegen.cpp`,
+`M65C02Codegen.cpp`, `SM83Codegen.cpp`, `I8008Codegen.cpp`, `MC68328Codegen.cpp`,
+`Pdp10Codegen.cpp`, `PIC18Codegen.cpp`, `Tms320C6713Codegen.cpp` (not an exhaustive list - most
+backends were never checked) - writes this header straight into `code_`/`trailer_` before any
+`codeRanges` entry exists, so it never lands in any file's own `perFileAsm()` text and
+`--dump-asm` silently drops it. The dumped `.s` still looks plausible (it starts at `fn_main:`)
+but isn't a complete program: reassembling it with `--format=asm`/`--format=raw` either fails to
+resolve the fixed-register names at all, or (worse, for a backend whose assembler falls back to
+auto-numbering an undeclared name) assembles without error into a binary with the wrong addresses
+for every one of those registers - confirmed on `m6502` before its own fix (see
+`M6502Codegen.cpp`'s own `homeFile`/header-codeRanges code, now matching `Pdp7Codegen.cpp`'s
+pattern) by comparing a dump-then-reassemble object against a direct compile's object byte for
+byte. Affects `--dump-asm` on every backend above; `--target=6502`/`pdp7`/`avr` are unaffected.
+
+## `--format=trs80m1boot`/`trs80m3boot`'s floppy-controller protocol is unverified against real hardware or timing
+
+Logged while building `src/bootloader/trs80/Trs80BootSector.cpp` (self-booting TRS-80 Model I/III
+disk images, no TRSDOS/LDOS/NEWDOS - see `docs/platforms.md`'s own `trs80m1boot`/`trs80m3boot`
+entry). Unlike `--format=a2boot` (whose core 6-and-2 GCR algorithm is solid, with one specific,
+narrow, named gap - see that entry above), nothing here has been checked at all: there is no
+TRS-80 emulator anywhere in this project, not even one modeling the floppy disk controller the
+way `tests/apple2_sim.py` at least tries to for the Disk II controller, so this boot sector has
+never run against real or emulated hardware in any form. The register addresses, command bytes,
+and command sequence were reconstructed from two real DOS boot-sector disassemblies (a Model I
+and a Model III NEWDOS/80 v2.0 BOOT/SYS, both fetched and read in full) rather than a WD179x-
+family datasheet or a running machine, and even that reconstruction deliberately diverges from
+what those two real boot sectors do in three ways: this generator polls the DRQ status bit
+before every single byte on both models (the real Model III boot sector instead uses an NMI-
+driven, unpolled `ini` block-transfer loop for speed - abandoned here as a second, separately
+unverified timing assumption on top of everything else); it selects single density on a Model III
+(the real disassembled boot sector used double density, which a Model I's WD1771 can't read at
+all, so single density was chosen to keep one geometry working across both models) without
+re-deriving whether the real WD1793's single-density Read Sector timing matches what a Model I's
+WD1771 expects; and it always issues Restore (seek to track 0) in place of Seek, since this format
+never reads any other track - correct in spirit (Restore seeks to track 0 and clears the track
+register as a side effect) but not something either real boot sector's own code path exercises,
+since both of them do step across tracks. Affects every program linked with `--format=trs80m1boot`
+or `trs80m3boot`; not fixed, and not fixable without a TRS-80 Model I or Model III (hardware or an
+accurately-timed emulator) to actually boot this against.

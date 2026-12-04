@@ -452,6 +452,8 @@ z80-sordm5-aout    Zilog Z80 - a.out relocatable object
 z80-sordm5-coff    Zilog Z80 - COFF relocatable object
 z80-sordm5-elf    Zilog Z80 - ELF relocatable object
 z80-sordm5-raw    Zilog Z80 - flat binary image, no container
+z80-trs80m1boot    Zilog Z80 - bootable TRS-80 Model I floppy disk image (no TRSDOS; see src/bootloader/trs80)
+z80-trs80m3boot    Zilog Z80 - bootable TRS-80 Model III floppy disk image (no TRSDOS; see src/bootloader/trs80)
 z80-zx81-aout    Zilog Z80 - a.out relocatable object
 z80-zx81-coff    Zilog Z80 - COFF relocatable object
 z80-zx81-elf    Zilog Z80 - ELF relocatable object

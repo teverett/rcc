@@ -141,9 +141,11 @@ jobs:
       # whichever simulator (py65, z80-python, pyboy, qemu-system-m68k,
       # open-simh's pdp7, dosbox-x, tests/m16c_sim.py, tests/coco_sim.py, tests/dragon32_sim.py, tests/dragon64_sim.py, tests/vectrex_sim.py, tests/tms9900_sim.py) that target has one
       # wired up for - see each example's own Makefile/README for which.
-      # 8086-msdos/cortex-m33-rp2350/w65816-snes/ns32k-freestanding/msp430x-freestanding/esp8266
-      # have no emulator wired into this project at all, so their `test`
-      # targets only confirm the build output exists.
+      # 8086-msdos/cortex-m33-rp2350/w65816-snes/ns32k-freestanding/msp430x-freestanding/esp8266/
+      # z80-trs80m1boot/z80-trs80m3boot have no emulator wired into this project at all, so their
+      # `test` targets only confirm the build output exists (z80-trs80m1boot/z80-trs80m3boot
+      # check the disk image's own byte layout specifically, not just that it exists - see each
+      # one's own test.py).
       - name: Run example tests needing a target simulator
         if: matrix.name == 'linux'
         run: |
@@ -163,6 +165,7 @@ jobs:
           make -C examples/6809-vectrex test
           ./tests/run_vectrex_rt_tests.sh build/bin/rcc
           make -C examples/6502-freestanding test
+          make -C examples/6502-asm-input test
           make -C examples/68000-freestanding test
           make -C examples/ns32k-freestanding test
           make -C examples/pdp7-freestanding test
@@ -186,6 +189,8 @@ jobs:
           make -C examples/6502-oric test
           ./tests/run_oric_rt_tests.sh build/bin/rcc
           make -C examples/z80-trs80 test
+          make -C examples/z80-trs80m1boot test
+          make -C examples/z80-trs80m3boot test
           make -C examples/z80-coleco test
           make -C examples/z80-zxspectrum test
           make -C examples/z80-cpc test

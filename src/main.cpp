@@ -713,6 +713,8 @@ std::string formatDescription(const std::string &format) {
         {"gbrom", "Game Boy cartridge ROM image"},
         {"snesrom", "Super Nintendo/Super Famicom LoROM cartridge ROM image"},
         {"img", "bootable PC BIOS floppy disk image (no DOS/filesystem; see src/bootloader/i386pcbios)"},
+        {"trs80m1boot", "bootable TRS-80 Model I floppy disk image (no TRSDOS; see src/bootloader/trs80)"},
+        {"trs80m3boot", "bootable TRS-80 Model III floppy disk image (no TRSDOS; see src/bootloader/trs80)"},
         {"esp8266img", "esptool.py ESP8266 firmware image (magic/segment/checksum, single IRAM segment)"},
     };
     auto it = kDescriptions.find(format);

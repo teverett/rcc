@@ -1,8 +1,8 @@
 EXAMPLES_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 
-.PHONY: all hosted-hello m30626fjpfp-freestanding 6502-freestanding 68000-freestanding 68010-sun2 ns32k-freestanding pdp7-freestanding msp430x-freestanding 6502-dos33 6502-a2boot i386-pcbios 6502-vic20 6502-c64 6502-atari400 6502-bbc 6502-atari2600 6502-2a03 6502-5200 6502-oric 8086-msdos 8086-pcxt i286-dos z80-trs80 z80-coleco z80-zxspectrum z80-cpc z80-zx81 z80-msx z80-msx2 z80-sms z80-gamegear z80-sol20 z80-h89 z80-kaypro z80-sordm5 z80-mtx z80-lynx z80-einstein z80-ace 8080-altair 8080-imsai 8080-h8 8080-mod80 6809-coco 6809-dragon32 6809-dragon64 6809-vectrex cp1610-intv tms9900-ti994a cortex-m33-rp2350 vex moarvm-hello sm83-gameboy w65816-snes sparc-ipx esp8266 test clean
+.PHONY: all hosted-hello m30626fjpfp-freestanding 6502-freestanding 6502-asm-input 68000-freestanding 68010-sun2 ns32k-freestanding pdp7-freestanding msp430x-freestanding 6502-dos33 6502-a2boot i386-pcbios 6502-vic20 6502-c64 6502-atari400 6502-bbc 6502-atari2600 6502-2a03 6502-5200 6502-oric 8086-msdos 8086-pcxt i286-dos z80-trs80 z80-coleco z80-zxspectrum z80-cpc z80-zx81 z80-msx z80-msx2 z80-sms z80-gamegear z80-sol20 z80-h89 z80-kaypro z80-sordm5 z80-mtx z80-lynx z80-einstein z80-ace 8080-altair 8080-imsai 8080-h8 8080-mod80 6809-coco 6809-dragon32 6809-dragon64 6809-vectrex cp1610-intv tms9900-ti994a cortex-m33-rp2350 vex moarvm-hello sm83-gameboy w65816-snes sparc-ipx esp8266 z80-trs80m1boot z80-trs80m3boot test clean
 
-all: hosted-hello m30626fjpfp-freestanding 6502-freestanding 68000-freestanding 68010-sun2 ns32k-freestanding pdp7-freestanding msp430x-freestanding 6502-dos33 6502-a2boot i386-pcbios 6502-vic20 6502-c64 6502-atari400 6502-bbc 6502-atari2600 6502-2a03 6502-5200 6502-oric 8086-msdos 8086-pcxt i286-dos z80-trs80 z80-coleco z80-zxspectrum z80-cpc z80-zx81 z80-msx z80-msx2 z80-sms z80-gamegear z80-sol20 z80-h89 z80-kaypro z80-sordm5 z80-mtx z80-lynx z80-einstein z80-ace 8080-altair 8080-imsai 8080-h8 8080-mod80 6809-coco 6809-dragon32 6809-dragon64 6809-vectrex cp1610-intv tms9900-ti994a cortex-m33-rp2350 vex moarvm-hello sm83-gameboy w65816-snes sparc-ipx esp8266
+all: hosted-hello m30626fjpfp-freestanding 6502-freestanding 6502-asm-input 68000-freestanding 68010-sun2 ns32k-freestanding pdp7-freestanding msp430x-freestanding 6502-dos33 6502-a2boot i386-pcbios 6502-vic20 6502-c64 6502-atari400 6502-bbc 6502-atari2600 6502-2a03 6502-5200 6502-oric 8086-msdos 8086-pcxt i286-dos z80-trs80 z80-coleco z80-zxspectrum z80-cpc z80-zx81 z80-msx z80-msx2 z80-sms z80-gamegear z80-sol20 z80-h89 z80-kaypro z80-sordm5 z80-mtx z80-lynx z80-einstein z80-ace 8080-altair 8080-imsai 8080-h8 8080-mod80 6809-coco 6809-dragon32 6809-dragon64 6809-vectrex cp1610-intv tms9900-ti994a cortex-m33-rp2350 vex moarvm-hello sm83-gameboy w65816-snes sparc-ipx esp8266 z80-trs80m1boot z80-trs80m3boot
 
 hosted-hello:
 	$(MAKE) -C $(EXAMPLES_DIR)hosted-hello
@@ -12,6 +12,9 @@ m30626fjpfp-freestanding:
 
 6502-freestanding:
 	$(MAKE) -C $(EXAMPLES_DIR)6502-freestanding
+
+6502-asm-input:
+	$(MAKE) -C $(EXAMPLES_DIR)6502-asm-input
 
 68000-freestanding:
 	$(MAKE) -C $(EXAMPLES_DIR)68000-freestanding
@@ -172,6 +175,12 @@ sparc-ipx:
 esp8266:
 	$(MAKE) -C $(EXAMPLES_DIR)esp8266
 
+z80-trs80m1boot:
+	$(MAKE) -C $(EXAMPLES_DIR)z80-trs80m1boot
+
+z80-trs80m3boot:
+	$(MAKE) -C $(EXAMPLES_DIR)z80-trs80m3boot
+
 # Each example's own `test` target builds it, then verifies it in
 # whichever simulator (py65, z80-python, qemu-system-m68k) that target
 # has one wired up for - see each example's own Makefile/README for which.
@@ -179,6 +188,7 @@ test:
 	$(MAKE) -C $(EXAMPLES_DIR)hosted-hello test
 	$(MAKE) -C $(EXAMPLES_DIR)m30626fjpfp-freestanding test
 	$(MAKE) -C $(EXAMPLES_DIR)6502-freestanding test
+	$(MAKE) -C $(EXAMPLES_DIR)6502-asm-input test
 	$(MAKE) -C $(EXAMPLES_DIR)68000-freestanding test
 	$(MAKE) -C $(EXAMPLES_DIR)68010-sun2 test
 	$(MAKE) -C $(EXAMPLES_DIR)ns32k-freestanding test
@@ -230,11 +240,14 @@ test:
 	$(MAKE) -C $(EXAMPLES_DIR)moarvm-hello test
 	$(MAKE) -C $(EXAMPLES_DIR)sparc-ipx test
 	$(MAKE) -C $(EXAMPLES_DIR)esp8266 test
+	$(MAKE) -C $(EXAMPLES_DIR)z80-trs80m1boot test
+	$(MAKE) -C $(EXAMPLES_DIR)z80-trs80m3boot test
 
 clean:
 	$(MAKE) -C $(EXAMPLES_DIR)hosted-hello clean
 	$(MAKE) -C $(EXAMPLES_DIR)m30626fjpfp-freestanding clean
 	$(MAKE) -C $(EXAMPLES_DIR)6502-freestanding clean
+	$(MAKE) -C $(EXAMPLES_DIR)6502-asm-input clean
 	$(MAKE) -C $(EXAMPLES_DIR)68000-freestanding clean
 	$(MAKE) -C $(EXAMPLES_DIR)68010-sun2 clean
 	$(MAKE) -C $(EXAMPLES_DIR)ns32k-freestanding clean
@@ -286,3 +299,5 @@ clean:
 	$(MAKE) -C $(EXAMPLES_DIR)moarvm-hello clean
 	$(MAKE) -C $(EXAMPLES_DIR)sparc-ipx clean
 	$(MAKE) -C $(EXAMPLES_DIR)esp8266 clean
+	$(MAKE) -C $(EXAMPLES_DIR)z80-trs80m1boot clean
+	$(MAKE) -C $(EXAMPLES_DIR)z80-trs80m3boot clean

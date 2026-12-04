@@ -1420,6 +1420,28 @@ pair - see `docs/using.md`.
   `tests/run_trs80_rt_tests.sh`, which executes every function on z80-python, with poked
   keyboard-matrix bytes and a port-write callback standing in for the hardware.
 
+  `--format=trs80m1boot`/`trs80m3boot` (`--target=z80`, link-output only) write a self-booting
+  TRS-80 floppy disk image with no TRSDOS/LDOS/NEWDOS filesystem at all:
+  `src/bootloader/trs80/Trs80BootSector.cpp` generates the 256-byte boot sector the real ROM
+  loads and runs on its own - at `$4200` on a Model I (track 0, sector 0), `$4300` on a Model III
+  (track 0, sector 1; a Model III's own ROM boots from sector 1, not sector 0) - which then reads
+  the rest of the linked program directly off the disk through the floppy disk controller (
+  memory-mapped WD1771 at `$37E1`/`$37EC`-`$37EF` on a Model I; port-mapped WD1793 at
+  `$F0`-`$F4` on a Model III) and jumps into it. Both models' controller is a WD179x-family chip,
+  software-compatible for the three commands this uses - Restore (`$0B`), Read Sector (`$88`) and
+  Force Interrupt (`$D0`) - with status bit 0 BUSY and bit 1 DRQ on both; Restore (seek to track
+  0, the only track this format ever reads) stands in for a Seek, since v1 scope never steps to
+  another track. `src/fileformat/trs80boot/Trs80BootDisk.h` writes the single-sided,
+  single-density, 35-track/10-sector/256-byte-sector image this boots from (89,600 bytes);
+  track 0 is this format's only usable program space, 2,304 bytes on a Model I (sectors 1-9),
+  2,048 bytes on a Model III (sectors 2-9 - sector 0 is left unused rather than reused). The
+  program's own `--base` must start right after the boot sector's own 256 bytes (`$4300` on a
+  Model I, `$4400` on a Model III), since the boot sector is still running while it copies the
+  program in; a `--base` inside that range is rejected. See `examples/z80-trs80m1boot` and
+  `examples/z80-trs80m3boot`, and `docs/known-bugs.md` for this floppy-controller protocol's own
+  unverified status - reconstructed from two real DOS boot-sector disassemblies, not a datasheet
+  or a running machine/emulator.
+
   The cartridge header and entry sequence (`src/codegen/z80/Z80ColecoEntry.h`)
   follow the BIOS's own "OS 7'" listing as reproduced in the ColecoVision
   Coding Guide: test bytes `$AA,$55` at `$8000` (so the BIOS shows its logo

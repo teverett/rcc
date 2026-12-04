@@ -6,6 +6,8 @@ directory with a `Makefile` and a `README.md` of its own:
 - `hosted-hello` — hosted executable for the current desktop OS (macOS/Linux/Windows)
 - `m30626fjpfp-freestanding` — freestanding binary for the `m30626fjpfp` target
 - `6502-freestanding` — freestanding binary for the `6502` target
+- `6502-asm-input` — the same kind of freestanding binary, but built by compiling a checked-in
+  `.s` file directly (no C source, no frontend) instead of `main.c`
 - `68000-freestanding` — freestanding binary for the `68000` target
 - `68010-sun2` — Sun-2 workstation "hello world" for `68010-sun2`, printing through the
   PROM monitor's `sunromvec` console calls; no verified emulator yet, so `test` only checks
@@ -55,6 +57,12 @@ directory with a `Makefile` and a `README.md` of its own:
 - `z80-trs80` — TRS-80 "hello world" for `z80`, linked as
   `--platform=z80-cmd` against `src/rt/trs80/`'s video-RAM runtime
   library
+- `z80-trs80m1boot` — self-booting TRS-80 Model I "hello world" for `z80`, linked as
+  `--format=trs80m1boot` with no TRSDOS and no runtime library, reading itself off a real
+  floppy via the memory-mapped WD1771 floppy disk controller from a hand-written boot sector
+- `z80-trs80m3boot` — the same self-booting "hello world", linked as `--format=trs80m3boot`
+  for the TRS-80 Model III instead, whose boot sector talks to its own port-mapped WD1793
+  controller
 - `z80-coleco` — ColecoVision "hello world" for `z80-coleco`, linked as
   `--platform=z80-coleco-colecorom` against `src/rt/coleco/`'s
   port-mapped VDP/controller/sound runtime library

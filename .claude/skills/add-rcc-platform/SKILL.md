@@ -17,7 +17,8 @@ Before starting, read `AGENTS.md` in the repo root and obey it. The rules that m
 - Docs describe how the code works now, never history or bug fixes. Comments only where logic is
   non-obvious.
 - Log any bug found in `docs/known-bugs.md`, and remove the entry when it is fixed.
-- Do not create boot loaders or boot disks. rcc is a general-purpose multitarget compiler and linker.
+- rcc is a general-purpose multitarget compiler and linker; a boot loader or bootable disk image
+  is a legitimate linker output format/target where it makes sense for a platform.
 - Sync to lumpy at the end of the turn.
 
 ## 0. Decide the shape of the platform

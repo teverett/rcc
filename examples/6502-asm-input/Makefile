@@ -1,0 +1,22 @@
+EXAMPLE_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+BUILD_DIR ?= build
+
+include $(EXAMPLE_DIR)../examples.mk
+
+.PHONY: all test clean
+
+all: $(BUILD_DIR)/main.bin
+
+$(BUILD_DIR):
+	mkdir -p "$@"
+
+$(BUILD_DIR)/main.bin: main.s | $(BUILD_DIR)
+	$(RCC) --target=6502 --format=raw --out="$@" "$<"
+
+# Runs main.bin in py65's 6502 MPU core (test.py) - see that script's own
+# header comment.
+test: $(BUILD_DIR)/main.bin
+	python3 "test.py" "$(BUILD_DIR)/main.bin"
+
+clean:
+	rm -rf "$(BUILD_DIR)"

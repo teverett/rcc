@@ -36,6 +36,7 @@
 #include "fileformat/snesrom/SnesRomFormat.h"
 #include "fileformat/apple2boot/Apple2BootDisk.h"
 #include "fileformat/pcbiosboot/PcBiosBootDisk.h"
+#include "fileformat/trs80boot/Trs80BootDisk.h"
 #include "fileformat/esp8266image/Esp8266ImageFormat.h"
 
 namespace rcc {
@@ -110,6 +111,10 @@ std::unique_ptr<FileFormatWriter> makeFileFormatWriter(FileFormatKind kind) {
             return std::make_unique<Apple2BootDiskWriter>();
         case FileFormatKind::PcBiosImg:
             return std::make_unique<PcBiosBootDiskWriter>();
+        case FileFormatKind::Trs80M1Boot:
+            return std::make_unique<Trs80BootDiskWriter>(/*isModel3=*/false);
+        case FileFormatKind::Trs80M3Boot:
+            return std::make_unique<Trs80BootDiskWriter>(/*isModel3=*/true);
         case FileFormatKind::Esp8266Img:
             return std::make_unique<Esp8266ImageFormatWriter>();
     }
@@ -185,6 +190,10 @@ std::unique_ptr<FileFormatReader> makeFileFormatReader(FileFormatKind kind) {
             return std::make_unique<Apple2BootDiskReader>();
         case FileFormatKind::PcBiosImg:
             return std::make_unique<PcBiosBootDiskReader>();
+        case FileFormatKind::Trs80M1Boot:
+            return std::make_unique<Trs80BootDiskReader>(/*isModel3=*/false);
+        case FileFormatKind::Trs80M3Boot:
+            return std::make_unique<Trs80BootDiskReader>(/*isModel3=*/true);
         case FileFormatKind::Esp8266Img:
             return std::make_unique<Esp8266ImageFormatReader>();
     }
@@ -227,6 +236,8 @@ std::optional<FileFormatKind> fileFormatKindFromName(const std::string &name) {
     if (name == "snesrom") return FileFormatKind::SnesRom;
     if (name == "a2boot") return FileFormatKind::Apple2Boot;
     if (name == "img") return FileFormatKind::PcBiosImg;
+    if (name == "trs80m1boot") return FileFormatKind::Trs80M1Boot;
+    if (name == "trs80m3boot") return FileFormatKind::Trs80M3Boot;
     if (name == "esp8266img") return FileFormatKind::Esp8266Img;
     return std::nullopt;
 }
@@ -301,6 +312,10 @@ std::string fileFormatName(FileFormatKind kind) {
             return "a2boot";
         case FileFormatKind::PcBiosImg:
             return "img";
+        case FileFormatKind::Trs80M1Boot:
+            return "trs80m1boot";
+        case FileFormatKind::Trs80M3Boot:
+            return "trs80m3boot";
         case FileFormatKind::Esp8266Img:
             return "esp8266img";
     }
