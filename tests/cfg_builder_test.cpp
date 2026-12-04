@@ -37,7 +37,7 @@ rcc::ir::Program buildIRFromC(const std::string &source) {
     rcc::CFrontend frontend;
     rcc::Program prog;
     try {
-        frontend.parseAndMergeFile(path.string(), {}, prog);
+        frontend.parseAndMergeFile(path.string(), {}, {}, prog);
         std::filesystem::remove(path);
     } catch (...) {
         std::filesystem::remove(path);

@@ -16,7 +16,7 @@ namespace rcc {
 class PascalFrontend : public Frontend {
    public:
     void parseAndMergeFile(const std::string &srcPath, const std::map<std::string, std::string> &predefinedMacros,
-                            Program &combined) const override;
+                            const std::vector<std::string> &includePaths, Program &combined) const override;
 };
 
 }  // namespace rcc

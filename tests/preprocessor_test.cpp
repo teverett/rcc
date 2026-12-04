@@ -139,6 +139,62 @@ void testWarningDirectiveDoesNotThrow() {
     requireContains(result, "int x;");
 }
 
+// A directory used only to hold a header the including file's own
+// directory doesn't have, so resolution can only succeed via includePaths.
+std::filesystem::path makeIncludeDir(const std::string &headerName, const std::string &headerContent) {
+    auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+    std::filesystem::path dir =
+        std::filesystem::temp_directory_path() / ("rcc-preprocessor-test-incdir-" + std::to_string(suffix));
+    std::filesystem::create_directory(dir);
+    std::ofstream header(dir / headerName);
+    header << headerContent;
+    return dir;
+}
+
+void testAngledIncludeResolvesViaIncludePath() {
+    std::filesystem::path dir = makeIncludeDir("angled.h", "int from_angled;\n");
+    auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+    std::filesystem::path path =
+        std::filesystem::temp_directory_path() / ("rcc-preprocessor-test-" + std::to_string(suffix) + ".c");
+    {
+        std::ofstream file(path);
+        file << "#include <angled.h>\n";
+    }
+    try {
+        std::string result = rcc::preprocess(path.string(), {}, {dir.string()});
+        std::filesystem::remove(path);
+        std::filesystem::remove_all(dir);
+        requireContains(result, "int from_angled;");
+    } catch (...) {
+        std::filesystem::remove(path);
+        std::filesystem::remove_all(dir);
+        throw;
+    }
+}
+
+void testQuotedIncludeFallsBackToIncludePath() {
+    std::filesystem::path dir = makeIncludeDir("quoted.h", "int from_quoted;\n");
+    auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+    std::filesystem::path path =
+        std::filesystem::temp_directory_path() / ("rcc-preprocessor-test-" + std::to_string(suffix) + ".c");
+    {
+        std::ofstream file(path);
+        file << "#include \"quoted.h\"\n";
+    }
+    try {
+        // Without includePaths, "quoted.h" isn't next to `path` or in cwd.
+        requireThrowsContaining([&] { rcc::preprocess(path.string(), {}); }, "cannot open");
+        std::string result = rcc::preprocess(path.string(), {}, {dir.string()});
+        std::filesystem::remove(path);
+        std::filesystem::remove_all(dir);
+        requireContains(result, "int from_quoted;");
+    } catch (...) {
+        std::filesystem::remove(path);
+        std::filesystem::remove_all(dir);
+        throw;
+    }
+}
+
 void testLineDirectiveRetargetsLineAndFile() {
     std::string result = preprocessSource(
         "int before = __LINE__;\n"
@@ -158,6 +214,8 @@ int main() {
         testVariadicAndRecursiveExpansion();
         testRecursiveMacroTerminates();
         testPragmaOnceSkipsSecondInclude();
+        testAngledIncludeResolvesViaIncludePath();
+        testQuotedIncludeFallsBackToIncludePath();
         testErrorDirectiveThrowsOnlyWhenActive();
         testWarningDirectiveDoesNotThrow();
         testLineDirectiveRetargetsLineAndFile();

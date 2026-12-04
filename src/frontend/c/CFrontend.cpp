@@ -28,8 +28,8 @@ class CountingErrorListener : public antlr4::BaseErrorListener {
 
 void CFrontend::parseAndMergeFile(const std::string &srcPath,
                                    const std::map<std::string, std::string> &predefinedMacros,
-                                   Program &combined) const {
-    std::string source = preprocess(srcPath, predefinedMacros);
+                                   const std::vector<std::string> &includePaths, Program &combined) const {
+    std::string source = preprocess(srcPath, predefinedMacros, includePaths);
 
     CountingErrorListener errors;
 

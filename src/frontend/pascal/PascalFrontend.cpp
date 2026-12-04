@@ -1405,7 +1405,7 @@ class Lowerer {
 
 void PascalFrontend::parseAndMergeFile(const std::string &srcPath,
                                         const std::map<std::string, std::string> & /*predefinedMacros*/,
-                                        Program &combined) const {
+                                        const std::vector<std::string> & /*includePaths*/, Program &combined) const {
     std::ifstream in(srcPath);
     if (!in) throw std::runtime_error(srcPath + ": could not open file");
     std::stringstream ss;

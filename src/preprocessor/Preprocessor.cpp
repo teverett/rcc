@@ -82,6 +82,31 @@ std::string readFileRaw(const std::string &path) {
     return ss.str();
 }
 
+bool fileExists(const std::string &path) {
+    std::ifstream probe(path);
+    return static_cast<bool>(probe);
+}
+
+// Resolves a `#include` operand to the file it actually reads from.
+// `quoted` (`"foo.h"`) first tries relative to the including file's own
+// directory, matching every other preprocessor's behavior; `angled`
+// (`<foo.h>`) skips straight to `includePaths`. Either form then tries
+// each `-I` directory in order, and finally falls back to `incName`
+// as-given (cwd-relative), resolved against the process's own cwd by the
+// `std::ifstream` that ultimately reads it.
+std::string resolveInclude(const std::string &incName, const std::string &includingPath, bool quoted,
+                            const std::vector<std::string> &includePaths) {
+    if (quoted) {
+        std::string relative = dirOf(includingPath) + "/" + incName;
+        if (fileExists(relative)) return relative;
+    }
+    for (const std::string &dir : includePaths) {
+        std::string candidate = dir + "/" + incName;
+        if (fileExists(candidate)) return candidate;
+    }
+    return incName;
+}
+
 bool isIdentStart(char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_'; }
 bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
@@ -651,7 +676,8 @@ Macro parseMacroDefinition(const std::string &arg, const std::string &where) {
 
 std::string preprocessFile(const std::string &path, MacroMap &macros,
                             std::vector<std::string> &includeStack, std::set<std::string> &pragmaOnceFiles,
-                            const std::string &dateStr, const std::string &timeStr) {
+                            const std::vector<std::string> &includePaths, const std::string &dateStr,
+                            const std::string &timeStr) {
     if (pragmaOnceFiles.count(path)) return "";
     if (std::find(includeStack.begin(), includeStack.end(), path) != includeStack.end()) {
         throw std::runtime_error("rcc preprocessor: circular #include involving '" + path + "'");
@@ -697,12 +723,9 @@ std::string preprocessFile(const std::string &path, MacroMap &macros,
                     bool angled = open == '<' && close == '>';
                     if (!quoted && !angled) throw std::runtime_error("rcc preprocessor: malformed #include at " + where(lineNo));
                     std::string incName = arg.substr(1, arg.size() - 2);
-                    std::string incPath = dirOf(path) + "/" + incName;
-                    {
-                        std::ifstream probe(incPath);
-                        if (!probe) incPath = incName;  // fall back to as-given (cwd-relative)
-                    }
-                    out << preprocessFile(incPath, macros, includeStack, pragmaOnceFiles, dateStr, timeStr);
+                    std::string incPath = resolveInclude(incName, path, quoted, includePaths);
+                    out << preprocessFile(incPath, macros, includeStack, pragmaOnceFiles, includePaths, dateStr,
+                                           timeStr);
                 }
                 out << "\n";
                 continue;
@@ -817,12 +840,14 @@ std::string preprocessFile(const std::string &path, MacroMap &macros,
 
 }  // namespace
 
-std::string preprocess(const std::string &path, const std::map<std::string, std::string> &predefined) {
+std::string preprocess(const std::string &path, const std::map<std::string, std::string> &predefined,
+                        const std::vector<std::string> &includePaths) {
     MacroMap macros;
     for (const auto &entry : predefined) macros[entry.first].replacement = entry.second;
     std::vector<std::string> includeStack;
     std::set<std::string> pragmaOnceFiles;
-    return preprocessFile(path, macros, includeStack, pragmaOnceFiles, currentDateStr(), currentTimeStr());
+    return preprocessFile(path, macros, includeStack, pragmaOnceFiles, includePaths, currentDateStr(),
+                           currentTimeStr());
 }
 
 }  // namespace rcc

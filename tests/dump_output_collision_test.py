@@ -24,6 +24,31 @@ class DumpOutputCollisionTest(unittest.TestCase):
             self.assertIn("is the file --dump-asm writes", result.stderr)
             self.assertFalse((work / "build/prog.s10").exists())
 
+    def test_out_is_dump_asm_file_leaves_nothing_on_disk_for_s_input_too(self):
+        # Same collision as test_out_is_dump_asm_file, but through a .s input
+        # (compileOneFile()'s other branch).
+        with tempfile.TemporaryDirectory() as tmp:
+            scratch = Path(tmp)
+            (scratch / "prog.c").write_text("int main() { return 3; }\n")
+            dump = subprocess.run(
+                [str(RCC), "--target=pdp10", "--format=asm", "--dump-asm", "prog.c"],
+                cwd=scratch, capture_output=True, text=True,
+            )
+            self.assertEqual(dump.returncode, 0, dump.stderr)
+            asm_text = (scratch / "build/prog.s10").read_text()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "other.s").write_text(asm_text)
+            result = subprocess.run(
+                [str(RCC), "--target=pdp10", "--format=raw", "--dump-asm", "--out=build/other.s10",
+                 "other.s"],
+                cwd=work, capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("is the file --dump-asm writes", result.stderr)
+            self.assertFalse((work / "build/other.s10").exists())
+
     def test_out_is_dump_ir_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)

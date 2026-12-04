@@ -167,7 +167,8 @@ namespace {
 void usage(const char *argv0) {
     std::cerr << "Usage: " << argv0
               << " [--target=<target>[-<host>]] [--format=asm|<target-specific>] [--out file]\n"
-                 "       [--optimize] [--dump-ir] [--dump-asm] [--verbose] file.c|file.bas|file.pas [file2.c|file2.bas|file2.pas ...]\n"
+                 "       [-I<dir> ...] [--optimize] [--dump-ir] [--dump-asm] [--verbose]\n"
+                 "       file.c|file.bas|file.pas|file.s [file2.c|file2.bas|file2.pas|file2.s ...]\n"
                  "   or: " << argv0
               << " --link [--target=<target>[-<host>]] --format=<target-native> [--gc-sections] [--base=<word-addr>|0x<hex>|$<hex>] [--out file] file1.o [file2.o ...]\n"
                  "\n"
@@ -180,7 +181,16 @@ void usage(const char *argv0) {
                  "--platform=6502-dos33). --list-platforms prints every --target-host combination and\n"
                  "every --platform name this build actually accepts, one per line.\n"
                  "\n"
-                 "A non-coff --format takes exactly one source file (.c, .bas, or .pas) - real separate\n"
+                 "-I<dir> (repeatable) adds a directory the C frontend's preprocessor searches for\n"
+                 "a #include, after a \"...\"-form include's own including-file directory and before\n"
+                 "falling back to the as-given/cwd-relative path; ignored by the .bas/.pas frontends.\n"
+                 "\n"
+                 "A .s source file is assembled as-is: already-generated target assembly text in\n"
+                 "rcc's own grammar (docs/asm.md, the same text --dump-asm saves and an `asm { }`\n"
+                 "block's own syntax), handed straight to the selected --target's in-process\n"
+                 "assembler with no preprocessing, frontend, or codegen pass.\n"
+                 "\n"
+                 "A non-coff --format takes exactly one source file (.c, .bas, .pas, or .s) - real separate\n"
                  "compilation is now the only way to combine more than one: compile each file on its own\n"
                  "with --format=coff (one invocation, several files, each compiled completely\n"
                  "independently - one build/<name>.o per file), then combine every .o with\n"
@@ -196,7 +206,7 @@ void usage(const char *argv0) {
 std::string baseName(const std::string &srcPath) {
     size_t slash = srcPath.find_last_of('/');
     std::string base = (slash == std::string::npos) ? srcPath : srcPath.substr(slash + 1);
-    for (const std::string &ext : {std::string(".c"), std::string(".bas"), std::string(".pas")}) {
+    for (const std::string &ext : {std::string(".c"), std::string(".bas"), std::string(".pas"), std::string(".s")}) {
         if (base.size() > ext.size() && base.substr(base.size() - ext.size()) == ext) {
             return base.substr(0, base.size() - ext.size());
         }
@@ -725,13 +735,45 @@ void listPlatforms() {
 // Compiles exactly one source file with no visibility into any other file
 // on this invocation. `allowExternal` (true only for --format=coff) is
 // threaded through to both buildIR() and Backend::generate()'s objectMode.
+// A `.s` input skips the frontend/IR/codegen pipeline entirely: its text is
+// already target assembly in rcc's own grammar (docs/asm.md), read as-is and
+// handed to assembleOne() exactly like generate()'s own output below.
+//
+// `dumpAsmTextOut`, when non-null, receives the text --dump-asm would write
+// instead of this function writing it itself - the single-file call site
+// uses this to defer the actual write until after it's checked `--out`
+// doesn't collide with it, so a refused compile (collision) never leaves
+// that file on disk half-written by this function first. The multi-file
+// (`--format=coff`, several inputs) call site passes nullptr: `--out` is
+// never given alongside several inputs (checked earlier), so there's no
+// collision to defer for and the old immediate-write behavior is fine.
 std::string compileOneFile(const std::string &srcPath, const std::map<std::string, std::string> &predefinedMacros,
-                             rcc::Backend &backend, bool allowExternal, bool optimize, bool dumpIr, bool dumpAsm,
-                             bool verbose) {
+                             const std::vector<std::string> &includePaths, rcc::Backend &backend, bool allowExternal,
+                             bool optimize, bool dumpIr, bool dumpAsm, bool verbose,
+                             std::optional<std::string> *dumpAsmTextOut = nullptr) {
+    if (srcPath.size() > 2 && srcPath.substr(srcPath.size() - 2) == ".s") {
+        std::ifstream in(srcPath);
+        if (!in) throw std::runtime_error(srcPath + ": could not open file");
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        std::string asmText = ss.str();
+        if (dumpIr) {
+            throw std::runtime_error(srcPath + ": --dump-ir has nothing to dump for an already-assembled .s input");
+        }
+        if (dumpAsm) {
+            if (dumpAsmTextOut) {
+                *dumpAsmTextOut = asmText;
+            } else {
+                writeToBuildDir(baseName(srcPath) + backend.sourceExtension(), asmText);
+            }
+        }
+        return asmText;
+    }
+
     rcc::Program prog;
     std::unique_ptr<rcc::Frontend> frontend = makeFrontend(srcPath);
     rcc::setAsmGrammarCheck(!backend.parsesOwnAsmSyntax());
-    frontend->parseAndMergeFile(srcPath, predefinedMacros, prog);
+    frontend->parseAndMergeFile(srcPath, predefinedMacros, includePaths, prog);
 
     rcc::ir::Program irProg = rcc::buildIR(prog, backend.typeWidths(), allowExternal, verbose);
 
@@ -823,7 +865,13 @@ std::string compileOneFile(const std::string &srcPath, const std::map<std::strin
     if (dumpAsm) {
         std::map<std::string, std::string> perFile = backend.perFileAsm();
         auto it = perFile.find(srcPath);
-        if (it != perFile.end()) writeToBuildDir(baseName(srcPath) + backend.sourceExtension(), it->second);
+        if (it != perFile.end()) {
+            if (dumpAsmTextOut) {
+                *dumpAsmTextOut = it->second;
+            } else {
+                writeToBuildDir(baseName(srcPath) + backend.sourceExtension(), it->second);
+            }
+        }
     }
     return asmText;
 }
@@ -859,6 +907,7 @@ int main(int argc, char **argv) {
     std::string systemLinker = "ld";
     bool systemLinkerSet = false;
     std::vector<std::string> srcPaths;
+    std::vector<std::string> includePaths;
     std::vector<std::string> systemLinkInputs;
     bool targetSet = false;
     bool formatSet = false;
@@ -917,6 +966,14 @@ int main(int argc, char **argv) {
         } else if (arg.size() > 2 && (arg.compare(0, 2, "-L") == 0 || arg.compare(0, 2, "-l") == 0)) {
             systemLinkInputs.push_back(arg);
             librarySearchOptions = true;
+        } else if (arg == "-I") {
+            if (i + 1 >= argc) {
+                std::cerr << arg << " requires a value\n";
+                return 1;
+            }
+            includePaths.push_back(argv[++i]);
+        } else if (arg.size() > 2 && arg.compare(0, 2, "-I") == 0) {
+            includePaths.push_back(arg.substr(2));
         } else if (arg == "--optimize") {
             optimize = true;
         } else if (arg == "--dump-ir") {
@@ -1061,6 +1118,10 @@ int main(int argc, char **argv) {
     }
     if (link && (librarySearchOptions || systemLinkerSet) && !hosted) {
         std::cerr << "-L/-l/--linker require --link and a hosted --target (e.g. --target=i386-linux)\n";
+        return 1;
+    }
+    if (!includePaths.empty() && link) {
+        std::cerr << "-I is a compile-mode flag (it feeds the preprocessor) and can't be used with --link\n";
         return 1;
     }
     if (gcSections && !link) {
@@ -1445,8 +1506,8 @@ int main(int argc, char **argv) {
                 }
                 if (dumpDebugMap) fileBackend->setDebugMapEnabled(true);
                 std::string asmText =
-                    compileOneFile(srcPath, predefinedMacros, *fileBackend, allowExternal, optimize, dumpIr, dumpAsm,
-                                    verbose);
+                    compileOneFile(srcPath, predefinedMacros, includePaths, *fileBackend, allowExternal, optimize,
+                                    dumpIr, dumpAsm, verbose);
                 std::string bytes = assembleOne(*fileBackend, asmText, format);
                 if (dumpDebugMap) {
                     writeDebugMapPreLink("build/" + baseName(srcPath) + ".o",
@@ -1483,9 +1544,15 @@ int main(int argc, char **argv) {
     // when --out is omitted for an object format.
     try {
         if (dumpDebugMap) backend->setDebugMapEnabled(true);
+        // `dumpAsmText` defers the actual build/<name><ext> write (instead of
+        // compileOneFile() writing it immediately) until after the collision
+        // check just below has a chance to refuse the compile - otherwise
+        // that file would be left on disk even though the compile it belongs
+        // to was rejected.
+        std::optional<std::string> dumpAsmText;
         std::string asmText =
-            compileOneFile(srcPaths[0], predefinedMacros, *backend, allowExternal, optimize, dumpIr, dumpAsm,
-                            verbose);
+            compileOneFile(srcPaths[0], predefinedMacros, includePaths, *backend, allowExternal, optimize, dumpIr,
+                            dumpAsm, verbose, &dumpAsmText);
         std::string bytes = assembleOne(*backend, asmText, format);
         // See the --dump-ir check above's own comment: --dump-asm colliding with --out is only
         // a real loss when the two writes would actually differ - for a backend whose assembled
@@ -1501,6 +1568,7 @@ int main(int argc, char **argv) {
                 return 1;
             }
         }
+        if (dumpAsmText) writeToBuildDir(baseName(srcPaths[0]) + backend->sourceExtension(), *dumpAsmText);
         if (dumpDebugMap && !allowExternal) {
             if (std::optional<std::string> dbg = backend->debugMap(asmText, format, srcPaths[0])) {
                 writeToBuildDir(baseName(srcPaths[0]) + ".dbgmap", *dbg);
