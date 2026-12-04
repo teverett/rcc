@@ -14,12 +14,12 @@ namespace {
     throw std::runtime_error("line " + std::to_string(line) + ": " + msg);
 }
 
-// Load address; the test harness sets the simulated CPU's PC here directly
-// instead of via a reset vector.
-constexpr uint32_t kBaseAddress = 0x1000;
-
-// Initial A7 (stack pointer), set before calling main(); grows down into unused RAM.
+// Initial A7, loaded by the reset exception from vector 0; well above the loaded program,
+// growing down into unused RAM (tests/run_tests.sh gives the simulator 16MB).
 constexpr uint32_t kInitialSP = 0x100000;
+
+// `_start` sits right after the two-vector reset table at address 0.
+constexpr uint32_t kStartAddress = 8;
 }  // namespace
 
 // A literal element is its decimal text; a symbol element is the referenced
@@ -62,13 +62,32 @@ std::string M68kCodegen::generate(const ir::Program &prog, bool objectMode) {
     for (const auto &fn : prog.functions) {
         if (fn->sourceName == "main") mainFn = fn.get();
     }
-    // objectMode: no entry sequence is emitted here; M68kLinkerFactory synthesizes
-    // one after linking, once main's address is resolvable. An object file's base
-    // is org 0; placing it is the linker's job.
-    emitRaw(cat("org ", (objectMode ? 0 : kBaseAddress)));
+    // objectMode: no entry sequence is emitted here; M68kLinkerFactory/Sun2LinkerFactory
+    // synthesizes one after linking, once main's address is resolvable. An object file's
+    // base is org 0; placing it is the linker's job.
+    emitRaw(objectMode || platform_ != Platform::Sun2 ? "org 0" : cat("org ", kSun2BaseAddress));
     emitRaw("");
-    if (!objectMode) {
+    if (!objectMode && platform_ == Platform::Sun2) {
+        // No reset vector table: on a Sun-2, address 0 upward is the PROM monitor's own
+        // low-memory `sunromvec` jump table and workspace (src/rt/sun2/sun2.h), not a 68010
+        // reset vector - see kSun2BaseAddress's own comment for why this starts elsewhere.
+        // The monitor's `g <addr>` command enters a program with a JSR, leaving every
+        // data/address register undefined (per the Sun-2 PROM manual's own description of
+        // `g`), so SP is set explicitly here; `main`'s result sits in D0 and control returns
+        // to the monitor with RTS instead of looping forever the way Plain's `halt:` does.
         emitLabel("_start");
+        emit("move.l", cat("#", kSun2StackTop, ",sp"));
+        emit("jsr", label(mainFn));
+        emit("rts");
+        emitRaw("");
+    } else if (!objectMode) {
+        // Reset vector table: vector 0 (initial SSP), vector 1 (initial PC); the CPU's reset
+        // exception loads A7 and PC from these directly.
+        emit("dc.l", kInitialSP);
+        emit("dc.l", kStartAddress);
+        emitLabel("_start");
+        // A7 is reloaded explicitly too: qemu-system-m68k's `-M none` board honors the PC half
+        // of reset from vector 1 but not the A7 half.
         emit("move.l", cat("#", kInitialSP, ",sp"));
         emit("jsr", label(mainFn));
         // The result sits in D0 once execution reaches `halt`, a directly
@@ -1309,11 +1328,11 @@ void M68kCodegen::genLogicalNot(const ir::Expr &rhs) {
 
 std::optional<std::string> M68kCodegen::assembleInProcess(const std::string &asmText,
                                                             const std::string &format) const {
-    if (format == "raw") return assembleM68k(asmText);
+    if (format == "raw") return assembleM68k(asmText, cpu_);
     // Other formats: build one format-neutral ObjectFile, then serialize it with
     // that format's FileFormatWriter.
     if (auto kind = fileFormatKindFromName(format)) {
-        ObjectFile obj = assembleM68kObject(asmText);
+        ObjectFile obj = assembleM68kObject(asmText, cpu_);
         return makeFileFormatWriter(*kind)->write(obj);
     }
     return std::nullopt;
@@ -1322,12 +1341,12 @@ std::optional<std::string> M68kCodegen::assembleInProcess(const std::string &asm
 std::optional<std::string> M68kCodegen::debugMap(const std::string &asmText, const std::string &format,
         const std::string &sourcePath) const {
     (void)format;
-    return assembleM68kDebugMap(asmText, sourcePath, debugSymbols_);
+    return assembleM68kDebugMap(asmText, sourcePath, debugSymbols_, /*allowExternal=*/false, cpu_);
 }
 
 std::optional<std::string> M68kCodegen::debugMapPreLink(const std::string &asmText,
                                                     const std::string &sourcePath) const {
-    return assembleM68kDebugMap(asmText, sourcePath, debugSymbols_, /*allowExternal=*/true);
+    return assembleM68kDebugMap(asmText, sourcePath, debugSymbols_, /*allowExternal=*/true, cpu_);
 }
 
 // Only emits a marker when `debugMapEnabled_` (set via setDebugMapEnabled(),

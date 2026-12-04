@@ -10,9 +10,10 @@ targets, both steps as `--platform=68000-raw` - the compile step assumes
 own `--platform` entry).
 
 Since `main.bin` has no OS to run it on, CI verifies it with
-`qemu-system-m68k -M none -cpu m68000` instead: a bare CPU with no boot
-ROM/vector table, loaded at `0x1000` (the `--format=raw` linker's load
-address) with QEMU's `loader` device forcing the CPU's PC there directly
-(bypassing the real 68000 reset exception's own SSP/PC-from-vector-table
-dance), then run until `main()`'s return value can be read back out of
+`qemu-system-m68k -M none -cpu m68000` instead: a bare CPU that boots
+`main.bin` from a real cold reset, the way it would on actual 68000
+silicon. The image's own first two longwords are a reset vector table
+(initial SSP, then initial PC); QEMU's `-M none` board loads the image at
+address 0 and honors that table directly, with no PC-forcing trick
+needed, then runs until `main()`'s return value can be read back out of
 register `D0` (see `tests/run_tests.sh`'s `check_68000()`).

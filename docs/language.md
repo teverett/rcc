@@ -117,9 +117,10 @@ Deliberate simplifications, not bugs:
   here (or after `&`) that isn't defined, called, or declared `extern`
   somewhere earlier in *this* file is a compile error, not a silent
   guess — see "Extern declarations" below for why and what to add.
-- `CHARLIT` (`'x'`) has no escape sequences at all: exactly one raw
-  character between the quotes (enough for ASCII-arithmetic use like
-  `'0' + digit`).
+- `CHARLIT` (`'x'`) is exactly one raw character between the quotes, or one escape of the
+  same set `STRINGLIT` supports below (with `\'` in place of `\"`): `\\ \' \n \t \r`, an octal
+  escape (`\ooo`, 1-3 octal digits), or a hex escape (`\xhh...`, one or more hex digits) —
+  `'\n'`, `'\t'`, `'\101'` (`'A'`) and so on all work, the same spelling as ISO C's.
 - `STRINGLIT` (`"..."`) supports `\\ \" \n \t \r`, an octal escape
   (`\ooo`, 1-3 octal digits, e.g. `\101` is `'A'`), and a hex escape
   (`\xhh...`, one or more hex digits), all with the same spelling as

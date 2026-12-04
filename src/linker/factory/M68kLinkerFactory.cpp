@@ -7,8 +7,11 @@ namespace rcc {
 
 namespace {
 // 0x100000 must match M68kCodegen.cpp's private kInitialSP.
+// `dc.l _start` lets the assembler relocate reset vector 1 itself.
 constexpr const char *kEntryAsm =
     "org 0\n"
+    "    dc.l 1048576\n"
+    "    dc.l _start\n"
     "_start:\n"
     "    move.l #1048576,sp\n"
     "    jsr fn_main\n"

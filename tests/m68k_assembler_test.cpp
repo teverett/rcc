@@ -62,6 +62,17 @@ void expectError(const std::string &asmText, const std::string &needle, const st
     expectError([&] { rcc::assembleM68k(asmText); }, needle, label);
 }
 
+void expectBytesCpu(const std::string &asmText, rcc::M68kCpu cpu, const std::vector<uint8_t> &bs,
+                     const std::string &label) {
+    std::string got = rcc::assembleM68k(asmText, cpu);
+    require(got == bytes(bs), label + ": got " + hex(got) + "expected " + hex(bytes(bs)));
+}
+
+void expectErrorCpu(const std::string &asmText, rcc::M68kCpu cpu, const std::string &needle,
+                     const std::string &label) {
+    expectError([&] { rcc::assembleM68k(asmText, cpu); }, needle, label);
+}
+
 std::string trim(const std::string &s) {
     size_t b = s.find_first_not_of(" \t");
     size_t e = s.find_last_not_of(" \t\r");
@@ -231,6 +242,76 @@ void testAsmLineMapping() {
     }
 }
 
+// The 68010 superset: MOVE from CCR, RTD, MOVEC (SFC/DFC/USP/VBR, both directions, Dn and An),
+// MOVES (both directions, all three sizes, and a displacement addressing mode to check extension-
+// word order), and BKPT. Every expected byte sequence here was cross-checked against GNU
+// m68k-elf-as 2.47 (`-m68010`) assembling the identical source, disassembled with objcopy -O
+// binary (not objdump, whose m68k decoder in this build doesn't recognize these instructions).
+void testM68010Extensions() {
+    // MOVE from CCR (0x42C0 | ea; the existing MOVE to CCR, 0x44C0, is unaffected and already
+    // covered by the main manifest).
+    expectBytesCpu("move ccr,d0\n", rcc::M68kCpu::M68010, {0x42, 0xC0}, "move ccr,d0");
+    expectBytesCpu("move ccr,(a0)\n", rcc::M68kCpu::M68010, {0x42, 0xD0}, "move ccr,(a0)");
+    expectErrorCpu("move ccr,d0\n", rcc::M68kCpu::M68000, "68010", "move ccr,d0 on 68000");
+
+    // RTD #<disp16>: 0x4E74 then the displacement word, verbatim (not negated or scaled).
+    expectBytesCpu("rtd #4\n", rcc::M68kCpu::M68010, {0x4E, 0x74, 0x00, 0x04}, "rtd #4");
+    expectBytesCpu("rtd #-8\n", rcc::M68kCpu::M68010, {0x4E, 0x74, 0xFF, 0xF8}, "rtd #-8");
+    expectBytesCpu("rtd #32767\n", rcc::M68kCpu::M68010, {0x4E, 0x74, 0x7F, 0xFF}, "rtd #32767");
+    expectBytesCpu("rtd #-32768\n", rcc::M68kCpu::M68010, {0x4E, 0x74, 0x80, 0x00}, "rtd #-32768");
+    expectErrorCpu("rtd #32768\n", rcc::M68kCpu::M68010, "out of range", "rtd displacement too large");
+
+    // BKPT #<0..7>: 0x4848 | vector.
+    expectBytesCpu("bkpt #0\n", rcc::M68kCpu::M68010, {0x48, 0x48}, "bkpt #0");
+    expectBytesCpu("bkpt #5\n", rcc::M68kCpu::M68010, {0x48, 0x4D}, "bkpt #5");
+    expectBytesCpu("bkpt #7\n", rcc::M68kCpu::M68010, {0x48, 0x4F}, "bkpt #7");
+    expectErrorCpu("bkpt #8\n", rcc::M68kCpu::M68010, "out of range", "bkpt vector too large");
+
+    // MOVEC Rc,Rn (0x4E7A) and Rn,Rc (0x4E7B); extension word bit15 Dn(0)/An(1), bits14-12
+    // register, bits11-0 control-register code (SFC=0x000, DFC=0x001, USP=0x800, VBR=0x801).
+    expectBytesCpu("movec vbr,d0\n", rcc::M68kCpu::M68010, {0x4E, 0x7A, 0x08, 0x01}, "movec vbr,d0");
+    expectBytesCpu("movec a1,vbr\n", rcc::M68kCpu::M68010, {0x4E, 0x7B, 0x98, 0x01}, "movec a1,vbr");
+    expectBytesCpu("movec usp,d2\n", rcc::M68kCpu::M68010, {0x4E, 0x7A, 0x28, 0x00}, "movec usp,d2");
+    expectBytesCpu("movec d3,usp\n", rcc::M68kCpu::M68010, {0x4E, 0x7B, 0x38, 0x00}, "movec d3,usp");
+    expectBytesCpu("movec sfc,d4\n", rcc::M68kCpu::M68010, {0x4E, 0x7A, 0x40, 0x00}, "movec sfc,d4");
+    expectBytesCpu("movec d5,sfc\n", rcc::M68kCpu::M68010, {0x4E, 0x7B, 0x50, 0x00}, "movec d5,sfc");
+    expectBytesCpu("movec dfc,a0\n", rcc::M68kCpu::M68010, {0x4E, 0x7A, 0x80, 0x01}, "movec dfc,a0");
+    expectBytesCpu("movec a2,dfc\n", rcc::M68kCpu::M68010, {0x4E, 0x7B, 0xA0, 0x01}, "movec a2,dfc");
+    expectErrorCpu("movec d0,d1\n", rcc::M68kCpu::M68010, "SFC, DFC, USP or VBR", "movec with no control register");
+
+    // MOVES Rn,<ea> and <ea>,Rn: opcode 0x0E00 | size<<6 | the memory operand's own ea field;
+    // extension word bit15 Dn/An, bits14-12 register, bit11 direction (1 = register to memory).
+    expectBytesCpu("moves.b d0,(a0)\n", rcc::M68kCpu::M68010, {0x0E, 0x10, 0x08, 0x00}, "moves.b d0,(a0)");
+    expectBytesCpu("moves.w d1,(a1)\n", rcc::M68kCpu::M68010, {0x0E, 0x51, 0x18, 0x00}, "moves.w d1,(a1)");
+    expectBytesCpu("moves.l d2,(a2)\n", rcc::M68kCpu::M68010, {0x0E, 0x92, 0x28, 0x00}, "moves.l d2,(a2)");
+    expectBytesCpu("moves.b (a3),d3\n", rcc::M68kCpu::M68010, {0x0E, 0x13, 0x30, 0x00}, "moves.b (a3),d3");
+    expectBytesCpu("moves.w (a4),d4\n", rcc::M68kCpu::M68010, {0x0E, 0x54, 0x40, 0x00}, "moves.w (a4),d4");
+    expectBytesCpu("moves.l (a5),d5\n", rcc::M68kCpu::M68010, {0x0E, 0x95, 0x50, 0x00}, "moves.l (a5),d5");
+    expectBytesCpu("moves.l a0,(a1)\n", rcc::M68kCpu::M68010, {0x0E, 0x91, 0x88, 0x00}, "moves.l a0,(a1)");
+    expectBytesCpu("moves.l (a2),a3\n", rcc::M68kCpu::M68010, {0x0E, 0x92, 0xB0, 0x00}, "moves.l (a2),a3");
+    // d16(An): the register/direction extension word comes before the ea's own displacement word.
+    expectBytesCpu("moves.l 100(a0),d0\n", rcc::M68kCpu::M68010, {0x0E, 0xA8, 0x00, 0x00, 0x00, 0x64},
+                   "moves.l 100(a0),d0");
+    expectBytesCpu("moves.w d1,200(a2)\n", rcc::M68kCpu::M68010, {0x0E, 0x6A, 0x18, 0x00, 0x00, 0xC8},
+                   "moves.w d1,200(a2)");
+    expectErrorCpu("moves.l d0,d1\n", rcc::M68kCpu::M68010, "one register and one memory operand",
+                   "moves with two registers");
+    expectErrorCpu("moves.l (a0),(a1)\n", rcc::M68kCpu::M68010, "one register and one memory operand",
+                   "moves with two memory operands");
+
+    // Every one of these mnemonics is still rejected on the 68000, with the same message the
+    // main manifest (tests/isa/m68k.txt, the "out-of-scope" entries) already checks.
+    expectErrorCpu("rtd #4\n", rcc::M68kCpu::M68000, "68010", "rtd on 68000");
+    expectErrorCpu("movec vbr,d0\n", rcc::M68kCpu::M68000, "68010", "movec on 68000");
+    expectErrorCpu("moves.l d0,(a0)\n", rcc::M68kCpu::M68000, "68010", "moves on 68000");
+    expectErrorCpu("bkpt #0\n", rcc::M68kCpu::M68000, "68010", "bkpt on 68000");
+
+    // A plain 68000 instruction encodes identically under the 68010 variant - the delta is
+    // additive, nothing already-accepted changes meaning or encoding.
+    expectBytesCpu("move.l #5,d0\n", rcc::M68kCpu::M68010, {0x20, 0x3C, 0x00, 0x00, 0x00, 0x05},
+                   "plain 68000 instruction under the 68010 variant");
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -242,6 +323,7 @@ int main(int argc, char **argv) {
         testCodegenSequences();
         testObjectRelocations();
         testAsmLineMapping();
+        testM68010Extensions();
         std::cout << "m68k_assembler_test: all checks passed (" << n << " manifest entries, " << rejected
                   << " rejected entries)\n";
     } catch (const std::exception &e) {

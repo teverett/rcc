@@ -110,7 +110,7 @@ jobs:
         if: matrix.name == 'linux'
         run: sudo pip3 install --break-system-packages pyboy
 
-      - name: Install qemu (68000 emulator)
+      - name: Install qemu (68000/sparc emulator)
         if: matrix.name == 'linux'
         run: sudo apt-get install -y --no-install-recommends qemu-system
 
@@ -141,9 +141,9 @@ jobs:
       # whichever simulator (py65, z80-python, pyboy, qemu-system-m68k,
       # open-simh's pdp7, dosbox-x, tests/m16c_sim.py, tests/coco_sim.py, tests/dragon32_sim.py, tests/dragon64_sim.py, tests/vectrex_sim.py, tests/tms9900_sim.py) that target has one
       # wired up for - see each example's own Makefile/README for which.
-      # 8086-msdos/cortex-m33-rp2350/w65816-snes have no emulator
-      # wired into this project at all, so their `test` targets only
-      # confirm the build output exists.
+      # 8086-msdos/cortex-m33-rp2350/w65816-snes/ns32k-freestanding/msp430x-freestanding/esp8266
+      # have no emulator wired into this project at all, so their `test`
+      # targets only confirm the build output exists.
       - name: Run example tests needing a target simulator
         if: matrix.name == 'linux'
         run: |
@@ -164,7 +164,9 @@ jobs:
           ./tests/run_vectrex_rt_tests.sh build/bin/rcc
           make -C examples/6502-freestanding test
           make -C examples/68000-freestanding test
+          make -C examples/ns32k-freestanding test
           make -C examples/pdp7-freestanding test
+          make -C examples/msp430x-freestanding test
           make -C examples/6502-dos33 test
           ./tests/run_apple2_rt_tests.sh build/bin/rcc
           make -C examples/6502-a2boot test
@@ -201,6 +203,7 @@ jobs:
           make -C examples/z80-kaypro test
           make -C examples/z80-sordm5 test
           make -C examples/z80-mtx test
+          make -C examples/z80-lynx test
           make -C examples/z80-einstein test
           make -C examples/z80-ace test
           make -C examples/tms9900-ti994a test
@@ -209,6 +212,9 @@ jobs:
           make -C examples/sm83-gameboy test
           ./tests/run_gameboy_rt_tests.sh build/bin/rcc
           make -C examples/w65816-snes test
+          make -C examples/sparc-ipx test
+          ./tests/run_ipx_rt_tests.sh build/bin/rcc
+          make -C examples/esp8266 test
 
       - name: Build and run macOS hello example
         if: matrix.name == 'macos'

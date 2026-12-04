@@ -10,12 +10,15 @@
 
 #include "codegen/Codegen.h"
 #include "ir/IR.h"
+#include "M68kAssembler.h"
 
 namespace rcc {
 
 // Generates Motorola-syntax 68000 assembly (see M68kAssembler.h) for the IR built by
-// IRBuilder, as a flat binary loaded at a fixed address (kBaseAddress) with no OS,
-// boot ROM, or reset vector; the simulator sets the CPU's PC there directly.
+// IRBuilder. A whole-program image starts with a real reset vector table at address 0
+// (initial SSP at vector 0, initial PC at vector 1): on a real 68000, chip-select/ROM
+// decode at reset maps address 0, so the CPU's reset exception fetches the initial
+// SSP/PC from there with no OS, boot ROM, or external loader involved.
 //
 // `int` is 32 bits (.L). D0 holds genExpr()'s result, D1 the other operand of a
 // binary op, A0 a computed pointer for array/pointer dereference, A7 the real
@@ -37,9 +40,22 @@ namespace rcc {
 // Every Bcc/BRA uses the 16-bit-displacement form (+-32KB), ample for this project.
 class M68kCodegen : public Backend, protected TextCodegenBase {
    public:
+    // Sun2: no reset-vector table at address 0 (see generate()'s own comment) and a
+    // JSR/RTS entry/exit instead of a reset exception and a self-looping halt.
+    enum class Platform { Plain, Sun2 };
+
+    explicit M68kCodegen(M68kCpu cpu = M68kCpu::M68000, Platform platform = Platform::Plain)
+        : cpu_(cpu), platform_(platform) {}
+
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
-    std::string name() const override { return "68000"; }
-    std::string description() const override { return "Motorola 68000"; }
+    std::string name() const override {
+        if (platform_ == Platform::Sun2) return "68010-sun2";
+        return cpu_ == M68kCpu::M68010 ? "68010" : "68000";
+    }
+    std::string description() const override {
+        if (platform_ == Platform::Sun2) return "Motorola 68010 (Sun-2)";
+        return cpu_ == M68kCpu::M68010 ? "Motorola 68010" : "Motorola 68000";
+    }
     TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8}; }
     std::string sourceExtension() const override { return ".s68"; }
     std::vector<std::string> assembledFormats() const override {
@@ -198,6 +214,9 @@ class M68kCodegen : public Backend, protected TextCodegenBase {
         irLabels_[id] = name;
         return name;
     }
+
+    M68kCpu cpu_;
+    Platform platform_;
 
     std::vector<std::string> trailer_;  // "label: dl v0, v1, ..." data lines, emitted once at the end
     std::map<std::string, std::string> perFileAsm_;

@@ -7,7 +7,13 @@ directory with a `Makefile` and a `README.md` of its own:
 - `m30626fjpfp-freestanding` — freestanding binary for the `m30626fjpfp` target
 - `6502-freestanding` — freestanding binary for the `6502` target
 - `68000-freestanding` — freestanding binary for the `68000` target
+- `68010-sun2` — Sun-2 workstation "hello world" for `68010-sun2`, printing through the
+  PROM monitor's `sunromvec` console calls; no verified emulator yet, so `test` only checks
+  the link succeeds
+- `ns32k-freestanding` — freestanding binary for the `ns32k` (NS32016/NS32032/NS32332/NS32532)
+  target; no verified emulator, so `test` only checks the link and the image's entry sequence
 - `pdp7-freestanding` — freestanding RIM-tape binary for the `pdp7` target
+- `msp430x-freestanding` — freestanding flat binary for the `msp430x` target
 - `6502-2a03` — NES "hello world" for `2a03`, linked as
   `--platform=2a03-nes --base='$8000'` into an iNES ROM image
 - `6502-atari2600` — Atari 2600 "hello world" for `atari2600`, linked as
@@ -87,6 +93,9 @@ directory with a `Makefile` and a `README.md` of its own:
 - `z80-mtx` — Memotech MTX "hello world" for `z80-mtx`, linked as
   `--platform=z80-mtx-raw` against `src/rt/mtx/`'s port-mapped
   VDP/sound/keyboard runtime library
+- `z80-lynx` — Camputers Lynx "hello world" for `z80-lynx`, linked as
+  `--platform=z80-lynx-raw` against `src/rt/lynx/`'s port-mapped
+  CRTC/sound/keyboard runtime library
 - `z80-einstein` — Tatung Einstein TC-01 "hello world" for `z80-einstein`, linked as
   `--platform=z80-einstein-raw` (a CP/M `.com` program) against
   `src/rt/einstein/`'s BDOS-call runtime library
@@ -129,6 +138,14 @@ directory with a `Makefile` and a `README.md` of its own:
   runtime library; no scriptable SNES emulator is available in this
   environment, so `test` only checks the ROM's structural validity
   (size, header, checksum, reset vector) rather than running it
+- `sparc-ipx` — bare-metal demo for `sparc`, linked as `--format=raw` against
+  `src/rt/ipx/`'s general-purpose runtime library (named after the Sun
+  SPARCstation IPX; no OS, PROM, or hardware is modeled - see that library's
+  own header comment); `test` runs it under `qemu-system-sparc -M none`
+- `esp8266` — freestanding demo for `esp8266` (Xtensa LX106, call0 ABI), linked as
+  `--format=esp8266img` against `src/rt/esp8266/`'s register-level UART/GPIO runtime library (no
+  Wi-Fi, no SDK - see that library's own header comment); no usable Xtensa-LX106 emulator is
+  available in this project, so `test` only checks the linked image is non-empty
 
 `examples.mk` is shared `Makefile` plumbing (the `$(RCC)` binary path, picked
 per host OS) included by each example's `Makefile`.

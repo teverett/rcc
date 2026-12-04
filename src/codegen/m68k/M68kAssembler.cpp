@@ -264,7 +264,11 @@ struct Value {
 // --- Operands ---------------------------------------------------------------------------------
 
 struct Operand {
-    enum Kind { Dn, An, Ind, PostInc, PreDec, Disp, Index, AbsW, AbsL, PCDisp, PCIndex, Imm, SR, CCR, USP, RegList };
+    enum Kind {
+        Dn, An, Ind, PostInc, PreDec, Disp, Index, AbsW, AbsL, PCDisp, PCIndex, Imm, SR, CCR, USP, RegList,
+        // 68010 MOVEC control registers.
+        SFC, DFC, VBR,
+    };
     Kind kind = Imm;
     int reg = 0;
     NodeP expr;
@@ -325,6 +329,9 @@ std::string modeName(const Operand &op) {
         case Operand::CCR: return "CCR";
         case Operand::USP: return "USP";
         case Operand::RegList: return "a register list";
+        case Operand::SFC: return "SFC";
+        case Operand::DFC: return "DFC";
+        case Operand::VBR: return "VBR";
     }
     return "?";
 }
@@ -434,6 +441,9 @@ Operand parseOperand(const std::string &raw) {
     if (lower == "sr") { op.kind = Operand::SR; return op; }
     if (lower == "ccr") { op.kind = Operand::CCR; return op; }
     if (lower == "usp") { op.kind = Operand::USP; return op; }
+    if (lower == "sfc") { op.kind = Operand::SFC; return op; }
+    if (lower == "dfc") { op.kind = Operand::DFC; return op; }
+    if (lower == "vbr") { op.kind = Operand::VBR; return op; }
     if (lower == "pc") fail("'pc' can only be used as a base register, e.g. 'label(pc)'");
     if (isRegListText(t)) {
         op.kind = Operand::RegList;
@@ -749,7 +759,7 @@ const std::unordered_map<std::string, std::string> &laterCpuMnemonics() {
 // --- Two-pass assembly ------------------------------------------------------------------------
 class Assembler {
    public:
-    explicit Assembler(bool allowExternal) : allowExternal_(allowExternal) {}
+    explicit Assembler(bool allowExternal, M68kCpu cpu) : allowExternal_(allowExternal), cpu_(cpu) {}
 
     void run(const std::vector<Line> &lines) {
         stage_ = 1;
@@ -1310,10 +1320,98 @@ class Assembler {
                 return;
             }
         }
+        if (m == "rtd" || m == "bkpt" || m == "movec" || m == "moves") {
+            if (cpu_ != M68kCpu::M68010) fail("'" + m + "' is a 68010 instruction, not part of the 68000");
+            if (m == "rtd") return encodeRtd(sz, ops);
+            if (m == "bkpt") return encodeBkpt(sz, ops);
+            if (m == "movec") return encodeMovec(sz, ops);
+            return encodeMoves(sz, ops);
+        }
         if (auto it = laterCpuMnemonics().find(m); it != laterCpuMnemonics().end() && !it->second.empty()) {
             fail("'" + m + "' is " + it->second + " instruction, not part of the 68000");
         }
         fail("unknown instruction '" + m + "'");
+    }
+
+    // RTD #<disp16> (68010): 0x4E74 followed by the 16-bit signed displacement word, verbatim
+    // (not a byte count or anything else encoded) - confirmed against GNU as's m68k output.
+    void encodeRtd(char sz, const std::vector<Operand> &ops) {
+        if (sz) fail("'rtd' takes no size suffix");
+        count(ops, 1);
+        int64_t d = immValue(ops[0], -32768, 32767, "displacement");
+        emit16(0x4E74);
+        emit16(static_cast<uint16_t>(d));
+    }
+
+    // BKPT #<0..7> (68010): 0x4848 | vector - confirmed against GNU as's m68k output.
+    void encodeBkpt(char sz, const std::vector<Operand> &ops) {
+        if (sz) fail("'bkpt' takes no size suffix");
+        count(ops, 1);
+        int64_t v = immValue(ops[0], 0, 7, "breakpoint vector");
+        emit16(static_cast<uint16_t>(0x4848 | v));
+    }
+
+    // Maps a control-register operand to MOVEC's extension-word control-register code
+    // (SFC=0x000, DFC=0x001, USP=0x800, VBR=0x801), confirmed against GNU as's m68k output.
+    static int controlRegCode(const Operand &op) {
+        switch (op.kind) {
+            case Operand::SFC: return 0x000;
+            case Operand::DFC: return 0x001;
+            case Operand::USP: return 0x800;
+            case Operand::VBR: return 0x801;
+            default: return -1;
+        }
+    }
+
+    // MOVEC Rc,Rn / Rn,Rc (68010): opcode 0x4E7A for Rc->Rn, 0x4E7B for Rn->Rc. Extension word:
+    // bit15 selects Dn(0)/An(1), bits14-12 the register number, bits11-0 the control-register
+    // code from controlRegCode(). Confirmed against GNU as's m68k output.
+    void encodeMovec(char sz, const std::vector<Operand> &ops) {
+        if (sz) fail("'movec' takes no size suffix");
+        count(ops, 2);
+        int ctrlSrc = controlRegCode(ops[0]);
+        int ctrlDst = controlRegCode(ops[1]);
+        if (ctrlSrc >= 0) {
+            if (ops[1].kind != Operand::Dn && ops[1].kind != Operand::An) {
+                fail("'movec' needs a data or address register as its destination, not '" + ops[1].text + "'");
+            }
+            uint16_t reg = static_cast<uint16_t>((ops[1].kind == Operand::An ? 0x8000 : 0) | (ops[1].reg << 12));
+            emit16(0x4E7A);
+            emit16(static_cast<uint16_t>(reg | ctrlSrc));
+            return;
+        }
+        if (ctrlDst >= 0) {
+            if (ops[0].kind != Operand::Dn && ops[0].kind != Operand::An) {
+                fail("'movec' needs a data or address register as its source, not '" + ops[0].text + "'");
+            }
+            uint16_t reg = static_cast<uint16_t>((ops[0].kind == Operand::An ? 0x8000 : 0) | (ops[0].reg << 12));
+            emit16(0x4E7B);
+            emit16(static_cast<uint16_t>(reg | ctrlDst));
+            return;
+        }
+        fail("'movec' needs SFC, DFC, USP or VBR as one of its operands, not '" + ops[0].text + "'/'" + ops[1].text + "'");
+    }
+
+    // MOVES <ea>,Rn / Rn,<ea> (68010): first word 0x0E00 | size<<6 | the memory operand's own ea
+    // field; extension word: bit15 Dn(0)/An(1), bits14-12 register number, bit11 direction
+    // (1 = Rn,<ea> register-to-memory; 0 = <ea>,Rn memory-to-register). Confirmed against GNU
+    // as's m68k output.
+    void encodeMoves(char sz, const std::vector<Operand> &ops) {
+        char s = sizeOf(sz, 'w', "bwl");
+        count(ops, 2);
+        const Operand &src = ops[0];
+        const Operand &dst = ops[1];
+        bool srcIsReg = src.kind == Operand::Dn || src.kind == Operand::An;
+        bool dstIsReg = dst.kind == Operand::Dn || dst.kind == Operand::An;
+        if (srcIsReg == dstIsReg) fail("'moves' needs one register and one memory operand");
+        const Operand &reg = srcIsReg ? src : dst;
+        const Operand &mem = srcIsReg ? dst : src;
+        allow(mem, M_MALT, srcIsReg ? "destination" : "source");
+        uint16_t ext = static_cast<uint16_t>((reg.kind == Operand::An ? 0x8000 : 0) | (reg.reg << 12) |
+                                              (srcIsReg ? 0x0800 : 0));
+        emit16(static_cast<uint16_t>(0x0E00 | sizeBits(s) | eaField(mem)));
+        emit16(ext);
+        emitExt(mem, s);
     }
 
     void encodeMove(char sz, const std::vector<Operand> &ops) {
@@ -1332,7 +1430,13 @@ class Assembler {
             emitEA(0x40C0, dst, 'w');
             return;
         }
-        if (src.kind == Operand::CCR) fail("'move from ccr' is a 68010 instruction, not part of the 68000");
+        if (src.kind == Operand::CCR) {
+            if (cpu_ != M68kCpu::M68010) fail("'move from ccr' is a 68010 instruction, not part of the 68000");
+            sizeOf(sz, 'w', "w");
+            allow(dst, M_DALT, "destination");
+            emitEA(0x42C0, dst, 'w');
+            return;
+        }
         if (src.kind == Operand::USP || dst.kind == Operand::USP) {
             sizeOf(sz, 'l', "l");
             if (src.kind == Operand::USP) {
@@ -1668,6 +1772,7 @@ class Assembler {
     uint32_t orgBase_ = 0;
     int stage_ = 1;
     bool allowExternal_;
+    M68kCpu cpu_;
 };
 
 ObjectFile buildObjectFile(const Assembler &a) {
@@ -1713,10 +1818,10 @@ std::string writeDebugMap(const Assembler &a, const std::string &sourcePath,
     return out.str();
 }
 
-Assembler assembleText(const std::string &asmText, bool allowExternal) {
+Assembler assembleText(const std::string &asmText, bool allowExternal, M68kCpu cpu) {
     try {
         std::vector<Line> lines = parseProgram(asmText);
-        Assembler assembler(allowExternal);
+        Assembler assembler(allowExternal, cpu);
         assembler.run(lines);
         return assembler;
     } catch (const AsmError &e) {
@@ -1726,20 +1831,21 @@ Assembler assembleText(const std::string &asmText, bool allowExternal) {
 
 }  // namespace
 
-std::string assembleM68k(const std::string &asmText) {
-    Assembler assembler = assembleText(asmText, /*allowExternal=*/false);
+std::string assembleM68k(const std::string &asmText, M68kCpu cpu) {
+    Assembler assembler = assembleText(asmText, /*allowExternal=*/false, cpu);
     const auto &bytes = assembler.bytes();
     return std::string(bytes.begin(), bytes.end());
 }
 
 std::string assembleM68kDebugMap(const std::string &asmText, const std::string &sourcePath,
-                                 const std::vector<std::pair<std::string, bool>> &symbols, bool allowExternal) {
-    Assembler assembler = assembleText(asmText, allowExternal);
+                                 const std::vector<std::pair<std::string, bool>> &symbols, bool allowExternal,
+                                 M68kCpu cpu) {
+    Assembler assembler = assembleText(asmText, allowExternal, cpu);
     return writeDebugMap(assembler, sourcePath, symbols);
 }
 
-ObjectFile assembleM68kObject(const std::string &asmText) {
-    return buildObjectFile(assembleText(asmText, /*allowExternal=*/true));
+ObjectFile assembleM68kObject(const std::string &asmText, M68kCpu cpu) {
+    return buildObjectFile(assembleText(asmText, /*allowExternal=*/true, cpu));
 }
 
 }  // namespace rcc

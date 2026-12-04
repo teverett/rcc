@@ -544,8 +544,10 @@ ExprPtr buildCondExpr(CParser::CondExprContext *ctx) {
         auto e = std::make_unique<Expr>();
         e->kind = ExprKind::IntLit;
         e->line = c->getStart()->getLine();
-        std::string text = c->CHARLIT()->getText();  // "'x'"
-        e->intValue = static_cast<unsigned char>(text[1]);  // type stays plain int, as in C
+        std::string text = c->CHARLIT()->getText();  // "'x'" or "'\n'" etc.
+        // decodeStringLit() decodes CHARLIT_ESC the same way (see CLexer.g4's own comment);
+        // CHARLIT always decodes to exactly one character.
+        e->intValue = static_cast<unsigned char>(decodeStringLit(text)[0]);  // type stays plain int, as in C
         return e;
     }
     if (auto *c = dynamic_cast<CParser::StringLitExprContext *>(ctx)) {

@@ -1,7 +1,8 @@
 """Verifies main.bin returns 45 under a real qemu-system-m68k -M none -cpu
 m68000, the same way tests/run_tests.sh's own check_68000() does: a bare
-CPU with no boot ROM/vector table, loaded at 0x1000 with the `loader`
-device forcing the CPU's PC there directly, then polled through
+CPU that boots the image from a real cold reset, loaded at address 0 and
+started by the CPU's own reset exception from the image's own vector
+table (initial SSP, then initial PC), then polled through
 tests/qemu_wait.py until the register dump settles into the linker's own
 halt loop, reading main()'s return value back out of D0.
 
@@ -19,8 +20,7 @@ monitor.unlink(missing_ok=True)
 
 qemu = subprocess.Popen([
     "qemu-system-m68k", "-M", "none", "-cpu", "m68000", "-m", "16M",
-    "-device", f"loader,file={binfile},addr=0x1000,cpu-num=0",
-    "-device", "loader,addr=0x1000,cpu-num=0",
+    "-device", f"loader,file={binfile},addr=0x0,cpu-num=0",
     "-monitor", f"unix:{monitor},server,nowait", "-display", "none", "-no-reboot",
 ])
 try:

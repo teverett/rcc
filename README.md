@@ -15,12 +15,12 @@ triple syntax and `--list-platforms`.
 # platforms
 
 Supported `--target` values: `pdp1`, `pdp7`, `8086`/`8088`, `i286`, `6502`/`65c02`/`w65816`, `atari2600`, `2a03`,
-`68000`, `mc68328`, `pdp11`, `z8000`, `cp1610`/`cp1610-intv`, `pdp10`, `stm8`, `m16c`/`m30626fjpfp`, `m32c`, `r32c`, `8080`, `z80`/`z80-coleco`/`z80-gamegear`/`z80-sms`/`z80-msx`/`z80-msx2`/`z80-kaypro`/`z80-sordm5`/`z80-mtx`/`z80-einstein`/`z80-zx81`, `sm83-gameboy`, `6809`/`6809-vectrex`, `tms9900`, `8008`,
+`68000`, `68010`, `68010-sun2`, `mc68328`, `msp430x`, `pdp11`, `z8000`, `cp1610`/`cp1610-intv`, `pdp10`, `stm8`, `m16c`/`m30626fjpfp`, `m32c`, `r32c`, `8080`, `z80`/`z80-coleco`/`z80-gamegear`/`z80-sms`/`z80-msx`/`z80-msx2`/`z80-kaypro`/`z80-sordm5`/`z80-mtx`/`z80-lynx`/`z80-einstein`/`z80-zx81`, `sm83-gameboy`, `6809`/`6809-vectrex`, `tms9900`, `8008`,
 `8051`/`8052`/`8031`/`8032`, `pic16`, `pic18`, `stm32`, `i386`, `i486`, `i586`,
 `armv7a`, `armv8a`, `cortex-m3`/`cortex-m4`/`cortex-m7`/`cortex-m33`,
 `r10000`/`r4000`, `riscv32`, `riscv64`, `powerpc`, `sparc`,
-`vax-KA780` (and 32 other VAX model-number aliases - see `docs/platforms.md`), `avr`, `alpha`, `saturn`,
-`tms320c6713`, `vex`, `moarvm` — see
+`vax-KA780` (and 32 other VAX model-number aliases - see `docs/platforms.md`), `ns32k`, `avr`, `alpha`, `saturn`,
+`tms320c6713`, `vex`, `moarvm`, `esp8266` — see
 [`docs/platforms.md`](docs/platforms.md) for what each target's real
 hardware is and how it's tested.
 

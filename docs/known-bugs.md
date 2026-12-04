@@ -684,14 +684,14 @@ check in `src/ir/IRBuilder.cpp` that rejects assignment to a `const` name. `cons
 `s = s + 1;` fails with "assignment to 's' - it's declared 'const'" (confirmed on `--target=z80`
 and `6502`). Indexing (`s[i]`) works, which is how the runtime libraries walk such strings.
 
-## `--target=z80-sordm5`/`z80-mtx` single-file `--format=raw` builds use plain `z80`'s entry and base
+## `--target=z80-sordm5`/`z80-mtx`/`z80-lynx` single-file `--format=raw` builds use plain `z80`'s entry and base
 
 Affects `src/main.cpp`'s compile mode and `src/codegen/z80/Z80Codegen.cpp`'s `generate()`. These
 targets use `Z80Codegen::Variant::Plain`, so `rcc --target=z80-sordm5 --format=raw file.c`
 (without `--link`) emits plain `z80`'s `_start` at `$8000` with SP at `$FF00` instead of the
-machine's own base and stack from `SordM5LinkerFactory.cpp`/`MtxLinkerFactory.cpp`; only the
-`--format=coff` then `--link` route produces the machine's real layout. `z80-zx81` rejects the
-single-file route with an error instead.
+machine's own base and stack from `SordM5LinkerFactory.cpp`/`MtxLinkerFactory.cpp`/
+`LynxLinkerFactory.cpp`; only the `--format=coff` then `--link` route produces the machine's real
+layout. `z80-zx81` rejects the single-file route with an error instead.
 
 ## A character constant in a brace initializer list is a syntax error
 
@@ -898,32 +898,29 @@ upstream ANTLR C++-target template change or a build-level
 out of scope for whatever grammar change happens to be the one that
 next forces a rebuild of this file.
 
-## Memotech MTX has no `rcc` support - its I/O port map/BIOS calls aren't verified against any reachable source
+## `z80-lynx` has no video RAM write primitive, default CRTC register table, or symbolic keymap
 
-No `--target`/runtime library exists for the Memotech MTX (a documented request: "SEGA Master
-System / Game Gear, Memotech MTX, Camputers Lynx" as platforms to add). The VDP (TMS9929A),
-SN76489A, and keyboard-matrix port numbers, and whether the machine offers any ROM/monitor call
-table the way MSX's BIOS does, were not found in any page this session could reach: the
-Wikipedia article and the MEMU emulator's own `docs/index.html` both describe the hardware in
-prose (chip names, RAM size) with no port/address tables, a cited "MTX Technical Specifications"
-PDF (`mtxinfo.de/TechInfo.pdf`, only reachable via an archive.org mirror) and `primrosebank.net`
-(the MEMU docs' own "definitive source of information about Memotech computers") were both
-unreachable (TLS error), and the MEMU source itself wasn't fetched. Writing a runtime library
-from guessed port numbers would risk silently wrong hardware behavior with nothing in this
-project to catch it. Add support once a primary source (the TechInfo PDF, a MEMU source
-checkout, or the MTX ROM disassembly) is actually readable.
+`src/rt/lynx/` (the Camputers Lynx runtime) covers the Motorola 6845 CRTC's own register-select/
+data ports (`$86`/`$87`), the 6-bit sound DAC (`$84`), and a raw 10-line keyboard-matrix read
+(`$080`-`$980`), all confirmed from MAME's own machine driver
+(`src/mame/camputers/camplynx.cpp`). Left out:
 
-## Camputers Lynx has no `rcc` support - its video/keyboard/sound hardware isn't verified against any reachable source
+- Any primitive that writes to video RAM. The Lynx reaches video RAM only by bank-switching one
+  of eight 8K windows via its own paging register (port `$7F`); `camplynx.cpp`'s own `port7f_w()`
+  resolves each bank code to a different, non-contiguous set of physical RAM windows (several of
+  which leave some or all of the Z80's own address space unwritable), and decoding that well
+  enough to pick a safe, working video RAM write sequence wasn't attempted - see
+  `src/rt/lynx/lynx.h`'s own header comment. `LynxLinkerFactory.cpp` links at `$6000` using only
+  the one bank code confirmed safe at power-on reset (plain RAM, no video access).
+- Any default 6845 register table. The CRTC's own screen timing is entirely soft-programmed by
+  whatever ROM/software sets it up; there's no fixed hardware default to poke in its place, so
+  `lynx_crtc_write_reg()`/`lynx_crtc_select()`/`lynx_crtc_write()` are raw register access only,
+  with no console/text output built on top.
+- A symbolic keymap. `camplynx.cpp`'s own `INPUT_PORTS_START(lynx48k)` block has the real per-bit
+  key assignments, but transcribing all ten lines wasn't done here, so `lynx_kbd_line()` returns
+  each line's raw matrix byte, undecoded.
 
-No `--target`/runtime library exists for the Camputers Lynx (not the Atari Lynx handheld - same
-platform request as the Memotech MTX entry above). Wikipedia names the chips (a Motorola 6845
-for video, a 6-bit DAC for sound) but gives no port numbers, video RAM base address, or keyboard
-matrix layout; retroisle.com's own "Lynx Board Information"/"Lynx Firmware" sections, the most
-likely source for a pinout or ROM disassembly, returned only empty section-index pages to this
-session's fetches. MAME's own cassette-format loader (`camplynx_cas.cpp`) describes the tape
-block structure in general terms but the source file itself returned HTTP 403 from the mirror
-tried. Add support once a primary source (the MAME source via a reachable mirror, or a Lynx
-technical manual/disassembly) is actually readable.
+Add each once decoded/transcribed from that same MAME source.
 
 ## The C grammar rejects an assignment target wrapped in redundant parens
 
@@ -1153,3 +1150,221 @@ the decode is bit-exact. Affects every program linked with `--format=a2boot`; no
 fixable without either a real Disk II (hardware or an accurately-timed emulator) to verify
 against, or a verified reference disassembly/trace to compare byte-for-byte.
 
+## No verified Sun-2 emulator is available for a planned `68010-sun2` target
+
+Logged 2026-12-03 while scoping a Sun-2 (MC68010, Multibus) port, before any `68010`/`sun2` code
+exists. Two emulator candidates were checked:
+
+The original TME (`tme-0.8`, MIT) configures but fails to build: `configure.in`'s host-specific
+code (`misc_hosts`) is keyed to `i386`/`x86_64` only, so any other host (including arm64 macOS,
+what GitHub Actions' `macos-latest` runners are) falls through to a `"no"` module that doesn't
+actually exist in the tarball - `misc-host.c:6:10: fatal error: 'libtme/host/misc-no.c' file not
+found`. This would reproduce in this project's own macOS CI runner, not just locally.
+
+The maintained fork (`phabrics/nme`, actively committed as of Oct 2026) explicitly supports
+Darwin and Sun-2/Sun-3/SPARC/UltraSPARC, and `autoreconf -fi` runs clean with this project's CI
+toolchain. It could not be verified further: its `configure` unconditionally requires building a
+sibling `libopenvpn` package first (even with no networking/tun/openvpn feature selected), and
+building that dependency was blocked by this session's own tool-use permissions.
+
+If the Sun-2 port goes ahead before this is resolved, `tests/run_tests.sh`'s `check_sun2()` (not
+yet written) should compile-only, the way `check_m32c()`/`check_r32c()` do, and this entry should
+stay until `phabrics/nme` (or another emulator) is confirmed to build and run a Sun-2 machine
+description headlessly in CI.
+
+## `tests/dump_output_collision_test.py`'s `test_out_is_dump_asm_file` fails: the refused `--out` still leaves the dump file on disk
+
+Found 2026-12-03 while verifying `make test` was clean after adding the `68010` target (confirmed
+pre-existing and unrelated: reproduces identically on `3239c41`, before any `68010` change).
+`src/main.cpp`'s `compileOneFile()` writes `build/<name>.s10` (or the backend's own
+`sourceExtension()`) as a side effect of compiling with `--dump-asm`, before the collision check
+a few lines later (`"--out=" + outPath + " is the file --dump-asm writes"`) runs and returns 1.
+rcc does refuse with the right message and exit code, but the dump file it already wrote during
+compilation is never removed on that refusal path, so `--target=pdp10 --format=raw --dump-asm
+--out=build/prog.s10` leaves `build/prog.s10` behind despite the error - the test's
+`assertFalse((work / "build/prog.s10").exists())` fails even though the two assertions before it
+(nonzero exit, the right stderr text) pass. Needs the collision check to delete the file it just
+wrote (or move the check before `compileOneFile()` actually writes it) before returning 1.
+
+## `68010-sun2`'s load address, stack top, and romvec calling convention are unverified guesses
+
+Logged 2026-12-03 while adding the `68010-sun2` platform layer. Three numbers/assumptions in
+`src/codegen/m68k/M68kAssembler.h` and `src/rt/sun2/sun2.c` are this project's own best guess,
+not a confirmed fact from the Sun-2 Architecture Manual, the Firmware Design Document, or the
+PROM User's Manual (all read while scoping this target - see this file's own Sun-2 emulator
+entry above) or from real hardware:
+
+- `kSun2BaseAddress` (`$2000`): where a `--format=raw` image is linked to load. The documents
+  read say address 0 upward is the PROM monitor's own `sunromvec` table and workspace and must
+  never be touched, but none of them gives a minimum safe offset above that for a loaded
+  program - `$2000` just leaves what seemed like generous headroom.
+- `kSun2StackTop` (`$100000`): the stack pointer the Sun2 entry sequence sets before `jsr
+  fn_main`. The Architecture Manual only says Multibus main memory is "1..4 MBytes"; `$100000`
+  (1MB) was picked to match the existing `kInitialSP` convention other 68k targets in this
+  project already use, not derived from anything Sun-2-specific.
+- The calling convention `src/rt/sun2/sun2.c`'s functions assume for `sunromvec`'s own callable
+  routines (`v_getchar`/`v_putchar`/`v_mayget`/`v_mayput`, and now `v_fwritechar`/`v_fwritestr`
+  too): one argument pushed on the stack before the call, result in D0, caller cleans up the
+  stack after return. The Firmware Design Document shows these being called as ordinary C
+  functions (`(*romp->v_putchar)(c)`) but never states the actual ABI; this is this library's
+  own guess at a conventional 68k C convention of that era, consistent with this project's own
+  M68kCodegen ABI, but not checked against the real monitor.
+- Which `sunromvec` fields need one dereference versus two (`sun2_fb_addr()`'s `v_fbaddr` field
+  reads once; `sun2_fb_present()`/`sun2_cursor_x()`/`sun2_cursor_y()`'s `v_fbthere`/`v_screen_x`/
+  `v_screen_y` fields read twice) is reasoned, not confirmed: it rests on a pattern inferred from
+  how two different kinds of field comments read in the Firmware Design Document ("Address of X"
+  versus a description of a value or flag itself), cross-checked against one explicit sentence
+  for a different field (`v_memorysize`'s value "will be stored in *romp->v_memorysize", not in
+  v_memorysize itself) - not against a real `sunromvec.h`, hardware, or an emulator. If the
+  pattern is wrong for `v_fbaddr`/`v_fbthere`/`v_screen_x`/`v_screen_y` specifically,
+  `sun2_fb_addr()` would return a small integer (a field offset or struct address) instead of a
+  real memory address, and every pixel/framebuffer-clear call built on it would write to
+  whatever that garbage address happens to be.
+
+None of this can be checked without a working Sun-2 emulator or real hardware - see this file's
+own "No verified Sun-2 emulator" entry above, which blocks it. Revisit all of it once one exists:
+wrong load address or stack top would show up as corruption of the monitor's own workspace or a
+crash on entry; a wrong romvec calling convention would show up as the console/framebuffer
+functions hanging, corrupting the stack, or returning garbage; a wrong dereference count would
+show up as `sun2_fb_addr()` returning a nonsense address and every pixel operation built on it
+corrupting unrelated memory instead of drawing anything.
+
+## No verified NS32000 emulator is wired into the `ns32k` tests
+
+Affects the whole `ns32k` target (`src/codegen/ns32k/`, `src/linker/factory/NS32kLinkerFactory.cpp`)
+and every check of it: `tests/run_tests.sh --target=ns32k`, `tests/run_link_tests.sh
+--target=ns32k`, `tests/run_ns32k_asm_tests.sh` and `examples/ns32k-freestanding/`'s `make test`.
+Neither qemu nor open-simh models the Series 32000, and no pip-installable NS32000 core exists, so
+these only compile, assemble and link: they never execute a program or check a test's
+`// EXPECT: N` value. What is checked without execution: `tests/isa/ns32k.txt`'s encodings
+(generated from the GNU binutils NS32000 opcode table and the databook, independently of
+`NS32kAssembler.cpp`), the `asm { }` blocks' bytes, and every relocation in linked objects
+(`tests/ns32k_link_test.py`). A development-only instruction-level interpreter (not checked in,
+modeled on MAME's NS32000 decoder and covering the instructions the codegen emits) runs the
+shared `tests/*.c` corpus, `tests/ns32k/*.c`, `tests/link/` and `ctests/`, with and without
+`--optimize`, to the expected results, but it is no independent verification. MAME emulates
+NS32000-based machines but isn't a headless CPU runner this project can drive. Remove this entry
+once a verified emulator is wired into `check_ns32k()`.
+
+## A constant comparison of `unsigned long long` values of 2^63 or more folds as signed
+
+Affects every target: the frontend's constant folding compares two `unsigned long long`
+constants as signed 64-bit values, so `9223372036854775808ULL > 1ULL` and
+`18446744073709551615ULL > 1ULL` both fold to 0 (confirmed with `--target=vax-KA780`, which
+emits `clrl r0` for the condition, and `--target=ns32k`). The same comparison on variables holding
+those values is correct, since it reaches the backends' unsigned compare.
+
+## `--optimize` reuses a local array element read from before a loop that rewrites the array
+
+Affects every target. In
+`int a[6] = {6,5,4,3,2,1}; int *q = &a; if (q[2] != 4 || a[5] != 1) return 7; for (i = 0; i < 6; i++) a[i] = a[i] * 10; return a[0] + a[5];`
+the optimizer keeps the `a[5]` loaded before the loop in a frame slot and returns `a[0]` plus that
+stale value: 61 instead of 70, confirmed on `--target=vax-KA780` under open-simh's `vax780`.
+Without `--optimize` the result is 70.
+
+## `vax-KA780` stores a `long long` Local's high word above the Local's frame slot
+
+`VaxCodegen::slotMemAt()` addresses a wide scalar Local's low word at
+`fp - localOffsetDescendingWide()` and its high word 4 bytes above it, but the slot spans the 8
+bytes ending 4 bytes above the low word's address (`ir::localLowOffset()`'s range). For the Local
+at frameOffset 4 the high word lands on `0(fp)`, the VAX call frame's condition-handler longword
+(seen in `--optimize` output for `tests/convert_int_to_longlong.c`: `movq r0,-4(fp)`). No test
+fails, since no rcc program raises a VAX exception, but a nonzero handler there would be
+dispatched to if one did.
+
+## No verified MSP430/MSP430X simulator - `msp430x` execution is unchecked
+
+No pip-/brew-installable or otherwise verified MSP430/MSP430X simulator or emulator (mspsim, qemu,
+a vendor tool) was found for this project. `tests/run_tests.sh --target=msp430x` and
+`examples/msp430x-freestanding`'s own `test` target therefore only compile (and, for the example,
+link); nothing on this target has ever actually been executed and checked against an expected
+result. `tests/msp430x_assembler_test.cpp` checks the assembler's own encoded bytes directly (no
+execution needed there), but the codegen's run-time correctness - calling convention, the
+software `msp430x_mul16`/`msp430x_udiv16`/`msp430x_sdiv16` helpers, wide-value stack layout,
+comparisons - is unverified.
+
+## `msp430x` has no wide (`long`/`long long`) multiply or divide
+
+The MSP430 core has no hardware multiply or divide instruction at all (not even for a plain
+16-bit `int` - see the entry just above on why `msp430x_mul16`/`msp430x_udiv16`/`msp430x_sdiv16`
+exist), so there is no real hardware or verified reference to build a 32-/64-bit software
+multiply/divide routine against, the same scope cut this project's own `pdp11`/`pdp10`/`z8000`/
+`cp1610` backends already make. `Msp430xCodegen.cpp`'s `genWideMul()`/`genWideDivMod()` reject
+`*`/`/`/`%` on a `long`/`long long` operand with a compile error; `tests/run_tests.sh` excludes
+`types_longlong_divmod.c`/`types_longlong_divmod_repeated.c` for this target.
+
+## `msp430x`'s 20-bit relocatable addresses only patch their low 16 bits
+
+`MOVA`/`CMPA`/`ADDA`/`SUBA`/`CALLA`/an X-suffixed `.A` instruction's 20-bit immediate or absolute
+operand packs that value's bits 19:16 directly into its own opcode word at assembly time (see
+`Msp430xAssembler.cpp`'s own `emitMova()`/`emitCalla()`/`emitCmpAddSubA()`), with only the low 16
+bits going into a separately relocatable extra word (`kMsp430xRelocAbs16`). A label or external
+symbol whose final linked address needs bit 16 or above set would have that high nibble silently
+stay whatever it was at assembly time (usually 0) instead of being patched. This never actually
+happens on this backend today - every object links into a flat image based at `$1000` and well
+under 64KB (`kMsp430xBaseAddress`), so every real address here fits in 16 bits - but a genuinely
+20-bit relocatable target isn't supported.
+
+## No verified ESP8266/Xtensa-LX106 emulator - `esp8266` execution is unchecked
+
+QEMU's own `xtensa` target (`qemu-system-xtensa -machine help`) only ships the `dc232b`/`de212`
+machine configs, both windowed-register cores; the ESP8266's own Xtensa LX106 core
+(`XCHAL_CORE_ID "lx106"`, non-windowed, call0 ABI) is a different configuration QEMU doesn't
+build. No other emulator (simulator package, vendor tool) was found either. `tests/run_tests.sh
+--target=esp8266` and `examples/esp8266`'s own `test` target therefore only compile (and, for
+the example, link); nothing on this target has ever actually been executed against an expected
+result. `tests/esp8266_assembler_test.cpp` checks the assembler's own encoded bytes directly (no
+execution needed there); the codegen's run-time correctness was instead checked with a
+throwaway, non-shipped interpreter covering the instruction subset the codegen emits, run
+against the shared `tests/*.c` corpus's own "// EXPECT: N" values - not a substitute for a real
+verified emulator, and not part of this project's own test suite.
+
+## Several optional Xtensa configuration items are unconfirmed for the lx106 core
+
+`Esp8266Assembler.cpp`/`docs/platforms.md` confirm the lx106 core's option set (Windowed/Loop/
+Boolean/MAC16/DIV32 all absent; Density/MUL16/MUL32/L32R/NSA/CCOUNT present) from the real
+`core-isa.h`/`xtensa-config.h`/`xtensa-modules.c` Espressif ships for this exact core. Two things
+in that same source material are still unconfirmed and are not implemented or guessed at:
+LITBASE's reset value (so `l32r` is assumed PC-relative, never absolute-literal-pool mode), and
+the special-register numbers for `IBREAKA0`/`DBREAKA0`/`DBREAKC0` (present in the opcode table,
+their SR numbers weren't extracted) - `rsr`/`wsr`/`xsr` on those three names isn't available;
+the raw SR number still is. Three Espressif-specific opcodes the same table lists (`rer`, `wer`,
+`wsr.176`) aren't documented anywhere else and aren't implemented either.
+
+## `esp8266`'s linked (`--link`) entry sequence doesn't copy a global's nonzero initializer into DRAM
+
+Esp8266LinkerFactory.cpp's synthesized entry zeroes all of DRAM and calls `fn_main`, but (unlike
+the single-file, non-`--link` compile path, which emits a `fn___rcc_init_<first global>` routine
+and calls it from its own `_start`) nothing in the linked entry sequence invokes any linked
+object's own init routine. A separately-compiled (`--format=coff` + `--link`) esp8266 program
+with an initialized global therefore starts with that global still zeroed, not initialized;
+every global the single-file compile path produces (`tests/run_tests.sh --target=esp8266`,
+`examples/esp8266`) is unaffected, since that path always calls its own init routine directly.
+
+## `esp8266img`'s flash mode/size/frequency byte is a fixed, unverified default
+
+`Esp8266ImageFormatWriter` always writes QIO/4Mbit/40MHz (byte value 0x00) rather than probing or
+taking a real board's actual SPI flash configuration - a reasonable common default (matching
+many ESP8266 modules), but never checked against real hardware or a real `esptool.py`-written
+image's own byte for byte comparison beyond the publicly documented field layout.
+
+## `esp8266`'s GPIO runtime doesn't reconfigure IO_MUX pad function
+
+`src/rt/esp8266/esp8266.h`'s `esp8266_gpio_*()` functions only touch the GPIO controller's own
+registers (`ESP8266_GPIO_ENABLE*`/`ESP8266_GPIO_OUT*`/`ESP8266_GPIO_IN`), never the separate
+`PERIPHS_IO_MUX` pad-function-select registers a pin needs reprogrammed away from its own
+non-GPIO default function (UART, SPI flash, …) before GPIO control actually reaches the physical
+pin. GPIO0 and GPIO2 default to the GPIO function already and work with no IO_MUX write; every
+other pin needs one this runtime doesn't make, since the per-pin IO_MUX register offsets are
+less consistently documented across modules than the GPIO/UART register maps this runtime relies
+on elsewhere.
+
+## `esp8266` has no `tests/run_link_tests.sh`/dedicated Python link test
+
+Separate compilation (`--format=coff`/`elf`/`aout` then `--link`) works - `Esp8266LinkerFactory.cpp`
+merges objects, patches `call0`/flash/RAM relocations, and the ESP8266-specific exercise in
+`examples/esp8266` and manual testing both link correctly - but, unlike `ns32k`/`vax-KA780`/
+`avr`/`alpha`/etc., `esp8266` was never added to `tests/run_link_tests.sh`'s own per-target
+dispatch, and there's no `tests/esp8266_link_test.py` checking multi-object linking (cross-object
+calls, globals, recursion, long long arguments) byte-exact or end to end the way those targets'
+own link tests do.

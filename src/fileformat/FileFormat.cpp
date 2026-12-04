@@ -36,6 +36,7 @@
 #include "fileformat/snesrom/SnesRomFormat.h"
 #include "fileformat/apple2boot/Apple2BootDisk.h"
 #include "fileformat/pcbiosboot/PcBiosBootDisk.h"
+#include "fileformat/esp8266image/Esp8266ImageFormat.h"
 
 namespace rcc {
 
@@ -109,6 +110,8 @@ std::unique_ptr<FileFormatWriter> makeFileFormatWriter(FileFormatKind kind) {
             return std::make_unique<Apple2BootDiskWriter>();
         case FileFormatKind::PcBiosImg:
             return std::make_unique<PcBiosBootDiskWriter>();
+        case FileFormatKind::Esp8266Img:
+            return std::make_unique<Esp8266ImageFormatWriter>();
     }
     return nullptr;
 }
@@ -182,6 +185,8 @@ std::unique_ptr<FileFormatReader> makeFileFormatReader(FileFormatKind kind) {
             return std::make_unique<Apple2BootDiskReader>();
         case FileFormatKind::PcBiosImg:
             return std::make_unique<PcBiosBootDiskReader>();
+        case FileFormatKind::Esp8266Img:
+            return std::make_unique<Esp8266ImageFormatReader>();
     }
     return nullptr;
 }
@@ -222,6 +227,7 @@ std::optional<FileFormatKind> fileFormatKindFromName(const std::string &name) {
     if (name == "snesrom") return FileFormatKind::SnesRom;
     if (name == "a2boot") return FileFormatKind::Apple2Boot;
     if (name == "img") return FileFormatKind::PcBiosImg;
+    if (name == "esp8266img") return FileFormatKind::Esp8266Img;
     return std::nullopt;
 }
 
@@ -295,6 +301,8 @@ std::string fileFormatName(FileFormatKind kind) {
             return "a2boot";
         case FileFormatKind::PcBiosImg:
             return "img";
+        case FileFormatKind::Esp8266Img:
+            return "esp8266img";
     }
     return "";
 }
@@ -343,6 +351,7 @@ FileFormatKind detectFileFormat(const std::string &bytes) {
         0x32C3,  // m32c
         0x32C4,  // r32c
         0x1121,  // pdp11
+        0x1430,  // msp430x
         0x1010,  // pdp10
         0x3386,  // i386
         0xAA64,  // armv8a (AArch64)
@@ -353,6 +362,7 @@ FileFormatKind detectFileFormat(const std::string &bytes) {
         0x5043,  // powerpc
         0x5350,  // sparc
         0x5641,  // vax
+        0x3200,  // ns32k
         0x0184,  // alpha
         0x4156,  // avr
         0x5A74,  // saturn
@@ -365,6 +375,7 @@ FileFormatKind detectFileFormat(const std::string &bytes) {
         0x5658,  // vex
         0x1610,  // cp1610/cp1610-intv
         0x6762,  // sm83/sm83-gameboy
+        0x4538,  // esp8266
     };
     if (bytes.size() >= 2) {
         uint16_t machine = static_cast<uint8_t>(bytes[0]) | (static_cast<uint8_t>(bytes[1]) << 8);

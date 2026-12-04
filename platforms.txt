@@ -30,6 +30,11 @@
 68000-coff    Motorola 68000 - COFF relocatable object
 68000-elf    Motorola 68000 - ELF relocatable object
 68000-raw    Motorola 68000 - flat binary image, no container
+68010-aout    Motorola 68010 - a.out relocatable object
+68010-coff    Motorola 68010 - COFF relocatable object
+68010-elf    Motorola 68010 - ELF relocatable object
+68010-raw    Motorola 68010 - flat binary image, no container
+68010-sun2-raw    Motorola 68010 (Sun-2) - flat binary image, no container
 6809-aout    Motorola 6809 - a.out relocatable object
 6809-coff    Motorola 6809 - COFF relocatable object
 6809-decb    Motorola 6809 - CoCo Disk Extended Color BASIC LOADM/CLOADM byte stream
@@ -125,6 +130,11 @@ cp1610-intv-elf    General Instrument CP1610 - ELF relocatable object
 cp1610-intv-intvbin    General Instrument CP1610 - Mattel Intellivision cartridge ROM image (plain .bin, $5000-based)
 cp1610-intv-raw    General Instrument CP1610 - flat binary image, no container
 cp1610-raw    General Instrument CP1610 - flat binary image, no container
+esp8266-aout    Espressif ESP8266 (Xtensa LX106, call0 ABI) - a.out relocatable object
+esp8266-coff    Espressif ESP8266 (Xtensa LX106, call0 ABI) - COFF relocatable object
+esp8266-elf    Espressif ESP8266 (Xtensa LX106, call0 ABI) - ELF relocatable object
+esp8266-esp8266img    Espressif ESP8266 (Xtensa LX106, call0 ABI) - esptool.py ESP8266 firmware image (magic/segment/checksum, single IRAM segment)
+esp8266-raw    Espressif ESP8266 (Xtensa LX106, call0 ABI) - flat binary image, no container
 i286-aout    Intel 80286 (real mode) - a.out relocatable object
 i286-coff    Intel 80286 (real mode) - COFF relocatable object
 i286-dos-aout    Intel 80286 (MS-DOS .com) - a.out relocatable object
@@ -201,6 +211,14 @@ microvax3900-coff    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/
 microvax3900-elf    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - ELF relocatable object
 microvax3900-raw    DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series) - flat binary image, no container
 moarvm-raw    MoarVM - flat binary image, no container
+msp430x-aout    TI MSP430X (20-bit extended MSP430) - a.out relocatable object
+msp430x-coff    TI MSP430X (20-bit extended MSP430) - COFF relocatable object
+msp430x-elf    TI MSP430X (20-bit extended MSP430) - ELF relocatable object
+msp430x-raw    TI MSP430X (20-bit extended MSP430) - flat binary image, no container
+ns32k-aout    National Semiconductor Series 32000 (NS32016/NS32032/NS32332/NS32532) - a.out relocatable object
+ns32k-coff    National Semiconductor Series 32000 (NS32016/NS32032/NS32332/NS32532) - COFF relocatable object
+ns32k-elf    National Semiconductor Series 32000 (NS32016/NS32032/NS32332/NS32532) - ELF relocatable object
+ns32k-raw    National Semiconductor Series 32000 (NS32016/NS32032/NS32332/NS32532) - flat binary image, no container
 parrotvm-raw    Parrot VM - flat binary image, no container
 pdp1-list    DEC PDP-1 - human-readable debug listing
 pdp1-rim    DEC PDP-1 - bootable paper tape (own loader protocol)
@@ -405,6 +423,10 @@ z80-kaypro-aout    Zilog Z80 - a.out relocatable object
 z80-kaypro-coff    Zilog Z80 - COFF relocatable object
 z80-kaypro-elf    Zilog Z80 - ELF relocatable object
 z80-kaypro-raw    Zilog Z80 - flat binary image, no container
+z80-lynx-aout    Zilog Z80 - a.out relocatable object
+z80-lynx-coff    Zilog Z80 - COFF relocatable object
+z80-lynx-elf    Zilog Z80 - ELF relocatable object
+z80-lynx-raw    Zilog Z80 - flat binary image, no container
 z80-msx-aout    Zilog Z80 - a.out relocatable object
 z80-msx-coff    Zilog Z80 - COFF relocatable object
 z80-msx-elf    Zilog Z80 - ELF relocatable object

@@ -273,6 +273,29 @@ jobs:
           python3 tests/vax_link_test.py build/bin/rcc
           ./tests/run_vax780_rt_tests.sh build/bin/rcc
 
+      # No verified NS32000 emulator exists (see docs/known-bugs.md), so the ns32k suite and link
+      # checks are compile-and-link only; the assembler manifest and the link test check bytes.
+      - name: Run ns32k assembler manifest, asm-block, compile-only suite and separate-compilation checks
+        shell: bash -el {0}
+        run: |
+          make build/bin/ns32k_assembler_test ANTLR4_RUNTIME_PREFIX="$CONDA_PREFIX" && build/bin/ns32k_assembler_test
+          ./tests/run_ns32k_asm_tests.sh build/bin/rcc
+          ./tests/run_tests.sh build/bin/rcc --target=ns32k
+          ./tests/run_tests.sh build/bin/rcc --target=ns32k --optimize
+          ./tests/run_link_tests.sh build/bin/rcc --target=ns32k
+          python3 tests/ns32k_link_test.py build/bin/rcc
+
+      # No usable Xtensa-LX106 emulator exists (QEMU's own `xtensa` target only ships the
+      # windowed dc232b/de212 configs - see docs/known-bugs.md), so the esp8266 suite is
+      # compile-only; the assembler and image-format tests check bytes directly.
+      - name: Run esp8266 assembler/image-format tests and compile-only suite
+        shell: bash -el {0}
+        run: |
+          make build/bin/esp8266_assembler_test ANTLR4_RUNTIME_PREFIX="$CONDA_PREFIX" && build/bin/esp8266_assembler_test
+          make build/bin/esp8266image_format_test ANTLR4_RUNTIME_PREFIX="$CONDA_PREFIX" && build/bin/esp8266image_format_test
+          ./tests/run_tests.sh build/bin/rcc --target=esp8266
+          ./tests/run_tests.sh build/bin/rcc --target=esp8266 --optimize
+
       - name: Run sparc assembler manifest, asm-block and separate-compilation checks
         shell: bash -el {0}
         run: |

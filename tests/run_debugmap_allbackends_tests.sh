@@ -8,7 +8,7 @@
 # program-final format - the exact pattern tests/run_m6502_debug_map_tests.sh
 # and tests/run_z80_debug_map_tests.sh already validate per-backend. This
 # script applies that same four-check pattern across all of them in one
-# place, rather than duplicating a near-identical file 27 times.
+# place, rather than duplicating a near-identical file 28 times.
 #
 # Four checks per target (`check_target` below), run for every target in
 # $TARGETS:
@@ -68,6 +68,7 @@ i8008:8008:0
 i8080:8080:256
 alpha:alpha:1179648
 vax:vax-KA780:16384
+ns32k:ns32k:0
 avr:avr:0
 m16c:m16c:1024
 m32c:m32c:1024

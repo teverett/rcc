@@ -9,8 +9,8 @@
 # output file.
 #
 # tests/m68k/exec/*.c: each file is linked --format=raw and run on qemu-system-m68k
-# (-cpu m68000, via tests/m68k_qemu.py) until its halt loop; D0 (the value main returns) must
-# equal its "// EXPECT:" value.
+# (-cpu m68000, via tests/m68k_qemu.py), booting from the image's own reset vector table,
+# until its halt loop; D0 (the value main returns) must equal its "// EXPECT:" value.
 #
 # Usage: tests/run_m68k_asm_tests.sh [path/to/rcc]
 

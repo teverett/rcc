@@ -6,7 +6,7 @@
 # on every target (see ../src/Backend.h: a .c file means the same
 # thing regardless of --target).
 #
-# Usage: tests/run_tests.sh [path/to/rcc] [--target=pdp1|pdp7|pdp11|pdp10|vax-KA780|avr|alpha|saturn|tms320c6713|r10000|sparc|riscv32|riscv64|powerpc|cortex-m3|8086|8088|8086-dos|i286|i286-dos|6502|65c02|w65816|68000|mc68328|8080|z80|sm83|6809|6809-vectrex|tms9900|z8000|cp1610|cp1610-intv|8008|8051|stm32|stm8|i386|i486|i586|armv7a|armv8a|m16c|m32c|r32c|vex|moarvm|parrotvm|pic16|pic18] [--optimize]
+# Usage: tests/run_tests.sh [path/to/rcc] [--target=pdp1|pdp7|pdp11|pdp10|msp430x|vax-KA780|avr|alpha|saturn|tms320c6713|r10000|sparc|riscv32|riscv64|powerpc|cortex-m3|8086|8088|8086-dos|i286|i286-dos|6502|65c02|w65816|68000|68010|68010-sun2|ns32k|mc68328|8080|z80|sm83|6809|6809-vectrex|tms9900|z8000|cp1610|cp1610-intv|8008|8051|stm32|stm8|i386|i486|i586|armv7a|armv8a|m16c|m32c|r32c|vex|moarvm|parrotvm|pic16|pic18|esp8266] [--optimize]
 #
 # --optimize passes rcc's own --optimize straight through to every
 # compile below, so the exact same checks also confirm the IR
@@ -188,16 +188,28 @@ case "$TARGET" in
             exit 1
         fi
         ;;
+    68010)
+        # Same tool as 68000 above; qemu-system-m68k's own `-cpu m68010` model is a real,
+        # separate CPU core (confirmed via `qemu-system-m68k -cpu help`), not an alias for
+        # m68000, so this actually exercises the 68010-only instructions check_68010() uses.
+        if ! command -v qemu-system-m68k >/dev/null 2>&1; then
+            echo "qemu-system-m68k not found on PATH - install it (e.g. 'brew install qemu')" >&2
+            exit 1
+        fi
+        if ! command -v python3 >/dev/null 2>&1; then
+            echo "python3 not found on PATH - needed to talk to qemu's monitor" >&2
+            exit 1
+        fi
+        ;;
     mc68328)
         # Same CPU core as 68000 above (the real MC68328 "DragonBall"
         # executes a bit-for-bit identical instruction set - see
         # ../src/codegen/mc68328/MC68328Codegen.h's own header
         # comment), so the same qemu tool suffices; check_mc68328()
-        # below drives it differently from check_68000() though - no
-        # PC-forcing `loader` device, since this backend lays out a
-        # real reset vector table and qemu's own `-M none` board
-        # genuinely honors its PC half (confirmed directly) - see
-        # check_mc68328()'s own comment.
+        # drives it exactly like check_68000() - both backends lay
+        # out a real reset vector table and qemu's own `-M none`
+        # board genuinely honors its PC half (confirmed directly) -
+        # see either check function's own comment.
         if ! command -v qemu-system-m68k >/dev/null 2>&1; then
             echo "qemu-system-m68k not found on PATH - install it (e.g. 'brew install qemu')" >&2
             exit 1
@@ -391,7 +403,7 @@ case "$TARGET" in
         # comment), run under qemu-system-avr's own "uno" (Arduino UNO) board - a genuine,
         # independent AVR core, not a from-scratch interpreter. The board's reset vector is a
         # real address 0, same as this backend's own `org 0`, so no PC-forcing `loader` device
-        # is needed the way check_armv7a()/check_68000() need (see check_avr()'s own comment).
+        # is needed the way check_armv7a() needs (see check_avr()'s own comment).
         if ! command -v qemu-system-avr >/dev/null 2>&1; then
             echo "qemu-system-avr not found on PATH - install it (e.g. 'brew install qemu')" >&2
             exit 1
@@ -461,8 +473,31 @@ case "$TARGET" in
         # (Python package, qemu, a vendor tool) was found for this project - see
         # docs/known-bugs.md. check_r32c() below is genuinely compile-only for the same reason.
         ;;
+    ns32k)
+        # No verified NS32000 emulator exists for this project: neither qemu nor open-simh models
+        # the Series 32000 (see docs/known-bugs.md). check_ns32k() below is compile-only for the
+        # same reason as check_m32c()/check_r32c() above.
+        ;;
+    68010-sun2)
+        # No verified Sun-2 emulator exists for this project yet (TME fails to build on this
+        # project's own arm64 macOS CI runner; the maintained phabrics/nme fork's build was
+        # blocked on a sibling dependency - see docs/known-bugs.md). check_68010_sun2() below is
+        # genuinely compile-only for the same reason as check_m32c()/check_r32c() above.
+        ;;
+    msp430x)
+        # Same situation as m32c/r32c above: no verified MSP430/MSP430X simulator/emulator of
+        # any kind (Python package, qemu, a vendor tool) was found for this project - see
+        # docs/known-bugs.md. check_msp430x() below is genuinely compile-only for the same
+        # reason.
+        ;;
+    esp8266)
+        # QEMU's own `xtensa` target only ships the windowed dc232b/de212 configs, not the
+        # ESP8266's own non-windowed dc233c/lx106 one, so no usable emulator exists for this
+        # project - see docs/known-bugs.md. check_esp8266() below is genuinely compile-only for
+        # the same reason as check_m32c()/check_r32c() above.
+        ;;
     *)
-        echo "unknown --target '$TARGET' (known: pdp7, pdp11, pdp10, vax-KA780, avr, alpha, saturn, tms320c6713, r10000, sparc, riscv32, riscv64, powerpc, cortex-m3, 8086, 8088, 8086-dos, i286, i286-dos, 6502, 65c02, w65816, 68000, mc68328, 8080, z80, sm83, 6809, 6809-vectrex, tms9900, z8000, cp1610, cp1610-intv, 8008, 8051, stm32, stm8, i386, i486, i586, armv7a, armv8a, m16c, m32c, r32c, vex, moarvm, parrotvm)" >&2
+        echo "unknown --target '$TARGET' (known: pdp7, pdp11, pdp10, msp430x, vax-KA780, avr, alpha, saturn, tms320c6713, r10000, sparc, riscv32, riscv64, powerpc, cortex-m3, 8086, 8088, 8086-dos, i286, i286-dos, 6502, 65c02, w65816, 68000, 68010, 68010-sun2, ns32k, mc68328, 8080, z80, sm83, 6809, 6809-vectrex, tms9900, z8000, cp1610, cp1610-intv, 8008, 8051, stm32, stm8, i386, i486, i586, armv7a, armv8a, m16c, m32c, r32c, vex, moarvm, parrotvm, esp8266)" >&2
         exit 1
         ;;
 esac
@@ -1242,7 +1277,7 @@ check_armv7a() {
 # machine's AArch64 boot places a flat binary at RAM base (a fixed,
 # documented 0x40000000) + 0x80000 and sets the CPU's PC there
 # directly - no vector table or `loader`-device PC-forcing trick
-# needed (unlike check_68000()'s own) - see
+# needed (unlike check_armv7a()'s own) - see
 # ../src/codegen/arm64/Arm64Codegen.cpp's own kBaseAddress comment.
 check_armv8a() {
     local src="$1" name="$2"
@@ -1393,7 +1428,7 @@ check_parrotvm() {
 
 # qemu-system-avr's "uno" board (a real ATmega328P) boots with PC already at 0, matching this
 # backend's own `org 0` reset vector directly - no PC-forcing `loader` device needed the way
-# check_armv7a()/check_68000() need on a bare `-M none` CPU. The program's own result sits in
+# check_armv7a() needs on a bare `-M none` CPU. The program's own result sits in
 # r16:r17 (`ac0:ac1`, AVRCodegen.h's own header comment) the instant execution reaches `_start`'s
 # `done: jmp done` spin loop.
 check_avr() {
@@ -1438,9 +1473,9 @@ check_avr() {
     return 1
 }
 
-# qemu's own `-M none` bare-CPU board (used for check_armv7a()/
-# check_68000() above) doesn't carry through the PC-forcing `loader`
-# device's effect on MIPS - its CPU's own reset handler always wins,
+# qemu's own `-M none` bare-CPU board (used for check_armv7a()
+# above) doesn't carry through the PC-forcing `loader` device's
+# effect on MIPS - its CPU's own reset handler always wins,
 # landing back at the real MIPS boot vector (0xBFC00000) regardless -
 # confirmed directly (and not investigated further: `-M malta`, a
 # real, more fully-modeled board, honors it correctly, so that's used
@@ -1643,7 +1678,7 @@ check_riscv64() {
 
 # Unlike MIPS above, qemu's own `-M none` bare-CPU board honors the
 # PC-forcing `loader` device just fine for PowerPC (confirmed
-# directly) - same convention as check_armv7a()/check_68000(). The
+# directly) - same convention as check_armv7a(). The
 # program's own result sits in `r3` (GPR00's own row, SimH- style
 # "info registers" prints four GPRs per row starting at GPR00 - see
 # PowerPCCodegen.h's own header comment) the instant execution
@@ -1695,7 +1730,7 @@ check_powerpc() {
 # its own `--format=raw` output at all (unlike STM32Codegen.cpp's -
 # see check_stm32() above) - it was written assuming a bare CPU a
 # test harness forces PC into directly, the same convention
-# check_armv7a()/check_68000() above use via qemu's PC-forcing
+# check_armv7a() above uses via qemu's PC-forcing
 # `loader` device. That trick doesn't reach a real Cortex-M board
 # here though (confirmed directly: `-M none` refuses Cortex-M CPUs
 # outright) - Cortex-M silicon always reads its initial SP/PC from a
@@ -1784,15 +1819,13 @@ check_68000() {
     local monitor="$sockdir/$qemu_count"
     local outfile="$tmpdir/$name.out"
 
-    # `-M none -cpu m68000`: a bare CPU, no boot ROM/vector table at
-    # all - the `loader` device (no `file=`, just `addr=`) sets the
-    # CPU's own PC directly to where the other `loader` device (with
-    # `file=`) placed the program, bypassing the real 68000 reset
-    # exception's own SSP/PC-from-vector-table dance entirely (see
-    # src/codegen/m68k/M68kCodegen.cpp's own `kBaseAddress` comment).
+    # `-M none -cpu m68000`: a bare CPU with no PC-forcing `loader` device needed - this
+    # backend (see ../src/codegen/m68k/M68kCodegen.h's own header comment) lays out a real
+    # two-vector reset table at address 0, and qemu-system-m68k's own `-M none` board
+    # genuinely honors its PC half, so the image is simply loaded at address 0 and the
+    # real reset exception does the rest, exactly as on genuine 68000 silicon.
     qemu-system-m68k -M none -cpu m68000 -m 16M \
-        -device "loader,file=$binfile,addr=0x1000,cpu-num=0" \
-        -device "loader,addr=0x1000,cpu-num=0" \
+        -device "loader,file=$binfile,addr=0x0,cpu-num=0" \
         -monitor "unix:$monitor,server,nowait" -display none -no-reboot >"$tmpdir/$name.qemu.log" 2>&1 &
     local qemu_pid=$!
     ( sleep 45; kill -9 "$qemu_pid" 2>/dev/null ) &
@@ -1817,7 +1850,52 @@ check_68000() {
     return 1
 }
 
-# Unlike check_68000() above, no PC-forcing `loader` device: this
+# check_68000()'s own M68kCodegen backend, just with --target=68010 and qemu's -cpu m68010
+# core, so a real 68010-only instruction (asm { rtd #0 }, say) actually executes as 68010
+# semantics, not a bare 68000's "unknown instruction" trap.
+check_68010() {
+    local src="$1" name="$2"
+    local binfile="$tmpdir/$name.bin"
+
+    if ! "$RCC" --target=68010 --format=raw \
+            $OPTFLAGS --dump-ir --out="$binfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+
+    qemu_count=$((qemu_count + 1))
+    local monitor="$sockdir/$qemu_count"
+    local outfile="$tmpdir/$name.out"
+
+    qemu-system-m68k -M none -cpu m68010 -m 16M \
+        -device "loader,file=$binfile,addr=0x0,cpu-num=0" \
+        -monitor "unix:$monitor,server,nowait" -display none -no-reboot >"$tmpdir/$name.qemu.log" 2>&1 &
+    local qemu_pid=$!
+    ( sleep 45; kill -9 "$qemu_pid" 2>/dev/null ) &
+    local watcher=$!
+
+    wait_for_qemu "$name" "$monitor" "$outfile" "$qemu_pid" "$watcher" || return 1
+
+    local d0_hex
+    d0_hex="$(grep -oE 'D0 = [0-9a-fA-F]+' "$outfile" | head -1 | awk '{print $3}')"
+    if [ -z "$d0_hex" ]; then
+        echo "FAIL $name: qemu produced no D0 (timed out or crashed)"
+        return 1
+    fi
+
+    local d0_dec
+    d0_dec=$((16#$d0_hex))
+    d0_dec="$(to_signed "$d0_dec" 32)"
+    if [ "$d0_dec" -eq "$expect" ]; then
+        echo "PASS $name (D0=$d0_dec)"
+        return 0
+    fi
+    echo "FAIL $name: expected $expect, got $d0_dec (D0 hex: $d0_hex)"
+    return 1
+}
+
+# Same convention as check_68000() above, no PC-forcing `loader` device: this
 # backend (see ../src/codegen/mc68328/MC68328Codegen.h's own header
 # comment) lays out a real two-vector reset table at address 0, and
 # qemu-system-m68k's own `-M none` board genuinely honors its PC half
@@ -2272,6 +2350,88 @@ check_r32c() {
         return 1
     fi
     echo "PASS $name (compiled only - no verified R32C emulator, see docs/known-bugs.md; execution unchecked)"
+    return 0
+}
+
+# Genuinely compile-only, same reason as check_m32c()/check_r32c() above: no verified MSP430/
+# MSP430X simulator/emulator of any kind (Python package, qemu, a vendor tool) was found for
+# this project - see docs/known-bugs.md. This only confirms the compiler+assembler accept
+# every test file without error; it can't check the "// EXPECT: N" value at all - execution on
+# this target stays unverified until a real MSP430X simulator is identified and wired in here.
+check_msp430x() {
+    local src="$1" name="$2"
+    local binfile="$tmpdir/$name.bin"
+
+    if ! "$RCC" --target=msp430x --format=raw \
+            $OPTFLAGS --dump-ir --out="$binfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+    echo "PASS $name (compiled only - no verified MSP430X emulator, see docs/known-bugs.md; execution unchecked)"
+    return 0
+}
+
+# Genuinely compile-only, same reason as check_m32c()/check_r32c() above: no verified Sun-2
+# emulator exists for this project (see docs/known-bugs.md), so this only confirms the
+# compiler+assembler+linker accept every test file without error. It can't check the
+# "// EXPECT: N" value at all - execution on this target stays unverified until a working
+# Sun-2 emulator (phabrics/nme, once its libopenvpn dependency builds, or another) is wired in.
+check_68010_sun2() {
+    local src="$1" name="$2"
+    local binfile="$tmpdir/$name.bin"
+
+    if ! "$RCC" --target=68010-sun2 --format=raw \
+            $OPTFLAGS --dump-ir --out="$binfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+    echo "PASS $name (compiled only - no verified Sun-2 emulator, see docs/known-bugs.md; execution unchecked)"
+    return 0
+}
+
+# Compile-only, same reason as check_m32c()/check_r32c() above: no verified NS32000 emulator
+# exists for this project (see docs/known-bugs.md), so this confirms the compiler, assembler and
+# linker accept every test file without error but can't check its "// EXPECT: N" value.
+check_ns32k() {
+    local src="$1" name="$2"
+    local binfile="$tmpdir/$name.bin"
+
+    if ! "$RCC" --target=ns32k --format=raw \
+            $OPTFLAGS --dump-ir --out="$binfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+    if [ ! -s "$binfile" ]; then
+        echo "FAIL $name: no image written"
+        return 1
+    fi
+    echo "PASS $name (compiled only - no verified NS32000 emulator, see docs/known-bugs.md; execution unchecked)"
+    return 0
+}
+
+# Compile-only, same reason as check_m32c()/check_r32c() above: QEMU's own `xtensa` target only
+# ships the windowed dc232b/de212 configs, not the ESP8266's own non-windowed dc233c/lx106 one,
+# so no usable emulator exists for this project (see docs/known-bugs.md). Confirms the compiler,
+# assembler and linker accept every test file without error but can't check its "// EXPECT: N"
+# value.
+check_esp8266() {
+    local src="$1" name="$2"
+    local binfile="$tmpdir/$name.bin"
+
+    if ! "$RCC" --target=esp8266 --format=raw \
+            $OPTFLAGS --dump-ir --out="$binfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+    if [ ! -s "$binfile" ]; then
+        echo "FAIL $name: no image written"
+        return 1
+    fi
+    echo "PASS $name (compiled only - no verified ESP8266/Xtensa-LX106 emulator, see docs/known-bugs.md; execution unchecked)"
     return 0
 }
 
@@ -3045,6 +3205,9 @@ is_known_unsupported() {
         z8000:types_longlong_divmod_repeated.c) return 0 ;; # same - no wide multiply/divide routine
         cp1610:types_longlong_divmod.c) return 0 ;;          # same scope cut - no wide multiply/divide routine (this CPU has no multiply/divide instruction at all)
         cp1610:types_longlong_divmod_repeated.c) return 0 ;; # same - no wide multiply/divide routine
+        msp430x:types_longlong_divmod.c) return 0 ;;          # no verified wide (32-/64-bit) multiply/divide routine - see
+                                                                 # Msp430xCodegen.cpp's own genWideMul()/genWideDivMod()
+        msp430x:types_longlong_divmod_repeated.c) return 0 ;; # same - no verified wide multiply/divide routine
         pdp10:types_longlong_divmod.c) return 0 ;;          # no verified wide multiply/divide routine
         pdp10:types_longlong_divmod_repeated.c) return 0 ;; # same - no verified wide multiply/divide routine
         pdp10:types_arrays.c) return 0 ;;                   # a wide (long/long long) ARRAY ELEMENT's own
@@ -3112,12 +3275,15 @@ is_known_unsupported() {
 # release), which throws "unbound variable" on `"${arr[@]}"` under `set -u` when `arr` is empty
 # (fixed in bash 4) - "$SCRIPT_DIR"/*.c is never empty, so seeding `all_sources` from that glob
 # first sidesteps the bug entirely rather than needing bash 3.2's own `+` workaround idiom.
-# A target's own cases live in tests/<target>/, except vax-KA780's, which live in tests/vax/, and
-# 6809-vectrex's, which share tests/6809/.
+# A target's own cases live in tests/<target>/, except vax-KA780's, which live in tests/vax/,
+# 6809-vectrex's, which share tests/6809/, and 68010's, which share tests/68000/ (same codegen,
+# same instruction set plus the 68010-only additions these tests don't need).
 all_sources=("$SCRIPT_DIR"/*.c)
 target_dir="$TARGET"
 [ "$TARGET" = "vax-KA780" ] && target_dir="vax"
 [ "$TARGET" = "6809-vectrex" ] && target_dir="6809"
+[ "$TARGET" = "68010" ] && target_dir="68000"
+[ "$TARGET" = "68010-sun2" ] && target_dir="68000"
 if [ -d "$SCRIPT_DIR/$target_dir" ]; then
     all_sources+=("$SCRIPT_DIR/$target_dir"/*.c)
 fi
@@ -3158,6 +3324,10 @@ for src in "${all_sources[@]}"; do
         65c02) check_65c02 "$src" "$name" || fail=1 ;;
         w65816) check_w65816 "$src" "$name" || fail=1 ;;
         68000) check_68000 "$src" "$name" || fail=1 ;;
+        68010) check_68010 "$src" "$name" || fail=1 ;;
+        68010-sun2) check_68010_sun2 "$src" "$name" || fail=1 ;;
+        ns32k) check_ns32k "$src" "$name" || fail=1 ;;
+        esp8266) check_esp8266 "$src" "$name" || fail=1 ;;
         mc68328) check_mc68328 "$src" "$name" || fail=1 ;;
         8080) check_8080 "$src" "$name" || fail=1 ;;
         cp1610) check_cp1610 "$src" "$name" || fail=1 ;;
@@ -3182,6 +3352,7 @@ for src in "${all_sources[@]}"; do
         m16c) check_m16c "$src" "$name" || fail=1 ;;
         m32c) check_m32c "$src" "$name" || fail=1 ;;
         r32c) check_r32c "$src" "$name" || fail=1 ;;
+        msp430x) check_msp430x "$src" "$name" || fail=1 ;;
     esac
 done
 

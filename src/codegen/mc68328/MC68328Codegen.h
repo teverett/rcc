@@ -18,10 +18,9 @@ namespace rcc {
 // same instruction set as a plain MC68000; its on-chip peripherals (UART, LCD controller, RTC,
 // PLL, chip-select unit) are memory-mapped and never touched by a bare no-OS compile.
 //
-// Unlike ../m68k/M68kCodegen.cpp (whose test harness sets PC directly), a whole-program image
-// starts with a real reset vector table at address 0: chip-select A is based at address 0 at
-// reset, so the CPU's reset exception fetches the initial SSP from vector 0 and the initial PC
-// from vector 1.
+// As with ../m68k/M68kCodegen.cpp, a whole-program image starts with a real reset vector
+// table at address 0: chip-select A is based at address 0 at reset, so the CPU's reset
+// exception fetches the initial SSP from vector 0 and the initial PC from vector 1.
 //
 // `int` is 32 bits (.L). D0 holds genExpr()'s result, D1 the other operand of a
 // binary op, A0 a computed pointer for array/pointer dereference, A7 the real

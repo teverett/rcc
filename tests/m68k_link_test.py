@@ -38,14 +38,17 @@ class M68kLinkTest(unittest.TestCase):
         self.assertIsNotNone(result, "qemu never reached the halt loop")
         return result
 
-    def link_and_run(self, stem, objects):
+    def link(self, stem, objects):
         output = BUILD / f"{stem}.raw"
         result = subprocess.run(
             [str(RCC), "--link", "--target=68000", "--format=raw", f"--out={output}"] + [str(o) for o in objects],
             capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        return self.run_image(output)
+        return output
+
+    def link_and_run(self, stem, objects):
+        return self.run_image(self.link(stem, objects))
 
     def link_matches_whole_program(self, stem, main_source, lib_source, whole_source, expected, fmt="coff"):
         main_obj = self.compile(f"{stem}_main", main_source, fmt)
@@ -53,6 +56,22 @@ class M68kLinkTest(unittest.TestCase):
         self.assertEqual(self.link_and_run(stem, [main_obj, lib_obj]), expected)
         whole = self.compile(f"{stem}_whole", whole_source, "raw")
         self.assertEqual(self.run_image(whole), expected)
+
+    def test_linked_image_starts_with_reset_vectors(self):
+        image = self.link("vectors", [self.compile("vectors_main", "int main() {\n    return 3;\n}\n")])
+        data = image.read_bytes()
+        self.assertEqual(data[0:4], bytes([0x00, 0x10, 0x00, 0x00]), "vector 0: initial SSP")
+        self.assertEqual(data[4:8], bytes([0x00, 0x00, 0x00, 0x08]), "vector 1: initial PC is _start")
+        self.assertEqual(data[8:14], bytes([0x2E, 0x7C, 0x00, 0x10, 0x00, 0x00]), "_start: move.l #0x100000,sp")
+        self.assertEqual(self.run_image(image), 3)
+
+    def test_whole_program_image_starts_with_reset_vectors(self):
+        image = self.compile("vectors_whole", "int main() {\n    return 3;\n}\n", "raw")
+        data = image.read_bytes()
+        self.assertEqual(data[0:4], bytes([0x00, 0x10, 0x00, 0x00]), "vector 0: initial SSP")
+        self.assertEqual(data[4:8], bytes([0x00, 0x00, 0x00, 0x08]), "vector 1: initial PC is _start")
+        self.assertEqual(data[8:14], bytes([0x2E, 0x7C, 0x00, 0x10, 0x00, 0x00]), "_start: move.l #0x100000,sp")
+        self.assertEqual(self.run_image(image), 3)
 
     def test_cross_object_calls_recursion_and_char_short_params(self):
         lib = ("int sub(int a, int b) {\n    return a - b;\n}\n"

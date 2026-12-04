@@ -765,9 +765,14 @@ pair - see `docs/using.md`.
   validity.
 - **68000** — Motorola MC68000 assembly in standard Motorola syntax
   (`M68kAssembler.h`, which parses it itself rather than through the
-  shared grammar), a bare flat binary loaded/entered at `$1000` with no
-  boot ROM/vector table (the test harness sets PC directly). The
-  assembler implements the whole MC68000 instruction set: MOVE/MOVEA/
+  shared grammar). A whole-program `--format=raw` image (and a
+  `--link`ed one, whose entry object the linker synthesizes) starts
+  with a real two-longword reset vector table at address 0 (`dc.l`
+  initial SSP `$100000`, `dc.l _start`), since chip-select/ROM decode on
+  a real 68000 maps address 0 at reset and the CPU fetches its initial
+  SSP/PC from there; `_start` also reloads `sp` explicitly (qemu's
+  `-M none` board honors only the PC half of reset). The assembler
+  implements the whole MC68000 instruction set: MOVE/MOVEA/
   MOVEQ/MOVEM/MOVEP, MOVE to/from SR and CCR (from CCR is 68010-only and
   rejected), MOVE USP, LEA/PEA/EXG/SWAP/EXT/LINK/UNLK, ADD/ADDA/ADDI/ADDQ/
   ADDX and the SUB family, CMP/CMPA/CMPI/CMPM, MULU/MULS/DIVU/DIVS (word),
@@ -791,7 +796,51 @@ pair - see `docs/using.md`.
   divide (the 68000 has only 16-bit multiply/divide), with a real
   variable-count shift, real signed `CMP.L`+`Bcc`, and a real hardware
   stack (`A7`, `JSR`/`RTS`). Programs, asm blocks and linked objects all
-  run on `qemu-system-m68k -cpu m68000`.
+  run on `qemu-system-m68k -M none -cpu m68000`, loaded at address 0
+  with no PC-forcing: the CPU's own reset exception starts them from
+  the image's own vector table, exactly as on real 68000 silicon with
+  no boot ROM, firmware, or OS of any kind.
+- **68010** — Motorola MC68010, the full MC68000 instruction set above plus MOVE from CCR,
+  RTD, MOVEC (SFC/DFC/USP/VBR, both directions), MOVES and BKPT (`M68kAssembler.h`'s `M68kCpu`
+  parameter selects which set an `asm { }` block may use; `--target=68000` still rejects all
+  five). Program layout, codegen and qemu execution (`-cpu m68010`, a genuinely separate core
+  from `m68000`) are otherwise identical to `68000`'s entry above.
+- **68010-sun2** — the Sun-2 workstation (Multibus, MC68010). Unlike every other target on this
+  page, address 0 is never a reset-vector table here: it's permanently the PROM monitor's own
+  `sunromvec` jump table (`src/rt/sun2/sun2.h`), which the monitor's hardware reset vector itself
+  points into and which the Sun-2 Firmware Design Document says can never move. The monitor's
+  `g <addr>` command starts a loaded program with a JSR (SR=`$2700`, every data/address register
+  undefined), not a CPU reset, so `M68kCodegen.cpp`'s Sun2 entry sequence sets `sp` itself and
+  returns to the monitor with `RTS` instead of looping in a `halt:` label. Programs link at
+  `kSun2BaseAddress` (`$2000`) with a stack top of `kSun2StackTop` (`$100000`) - both a
+  conservative pick documented as unverified against real hardware, not a value from the Sun-2
+  Architecture Manual, which gives no load-address convention. `src/rt/sun2/sun2.c` provides
+  console I/O (`sun2_getc`/`sun2_maygetc`/`sun2_putc`/`sun2_mayputc`) by calling through
+  `sunromvec`'s fixed field offsets (`v_getchar`=`$14`, `v_mayget`=`$1c`, `v_putchar`=`$18`,
+  `v_mayput`=`$20`) rather than the Zilog 8530 SCC directly, since the monitor's own
+  initialization already maps and initializes the console before any program gets control. It
+  also provides the Multibus implementation's monochrome bitmap (`sun2_fb_present`/
+  `sun2_fb_addr`/`sun2_set_pixel`/`sun2_clear_pixel`/`sun2_fb_clear`, 1152x900 1bpp per the
+  Architecture Manual) and framebuffer-terminal text output (`sun2_fwritechar`=`$50`,
+  `sun2_fwritestr`=`$5c`, plus the monitor's own cursor position via `sun2_cursor_x`/
+  `sun2_cursor_y`=`$40`/`$44`) - `sun2_fb_addr`'s offset (`$54`) is read directly (one
+  dereference: that field's own value already is the framebuffer's address), while
+  `sun2_fb_present`/`sun2_cursor_x`/`sun2_cursor_y` are pointers *to* those values and need one
+  more dereference each - see `sun2.h`'s own comment on telling the two field shapes apart.
+  Video Control Register access (interrupt/audio/copy-mode/display-enable) is deliberately not
+  implemented: unlike the console and framebuffer, nothing read while scoping this target
+  confirms the monitor maps it into a loaded program's address space at all. Keyboard input
+  (`sun2_initkey`/`sun2_getkey`=`$34`/`$30`, and the up/down translation-table selector and
+  keyboard-ID byte via `sun2_keyboard_translation`/`sun2_keyboard_id`=`$38`/`$3c`) goes through
+  the same `sunromvec` table; mouse input is deliberately not implemented, since the Firmware
+  Design Document's own `sunromvec` field list has no mouse-specific entry anywhere in it (the
+  keyboard and mouse share one Zilog 8530 SCC channel per the Architecture Manual, so mouse
+  reports are presumably interleaved into the same serial stream using a protocol nothing read
+  for this target documents). No verified Sun-2 emulator exists for this project
+  (`docs/known-bugs.md`), so
+  `tests/run_tests.sh --target=68010-sun2` and `tests/run_sun2_rt_tests.sh` only check that
+  compiling, assembling and linking succeed and produce the expected bytes - never real
+  execution.
 - **mc68328** — the Motorola/Freescale MC68328 "DragonBall" SoC (the chip
   in the original Palm Pilot). Its CPU core is an MC68EC000, whose
   instruction set is exactly the MC68000's; the chip's differences from a
@@ -805,13 +854,10 @@ pair - see `docs/using.md`.
   `asm { }` blocks included, guarded by `__MC68328__`). Code generation
   matches `68000`'s: `*` is built from three MULU.W partial products, `/`/`%`
   are a bit-serial 32-bit divide, a local array initializer naming a
-  function stores its address as an immediate. The difference is the
-  program layout: a whole-program `--format=raw` image (and a `--link`ed
-  one, whose entry object the linker synthesizes) starts with a real
-  two-longword reset vector table at address 0 (`dc.l` initial SSP
-  `$100000`, `dc.l _start`), since the DragonBall's chip-select A maps
-  address 0 at reset and the CPU fetches its initial SSP/PC from there;
-  `_start` also reloads `sp` explicitly. `tests/isa/mc68328.txt` lists
+  function stores its address as an immediate, and the program layout is
+  the same real two-longword reset vector table at address 0 that `68000`
+  uses, since the DragonBall's chip-select A maps address 0 at reset just
+  like a plain 68000's own reset-time ROM decode. `tests/isa/mc68328.txt` lists
   every form with its encoding (generated independently of
   `tests/isa/m68k.txt` and checked against GNU objdump's 68000
   disassembler), checked byte-for-byte by
@@ -822,6 +868,50 @@ pair - see `docs/using.md`.
   -cpu m68000` (the closest model of the 68EC000 core), loaded at address
   0 with no PC-forcing: the CPU's own reset exception starts them from the
   image's vector table.
+- **msp430x** — TI MSP430X (the 20-bit extended-addressing variant of the 16-bit MSP430 core),
+  assembled in process (`Msp430xAssembler.h`), as a bare flat binary loaded/entered at `$1000`
+  that stops in a `JMP`-to-self loop (the core has no `HALT`); main's return value is in `R4`.
+  The assembler covers the full MSP430/MSP430X instruction set from the MSP430x5xx/6xx Family
+  User's Guide and the GNU binutils MSP430 opcode tables: every core double-operand
+  (`MOV`/`ADD`/`ADDC`/`SUBC`/`SUB`/`CMP`/`DADD`/`BIT`/`BIC`/`BIS`/`XOR`/`AND`), single-operand
+  (`RRC`/`SWPB`/`RRA`/`SXT`/`PUSH`/`CALL`/`RETI`), conditional/unconditional jump, and emulated
+  (`ADC`/`DADC`/`DEC`/`DECD`/`INC`/`INCD`/`INV`/`RLA`/`RLC`/`SBC`/`SETC`/`SETN`/`SETZ`/`CLRC`/
+  `CLRN`/`CLRZ`/`DINT`/`EINT`/`NOP`/`POP`/`RET`/`BR`/`TST`/`CLR`) instruction, every MSP430X
+  extended double-/single-operand "X" form (`MOVX`/`ADDX`/.../`RRCX`/`RRAX`/`PUSHX`/`SWPBX`/
+  `SXTX`/`RRUX` and their emulated counterparts `ADCX`/`CLRX`/.../`RLAX`/`RLCX`/`TSTX`/`POPX`)
+  with the register-mode and non-register-mode extension words, `RPT #n`/`RPT Rn` (consumed by
+  the very next register-mode MSP430X instruction), and the MSP430X address instructions
+  (`MOVA`/`CMPA`/`ADDA`/`SUBA`/`BRA`/`CALLA`/`RETA`/`PUSHM`/`POPM`/`RRCM`/`RRAM`/`RLAM`/`RRUM`/
+  `CLRA`/`TSTA`/`INCDA`/`DECDA`). Operands use TI assembler syntax — `Rn`, `@Rn`, `@Rn+`,
+  `#expr`, `X(Rn)`, a bare symbol (symbolic/PC-relative) and `&expr` (absolute) — with `PC`/
+  `SP`/`SR`/`CG1`/`CG2` accepted as aliases for `R0`-`R3`; reading `R2`/`R3` through a non-
+  register addressing mode reads the hardware constant generator's value (0, 1, 2, 4, 8, -1)
+  with no extra word, exactly as real MSP430 hardware does, since the assembler only has to
+  encode the register number and addressing mode correctly for that to happen. Every X-suffixed
+  mnemonic needs an explicit `.B`/`.W`/`.A` size suffix. `asm { }` blocks are checked by this
+  assembler (not the shared grammar) and an error names the C source line.
+  `tests/msp430x_assembler_test.cpp` checks exact encoded bytes across every addressing mode
+  and instruction group. `int` is 16 bits; every value in flight lives in `R4`/`R5` (with `R6`
+  for a computed address), `R7` is the frame pointer and `SP` (`R1`) the real hardware stack
+  (`CALL`/`RET`). The MSP430 core has no multiply or divide instruction at all (a hardware
+  multiplier is an optional memory-mapped peripheral this backend deliberately doesn't assume
+  — see "What this doesn't do" below), so `*` calls a shift-add software routine
+  (`msp430x_mul16`) and `/`/`%` call a binary long-division routine (`msp430x_udiv16`, wrapped
+  by `msp430x_sdiv16` for signed operands), both always emitted into the generated program;
+  `<<`/`>>` loop one bit at a time via `RLA`/`RLA`/`CLRC`+`RRC`/`RRA` (no variable-count
+  hardware shift exists — `RLAM`/`RRUM`/`RRAM` only take a constant 1-4 count). A
+  `long`/`long long` value is kept on the stack as 2/4 words, added/subtracted via real
+  carry-propagating `ADD`/`ADDC`/`SUB`/`SUBC`; multiplying or dividing two of them isn't
+  supported. The MSP430's own condition codes have no direct less-or-equal/greater-than test,
+  so `<=`/`>` reduce to `<`/`>=` once equality is ruled out. `tests/run_tests.sh
+  --target=msp430x` compiles (but, with no verified MSP430X simulator, doesn't execute) the
+  shared C tests — see docs/known-bugs.md.
+
+  What this doesn't do: no on-chip peripheral (clock system, GPIO, timers, USCI/eUSCI, ADC) is
+  modeled, so no runtime library is provided for this target; a 20-bit relocatable address
+  (`MOVA`/`CALLA`/`ADDA`/.../an X-suffixed `.A` instruction's immediate or absolute operand)
+  that needs linker relocation only has its low 16 bits patched; the real MSP430/MSP430X
+  interrupt vector table and low-power modes aren't modeled.
 - **pdp11** — DEC PDP-11/70 machine code, assembled in process
   (`Pdp11Assembler.h`), as a bare flat binary loaded/entered at `$1000`
   (octal 010000) that stops with `HALT` (with a `BR` safety net in case a
@@ -1538,6 +1628,38 @@ pair - see `docs/using.md`.
   both run against an independent Z80 core (`z80-python`) with a small synthetic VDP/sound/
   keyboard model standing in for the real chips, the same "no real hardware to test against"
   situation `z80-sordm5`'s own entry describes.
+- **z80-lynx** — a separate `--target` (same shape as `z80-coleco`/`z80-msx`/`z80-kaypro`/
+  `z80-sordm5`/`z80-mtx`): the Camputers Lynx (48K/96K models - not the Atari Lynx handheld), a
+  Z80/6845/6-bit-DAC British home computer. Its own memory-paging hardware (port `$7F`) switches
+  eight independent 8K windows between ROM and several banks of RAM, including video RAM, through
+  bank-selection arithmetic confirmed from MAME's own machine driver
+  (`src/mame/camputers/camplynx.cpp`'s `port7f_w()`) but not attempted to decode in full here -
+  only its own confirmed power-on-reset resolution (one contiguous, read/write 32KB RAM window at
+  `$6000`-`$DFFF`, reached with no write to that register at all) is used. `LynxLinkerFactory.cpp`'s
+  `makeLynxLinker()` links there accordingly, and sets SP to `$E000` - one past the top of that
+  window. `--format=raw` (the only format this target offers, like `z80-mtx`/`z80-sordm5`; see
+  `docs/using.md`'s own `--format` row) already writes exactly that flat image - there's no
+  byte-exact native Lynx tape/disk container documented in any source consulted. Port numbers
+  come from that same MAME driver's `lynx48k_io` address map; there is no Camputers-published
+  technical reference bundled with this project to cross-check them against - the same situation
+  `z80-mtx`'s own entry above describes for the Memotech MTX.
+
+  Every piece of hardware `src/rt/lynx/` touches - the Motorola 6845 CRTC (an address/status port,
+  `$86`, and a data port, `$87`, the same two-port shape every 6845 host uses), the sound DAC
+  (`$84`, a single write port, 6 bits wide), and the 10-line keyboard matrix (`$080`/`$180`/
+  `$280`/.../`$980`, one port per line, read through `IN A,(C)` with an explicit, zeroed-out upper
+  address byte rather than `IN A,(n)`'s literal form, since these ports decode only their own low
+  12 bits and `IN A,(n)` otherwise leaves whatever was last in `A` riding along on the upper
+  address byte) - is port-mapped, reached the same "stage one byte through a global, `IN`/`OUT`
+  immediately around it" way `coleco.c`'s own primitives are. Deliberately not covered, for the
+  same "no byte-identical ROM/BIOS to verify against" reason `z80-mtx`'s own entry gives: any
+  video RAM write primitive or default CRTC register table (see `src/rt/lynx/lynx.h`'s own header
+  comment for why banking and CRTC timing are both left unresolved), and a symbolic keymap (MAME's
+  own `INPUT_PORTS_START(lynx48k)` block has the real per-bit key assignments, but transcribing
+  all ten lines wasn't done here - `lynx_kbd_line()` returns each line's raw matrix byte instead).
+  `tests/run_lynx_rt_tests.sh` and `examples/z80-lynx/test.py` both run against an independent
+  Z80 core (`z80-python`) with a small synthetic CRTC/DAC/keyboard model standing in for the real
+  chips, the same "no real hardware to test against" situation `z80-mtx`'s own entry describes.
 - **z80-einstein** — a separate `--target` (same shape as `z80-coleco`/`z80-msx`/`z80-kaypro`/
   `z80-sordm5`): the Tatung Einstein TC-01, a Z80 British home computer. Like `z80-kaypro`, this
   one is a real OS ABI, not hardware: a program is a `.com` file loaded by Xtal DOS, the
@@ -2811,6 +2933,15 @@ pair - see `docs/using.md`.
   ASR accesses, quad-precision floating point (not implemented by the MB86904), MULScc, the
   tagged-trap forms, STDFQ and FLUSH's effect are verified by encoding only: the `-M none`
   machine has no trap table, and with traps disabled at reset a taken trap halts the CPU.
+  There's no OS, PROM/OpenBoot, or modeled device to call for I/O (the real Sun SPARCstation
+  IPX's sun4c MMU, SBus, Lance Ethernet, NCR SCSI and cgthree framebuffer have no model in
+  qemu's bare `-M none` machine either), so `src/rt/ipx/` (`ipx.c`/`ipx.h`, named after that
+  machine) is a small general-purpose library instead of a hardware-specific one:
+  `memset`/`memcpy`/`memmove`/`memcmp`, `strlen`/`strcpy`/`strncpy`/`strcmp`/`strncmp`, `abs`,
+  `itoa`/`utoa` (all prefixed `ipx_`), and `ipx_halt()` to stop the CPU from anywhere via a
+  self-branch (`halt: ba halt`) `asm { }` loop, since SPARC has no single `halt` instruction.
+  `tests/run_ipx_rt_tests.sh` checks it under `qemu-system-sparc`, in CI; `examples/sparc-ipx/`
+  builds and runs a small program against it the same way.
 - **vax-KA780** — 32-bit VAX machine code, assembled in process
   (`VaxAssembler.h`), one shared backend (`isVaxTarget()` in
   `src/main.cpp`) for every VAX model DEC ever shipped: `vax750`/
@@ -2883,6 +3014,52 @@ pair - see `docs/using.md`.
   (all prefixed `vax780_`), and `vax780_halt()` to stop the CPU from
   anywhere via a one-instruction `asm { }` block. `tests/run_vax780_rt_tests.sh`
   checks it on open-simh, in CI.
+- **ns32k** — National Semiconductor Series 32000 machine code (NS32016, NS32032, NS32332 and
+  NS32532 - one backend, since they share the instruction set and every instruction the compiler
+  emits), assembled in process (`src/codegen/ns32k/NS32kAssembler.h`); predefined macros
+  `__NS32K__`/`__ns32k__`. The assembler, and so `asm { }`, covers the whole instruction set in
+  the databook's formats 0-15: integer arithmetic, logic, shifts and rotates, quick (`ADDQ`/
+  `CMPQ`/`MOVQ`/`ACB`) and `Scond`, `MEI`/`DEI` and the `MOVX`/`MOVZ` extensions, packed decimal
+  (`ADDP`/`SUBP`), bit and bit-field (`TBIT`/`SBIT`/`CBIT`/`IBIT` and their interlocked forms,
+  `FFS`, `EXT`/`INS`, `EXTS`/`INSS`, `CVTP`), array (`INDEX`/`CHECK`), string (`MOVS`/`CMPS`/
+  `SKPS` and their translated `T` forms, with `b`/`w`/`u` options) and block (`MOVM`/`CMPM`,
+  length in bytes) instructions, `MOVSU`/`MOVUS`, every branch, `BSR`/`RET`, `JUMP`/`JSR`,
+  `CASE`, the modular `CXP`/`CXPD`/`RXP`, `ENTER`/`EXIT`/`SAVE`/`RESTORE` with register lists,
+  `ADJSP`, `LPR`/`SPR` on every dedicated register (`DCR`/`BPC`/`DSR`/`CAR`/`USP`/`CFG` are the
+  NS32532's), `BICPSR`/`BISPSR`, `SETCFG`, `RETT`/`RETI`, `SVC`/`BPT`/`FLAG`/`DIA`/`WAIT`/`NOP`,
+  the NS32081/NS32381 floating-point instructions (format 9 conversions, `LFSR`/`SFSR`, format 11
+  arithmetic, and the NS32381's format 12 `REM`/`SQRT`/`POLY`/`DOT`/`SCALB`/`LOGB`/`ATAN2`/
+  `SICOS`), the MMU's `LMR`/`SMR`/`RDVAL`/`WRVAL` (NS32082 and NS32532 register names), the
+  NS32532's `CINV`, and the custom-slave formats 15.0/15.1/15.5/15.7. Operand syntax: `r0`-`r7`,
+  `f0`-`f7`, `disp(rN)`, `disp2(disp1(fp|sp|sb))`, `disp(fp|sp|sb)`, `$imm` (a bare constant is
+  an immediate too; `$1.5` is an IEEE single or double constant), `@abs`, `ext(n)+disp`, `tos`,
+  a label or `*+disp`/`disp(pc)` for program memory, and `base[rN:b|w|d|q]` scaled index.
+  Displacements (branches included) are relative to the instruction's first byte and take the
+  shortest of the 1-, 2- and 4-byte encodings, settled across layout passes, so every branch
+  reaches the whole 30-bit range; immediates are stored most significant byte first, data little
+  endian. The access rules are errors (no immediate destination, no register as an address,
+  `f` registers only for floating operands, a register pair below `r7`), as are out-of-range
+  quick values, displacements, immediates, block lengths and field offsets. Directives: `org`,
+  `db`/`.byte`, `dh`/`.word`, `dw`/`.long`, `name = expr`. `asm { }` errors name the C source
+  line. The calling convention is the Series 32000 one: arguments pushed right to left, `jsr`,
+  `enter [], n` / `exit []` / `ret 0` in the callee, `adjsp` in the caller to pop the arguments;
+  Params sit at `8(fp)` upward, Locals below `fp`, and results come back in `r0` (`r1:r0` for
+  `long long`). Comparisons become `cmpd` plus `Scond`; unsigned division is `deid` on a
+  zero-extended pair; `long long` arithmetic uses `addcd`/`subcd`, `meid` and a bit-serial divide,
+  with no helper calls. Globals use absolute mode. A linked image starts at the reset address
+  `0`; the entry stub sets `sp` to `0x00100000`, calls `main()` and idles in a `wait` loop with
+  the result in `r0`. Objects use the ad hoc COFF machine ID `0x3200` with four relocations: a
+  little-endian data double word, a big-endian double-word immediate, and an absolute or
+  PC-relative 4-byte displacement. There is no runtime library (no machine with documented I/O is
+  modeled) and no boot loader or disk image; `examples/ns32k-freestanding/` builds a flat image.
+  `tests/isa/ns32k.txt` lists every instruction and addressing mode with its encoding (checked by
+  `tests/ns32k_assembler_test.cpp` under `make test`), `tests/ns32k/asm/` and
+  `tests/ns32k/asm_errors/` (`tests/run_ns32k_asm_tests.sh`) check `asm { }` blocks,
+  `tests/ns32k_link_test.py` checks every relocation in linked `coff`/`elf`/`aout` objects, and
+  `tests/run_tests.sh --target=ns32k` / `tests/run_link_tests.sh --target=ns32k` compile the
+  shared corpus plus `tests/ns32k/*.c`. No verified NS32000 emulator exists for this project
+  (neither qemu nor open-simh models the Series 32000), so those suites are compile-and-link only
+  and execution is unverified - see `docs/known-bugs.md`.
 - **avr** — real ATmega328P machine code, scoped to that one chip within the AVR family (own
   operand dialect; `AVRAssembler.h`): 16-bit little-endian instruction words, two words for
   `call`/`jmp`/`lds`/`sts`. The in-process assembler, and so `asm { }`, covers the full avr5
@@ -3274,6 +3451,93 @@ pair - see `docs/using.md`.
   above; and `tests/moarvm_codegen_test.cpp` compiles small hand-built `ir::Program` values and
   runs them, skipping (not failing) wherever `moar` isn't on `PATH`.
 
+- **esp8266** — Xtensa LX106 assembly (`Esp8266Assembler.h`), the ESP8266's own CPU core: a
+  non-windowed Xtensa configuration (`XCHAL_CORE_ID "lx106"`, `XCHAL_HAVE_WINDOWED` = 0 in the
+  real `core-isa.h` Espressif ships for it), so there's no `ENTRY`/`CALL4`/`CALL8`/`CALL12`/
+  `RETW` at all - every call goes through `call0`/`callx0`/`ret` (the "call0 ABI" real Xtensa
+  toolchains use for this exact reason). Confirmed present from the same source (`core-isa.h`/
+  `xtensa-config.h`) and cross-checked against the opcode tables (`xtensa-modules.c`) of three
+  independent sources (Espressif's own ESP8266 binutils overlay, upstream binutils, and QEMU's
+  `dc233c` config) with zero mismatches on every opcode they share: code density (16-bit narrow
+  instructions), 32-bit and 16-bit hardware multiply (`mull`/`mul16u`/`mul16s` - but no hardware
+  divide at all), `l32r`, `nsa`/`nsau`, and the `ccount` cycle-counter special register. Confirmed
+  *absent*: register windowing, the Loop option (`loop`/`loopnez`/`loopgtz`), the Boolean option,
+  MAC16, DIV32 (`quos`/`quou`/`rems`/`remu`), MIN/MAX, SEXT, and floating point. Two items from
+  the same source material are unconfirmed rather than guessed at - see `docs/known-bugs.md`.
+
+  The assembler implements every instruction the lx106 config's own opcode table defines: the
+  full base RRR ALU group (`add`/`addx2`/`addx4`/`addx8`/`sub`/`subx2`/`subx4`/`subx8`/`and`/
+  `or`/`xor`/`neg`/`abs`/`moveqz`/`movnez`/`movltz`/`movgez`/`ssr`/`ssl`/`ssa8b`/`ssa8l`/`ssai`/
+  `nsa`/`nsau`/`src`/`srl`/`sll`/`sra`/`slli`/`srai`/`srli`/`extui`), `mull`/`mul16u`/`mul16s`,
+  every load/store (`l8ui`/`l16ui`/`l16si`/`l32i`/`s8i`/`s16i`/`s32i` plus the 16-bit density
+  `l32i.n`/`s32i.n`), every branch (register-compare, zero-compare, immediate-compare with the
+  real `b4const`/`b4constu` tables, and the bit-test `bbc`/`bbci`/`bbs`/`bbsi`), `j`/`call0`/
+  `callx0`/`jx`/`ret`, `l32r`, `movi`/`addi`/`addmi`, `rsr`/`wsr`/`xsr` plus the confirmed special
+  registers, the sync/system group (`isync`/`rsync`/`esync`/`dsync`/`excw`/`memw`/`extw`/`nop`/
+  `break`/`syscall`/`simcall`/`rfe`/`rfde`/`rfi`/`rsil`/`waiti`/`ill`), and the rest of the 16-bit
+  density set (`add.n`/`addi.n`/`mov.n`/`movi.n`/`beqz.n`/`bnez.n`/`ret.n`/`break.n`/`nop.n`/
+  `ill.n`). Every branch's own displacement is relative to its own PC+4 regardless of whether
+  the instruction itself is 2 or 3 bytes; register-compare/immediate-compare/bit-test branches
+  have an 8-bit signed range, zero-compare branches 12-bit signed, `beqz.n`/`bnez.n` an unsigned,
+  *forward-only* 0-63 range, and `j`/`call0` an 18-bit signed range (`call0`'s own target must
+  also be 4-byte aligned). `tests/esp8266_assembler_test.cpp` checks every one of these against
+  bytes independently rebuilt from the same field-position/opcode-constant tables (no Xtensa
+  toolchain is available locally to cross-assemble against - see docs/known-bugs.md).
+
+  `int`/`long` are 32 bits; there's no hardware divide at all (confirmed absent), so `/`/`%`
+  (32- and 64-bit) are a bit-serial software restoring-division loop (`Esp8266Codegen.cpp`'s
+  `divModCoreOnStack()`), and a 64-bit `*` is a 64-iteration software shift-and-add loop (no
+  MAC16 either). Xtensa itself has no SLT-style compare-to-register instruction, so every
+  comparison synthesizes its 0/1 result through a short conditional branch over an unconditional
+  `j` (the same "safe branch" shape `M6502Codegen.h` uses, for the same reason: every Xtensa
+  conditional branch's own displacement range is far smaller than `j`'s). There's also no
+  hardware zero register (unlike RISC-V/MIPS) and no immediate-form bitwise instruction at all
+  (`and`/`or`/`xor` are register-only) - `mov` is the real Xtensa assembler's own `or rd,rs,rs`
+  idiom, and `~x` loads -1 into a scratch register first. Calls use `call0`/`callx0` (register-
+  indirect), arguments pushed on the stack caller-cleanup style (the same deliberate
+  simplification `Riscv32Codegen.h`/`MipsCodegen.h`/`SparcCodegen.h` make rather than Xtensa's
+  own call0 argument-register convention); `a1` is the software stack-pointer convention (Xtensa
+  has no hardware SP), `a0` the hardware link register `call0`/`callx0` set and `ret` reads.
+  Xtensa has no `lui`-style wide-immediate instruction, so a 32-bit constant or label address
+  outside `movi`'s own 12-bit range loads through `l32r` from a literal pool
+  (`Esp8266Codegen.cpp`'s `litPool_`) placed before the code that reads it (`l32r` is backward-
+  only), with a leading `j` over that pool keeping `--format=raw`'s own "enters at byte 0"
+  convention true regardless. Every function entry (and the pool's own start) is `align 4`-
+  padded, since `call0`'s target must be 4-byte-aligned despite every instruction here being 2
+  or 3 bytes.
+
+  Globals live in DRAM (`0x3FFE8000`, 80KB - `eagle.app.v6.ld`'s own `dram0_0_seg`), reserved
+  with `ram n` after `ramorg`, the same flash/RAM split `stm32` uses; code, the literal pool and
+  a flash-resident copy of each initialized global's own bytes live in IRAM (`0x40100000`, 32KB -
+  the same linker script's `iram1_0_seg`) - there's no real SPI-flash-cache-mapped execution or
+  SDK bootstrap modeled here at all (see this target's own scope note in `docs/known-bugs.md`).
+  The entry sequence zeroes every global's own DRAM reservation, then (single-file compiles only
+  - see `docs/known-bugs.md` for the `--link` gap) copies each nonzero initializer's bytes in
+  from its flash template, before calling `main`; it halts in a `halt: j halt` self-loop with
+  `main`'s result in `a2`.
+
+  `--format=esp8266img` is esptool.py's own real ESP8266 firmware image layout (magic byte,
+  flash-mode/size/frequency byte, entry point, one or more load-address/length/data segments,
+  then a checksum byte) - a legitimate native executable container the real ROM bootloader
+  reads, not a disk/boot image; `Esp8266ImageFormatWriter` always writes exactly one segment
+  (this linked program's own IRAM image). `tests/esp8266image_format_test.cpp` checks the
+  header/segment/checksum encoding byte-exact, the writer's size boundaries, a writer→reader
+  round trip, a hand-built image (from the format's own documented spec) reading back correctly,
+  and the reader rejecting a truncated file, a bad magic byte, a bad checksum and truncated
+  segment data.
+
+  The runtime library (`src/rt/esp8266/esp8266.h`) covers UART0 console I/O and GPIO - the two
+  peripherals with a reliably, publicly documented register map - through plain C pointer
+  dereferences to their fixed register addresses, the same convention `src/rt/coco/` uses; no
+  SDK, no Wi-Fi, no RTOS (all out of scope - see that header's own comment and
+  `docs/known-bugs.md`). `examples/esp8266` is a freestanding hello-world linked as
+  `--platform=esp8266-esp8266img`. No verified Xtensa-LX106 emulator exists for this project
+  (QEMU's own `xtensa` target ships only the windowed `dc232b`/`de212` configs - see
+  `docs/known-bugs.md`), so `tests/run_tests.sh --target=esp8266` and the example's own `test`
+  target are compile-(and-link-)only; the codegen's own run-time correctness was instead checked
+  with a throwaway, non-shipped interpreter against the shared corpus's `// EXPECT:` values (see
+  `docs/known-bugs.md` - not a substitute for a real emulator).
+
 Every global variable is a single statically allocated word; every Local
 and Param lives in a per-call frame that each backend builds on whatever
 stack (hardware or software) its target provides, so direct and
@@ -3306,5 +3570,6 @@ each one's own uppercased name as its own macro - `__VAX_KA780__`,
 etc.),
 `__AVR__` (also `__AVR_ATmega328P__`), `__ALPHA__`
 (also `__alpha__`), `__SATURN__`, `__TMS320C6713__` (also
-`__tms320c6713__`), `__PARROTVM__`, `__VEX__`, `__MOARVM__` — see `src/main.cpp`'s
+`__tms320c6713__`), `__PARROTVM__`, `__VEX__`, `__MOARVM__`, `__ESP8266__` (also
+`__esp8266__`) — see `src/main.cpp`'s
 `predefinedMacros` setup in `main()`.

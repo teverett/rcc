@@ -67,6 +67,7 @@
 #include "codegen/m68k/M68kCodegen.h"
 #include "codegen/tms9900/TMS9900Codegen.h"
 #include "codegen/mc68328/MC68328Codegen.h"
+#include "codegen/msp430x/Msp430xCodegen.h"
 #include "codegen/pdp11/Pdp11Codegen.h"
 #include "codegen/z8000/Z8000Codegen.h"
 #include "codegen/cp1610/CP1610Codegen.h"
@@ -98,10 +99,12 @@
 #include "codegen/powerpc/PowerPCCodegen.h"
 #include "codegen/sparc/SparcCodegen.h"
 #include "codegen/vax/VaxCodegen.h"
+#include "codegen/ns32k/NS32kCodegen.h"
 #include "codegen/avr/AVRCodegen.h"
 #include "codegen/alpha/AlphaCodegen.h"
 #include "codegen/saturn/SaturnCodegen.h"
 #include "codegen/tms320c6713/Tms320C6713Codegen.h"
+#include "codegen/esp8266/Esp8266Codegen.h"
 #include "fileformat/FileFormat.h"
 #include "linker/Linker.h"
 #include "linker/WindowsLinuxLinker.h"
@@ -115,6 +118,7 @@
 #include "linker/factory/SM83LinkerFactory.h"
 #include "linker/factory/SordM5LinkerFactory.h"
 #include "linker/factory/MtxLinkerFactory.h"
+#include "linker/factory/LynxLinkerFactory.h"
 #include "linker/factory/Zx81LinkerFactory.h"
 #include "linker/factory/M6809LinkerFactory.h"
 #include "linker/factory/VectrexLinkerFactory.h"
@@ -125,7 +129,9 @@
 #include "linker/factory/I8008LinkerFactory.h"
 #include "linker/factory/STM8LinkerFactory.h"
 #include "linker/factory/MC68328LinkerFactory.h"
+#include "linker/factory/Msp430xLinkerFactory.h"
 #include "linker/factory/M68kLinkerFactory.h"
+#include "linker/factory/Sun2LinkerFactory.h"
 #include "linker/factory/Tms9900LinkerFactory.h"
 #include "linker/factory/Pdp11LinkerFactory.h"
 #include "linker/factory/Z8000LinkerFactory.h"
@@ -145,10 +151,12 @@
 #include "linker/factory/PowerPCLinkerFactory.h"
 #include "linker/factory/SparcLinkerFactory.h"
 #include "linker/factory/VaxLinkerFactory.h"
+#include "linker/factory/NS32kLinkerFactory.h"
 #include "linker/factory/AVRLinkerFactory.h"
 #include "linker/factory/AlphaLinkerFactory.h"
 #include "linker/factory/SaturnLinkerFactory.h"
 #include "linker/factory/Tms320C6713LinkerFactory.h"
+#include "linker/factory/Esp8266LinkerFactory.h"
 #include "linker/factory/MCS51LinkerFactory.h"
 #include "linker/factory/PIC16LinkerFactory.h"
 #include "linker/factory/PIC18LinkerFactory.h"
@@ -334,7 +342,7 @@ std::string formatLinkedDebugMap(const rcc::ObjectFile &linked) {
 // independently valid on the command line). Used both for "unknown
 // --target" error messages and for --list-platforms.
 const std::vector<std::string> kTargetNames = {
-    "pdp1", "pdp7", "8086", "8088", "8086-dos", "i286", "i286-dos", "6502", "65c02", "atari2600", "2a03", "5200", "68000", "mc68328", "pdp11", "pdp10", "8080", "z80", "z80-coleco", "z80-gamegear", "z80-sms", "z80-msx", "z80-msx2", "z80-kaypro", "z80-sordm5", "z80-mtx", "z80-einstein", "z80-zx81", "6809", "6809-vectrex", "8008",
+    "pdp1", "pdp7", "8086", "8088", "8086-dos", "i286", "i286-dos", "6502", "65c02", "atari2600", "2a03", "5200", "68000", "68010", "68010-sun2", "mc68328", "msp430x", "pdp11", "pdp10", "8080", "z80", "z80-coleco", "z80-gamegear", "z80-sms", "z80-msx", "z80-msx2", "z80-kaypro", "z80-sordm5", "z80-mtx", "z80-lynx", "z80-einstein", "z80-zx81", "6809", "6809-vectrex", "8008",
     "stm8", "stm32", "i386", "i386-pcbios", "i486", "i586", "m16c", "m30626fjpfp", "m32c", "r32c", "pic16", "pic18", "r10000", "r4000", "cortex-m3",
     "cortex-m4", "cortex-m7", "cortex-m33", "8051", "8052", "8031", "8032", "armv7a", "armv8a", "powerpc", "sparc",
     "vax-KA780", "vax750", "vax730", "vax725", "vax782", "vax784", "vax785",
@@ -345,8 +353,9 @@ const std::vector<std::string> kTargetNames = {
     "vaxstation2000", "vaxstation3100", "vaxstation4000",
     "vax4000", "vax6000", "vax7000", "vax9000",
     "rtvax300",
+    "ns32k",
     "avr", "alpha", "saturn", "tms320c6713", "tms9900", "z8000", "cp1610", "cp1610-intv", "parrotvm", "vex", "moarvm",
-    "riscv32", "riscv64", "sm83-gameboy", "w65816",
+    "riscv32", "riscv64", "sm83-gameboy", "w65816", "esp8266",
 };
 
 std::string knownTargetsList() {
@@ -431,8 +440,13 @@ std::unique_ptr<rcc::Backend> makeBackend(const std::string &target) {
     if (target == "65c02") return std::make_unique<rcc::M65C02Codegen>();
     if (target == "w65816") return std::make_unique<rcc::W65816Codegen>();
     if (target == "68000") return std::make_unique<rcc::M68kCodegen>();
+    if (target == "68010") return std::make_unique<rcc::M68kCodegen>(rcc::M68kCpu::M68010);
+    if (target == "68010-sun2") {
+        return std::make_unique<rcc::M68kCodegen>(rcc::M68kCpu::M68010, rcc::M68kCodegen::Platform::Sun2);
+    }
     if (target == "tms9900") return std::make_unique<rcc::TMS9900Codegen>();
     if (target == "mc68328") return std::make_unique<rcc::MC68328Codegen>();
+    if (target == "msp430x") return std::make_unique<rcc::Msp430xCodegen>();
     if (target == "pdp11") return std::make_unique<rcc::Pdp11Codegen>();
     if (target == "pdp10") return std::make_unique<rcc::Pdp10Codegen>();
     if (target == "8080") return std::make_unique<rcc::I8080Codegen>();
@@ -441,7 +455,8 @@ std::unique_ptr<rcc::Backend> makeBackend(const std::string &target) {
     if (target == "z80-sms") return std::make_unique<rcc::Z80Codegen>(rcc::Z80Codegen::Variant::Sms);
     if (target == "z80-msx") return std::make_unique<rcc::Z80Codegen>(rcc::Z80Codegen::Variant::Msx);
     if (target == "z80" || target == "z80-msx2" ||
-        target == "z80-kaypro" || target == "z80-sordm5" || target == "z80-mtx" || target == "z80-einstein" ||
+        target == "z80-kaypro" || target == "z80-sordm5" || target == "z80-mtx" || target == "z80-lynx" ||
+        target == "z80-einstein" ||
         target == "z80-zx81")
         return std::make_unique<rcc::Z80Codegen>();
     if (target == "sm83-gameboy") return std::make_unique<rcc::SM83Codegen>();
@@ -475,10 +490,12 @@ std::unique_ptr<rcc::Backend> makeBackend(const std::string &target) {
     if (target == "powerpc") return std::make_unique<rcc::PowerPCCodegen>();
     if (target == "sparc") return std::make_unique<rcc::SparcCodegen>();
     if (isVaxTarget(target)) return std::make_unique<rcc::VaxCodegen>();
+    if (target == "ns32k") return std::make_unique<rcc::NS32kCodegen>();
     if (target == "avr") return std::make_unique<rcc::AVRCodegen>();
     if (target == "alpha") return std::make_unique<rcc::AlphaCodegen>();
     if (target == "saturn") return std::make_unique<rcc::SaturnCodegen>();
     if (target == "tms320c6713") return std::make_unique<rcc::Tms320C6713Codegen>();
+    if (target == "esp8266") return std::make_unique<rcc::Esp8266Codegen>();
     if (target == "z8000") return std::make_unique<rcc::Z8000Codegen>();
     if (target == "cp1610" || target == "cp1610-intv") return std::make_unique<rcc::CP1610Codegen>();
     return nullptr;
@@ -506,6 +523,7 @@ std::unique_ptr<rcc::TargetLinker> makeLinker(const std::string &target,
     if (target == "z80-kaypro") return rcc::makeZ80KayproLinker();
     if (target == "z80-sordm5") return rcc::makeSordM5Linker();
     if (target == "z80-mtx") return rcc::makeMtxLinker();
+    if (target == "z80-lynx") return rcc::makeLynxLinker();
     if (target == "z80-einstein") return rcc::makeZ80EinsteinLinker();
     if (target == "z80-zx81") return baseAddressWords ? rcc::makeZx81Linker(*baseAddressWords) : rcc::makeZx81Linker();
     if (target == "sm83-gameboy") return rcc::makeGameboyLinker();
@@ -531,7 +549,9 @@ std::unique_ptr<rcc::TargetLinker> makeLinker(const std::string &target,
     if (target == "8008") return rcc::makeI8008Linker();
     if (target == "stm8") return rcc::makeSTM8Linker();
     if (target == "mc68328") return rcc::makeMC68328Linker();
-    if (target == "68000") return rcc::makeM68kLinker();
+    if (target == "msp430x") return rcc::makeMsp430xLinker();
+    if (target == "68000" || target == "68010") return rcc::makeM68kLinker();
+    if (target == "68010-sun2") return rcc::makeSun2Linker();
     if (target == "tms9900") return rcc::makeTMS9900Linker();
     if (target == "pdp11") return rcc::makePdp11Linker();
     if (target == "z8000") return rcc::makeZ8000Linker();
@@ -559,10 +579,12 @@ std::unique_ptr<rcc::TargetLinker> makeLinker(const std::string &target,
     if (target == "powerpc") return rcc::makePowerPCLinker();
     if (target == "sparc") return rcc::makeSparcLinker();
     if (isVaxTarget(target)) return rcc::makeVaxLinker();
+    if (target == "ns32k") return rcc::makeNS32kLinker();
     if (target == "avr") return rcc::makeAVRLinker();
     if (target == "alpha") return rcc::makeAlphaLinker();
     if (target == "saturn") return rcc::makeSaturnLinker();
     if (target == "tms320c6713") return rcc::makeTms320C6713Linker();
+    if (target == "esp8266") return rcc::makeEsp8266Linker();
     if (target == "8051" || target == "8052" || target == "8031" || target == "8032") return rcc::makeMCS51Linker();
     if (target == "pic16") return rcc::makePIC16Linker();
     if (target == "pic18") return rcc::makePIC18Linker();
@@ -681,6 +703,7 @@ std::string formatDescription(const std::string &format) {
         {"gbrom", "Game Boy cartridge ROM image"},
         {"snesrom", "Super Nintendo/Super Famicom LoROM cartridge ROM image"},
         {"img", "bootable PC BIOS floppy disk image (no DOS/filesystem; see src/bootloader/i386pcbios)"},
+        {"esp8266img", "esptool.py ESP8266 firmware image (magic/segment/checksum, single IRAM segment)"},
     };
     auto it = kDescriptions.find(format);
     return it != kDescriptions.end() ? it->second : "";
@@ -1228,11 +1251,20 @@ int main(int argc, char **argv) {
         predefinedMacros["__65C02__"] = "1";
     } else if (target == "68000") {
         predefinedMacros["__68000__"] = "1";
+    } else if (target == "68010") {
+        predefinedMacros["__68000__"] = "1";
+        predefinedMacros["__68010__"] = "1";
+    } else if (target == "68010-sun2") {
+        predefinedMacros["__68000__"] = "1";
+        predefinedMacros["__68010__"] = "1";
+        predefinedMacros["__SUN2__"] = "1";
     } else if (target == "tms9900") {
         predefinedMacros["__TMS9900__"] = "1";
     } else if (target == "mc68328") {
         predefinedMacros["__68000__"] = "1";
         predefinedMacros["__MC68328__"] = "1";
+    } else if (target == "msp430x") {
+        predefinedMacros["__MSP430X__"] = "1";
     } else if (target == "pdp11") {
         predefinedMacros["__PDP11__"] = "1";
     } else if (target == "z8000") {
@@ -1271,6 +1303,9 @@ int main(int argc, char **argv) {
     } else if (target == "z80-mtx") {
         predefinedMacros["__Z80__"] = "1";
         predefinedMacros["__MTX__"] = "1";
+    } else if (target == "z80-lynx") {
+        predefinedMacros["__Z80__"] = "1";
+        predefinedMacros["__LYNX__"] = "1";
     } else if (target == "z80-einstein") {
         predefinedMacros["__Z80__"] = "1";
         predefinedMacros["__EINSTEIN__"] = "1";
@@ -1361,6 +1396,9 @@ int main(int argc, char **argv) {
                         [](unsigned char c) { return std::toupper(c); });
         std::replace(specific.begin(), specific.end(), '-', '_');  // vax-KA780 -> VAX_KA780
         predefinedMacros["__" + specific + "__"] = "1";
+    } else if (target == "ns32k") {
+        predefinedMacros["__NS32K__"] = "1";
+        predefinedMacros["__ns32k__"] = "1";
     } else if (target == "avr") {
         predefinedMacros["__AVR__"] = "1";
         predefinedMacros["__AVR_ATmega328P__"] = "1";
@@ -1372,6 +1410,9 @@ int main(int argc, char **argv) {
     } else if (target == "tms320c6713") {
         predefinedMacros["__TMS320C6713__"] = "1";
         predefinedMacros["__tms320c6713__"] = "1";
+    } else if (target == "esp8266") {
+        predefinedMacros["__ESP8266__"] = "1";
+        predefinedMacros["__esp8266__"] = "1";
     } else if (target == "parrotvm") {
         predefinedMacros["__PARROTVM__"] = "1";
     } else if (target == "moarvm") {

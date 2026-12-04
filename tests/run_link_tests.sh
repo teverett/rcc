@@ -11,7 +11,7 @@
 # declarations": extern only means anything under real separate
 # compilation).
 #
-# Usage: tests/run_link_tests.sh [path/to/rcc] [--target=pdp7|8086|8088|8086-dos|i286|i286-dos|i386|i486|vax-KA780|avr|alpha|saturn|68000]
+# Usage: tests/run_link_tests.sh [path/to/rcc] [--target=pdp7|8086|8088|8086-dos|i286|i286-dos|i386|i486|vax-KA780|ns32k|avr|alpha|saturn|68000|68010]
 
 set -u
 
@@ -65,20 +65,23 @@ case "$TARGET" in
             exit 1
         fi
         ;;
+    ns32k)
+        # No external tool needed - see check_ns32k()'s own comment.
+        ;;
     alpha)
         # No external tool needed - see check_alpha()'s own comment.
         ;;
     saturn)
         # No external tool needed - see check_saturn()'s own comment.
         ;;
-    68000)
+    68000 | 68010)
         if ! command -v qemu-system-m68k >/dev/null 2>&1; then
             echo "qemu-system-m68k not found on PATH - install it (e.g. 'brew install qemu')" >&2
             exit 1
         fi
         ;;
     *)
-        echo "unknown --target '$TARGET' for run_link_tests.sh (known: pdp7, 8086, 8088, 8086-dos, i286, i286-dos, i386, i486, vax-KA780, avr, alpha, saturn, 68000 - the targets this harness's own link flow is wired up for so far)" >&2
+        echo "unknown --target '$TARGET' for run_link_tests.sh (known: pdp7, 8086, 8088, 8086-dos, i286, i286-dos, i386, i486, vax-KA780, ns32k, avr, alpha, saturn, 68000, 68010 - the targets this harness's own link flow is wired up for so far)" >&2
         exit 1
         ;;
 esac
@@ -311,14 +314,31 @@ check_avr() {
     return 1
 }
 
-# 68000: the linked flat image loads at 0x1000 and is run on qemu-system-m68k -cpu m68000 by
-# tests/m68k_qemu.py, which reads D0 back once the program settles into its halt loop.
+# 68000: the linked flat image loads at address 0 and boots from its own reset vector table
+# on qemu-system-m68k -cpu m68000 via tests/m68k_qemu.py, which reads D0 back once the
+# program settles into its halt loop.
 check_68000() {
     local a="$1" b="$2" name="$3"
     local binfile="$tmpdir/$name.bin"
     link_case "$a" "$b" "$name" coff raw "$binfile" || return 1
     local got
     got="$(python3 -I "$SCRIPT_DIR/m68k_qemu.py" "$binfile" 2>&1)"
+    if [ "$got" = "$expect" ]; then
+        echo "PASS $name (D0=$got)"
+        return 0
+    fi
+    echo "FAIL $name: expected $expect, got $got"
+    return 1
+}
+
+# 68010: identical to check_68000() above, but compiled with --target=68010 and run on
+# qemu-system-m68k's own, separate -cpu m68010 core (see m68k_qemu.py's --cpu option).
+check_68010() {
+    local a="$1" b="$2" name="$3"
+    local binfile="$tmpdir/$name.bin"
+    link_case "$a" "$b" "$name" coff raw "$binfile" || return 1
+    local got
+    got="$(python3 -I "$SCRIPT_DIR/m68k_qemu.py" "$binfile" --cpu m68010 2>&1)"
     if [ "$got" = "$expect" ]; then
         echo "PASS $name (D0=$got)"
         return 0
@@ -526,6 +546,20 @@ PY
     return 1
 }
 
+# ns32k: no verified NS32000 emulator exists for this project (see docs/known-bugs.md), so each
+# pair is compiled to COFF and linked to a raw image, which must be non-empty, but never run.
+check_ns32k() {
+    local a="$1" b="$2" name="$3"
+    local binfile="$tmpdir/$name.bin"
+    link_case "$a" "$b" "$name" coff raw "$binfile" || return 1
+    if [ ! -s "$binfile" ]; then
+        echo "FAIL $name: the link wrote no image"
+        return 1
+    fi
+    echo "PASS $name (compiled and linked only - no verified NS32000 emulator; execution unchecked)"
+    return 0
+}
+
 # A handful of (target, case) pairs are architecturally incapable, not broken, the same
 # situation run_tests.sh's own is_known_unsupported() covers for the single-file suite.
 is_known_unsupported() {
@@ -571,10 +605,12 @@ for a in "$LINK_DIR"/*_a.c; do
         i386) check_x86 "$a" "$b" "$base" coff raw 1 || fail=1 ;;
         i486) check_x86 "$a" "$b" "$base" coff raw 1 || fail=1 ;;
         vax-KA780) check_vax "$a" "$b" "$base" || fail=1 ;;
+        ns32k) check_ns32k "$a" "$b" "$base" || fail=1 ;;
         avr) check_avr "$a" "$b" "$base" || fail=1 ;;
         alpha) check_alpha "$a" "$b" "$base" || fail=1 ;;
         saturn) check_saturn "$a" "$b" "$base" || fail=1 ;;
         68000) check_68000 "$a" "$b" "$base" || fail=1 ;;
+        68010) check_68010 "$a" "$b" "$base" || fail=1 ;;
     esac
 done
 

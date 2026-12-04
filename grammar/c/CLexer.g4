@@ -113,9 +113,12 @@ FLOAT_NUMBER
     ;
 fragment FLOAT_DIGITS : [0-9] ;
 fragment FLOAT_EXP : [eE] [+-]? FLOAT_DIGITS+ ;
-// A single character, no escapes - enough for ASCII-arithmetic use
-// like '0' + digit; see ../README.md's "Scope and limitations".
-CHARLIT : '\'' ~['\r\n] '\'' ;
+// A single character, or one escape of the same shape STRINGLIT_ESC admits (with '\''
+// replacing '\"'): \\ \' \n \t \r, an octal escape (\ooo, 1-3 octal digits), or a hex escape
+// (\xhh..., one or more hex digits) - BuildAst's decodeStringLit() decodes CHARLIT_ESC too
+// (including the octal/hex value -> byte conversion); this rule only admits the syntax.
+CHARLIT : '\'' (CHARLIT_ESC | ~['\\\r\n]) '\'' ;
+fragment CHARLIT_ESC : '\\' ( [0-7] [0-7]? [0-7]? | 'x' [0-9a-fA-F]+ | ['\\ntr] ) ;
 // A double-quoted byte string: \\ \" \n \t \r, an octal escape (\ooo, 1-3
 // octal digits, same spelling as ISO C's), or a hex escape (\xhh..., one or
 // more hex digits, same spelling as ISO C's) - BuildAst decodes

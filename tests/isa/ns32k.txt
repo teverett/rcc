@@ -1,0 +1,3100 @@
+# National Semiconductor Series 32000 instruction manifest for rcc's ns32k target.
+#
+# Sources: National Semiconductor, "Series 32000 Databook" (1986), the NS32016/NS32032/NS32332
+# datasheets' Appendix A "Instruction Formats" (formats 0-19, the general addressing mode field,
+# the scaled index byte, the displacement encodings, the implied immediates appended to SAVE,
+# ENTER, RESTORE, EXIT, INSS and EXTS, and the custom slave formats 15.0/15.1/15.5/15.7), its
+# instruction set tables (operand access classes; MOVM/CMPM's length in bytes) and the NS32532
+# CINV and dedicated-register additions. Every generated line below was built by a generator
+# script from the GNU binutils NS32000 opcode table (include/opcode/ns32k.h's opcode seeds and
+# operand classes) with its own operand encoder, independent of NS32kAssembler.cpp; the
+# databook supplied the seeds binutils lacks (format 12's REM/SQRT/ATAN2/SICOS and the custom
+# slave instructions).
+#
+# variant: base (every Series 32000 CPU), fpu (NS32081/NS32381 floating point), ns32381 (the
+# NS32381's format 12 additions), mmu (NS32082/NS32382/NS32532 memory management), ns32532
+# (NS32532 only), custom (custom slave processor), rcc (assembler dialect), invalid.
+#
+# Syntax: r0-r7, f0-f7, disp(rN), disp2(disp1(fp|sp|sb)), disp(fp|sp|sb), $imm (a bare constant
+# is an immediate too), @abs, ext(n)+disp, tos, label / *+disp / disp(pc) (program memory,
+# relative to the instruction's first byte), base[rN:b|w|d|q] (scaled index). Examples assemble
+# at address 0; ' / ' separates lines. Expected bytes are hex, or REJECT <text the error must
+# contain>.
+#
+# mnemonic | form | variant | example | expected bytes (hex)
+
+# --- Displacement encodings at every size boundary (databook Figure 2-8)
+movd | disp 63 | base | movd 63(r1), r0 | 17 48 3f
+movd | disp 64 | base | movd 64(r1), r0 | 17 48 80 40
+movd | disp -64 | base | movd -64(r1), r0 | 17 48 40
+movd | disp -65 | base | movd -65(r1), r0 | 17 48 bf bf
+movd | disp 8191 | base | movd 8191(r1), r0 | 17 48 9f ff
+movd | disp 8192 | base | movd 8192(r1), r0 | 17 48 c0 00 20 00
+movd | disp -8192 | base | movd -8192(r1), r0 | 17 48 a0 00
+movd | disp -8193 | base | movd -8193(r1), r0 | 17 48 ff ff df ff
+movd | disp 2^29-1 | base | movd 0x1fffffff(r1), r0 | 17 48 df ff ff ff
+movd | disp -(2^29-2^24) | base | movd -0x1f000000(r1), r0 | 17 48 e1 00 00 00
+movd | disp 2^29 | invalid | movd 0x20000000(r1), r0 | REJECT outside a displacement's range
+movd | disp below the reserved range | invalid | movd -0x1f000001(r1), r0 | REJECT outside a displacement's range
+
+# --- Immediates: big-endian, sized by the operand
+movb | immediate 255 | base | movb $255, r0 | 14 a0 ff
+movb | immediate 256 | invalid | movb $256, r0 | REJECT doesn't fit in a byte
+movw | immediate -32768 | base | movw $-32768, r0 | 15 a0 80 00
+movw | immediate 65536 | invalid | movw $65536, r0 | REJECT doesn't fit in a word
+movd | bare constant | rcc | movd 5, r0 | 17 a0 00 00 00 05
+movd | label immediate | rcc | x: movd $x, r0 | 17 a0 00 00 00 00
+movf | float immediate | fpu | movf $1.5, f0 | be 05 a0 3f c0 00 00
+movl | integer as long float | fpu | movl $1, f2 | be 84 a0 3f f0 00 00 00 00 00 00
+movf | single range | invalid | movf $1e39, f0 | REJECT outside single precision's range
+movd | float into integer | invalid | movd $1.5, r0 | REJECT needs a floating-point operand
+
+# --- Quick operands
+addqd | quick 7 | base | addqd 7, r0 | 8f 03
+addqd | quick -8 | base | addqd -8, r0 | 0f 04
+addqd | quick 8 | invalid | addqd 8, r0 | REJECT outside -8..7
+addqd | quick -9 | invalid | addqd -9, r0 | REJECT outside -8..7
+
+# --- Operand access rules
+movd | immediate destination | invalid | movd r0, $5 | REJECT an immediate can only be a read operand
+addr | register address | invalid | addr r0, r1 | REJECT a register has no address
+jump | register target | invalid | jump r0 | REJECT a register has no address
+movd | float register in integer op | invalid | movd f0, r1 | REJECT is a floating-point register
+addf | integer register in float op | invalid | addf r0, f1 | REJECT f0-f7
+movd | scaled immediate | invalid | movd $1[r1:b], r0 | REJECT can't be scaled
+meid | register pair r6 | base | meid r0, r6 | ce a7 01
+meid | register pair r7 | invalid | meid r0, r7 | REJECT needs r0-r6
+movd | float register base | invalid | movd 4(f1), r0 | REJECT can't be a base register
+movd | register-relative memory relative | invalid | movd 1(2(r0)), r1 | REJECT unexpected
+movd | scaled index both operands | base | movd 4(r1)[r2:w], 8(r3)[r4:d] | 97 ef 4a 5c 04 08
+movd | external both operands | base | movd ext(1)+2, ext(3) | 97 b5 01 02 03 00
+movd | bad scale | invalid | movd 0(r1)[r2:x], r0 | REJECT scale 'x' must be b, w, d or q
+movd | bad index register | invalid | movd 0(r1)[f2:b], r0 | REJECT must be r0-r7
+tbitd | register base | base | tbitd r1, r2 | b7 08
+sbitd | immediate base | invalid | sbitd r1, $2 | REJECT an immediate can only be a read operand
+
+# --- Branches and program memory, relative to the instruction's first byte
+beq | displacement -64 | base | beq .-64 | 0a 40
+beq | displacement -65 | base | beq .-65 | 0a bf bf
+bsr | displacement 8192 | base | bsr .+0x2000 | 02 c0 00 20 00
+br | forward label | base | br l / nop / l: nop | ea 03 a2 a2
+br | backward label | base | l: nop / br l | a2 ea 7f
+addr | label | base | start: nop / addr start, r0 | a2 27 d8 7f
+movd | absolute forward label | base | movd @x, r0 / x: dw 5 | 17 a8 03 05 00 00 00
+jsr | absolute | base | jsr @0x1000 | 7f ae 90 00
+br | register target | invalid | br r0 | REJECT a branch target is a label or address
+bsr | immediate target | invalid | bsr $4 | REJECT a branch target is a label or address
+movd | undefined symbol | invalid | movd nowhere, r0 | REJECT undefined symbol 'nowhere'
+
+# --- Implied immediates
+enter | callee-saved list | base | enter [r3,r4,r5,r6,r7], 12 | 82 f8 0c
+exit | reversed list | base | exit [r3,r4,r5,r6,r7] | 92 1f
+enter | empty list | base | enter [], 0 | 82 00 00
+ret | default displacement | rcc | ret | 12 00
+save | duplicate register | invalid | save [r1,r1] | REJECT listed twice
+save | not a register | invalid | save [r1,f2] | REJECT isn't r0-r7
+save | not a list | invalid | save r1 | REJECT bracketed list
+ret | register displacement | invalid | ret r0 | REJECT can't be used in an expression
+movmb | 16 bytes | base | movmb 0(r0), 0(r1), 16 | ce 40 42 00 00 0f
+movmd | not whole doubles | invalid | movmd 0(r0), 0(r1), 6 | REJECT multiple of 4
+movmb | 17 bytes | invalid | movmb 0(r0), 0(r1), 17 | REJECT must be 1 to 16 bytes
+movmw | zero bytes | invalid | movmw 0(r0), 0(r1), 0 | REJECT must be 1 to 16 bytes
+inssd | offset 8 | invalid | inssd r0, r1, 8, 3 | REJECT outside 0..7
+inssd | length 33 | invalid | inssd r0, r1, 0, 33 | REJECT outside 1..32
+extsd | length 0 | invalid | extsd r0, r1, 0, 0 | REJECT outside 1..32
+extd | non-register offset | invalid | extd 4(r0), r1, r2, 3 | REJECT must be a general register r0-r7
+
+# --- String, configuration and cache options
+movst | no options | base | movst | 0e 80 00
+movst | backward until | base | movst b,u | 0e 80 07
+cmpsd | bracketed options | rcc | cmpsd [b] | 0e 07 01
+skpsw | until match | base | skpsw u | 0e 0d 06
+movsb | unknown option | invalid | movsb x | REJECT string options
+movsb | while and until | invalid | movsb w, u | REJECT string options
+setcfg | every option | ns32532 | setcfg [i,f,m,c,ff,fm,fc,p] | 0e 8b 7f
+setcfg | unknown option | invalid | setcfg [z] | REJECT isn't a configuration option
+cinv | every option | ns32532 | cinv [a,i,d], r0 | 1e a7 03
+cinv | unknown option | invalid | cinv [x], r0 | REJECT isn't a cache option
+lprd | unknown register | invalid | lprd foo, r0 | REJECT isn't a dedicated register
+lmr | unknown register | invalid | lmr foo, r0 | REJECT isn't an MMU register
+lcr | register 16 | invalid | lcr 16, r0 | REJECT outside 0..15
+
+# --- Mnemonics and operand counts
+frob | unknown | invalid | frob r0 | REJECT unknown instruction 'frob'
+movd | one operand | invalid | movd r0 | REJECT takes 2 operands, not 1
+cxp | module index | base | cxp 3 | 22 03
+
+# --- Data directives (little-endian)
+dw | data | rcc | dw 0x12345678 / dh 0x1234 / db 1 | 78 56 34 12 34 12 01
+
+# --- Generated from the binutils opcode table and the databook
+absb | r1; r2 | base | absb r1, r2 | 4e b0 08
+absb | $-3; r2 | base | absb $-3, r2 | 4e b0 a0 fd
+absb | 4(r5); r2 | base | absb 4(r5), r2 | 4e b0 68 04
+absb | -200(r1); r2 | base | absb -200(r1), r2 | 4e b0 48 bf 38
+absb | r1; 4(r5) | base | absb r1, 4(r5) | 4e 70 0b 04
+absb | r1; -200(r1) | base | absb r1, -200(r1) | 4e 70 0a bf 38
+absb | r1; 100000(r2) | base | absb r1, 100000(r2) | 4e b0 0a c0 01 86 a0
+absd | r1; r2 | base | absd r1, r2 | 4e b3 08
+absd | $0x12345678; r2 | base | absd $0x12345678, r2 | 4e b3 a0 12 34 56 78
+absd | 4(r5); r2 | base | absd 4(r5), r2 | 4e b3 68 04
+absd | -200(r1); r2 | base | absd -200(r1), r2 | 4e b3 48 bf 38
+absd | r1; 4(r5) | base | absd r1, 4(r5) | 4e 73 0b 04
+absd | r1; -200(r1) | base | absd r1, -200(r1) | 4e 73 0a bf 38
+absd | r1; 100000(r2) | base | absd r1, 100000(r2) | 4e b3 0a c0 01 86 a0
+absf | f1; f2 | fpu | absf f1, f2 | be b5 08
+absf | $1.5; f2 | fpu | absf $1.5, f2 | be b5 a0 3f c0 00 00
+absf | 4(r5); f2 | fpu | absf 4(r5), f2 | be b5 68 04
+absf | -200(r1); f2 | fpu | absf -200(r1), f2 | be b5 48 bf 38
+absf | f1; 4(r5) | fpu | absf f1, 4(r5) | be 75 0b 04
+absf | f1; -200(r1) | fpu | absf f1, -200(r1) | be 75 0a bf 38
+absf | f1; 100000(r2) | fpu | absf f1, 100000(r2) | be b5 0a c0 01 86 a0
+absl | f1; f2 | fpu | absl f1, f2 | be b4 08
+absl | $-2.25; f2 | fpu | absl $-2.25, f2 | be b4 a0 c0 02 00 00 00 00 00 00
+absl | 4(r5); f2 | fpu | absl 4(r5), f2 | be b4 68 04
+absl | -200(r1); f2 | fpu | absl -200(r1), f2 | be b4 48 bf 38
+absl | f1; 4(r5) | fpu | absl f1, 4(r5) | be 74 0b 04
+absl | f1; -200(r1) | fpu | absl f1, -200(r1) | be 74 0a bf 38
+absl | f1; 100000(r2) | fpu | absl f1, 100000(r2) | be b4 0a c0 01 86 a0
+absw | r1; r2 | base | absw r1, r2 | 4e b1 08
+absw | $0x1234; r2 | base | absw $0x1234, r2 | 4e b1 a0 12 34
+absw | 4(r5); r2 | base | absw 4(r5), r2 | 4e b1 68 04
+absw | -200(r1); r2 | base | absw -200(r1), r2 | 4e b1 48 bf 38
+absw | r1; 4(r5) | base | absw r1, 4(r5) | 4e 71 0b 04
+absw | r1; -200(r1) | base | absw r1, -200(r1) | 4e 71 0a bf 38
+absw | r1; 100000(r2) | base | absw r1, 100000(r2) | 4e b1 0a c0 01 86 a0
+acbb | r1 | base | acbb -3, r1, .+20 | cc 0e 14
+acbb | 4(r5) | base | acbb -3, 4(r5), .+20 | cc 6e 04 14
+acbb | -200(r1) | base | acbb -3, -200(r1), .+20 | cc 4e bf 38 14
+acbb | 100000(r2) | base | acbb -3, 100000(r2), .+20 | cc 56 c0 01 86 a0 14
+acbb | r1 | base | acbb 7, r1, .+20 | cc 0b 14
+acbd | r1 | base | acbd -3, r1, .+20 | cf 0e 14
+acbd | 4(r5) | base | acbd -3, 4(r5), .+20 | cf 6e 04 14
+acbd | -200(r1) | base | acbd -3, -200(r1), .+20 | cf 4e bf 38 14
+acbd | 100000(r2) | base | acbd -3, 100000(r2), .+20 | cf 56 c0 01 86 a0 14
+acbd | 8(-4(fp)) | base | acbd -3, 8(-4(fp)), .+20 | cf 86 7c 08 14
+acbd | 3(12(sp)) | base | acbd -3, 3(12(sp)), .+20 | cf 8e 0c 03 14
+acbd | 0(16(sb)) | base | acbd -3, 0(16(sb)), .+20 | cf 96 10 00 14
+acbd | @0x1234 | base | acbd -3, @0x1234, .+20 | cf ae 92 34 14
+acbd | ext(2)+6 | base | acbd -3, ext(2)+6, .+20 | cf b6 02 06 14
+acbd | ext(3)-1 | base | acbd -3, ext(3)-1, .+20 | cf b6 03 7f 14
+acbd | tos | base | acbd -3, tos, .+20 | cf be 14
+acbd | -8(fp) | base | acbd -3, -8(fp), .+20 | cf c6 78 14
+acbd | 12(sp) | base | acbd -3, 12(sp), .+20 | cf ce 0c 14
+acbd | 20(sb) | base | acbd -3, 20(sb), .+20 | cf d6 14 14
+acbd | *+10 | base | acbd -3, *+10, .+20 | cf de 0a 14
+acbd | 16(pc) | base | acbd -3, 16(pc), .+20 | cf de 10 14
+acbd | .+6 | base | acbd -3, .+6, .+20 | cf de 06 14
+acbd | 4(r1)[r2:w] | base | acbd -3, 4(r1)[r2:w], .+20 | cf ee 4a 04 14
+acbd | r3[r4:b] | base | acbd -3, r3[r4:b], .+20 | cf e6 1c 14
+acbd | @0x40[r0:d] | base | acbd -3, @0x40[r0:d], .+20 | cf f6 a8 80 40 14
+acbd | -4(fp)[r7:q] | base | acbd -3, -4(fp)[r7:q], .+20 | cf fe c7 7c 14
+acbd | tos[r1:d] | base | acbd -3, tos[r1:d], .+20 | cf f6 b9 14
+acbd | r1 | base | acbd 7, r1, .+20 | cf 0b 14
+acbw | r1 | base | acbw -3, r1, .+20 | cd 0e 14
+acbw | 4(r5) | base | acbw -3, 4(r5), .+20 | cd 6e 04 14
+acbw | -200(r1) | base | acbw -3, -200(r1), .+20 | cd 4e bf 38 14
+acbw | 100000(r2) | base | acbw -3, 100000(r2), .+20 | cd 56 c0 01 86 a0 14
+acbw | r1 | base | acbw 7, r1, .+20 | cd 0b 14
+addb | r1; r2 | base | addb r1, r2 | 80 08
+addb | $-3; r2 | base | addb $-3, r2 | 80 a0 fd
+addb | 4(r5); r2 | base | addb 4(r5), r2 | 80 68 04
+addb | -200(r1); r2 | base | addb -200(r1), r2 | 80 48 bf 38
+addb | r1; 4(r5) | base | addb r1, 4(r5) | 40 0b 04
+addb | r1; -200(r1) | base | addb r1, -200(r1) | 40 0a bf 38
+addb | r1; 100000(r2) | base | addb r1, 100000(r2) | 80 0a c0 01 86 a0
+addcb | r1; r2 | base | addcb r1, r2 | 90 08
+addcb | $-3; r2 | base | addcb $-3, r2 | 90 a0 fd
+addcb | 4(r5); r2 | base | addcb 4(r5), r2 | 90 68 04
+addcb | -200(r1); r2 | base | addcb -200(r1), r2 | 90 48 bf 38
+addcb | r1; 4(r5) | base | addcb r1, 4(r5) | 50 0b 04
+addcb | r1; -200(r1) | base | addcb r1, -200(r1) | 50 0a bf 38
+addcb | r1; 100000(r2) | base | addcb r1, 100000(r2) | 90 0a c0 01 86 a0
+addcd | r1; r2 | base | addcd r1, r2 | 93 08
+addcd | $0x12345678; r2 | base | addcd $0x12345678, r2 | 93 a0 12 34 56 78
+addcd | 4(r5); r2 | base | addcd 4(r5), r2 | 93 68 04
+addcd | -200(r1); r2 | base | addcd -200(r1), r2 | 93 48 bf 38
+addcd | r1; 4(r5) | base | addcd r1, 4(r5) | 53 0b 04
+addcd | r1; -200(r1) | base | addcd r1, -200(r1) | 53 0a bf 38
+addcd | r1; 100000(r2) | base | addcd r1, 100000(r2) | 93 0a c0 01 86 a0
+addcw | r1; r2 | base | addcw r1, r2 | 91 08
+addcw | $0x1234; r2 | base | addcw $0x1234, r2 | 91 a0 12 34
+addcw | 4(r5); r2 | base | addcw 4(r5), r2 | 91 68 04
+addcw | -200(r1); r2 | base | addcw -200(r1), r2 | 91 48 bf 38
+addcw | r1; 4(r5) | base | addcw r1, 4(r5) | 51 0b 04
+addcw | r1; -200(r1) | base | addcw r1, -200(r1) | 51 0a bf 38
+addcw | r1; 100000(r2) | base | addcw r1, 100000(r2) | 91 0a c0 01 86 a0
+addd | r1; r2 | base | addd r1, r2 | 83 08
+addd | $0x12345678; r2 | base | addd $0x12345678, r2 | 83 a0 12 34 56 78
+addd | 4(r5); r2 | base | addd 4(r5), r2 | 83 68 04
+addd | -200(r1); r2 | base | addd -200(r1), r2 | 83 48 bf 38
+addd | r1; 4(r5) | base | addd r1, 4(r5) | 43 0b 04
+addd | r1; -200(r1) | base | addd r1, -200(r1) | 43 0a bf 38
+addd | r1; 100000(r2) | base | addd r1, 100000(r2) | 83 0a c0 01 86 a0
+addf | f1; f2 | fpu | addf f1, f2 | be 81 08
+addf | $1.5; f2 | fpu | addf $1.5, f2 | be 81 a0 3f c0 00 00
+addf | 4(r5); f2 | fpu | addf 4(r5), f2 | be 81 68 04
+addf | -200(r1); f2 | fpu | addf -200(r1), f2 | be 81 48 bf 38
+addf | 100000(r2); f2 | fpu | addf 100000(r2), f2 | be 81 50 c0 01 86 a0
+addf | 8(-4(fp)); f2 | fpu | addf 8(-4(fp)), f2 | be 81 80 7c 08
+addf | 3(12(sp)); f2 | fpu | addf 3(12(sp)), f2 | be 81 88 0c 03
+addf | 0(16(sb)); f2 | fpu | addf 0(16(sb)), f2 | be 81 90 10 00
+addf | @0x1234; f2 | fpu | addf @0x1234, f2 | be 81 a8 92 34
+addf | ext(2)+6; f2 | fpu | addf ext(2)+6, f2 | be 81 b0 02 06
+addf | ext(3)-1; f2 | fpu | addf ext(3)-1, f2 | be 81 b0 03 7f
+addf | tos; f2 | fpu | addf tos, f2 | be 81 b8
+addf | -8(fp); f2 | fpu | addf -8(fp), f2 | be 81 c0 78
+addf | 12(sp); f2 | fpu | addf 12(sp), f2 | be 81 c8 0c
+addf | 20(sb); f2 | fpu | addf 20(sb), f2 | be 81 d0 14
+addf | *+10; f2 | fpu | addf *+10, f2 | be 81 d8 0a
+addf | 16(pc); f2 | fpu | addf 16(pc), f2 | be 81 d8 10
+addf | .+6; f2 | fpu | addf .+6, f2 | be 81 d8 06
+addf | 4(r1)[r2:w]; f2 | fpu | addf 4(r1)[r2:w], f2 | be 81 e8 4a 04
+addf | r3[r4:b]; f2 | fpu | addf r3[r4:b], f2 | be 81 e0 1c
+addf | @0x40[r0:d]; f2 | fpu | addf @0x40[r0:d], f2 | be 81 f0 a8 80 40
+addf | -4(fp)[r7:q]; f2 | fpu | addf -4(fp)[r7:q], f2 | be 81 f8 c7 7c
+addf | tos[r1:d]; f2 | fpu | addf tos[r1:d], f2 | be 81 f0 b9
+addf | f1; 4(r5) | fpu | addf f1, 4(r5) | be 41 0b 04
+addf | f1; -200(r1) | fpu | addf f1, -200(r1) | be 41 0a bf 38
+addf | f1; 100000(r2) | fpu | addf f1, 100000(r2) | be 81 0a c0 01 86 a0
+addf | f1; 8(-4(fp)) | fpu | addf f1, 8(-4(fp)) | be 01 0c 7c 08
+addf | f1; 3(12(sp)) | fpu | addf f1, 3(12(sp)) | be 41 0c 0c 03
+addf | f1; 0(16(sb)) | fpu | addf f1, 0(16(sb)) | be 81 0c 10 00
+addf | f1; @0x1234 | fpu | addf f1, @0x1234 | be 41 0d 92 34
+addf | f1; ext(2)+6 | fpu | addf f1, ext(2)+6 | be 81 0d 02 06
+addf | f1; ext(3)-1 | fpu | addf f1, ext(3)-1 | be 81 0d 03 7f
+addf | f1; tos | fpu | addf f1, tos | be c1 0d
+addf | f1; -8(fp) | fpu | addf f1, -8(fp) | be 01 0e 78
+addf | f1; 12(sp) | fpu | addf f1, 12(sp) | be 41 0e 0c
+addf | f1; 20(sb) | fpu | addf f1, 20(sb) | be 81 0e 14
+addf | f1; *+10 | fpu | addf f1, *+10 | be c1 0e 0a
+addf | f1; 16(pc) | fpu | addf f1, 16(pc) | be c1 0e 10
+addf | f1; .+6 | fpu | addf f1, .+6 | be c1 0e 06
+addf | f1; 4(r1)[r2:w] | fpu | addf f1, 4(r1)[r2:w] | be 41 0f 4a 04
+addf | f1; r3[r4:b] | fpu | addf f1, r3[r4:b] | be 01 0f 1c
+addf | f1; @0x40[r0:d] | fpu | addf f1, @0x40[r0:d] | be 81 0f a8 80 40
+addf | f1; -4(fp)[r7:q] | fpu | addf f1, -4(fp)[r7:q] | be c1 0f c7 7c
+addf | f1; tos[r1:d] | fpu | addf f1, tos[r1:d] | be 81 0f b9
+addl | f1; f2 | fpu | addl f1, f2 | be 80 08
+addl | $-2.25; f2 | fpu | addl $-2.25, f2 | be 80 a0 c0 02 00 00 00 00 00 00
+addl | 4(r5); f2 | fpu | addl 4(r5), f2 | be 80 68 04
+addl | -200(r1); f2 | fpu | addl -200(r1), f2 | be 80 48 bf 38
+addl | 100000(r2); f2 | fpu | addl 100000(r2), f2 | be 80 50 c0 01 86 a0
+addl | 8(-4(fp)); f2 | fpu | addl 8(-4(fp)), f2 | be 80 80 7c 08
+addl | 3(12(sp)); f2 | fpu | addl 3(12(sp)), f2 | be 80 88 0c 03
+addl | 0(16(sb)); f2 | fpu | addl 0(16(sb)), f2 | be 80 90 10 00
+addl | @0x1234; f2 | fpu | addl @0x1234, f2 | be 80 a8 92 34
+addl | ext(2)+6; f2 | fpu | addl ext(2)+6, f2 | be 80 b0 02 06
+addl | ext(3)-1; f2 | fpu | addl ext(3)-1, f2 | be 80 b0 03 7f
+addl | tos; f2 | fpu | addl tos, f2 | be 80 b8
+addl | -8(fp); f2 | fpu | addl -8(fp), f2 | be 80 c0 78
+addl | 12(sp); f2 | fpu | addl 12(sp), f2 | be 80 c8 0c
+addl | 20(sb); f2 | fpu | addl 20(sb), f2 | be 80 d0 14
+addl | *+10; f2 | fpu | addl *+10, f2 | be 80 d8 0a
+addl | 16(pc); f2 | fpu | addl 16(pc), f2 | be 80 d8 10
+addl | .+6; f2 | fpu | addl .+6, f2 | be 80 d8 06
+addl | 4(r1)[r2:w]; f2 | fpu | addl 4(r1)[r2:w], f2 | be 80 e8 4a 04
+addl | r3[r4:b]; f2 | fpu | addl r3[r4:b], f2 | be 80 e0 1c
+addl | @0x40[r0:d]; f2 | fpu | addl @0x40[r0:d], f2 | be 80 f0 a8 80 40
+addl | -4(fp)[r7:q]; f2 | fpu | addl -4(fp)[r7:q], f2 | be 80 f8 c7 7c
+addl | tos[r1:d]; f2 | fpu | addl tos[r1:d], f2 | be 80 f0 b9
+addl | f1; 4(r5) | fpu | addl f1, 4(r5) | be 40 0b 04
+addl | f1; -200(r1) | fpu | addl f1, -200(r1) | be 40 0a bf 38
+addl | f1; 100000(r2) | fpu | addl f1, 100000(r2) | be 80 0a c0 01 86 a0
+addl | f1; 8(-4(fp)) | fpu | addl f1, 8(-4(fp)) | be 00 0c 7c 08
+addl | f1; 3(12(sp)) | fpu | addl f1, 3(12(sp)) | be 40 0c 0c 03
+addl | f1; 0(16(sb)) | fpu | addl f1, 0(16(sb)) | be 80 0c 10 00
+addl | f1; @0x1234 | fpu | addl f1, @0x1234 | be 40 0d 92 34
+addl | f1; ext(2)+6 | fpu | addl f1, ext(2)+6 | be 80 0d 02 06
+addl | f1; ext(3)-1 | fpu | addl f1, ext(3)-1 | be 80 0d 03 7f
+addl | f1; tos | fpu | addl f1, tos | be c0 0d
+addl | f1; -8(fp) | fpu | addl f1, -8(fp) | be 00 0e 78
+addl | f1; 12(sp) | fpu | addl f1, 12(sp) | be 40 0e 0c
+addl | f1; 20(sb) | fpu | addl f1, 20(sb) | be 80 0e 14
+addl | f1; *+10 | fpu | addl f1, *+10 | be c0 0e 0a
+addl | f1; 16(pc) | fpu | addl f1, 16(pc) | be c0 0e 10
+addl | f1; .+6 | fpu | addl f1, .+6 | be c0 0e 06
+addl | f1; 4(r1)[r2:w] | fpu | addl f1, 4(r1)[r2:w] | be 40 0f 4a 04
+addl | f1; r3[r4:b] | fpu | addl f1, r3[r4:b] | be 00 0f 1c
+addl | f1; @0x40[r0:d] | fpu | addl f1, @0x40[r0:d] | be 80 0f a8 80 40
+addl | f1; -4(fp)[r7:q] | fpu | addl f1, -4(fp)[r7:q] | be c0 0f c7 7c
+addl | f1; tos[r1:d] | fpu | addl f1, tos[r1:d] | be 80 0f b9
+addpb | r1; r2 | base | addpb r1, r2 | 4e bc 08
+addpb | $-3; r2 | base | addpb $-3, r2 | 4e bc a0 fd
+addpb | 4(r5); r2 | base | addpb 4(r5), r2 | 4e bc 68 04
+addpb | -200(r1); r2 | base | addpb -200(r1), r2 | 4e bc 48 bf 38
+addpb | r1; 4(r5) | base | addpb r1, 4(r5) | 4e 7c 0b 04
+addpb | r1; -200(r1) | base | addpb r1, -200(r1) | 4e 7c 0a bf 38
+addpb | r1; 100000(r2) | base | addpb r1, 100000(r2) | 4e bc 0a c0 01 86 a0
+addpd | r1; r2 | base | addpd r1, r2 | 4e bf 08
+addpd | $0x12345678; r2 | base | addpd $0x12345678, r2 | 4e bf a0 12 34 56 78
+addpd | 4(r5); r2 | base | addpd 4(r5), r2 | 4e bf 68 04
+addpd | -200(r1); r2 | base | addpd -200(r1), r2 | 4e bf 48 bf 38
+addpd | r1; 4(r5) | base | addpd r1, 4(r5) | 4e 7f 0b 04
+addpd | r1; -200(r1) | base | addpd r1, -200(r1) | 4e 7f 0a bf 38
+addpd | r1; 100000(r2) | base | addpd r1, 100000(r2) | 4e bf 0a c0 01 86 a0
+addpw | r1; r2 | base | addpw r1, r2 | 4e bd 08
+addpw | $0x1234; r2 | base | addpw $0x1234, r2 | 4e bd a0 12 34
+addpw | 4(r5); r2 | base | addpw 4(r5), r2 | 4e bd 68 04
+addpw | -200(r1); r2 | base | addpw -200(r1), r2 | 4e bd 48 bf 38
+addpw | r1; 4(r5) | base | addpw r1, 4(r5) | 4e 7d 0b 04
+addpw | r1; -200(r1) | base | addpw r1, -200(r1) | 4e 7d 0a bf 38
+addpw | r1; 100000(r2) | base | addpw r1, 100000(r2) | 4e bd 0a c0 01 86 a0
+addqb | r1 | base | addqb -3, r1 | 8c 0e
+addqb | 4(r5) | base | addqb -3, 4(r5) | 8c 6e 04
+addqb | -200(r1) | base | addqb -3, -200(r1) | 8c 4e bf 38
+addqb | 100000(r2) | base | addqb -3, 100000(r2) | 8c 56 c0 01 86 a0
+addqb | r1 | base | addqb 7, r1 | 8c 0b
+addqd | r1 | base | addqd -3, r1 | 8f 0e
+addqd | 4(r5) | base | addqd -3, 4(r5) | 8f 6e 04
+addqd | -200(r1) | base | addqd -3, -200(r1) | 8f 4e bf 38
+addqd | 100000(r2) | base | addqd -3, 100000(r2) | 8f 56 c0 01 86 a0
+addqd | 8(-4(fp)) | base | addqd -3, 8(-4(fp)) | 8f 86 7c 08
+addqd | 3(12(sp)) | base | addqd -3, 3(12(sp)) | 8f 8e 0c 03
+addqd | 0(16(sb)) | base | addqd -3, 0(16(sb)) | 8f 96 10 00
+addqd | @0x1234 | base | addqd -3, @0x1234 | 8f ae 92 34
+addqd | ext(2)+6 | base | addqd -3, ext(2)+6 | 8f b6 02 06
+addqd | ext(3)-1 | base | addqd -3, ext(3)-1 | 8f b6 03 7f
+addqd | tos | base | addqd -3, tos | 8f be
+addqd | -8(fp) | base | addqd -3, -8(fp) | 8f c6 78
+addqd | 12(sp) | base | addqd -3, 12(sp) | 8f ce 0c
+addqd | 20(sb) | base | addqd -3, 20(sb) | 8f d6 14
+addqd | *+10 | base | addqd -3, *+10 | 8f de 0a
+addqd | 16(pc) | base | addqd -3, 16(pc) | 8f de 10
+addqd | .+6 | base | addqd -3, .+6 | 8f de 06
+addqd | 4(r1)[r2:w] | base | addqd -3, 4(r1)[r2:w] | 8f ee 4a 04
+addqd | r3[r4:b] | base | addqd -3, r3[r4:b] | 8f e6 1c
+addqd | @0x40[r0:d] | base | addqd -3, @0x40[r0:d] | 8f f6 a8 80 40
+addqd | -4(fp)[r7:q] | base | addqd -3, -4(fp)[r7:q] | 8f fe c7 7c
+addqd | tos[r1:d] | base | addqd -3, tos[r1:d] | 8f f6 b9
+addqd | r1 | base | addqd 7, r1 | 8f 0b
+addqw | r1 | base | addqw -3, r1 | 8d 0e
+addqw | 4(r5) | base | addqw -3, 4(r5) | 8d 6e 04
+addqw | -200(r1) | base | addqw -3, -200(r1) | 8d 4e bf 38
+addqw | 100000(r2) | base | addqw -3, 100000(r2) | 8d 56 c0 01 86 a0
+addqw | r1 | base | addqw 7, r1 | 8d 0b
+addr | 4(r5); r2 | base | addr 4(r5), r2 | a7 68 04
+addr | -200(r1); r2 | base | addr -200(r1), r2 | a7 48 bf 38
+addr | 100000(r2); r2 | base | addr 100000(r2), r2 | a7 50 c0 01 86 a0
+addr | 8(-4(fp)); r2 | base | addr 8(-4(fp)), r2 | a7 80 7c 08
+addr | 4(r5); 4(r5) | base | addr 4(r5), 4(r5) | 67 6b 04 04
+addr | 4(r5); -200(r1) | base | addr 4(r5), -200(r1) | 67 6a 04 bf 38
+addr | 4(r5); 100000(r2) | base | addr 4(r5), 100000(r2) | a7 6a 04 c0 01 86 a0
+addw | r1; r2 | base | addw r1, r2 | 81 08
+addw | $0x1234; r2 | base | addw $0x1234, r2 | 81 a0 12 34
+addw | 4(r5); r2 | base | addw 4(r5), r2 | 81 68 04
+addw | -200(r1); r2 | base | addw -200(r1), r2 | 81 48 bf 38
+addw | r1; 4(r5) | base | addw r1, 4(r5) | 41 0b 04
+addw | r1; -200(r1) | base | addw r1, -200(r1) | 41 0a bf 38
+addw | r1; 100000(r2) | base | addw r1, 100000(r2) | 81 0a c0 01 86 a0
+adjspb | r1 | base | adjspb r1 | 7c 0d
+adjspb | $-3 | base | adjspb $-3 | 7c a5 fd
+adjspb | 4(r5) | base | adjspb 4(r5) | 7c 6d 04
+adjspb | -200(r1) | base | adjspb -200(r1) | 7c 4d bf 38
+adjspd | r1 | base | adjspd r1 | 7f 0d
+adjspd | $0x12345678 | base | adjspd $0x12345678 | 7f a5 12 34 56 78
+adjspd | 4(r5) | base | adjspd 4(r5) | 7f 6d 04
+adjspd | -200(r1) | base | adjspd -200(r1) | 7f 4d bf 38
+adjspw | r1 | base | adjspw r1 | 7d 0d
+adjspw | $0x1234 | base | adjspw $0x1234 | 7d a5 12 34
+adjspw | 4(r5) | base | adjspw 4(r5) | 7d 6d 04
+adjspw | -200(r1) | base | adjspw -200(r1) | 7d 4d bf 38
+andb | r1; r2 | base | andb r1, r2 | a8 08
+andb | $-3; r2 | base | andb $-3, r2 | a8 a0 fd
+andb | 4(r5); r2 | base | andb 4(r5), r2 | a8 68 04
+andb | -200(r1); r2 | base | andb -200(r1), r2 | a8 48 bf 38
+andb | r1; 4(r5) | base | andb r1, 4(r5) | 68 0b 04
+andb | r1; -200(r1) | base | andb r1, -200(r1) | 68 0a bf 38
+andb | r1; 100000(r2) | base | andb r1, 100000(r2) | a8 0a c0 01 86 a0
+andd | r1; r2 | base | andd r1, r2 | ab 08
+andd | $0x12345678; r2 | base | andd $0x12345678, r2 | ab a0 12 34 56 78
+andd | 4(r5); r2 | base | andd 4(r5), r2 | ab 68 04
+andd | -200(r1); r2 | base | andd -200(r1), r2 | ab 48 bf 38
+andd | r1; 4(r5) | base | andd r1, 4(r5) | 6b 0b 04
+andd | r1; -200(r1) | base | andd r1, -200(r1) | 6b 0a bf 38
+andd | r1; 100000(r2) | base | andd r1, 100000(r2) | ab 0a c0 01 86 a0
+andw | r1; r2 | base | andw r1, r2 | a9 08
+andw | $0x1234; r2 | base | andw $0x1234, r2 | a9 a0 12 34
+andw | 4(r5); r2 | base | andw 4(r5), r2 | a9 68 04
+andw | -200(r1); r2 | base | andw -200(r1), r2 | a9 48 bf 38
+andw | r1; 4(r5) | base | andw r1, 4(r5) | 69 0b 04
+andw | r1; -200(r1) | base | andw r1, -200(r1) | 69 0a bf 38
+andw | r1; 100000(r2) | base | andw r1, 100000(r2) | a9 0a c0 01 86 a0
+ashb | r1; r2 | base | ashb r1, r2 | 4e 84 08
+ashb | $-3; r2 | base | ashb $-3, r2 | 4e 84 a0 fd
+ashb | 4(r5); r2 | base | ashb 4(r5), r2 | 4e 84 68 04
+ashb | -200(r1); r2 | base | ashb -200(r1), r2 | 4e 84 48 bf 38
+ashb | r1; 4(r5) | base | ashb r1, 4(r5) | 4e 44 0b 04
+ashb | r1; -200(r1) | base | ashb r1, -200(r1) | 4e 44 0a bf 38
+ashb | r1; 100000(r2) | base | ashb r1, 100000(r2) | 4e 84 0a c0 01 86 a0
+ashd | r1; r2 | base | ashd r1, r2 | 4e 87 08
+ashd | $-3; r2 | base | ashd $-3, r2 | 4e 87 a0 fd
+ashd | 4(r5); r2 | base | ashd 4(r5), r2 | 4e 87 68 04
+ashd | -200(r1); r2 | base | ashd -200(r1), r2 | 4e 87 48 bf 38
+ashd | r1; 4(r5) | base | ashd r1, 4(r5) | 4e 47 0b 04
+ashd | r1; -200(r1) | base | ashd r1, -200(r1) | 4e 47 0a bf 38
+ashd | r1; 100000(r2) | base | ashd r1, 100000(r2) | 4e 87 0a c0 01 86 a0
+ashw | r1; r2 | base | ashw r1, r2 | 4e 85 08
+ashw | $-3; r2 | base | ashw $-3, r2 | 4e 85 a0 fd
+ashw | 4(r5); r2 | base | ashw 4(r5), r2 | 4e 85 68 04
+ashw | -200(r1); r2 | base | ashw -200(r1), r2 | 4e 85 48 bf 38
+ashw | r1; 4(r5) | base | ashw r1, 4(r5) | 4e 45 0b 04
+ashw | r1; -200(r1) | base | ashw r1, -200(r1) | 4e 45 0a bf 38
+ashw | r1; 100000(r2) | base | ashw r1, 100000(r2) | 4e 85 0a c0 01 86 a0
+atan2f | f1; f2 | ns32381 | atan2f f1, f2 | fe b1 08
+atan2f | $1.5; f2 | ns32381 | atan2f $1.5, f2 | fe b1 a0 3f c0 00 00
+atan2f | 4(r5); f2 | ns32381 | atan2f 4(r5), f2 | fe b1 68 04
+atan2f | -200(r1); f2 | ns32381 | atan2f -200(r1), f2 | fe b1 48 bf 38
+atan2f | f1; 4(r5) | ns32381 | atan2f f1, 4(r5) | fe 71 0b 04
+atan2f | f1; -200(r1) | ns32381 | atan2f f1, -200(r1) | fe 71 0a bf 38
+atan2f | f1; 100000(r2) | ns32381 | atan2f f1, 100000(r2) | fe b1 0a c0 01 86 a0
+atan2l | f1; f2 | ns32381 | atan2l f1, f2 | fe b0 08
+atan2l | $-2.25; f2 | ns32381 | atan2l $-2.25, f2 | fe b0 a0 c0 02 00 00 00 00 00 00
+atan2l | 4(r5); f2 | ns32381 | atan2l 4(r5), f2 | fe b0 68 04
+atan2l | -200(r1); f2 | ns32381 | atan2l -200(r1), f2 | fe b0 48 bf 38
+atan2l | f1; 4(r5) | ns32381 | atan2l f1, 4(r5) | fe 70 0b 04
+atan2l | f1; -200(r1) | ns32381 | atan2l f1, -200(r1) | fe 70 0a bf 38
+atan2l | f1; 100000(r2) | ns32381 | atan2l f1, 100000(r2) | fe b0 0a c0 01 86 a0
+bcc | - | base | bcc .+20 | 3a 14
+bcs | - | base | bcs .+20 | 2a 14
+beq | - | base | beq .+20 | 0a 14
+bfc | - | base | bfc .+20 | 9a 14
+bfs | - | base | bfs .+20 | 8a 14
+bge | - | base | bge .+20 | da 14
+bgt | - | base | bgt .+20 | 6a 14
+bhi | - | base | bhi .+20 | 4a 14
+bhs | - | base | bhs .+20 | ba 14
+bicb | r1; r2 | base | bicb r1, r2 | 88 08
+bicb | $-3; r2 | base | bicb $-3, r2 | 88 a0 fd
+bicb | 4(r5); r2 | base | bicb 4(r5), r2 | 88 68 04
+bicb | -200(r1); r2 | base | bicb -200(r1), r2 | 88 48 bf 38
+bicb | r1; 4(r5) | base | bicb r1, 4(r5) | 48 0b 04
+bicb | r1; -200(r1) | base | bicb r1, -200(r1) | 48 0a bf 38
+bicb | r1; 100000(r2) | base | bicb r1, 100000(r2) | 88 0a c0 01 86 a0
+bicd | r1; r2 | base | bicd r1, r2 | 8b 08
+bicd | $0x12345678; r2 | base | bicd $0x12345678, r2 | 8b a0 12 34 56 78
+bicd | 4(r5); r2 | base | bicd 4(r5), r2 | 8b 68 04
+bicd | -200(r1); r2 | base | bicd -200(r1), r2 | 8b 48 bf 38
+bicd | r1; 4(r5) | base | bicd r1, 4(r5) | 4b 0b 04
+bicd | r1; -200(r1) | base | bicd r1, -200(r1) | 4b 0a bf 38
+bicd | r1; 100000(r2) | base | bicd r1, 100000(r2) | 8b 0a c0 01 86 a0
+bicpsrb | r1 | base | bicpsrb r1 | 7c 09
+bicpsrb | $-3 | base | bicpsrb $-3 | 7c a1 fd
+bicpsrb | 4(r5) | base | bicpsrb 4(r5) | 7c 69 04
+bicpsrb | -200(r1) | base | bicpsrb -200(r1) | 7c 49 bf 38
+bicpsrw | r1 | base | bicpsrw r1 | 7d 09
+bicpsrw | $0x1234 | base | bicpsrw $0x1234 | 7d a1 12 34
+bicpsrw | 4(r5) | base | bicpsrw 4(r5) | 7d 69 04
+bicpsrw | -200(r1) | base | bicpsrw -200(r1) | 7d 49 bf 38
+bicw | r1; r2 | base | bicw r1, r2 | 89 08
+bicw | $0x1234; r2 | base | bicw $0x1234, r2 | 89 a0 12 34
+bicw | 4(r5); r2 | base | bicw 4(r5), r2 | 89 68 04
+bicw | -200(r1); r2 | base | bicw -200(r1), r2 | 89 48 bf 38
+bicw | r1; 4(r5) | base | bicw r1, 4(r5) | 49 0b 04
+bicw | r1; -200(r1) | base | bicw r1, -200(r1) | 49 0a bf 38
+bicw | r1; 100000(r2) | base | bicw r1, 100000(r2) | 89 0a c0 01 86 a0
+bispsrb | r1 | base | bispsrb r1 | 7c 0b
+bispsrb | $-3 | base | bispsrb $-3 | 7c a3 fd
+bispsrb | 4(r5) | base | bispsrb 4(r5) | 7c 6b 04
+bispsrb | -200(r1) | base | bispsrb -200(r1) | 7c 4b bf 38
+bispsrw | r1 | base | bispsrw r1 | 7d 0b
+bispsrw | $0x1234 | base | bispsrw $0x1234 | 7d a3 12 34
+bispsrw | 4(r5) | base | bispsrw 4(r5) | 7d 6b 04
+bispsrw | -200(r1) | base | bispsrw -200(r1) | 7d 4b bf 38
+ble | - | base | ble .+20 | 7a 14
+blo | - | base | blo .+20 | aa 14
+bls | - | base | bls .+20 | 5a 14
+blt | - | base | blt .+20 | ca 14
+bne | - | base | bne .+20 | 1a 14
+bpt | no operand | base | bpt | f2
+bpt | operand | base | bpt r0 | REJECT takes no operand
+br | - | base | br .+20 | ea 14
+bsr | - | base | bsr .+20 | 02 14
+buf | - | base | buf .+20 | fa 14
+but | - | base | but .+20 | ea 14
+caseb | r1 | base | caseb r1 | 7c 0f
+caseb | $-3 | base | caseb $-3 | 7c a7 fd
+caseb | 4(r5) | base | caseb 4(r5) | 7c 6f 04
+caseb | -200(r1) | base | caseb -200(r1) | 7c 4f bf 38
+cased | r1 | base | cased r1 | 7f 0f
+cased | $0x12345678 | base | cased $0x12345678 | 7f a7 12 34 56 78
+cased | 4(r5) | base | cased 4(r5) | 7f 6f 04
+cased | -200(r1) | base | cased -200(r1) | 7f 4f bf 38
+casew | r1 | base | casew r1 | 7d 0f
+casew | $0x1234 | base | casew $0x1234 | 7d a7 12 34
+casew | 4(r5) | base | casew 4(r5) | 7d 6f 04
+casew | -200(r1) | base | casew -200(r1) | 7d 4f bf 38
+catst0 | 4(r5) | custom | catst0 4(r5) | 16 03 68 04
+catst0 | -200(r1) | custom | catst0 -200(r1) | 16 03 48 bf 38
+catst0 | 100000(r2) | custom | catst0 100000(r2) | 16 03 50 c0 01 86 a0
+catst0 | 8(-4(fp)) | custom | catst0 8(-4(fp)) | 16 03 80 7c 08
+catst1 | 4(r5) | custom | catst1 4(r5) | 16 07 68 04
+catst1 | -200(r1) | custom | catst1 -200(r1) | 16 07 48 bf 38
+catst1 | 100000(r2) | custom | catst1 100000(r2) | 16 07 50 c0 01 86 a0
+catst1 | 8(-4(fp)) | custom | catst1 8(-4(fp)) | 16 07 80 7c 08
+cbitb | r1; r2 | base | cbitb r1, r2 | 4e 88 08
+cbitb | $-3; r2 | base | cbitb $-3, r2 | 4e 88 a0 fd
+cbitb | 4(r5); r2 | base | cbitb 4(r5), r2 | 4e 88 68 04
+cbitb | -200(r1); r2 | base | cbitb -200(r1), r2 | 4e 88 48 bf 38
+cbitb | r1; 4(r5) | base | cbitb r1, 4(r5) | 4e 48 0b 04
+cbitb | r1; -200(r1) | base | cbitb r1, -200(r1) | 4e 48 0a bf 38
+cbitb | r1; 100000(r2) | base | cbitb r1, 100000(r2) | 4e 88 0a c0 01 86 a0
+cbitd | r1; r2 | base | cbitd r1, r2 | 4e 8b 08
+cbitd | $0x12345678; r2 | base | cbitd $0x12345678, r2 | 4e 8b a0 12 34 56 78
+cbitd | 4(r5); r2 | base | cbitd 4(r5), r2 | 4e 8b 68 04
+cbitd | -200(r1); r2 | base | cbitd -200(r1), r2 | 4e 8b 48 bf 38
+cbitd | r1; 4(r5) | base | cbitd r1, 4(r5) | 4e 4b 0b 04
+cbitd | r1; -200(r1) | base | cbitd r1, -200(r1) | 4e 4b 0a bf 38
+cbitd | r1; 100000(r2) | base | cbitd r1, 100000(r2) | 4e 8b 0a c0 01 86 a0
+cbitib | r1; r2 | base | cbitib r1, r2 | 4e 8c 08
+cbitib | $-3; r2 | base | cbitib $-3, r2 | 4e 8c a0 fd
+cbitib | 4(r5); r2 | base | cbitib 4(r5), r2 | 4e 8c 68 04
+cbitib | -200(r1); r2 | base | cbitib -200(r1), r2 | 4e 8c 48 bf 38
+cbitib | r1; 4(r5) | base | cbitib r1, 4(r5) | 4e 4c 0b 04
+cbitib | r1; -200(r1) | base | cbitib r1, -200(r1) | 4e 4c 0a bf 38
+cbitib | r1; 100000(r2) | base | cbitib r1, 100000(r2) | 4e 8c 0a c0 01 86 a0
+cbitid | r1; r2 | base | cbitid r1, r2 | 4e 8f 08
+cbitid | $0x12345678; r2 | base | cbitid $0x12345678, r2 | 4e 8f a0 12 34 56 78
+cbitid | 4(r5); r2 | base | cbitid 4(r5), r2 | 4e 8f 68 04
+cbitid | -200(r1); r2 | base | cbitid -200(r1), r2 | 4e 8f 48 bf 38
+cbitid | r1; 4(r5) | base | cbitid r1, 4(r5) | 4e 4f 0b 04
+cbitid | r1; -200(r1) | base | cbitid r1, -200(r1) | 4e 4f 0a bf 38
+cbitid | r1; 100000(r2) | base | cbitid r1, 100000(r2) | 4e 8f 0a c0 01 86 a0
+cbitiw | r1; r2 | base | cbitiw r1, r2 | 4e 8d 08
+cbitiw | $0x1234; r2 | base | cbitiw $0x1234, r2 | 4e 8d a0 12 34
+cbitiw | 4(r5); r2 | base | cbitiw 4(r5), r2 | 4e 8d 68 04
+cbitiw | -200(r1); r2 | base | cbitiw -200(r1), r2 | 4e 8d 48 bf 38
+cbitiw | r1; 4(r5) | base | cbitiw r1, 4(r5) | 4e 4d 0b 04
+cbitiw | r1; -200(r1) | base | cbitiw r1, -200(r1) | 4e 4d 0a bf 38
+cbitiw | r1; 100000(r2) | base | cbitiw r1, 100000(r2) | 4e 8d 0a c0 01 86 a0
+cbitw | r1; r2 | base | cbitw r1, r2 | 4e 89 08
+cbitw | $0x1234; r2 | base | cbitw $0x1234, r2 | 4e 89 a0 12 34
+cbitw | 4(r5); r2 | base | cbitw 4(r5), r2 | 4e 89 68 04
+cbitw | -200(r1); r2 | base | cbitw -200(r1), r2 | 4e 89 48 bf 38
+cbitw | r1; 4(r5) | base | cbitw r1, 4(r5) | 4e 49 0b 04
+cbitw | r1; -200(r1) | base | cbitw r1, -200(r1) | 4e 49 0a bf 38
+cbitw | r1; 100000(r2) | base | cbitw r1, 100000(r2) | 4e 89 0a c0 01 86 a0
+ccal0d | r1; r2 | custom | ccal0d r1, r2 | b6 81 08
+ccal0d | $7; r2 | custom | ccal0d $7, r2 | b6 81 a0 00 00 00 07
+ccal0d | 4(r5); r2 | custom | ccal0d 4(r5), r2 | b6 81 68 04
+ccal0d | -200(r1); r2 | custom | ccal0d -200(r1), r2 | b6 81 48 bf 38
+ccal0d | 100000(r2); r2 | custom | ccal0d 100000(r2), r2 | b6 81 50 c0 01 86 a0
+ccal0d | 8(-4(fp)); r2 | custom | ccal0d 8(-4(fp)), r2 | b6 81 80 7c 08
+ccal0d | 3(12(sp)); r2 | custom | ccal0d 3(12(sp)), r2 | b6 81 88 0c 03
+ccal0d | 0(16(sb)); r2 | custom | ccal0d 0(16(sb)), r2 | b6 81 90 10 00
+ccal0d | @0x1234; r2 | custom | ccal0d @0x1234, r2 | b6 81 a8 92 34
+ccal0d | ext(2)+6; r2 | custom | ccal0d ext(2)+6, r2 | b6 81 b0 02 06
+ccal0d | ext(3)-1; r2 | custom | ccal0d ext(3)-1, r2 | b6 81 b0 03 7f
+ccal0d | tos; r2 | custom | ccal0d tos, r2 | b6 81 b8
+ccal0d | -8(fp); r2 | custom | ccal0d -8(fp), r2 | b6 81 c0 78
+ccal0d | 12(sp); r2 | custom | ccal0d 12(sp), r2 | b6 81 c8 0c
+ccal0d | 20(sb); r2 | custom | ccal0d 20(sb), r2 | b6 81 d0 14
+ccal0d | *+10; r2 | custom | ccal0d *+10, r2 | b6 81 d8 0a
+ccal0d | 16(pc); r2 | custom | ccal0d 16(pc), r2 | b6 81 d8 10
+ccal0d | .+6; r2 | custom | ccal0d .+6, r2 | b6 81 d8 06
+ccal0d | 4(r1)[r2:w]; r2 | custom | ccal0d 4(r1)[r2:w], r2 | b6 81 e8 4a 04
+ccal0d | r3[r4:b]; r2 | custom | ccal0d r3[r4:b], r2 | b6 81 e0 1c
+ccal0d | @0x40[r0:d]; r2 | custom | ccal0d @0x40[r0:d], r2 | b6 81 f0 a8 80 40
+ccal0d | -4(fp)[r7:q]; r2 | custom | ccal0d -4(fp)[r7:q], r2 | b6 81 f8 c7 7c
+ccal0d | tos[r1:d]; r2 | custom | ccal0d tos[r1:d], r2 | b6 81 f0 b9
+ccal0d | r1; 4(r5) | custom | ccal0d r1, 4(r5) | b6 41 0b 04
+ccal0d | r1; -200(r1) | custom | ccal0d r1, -200(r1) | b6 41 0a bf 38
+ccal0d | r1; 100000(r2) | custom | ccal0d r1, 100000(r2) | b6 81 0a c0 01 86 a0
+ccal0d | r1; 8(-4(fp)) | custom | ccal0d r1, 8(-4(fp)) | b6 01 0c 7c 08
+ccal0d | r1; 3(12(sp)) | custom | ccal0d r1, 3(12(sp)) | b6 41 0c 0c 03
+ccal0d | r1; 0(16(sb)) | custom | ccal0d r1, 0(16(sb)) | b6 81 0c 10 00
+ccal0d | r1; @0x1234 | custom | ccal0d r1, @0x1234 | b6 41 0d 92 34
+ccal0d | r1; ext(2)+6 | custom | ccal0d r1, ext(2)+6 | b6 81 0d 02 06
+ccal0d | r1; ext(3)-1 | custom | ccal0d r1, ext(3)-1 | b6 81 0d 03 7f
+ccal0d | r1; tos | custom | ccal0d r1, tos | b6 c1 0d
+ccal0d | r1; -8(fp) | custom | ccal0d r1, -8(fp) | b6 01 0e 78
+ccal0d | r1; 12(sp) | custom | ccal0d r1, 12(sp) | b6 41 0e 0c
+ccal0d | r1; 20(sb) | custom | ccal0d r1, 20(sb) | b6 81 0e 14
+ccal0d | r1; *+10 | custom | ccal0d r1, *+10 | b6 c1 0e 0a
+ccal0d | r1; 16(pc) | custom | ccal0d r1, 16(pc) | b6 c1 0e 10
+ccal0d | r1; .+6 | custom | ccal0d r1, .+6 | b6 c1 0e 06
+ccal0d | r1; 4(r1)[r2:w] | custom | ccal0d r1, 4(r1)[r2:w] | b6 41 0f 4a 04
+ccal0d | r1; r3[r4:b] | custom | ccal0d r1, r3[r4:b] | b6 01 0f 1c
+ccal0d | r1; @0x40[r0:d] | custom | ccal0d r1, @0x40[r0:d] | b6 81 0f a8 80 40
+ccal0d | r1; -4(fp)[r7:q] | custom | ccal0d r1, -4(fp)[r7:q] | b6 c1 0f c7 7c
+ccal0d | r1; tos[r1:d] | custom | ccal0d r1, tos[r1:d] | b6 81 0f b9
+ccal0q | r1; r2 | custom | ccal0q r1, r2 | b6 80 08
+ccal0q | $9; r2 | custom | ccal0q $9, r2 | b6 80 a0 00 00 00 00 00 00 00 09
+ccal0q | 4(r5); r2 | custom | ccal0q 4(r5), r2 | b6 80 68 04
+ccal0q | -200(r1); r2 | custom | ccal0q -200(r1), r2 | b6 80 48 bf 38
+ccal0q | r1; 4(r5) | custom | ccal0q r1, 4(r5) | b6 40 0b 04
+ccal0q | r1; -200(r1) | custom | ccal0q r1, -200(r1) | b6 40 0a bf 38
+ccal0q | r1; 100000(r2) | custom | ccal0q r1, 100000(r2) | b6 80 0a c0 01 86 a0
+ccal1d | r1; r2 | custom | ccal1d r1, r2 | b6 91 08
+ccal1d | $7; r2 | custom | ccal1d $7, r2 | b6 91 a0 00 00 00 07
+ccal1d | 4(r5); r2 | custom | ccal1d 4(r5), r2 | b6 91 68 04
+ccal1d | -200(r1); r2 | custom | ccal1d -200(r1), r2 | b6 91 48 bf 38
+ccal1d | r1; 4(r5) | custom | ccal1d r1, 4(r5) | b6 51 0b 04
+ccal1d | r1; -200(r1) | custom | ccal1d r1, -200(r1) | b6 51 0a bf 38
+ccal1d | r1; 100000(r2) | custom | ccal1d r1, 100000(r2) | b6 91 0a c0 01 86 a0
+ccal1q | r1; r2 | custom | ccal1q r1, r2 | b6 90 08
+ccal1q | $9; r2 | custom | ccal1q $9, r2 | b6 90 a0 00 00 00 00 00 00 00 09
+ccal1q | 4(r5); r2 | custom | ccal1q 4(r5), r2 | b6 90 68 04
+ccal1q | -200(r1); r2 | custom | ccal1q -200(r1), r2 | b6 90 48 bf 38
+ccal1q | r1; 4(r5) | custom | ccal1q r1, 4(r5) | b6 50 0b 04
+ccal1q | r1; -200(r1) | custom | ccal1q r1, -200(r1) | b6 50 0a bf 38
+ccal1q | r1; 100000(r2) | custom | ccal1q r1, 100000(r2) | b6 90 0a c0 01 86 a0
+ccal2d | r1; r2 | custom | ccal2d r1, r2 | b6 b1 08
+ccal2d | $7; r2 | custom | ccal2d $7, r2 | b6 b1 a0 00 00 00 07
+ccal2d | 4(r5); r2 | custom | ccal2d 4(r5), r2 | b6 b1 68 04
+ccal2d | -200(r1); r2 | custom | ccal2d -200(r1), r2 | b6 b1 48 bf 38
+ccal2d | r1; 4(r5) | custom | ccal2d r1, 4(r5) | b6 71 0b 04
+ccal2d | r1; -200(r1) | custom | ccal2d r1, -200(r1) | b6 71 0a bf 38
+ccal2d | r1; 100000(r2) | custom | ccal2d r1, 100000(r2) | b6 b1 0a c0 01 86 a0
+ccal2q | r1; r2 | custom | ccal2q r1, r2 | b6 b0 08
+ccal2q | $9; r2 | custom | ccal2q $9, r2 | b6 b0 a0 00 00 00 00 00 00 00 09
+ccal2q | 4(r5); r2 | custom | ccal2q 4(r5), r2 | b6 b0 68 04
+ccal2q | -200(r1); r2 | custom | ccal2q -200(r1), r2 | b6 b0 48 bf 38
+ccal2q | r1; 4(r5) | custom | ccal2q r1, 4(r5) | b6 70 0b 04
+ccal2q | r1; -200(r1) | custom | ccal2q r1, -200(r1) | b6 70 0a bf 38
+ccal2q | r1; 100000(r2) | custom | ccal2q r1, 100000(r2) | b6 b0 0a c0 01 86 a0
+ccal3d | r1; r2 | custom | ccal3d r1, r2 | b6 a1 08
+ccal3d | $7; r2 | custom | ccal3d $7, r2 | b6 a1 a0 00 00 00 07
+ccal3d | 4(r5); r2 | custom | ccal3d 4(r5), r2 | b6 a1 68 04
+ccal3d | -200(r1); r2 | custom | ccal3d -200(r1), r2 | b6 a1 48 bf 38
+ccal3d | r1; 4(r5) | custom | ccal3d r1, 4(r5) | b6 61 0b 04
+ccal3d | r1; -200(r1) | custom | ccal3d r1, -200(r1) | b6 61 0a bf 38
+ccal3d | r1; 100000(r2) | custom | ccal3d r1, 100000(r2) | b6 a1 0a c0 01 86 a0
+ccal3q | r1; r2 | custom | ccal3q r1, r2 | b6 a0 08
+ccal3q | $9; r2 | custom | ccal3q $9, r2 | b6 a0 a0 00 00 00 00 00 00 00 09
+ccal3q | 4(r5); r2 | custom | ccal3q 4(r5), r2 | b6 a0 68 04
+ccal3q | -200(r1); r2 | custom | ccal3q -200(r1), r2 | b6 a0 48 bf 38
+ccal3q | r1; 4(r5) | custom | ccal3q r1, 4(r5) | b6 60 0b 04
+ccal3q | r1; -200(r1) | custom | ccal3q r1, -200(r1) | b6 60 0a bf 38
+ccal3q | r1; 100000(r2) | custom | ccal3q r1, 100000(r2) | b6 a0 0a c0 01 86 a0
+ccal4d | r1; r2 | custom | ccal4d r1, r2 | f6 81 08
+ccal4d | $7; r2 | custom | ccal4d $7, r2 | f6 81 a0 00 00 00 07
+ccal4d | 4(r5); r2 | custom | ccal4d 4(r5), r2 | f6 81 68 04
+ccal4d | -200(r1); r2 | custom | ccal4d -200(r1), r2 | f6 81 48 bf 38
+ccal4d | r1; 4(r5) | custom | ccal4d r1, 4(r5) | f6 41 0b 04
+ccal4d | r1; -200(r1) | custom | ccal4d r1, -200(r1) | f6 41 0a bf 38
+ccal4d | r1; 100000(r2) | custom | ccal4d r1, 100000(r2) | f6 81 0a c0 01 86 a0
+ccal4q | r1; r2 | custom | ccal4q r1, r2 | f6 80 08
+ccal4q | $9; r2 | custom | ccal4q $9, r2 | f6 80 a0 00 00 00 00 00 00 00 09
+ccal4q | 4(r5); r2 | custom | ccal4q 4(r5), r2 | f6 80 68 04
+ccal4q | -200(r1); r2 | custom | ccal4q -200(r1), r2 | f6 80 48 bf 38
+ccal4q | r1; 4(r5) | custom | ccal4q r1, 4(r5) | f6 40 0b 04
+ccal4q | r1; -200(r1) | custom | ccal4q r1, -200(r1) | f6 40 0a bf 38
+ccal4q | r1; 100000(r2) | custom | ccal4q r1, 100000(r2) | f6 80 0a c0 01 86 a0
+ccal5d | r1; r2 | custom | ccal5d r1, r2 | f6 91 08
+ccal5d | $7; r2 | custom | ccal5d $7, r2 | f6 91 a0 00 00 00 07
+ccal5d | 4(r5); r2 | custom | ccal5d 4(r5), r2 | f6 91 68 04
+ccal5d | -200(r1); r2 | custom | ccal5d -200(r1), r2 | f6 91 48 bf 38
+ccal5d | r1; 4(r5) | custom | ccal5d r1, 4(r5) | f6 51 0b 04
+ccal5d | r1; -200(r1) | custom | ccal5d r1, -200(r1) | f6 51 0a bf 38
+ccal5d | r1; 100000(r2) | custom | ccal5d r1, 100000(r2) | f6 91 0a c0 01 86 a0
+ccal5q | r1; r2 | custom | ccal5q r1, r2 | f6 90 08
+ccal5q | $9; r2 | custom | ccal5q $9, r2 | f6 90 a0 00 00 00 00 00 00 00 09
+ccal5q | 4(r5); r2 | custom | ccal5q 4(r5), r2 | f6 90 68 04
+ccal5q | -200(r1); r2 | custom | ccal5q -200(r1), r2 | f6 90 48 bf 38
+ccal5q | r1; 4(r5) | custom | ccal5q r1, 4(r5) | f6 50 0b 04
+ccal5q | r1; -200(r1) | custom | ccal5q r1, -200(r1) | f6 50 0a bf 38
+ccal5q | r1; 100000(r2) | custom | ccal5q r1, 100000(r2) | f6 90 0a c0 01 86 a0
+ccal6d | r1; r2 | custom | ccal6d r1, r2 | f6 b1 08
+ccal6d | $7; r2 | custom | ccal6d $7, r2 | f6 b1 a0 00 00 00 07
+ccal6d | 4(r5); r2 | custom | ccal6d 4(r5), r2 | f6 b1 68 04
+ccal6d | -200(r1); r2 | custom | ccal6d -200(r1), r2 | f6 b1 48 bf 38
+ccal6d | r1; 4(r5) | custom | ccal6d r1, 4(r5) | f6 71 0b 04
+ccal6d | r1; -200(r1) | custom | ccal6d r1, -200(r1) | f6 71 0a bf 38
+ccal6d | r1; 100000(r2) | custom | ccal6d r1, 100000(r2) | f6 b1 0a c0 01 86 a0
+ccal6q | r1; r2 | custom | ccal6q r1, r2 | f6 b0 08
+ccal6q | $9; r2 | custom | ccal6q $9, r2 | f6 b0 a0 00 00 00 00 00 00 00 09
+ccal6q | 4(r5); r2 | custom | ccal6q 4(r5), r2 | f6 b0 68 04
+ccal6q | -200(r1); r2 | custom | ccal6q -200(r1), r2 | f6 b0 48 bf 38
+ccal6q | r1; 4(r5) | custom | ccal6q r1, 4(r5) | f6 70 0b 04
+ccal6q | r1; -200(r1) | custom | ccal6q r1, -200(r1) | f6 70 0a bf 38
+ccal6q | r1; 100000(r2) | custom | ccal6q r1, 100000(r2) | f6 b0 0a c0 01 86 a0
+ccal7d | r1; r2 | custom | ccal7d r1, r2 | f6 a1 08
+ccal7d | $7; r2 | custom | ccal7d $7, r2 | f6 a1 a0 00 00 00 07
+ccal7d | 4(r5); r2 | custom | ccal7d 4(r5), r2 | f6 a1 68 04
+ccal7d | -200(r1); r2 | custom | ccal7d -200(r1), r2 | f6 a1 48 bf 38
+ccal7d | r1; 4(r5) | custom | ccal7d r1, 4(r5) | f6 61 0b 04
+ccal7d | r1; -200(r1) | custom | ccal7d r1, -200(r1) | f6 61 0a bf 38
+ccal7d | r1; 100000(r2) | custom | ccal7d r1, 100000(r2) | f6 a1 0a c0 01 86 a0
+ccal7q | r1; r2 | custom | ccal7q r1, r2 | f6 a0 08
+ccal7q | $9; r2 | custom | ccal7q $9, r2 | f6 a0 a0 00 00 00 00 00 00 00 09
+ccal7q | 4(r5); r2 | custom | ccal7q 4(r5), r2 | f6 a0 68 04
+ccal7q | -200(r1); r2 | custom | ccal7q -200(r1), r2 | f6 a0 48 bf 38
+ccal7q | r1; 4(r5) | custom | ccal7q r1, 4(r5) | f6 60 0b 04
+ccal7q | r1; -200(r1) | custom | ccal7q r1, -200(r1) | f6 60 0a bf 38
+ccal7q | r1; 100000(r2) | custom | ccal7q r1, 100000(r2) | f6 a0 0a c0 01 86 a0
+ccal8d | r1; r2 | custom | ccal8d r1, r2 | f6 89 08
+ccal8d | $7; r2 | custom | ccal8d $7, r2 | f6 89 a0 00 00 00 07
+ccal8d | 4(r5); r2 | custom | ccal8d 4(r5), r2 | f6 89 68 04
+ccal8d | -200(r1); r2 | custom | ccal8d -200(r1), r2 | f6 89 48 bf 38
+ccal8d | r1; 4(r5) | custom | ccal8d r1, 4(r5) | f6 49 0b 04
+ccal8d | r1; -200(r1) | custom | ccal8d r1, -200(r1) | f6 49 0a bf 38
+ccal8d | r1; 100000(r2) | custom | ccal8d r1, 100000(r2) | f6 89 0a c0 01 86 a0
+ccal8q | r1; r2 | custom | ccal8q r1, r2 | f6 88 08
+ccal8q | $9; r2 | custom | ccal8q $9, r2 | f6 88 a0 00 00 00 00 00 00 00 09
+ccal8q | 4(r5); r2 | custom | ccal8q 4(r5), r2 | f6 88 68 04
+ccal8q | -200(r1); r2 | custom | ccal8q -200(r1), r2 | f6 88 48 bf 38
+ccal8q | r1; 4(r5) | custom | ccal8q r1, 4(r5) | f6 48 0b 04
+ccal8q | r1; -200(r1) | custom | ccal8q r1, -200(r1) | f6 48 0a bf 38
+ccal8q | r1; 100000(r2) | custom | ccal8q r1, 100000(r2) | f6 88 0a c0 01 86 a0
+ccal9d | r1; r2 | custom | ccal9d r1, r2 | f6 8d 08
+ccal9d | $7; r2 | custom | ccal9d $7, r2 | f6 8d a0 00 00 00 07
+ccal9d | 4(r5); r2 | custom | ccal9d 4(r5), r2 | f6 8d 68 04
+ccal9d | -200(r1); r2 | custom | ccal9d -200(r1), r2 | f6 8d 48 bf 38
+ccal9d | r1; 4(r5) | custom | ccal9d r1, 4(r5) | f6 4d 0b 04
+ccal9d | r1; -200(r1) | custom | ccal9d r1, -200(r1) | f6 4d 0a bf 38
+ccal9d | r1; 100000(r2) | custom | ccal9d r1, 100000(r2) | f6 8d 0a c0 01 86 a0
+ccal9q | r1; r2 | custom | ccal9q r1, r2 | f6 8c 08
+ccal9q | $9; r2 | custom | ccal9q $9, r2 | f6 8c a0 00 00 00 00 00 00 00 09
+ccal9q | 4(r5); r2 | custom | ccal9q 4(r5), r2 | f6 8c 68 04
+ccal9q | -200(r1); r2 | custom | ccal9q -200(r1), r2 | f6 8c 48 bf 38
+ccal9q | r1; 4(r5) | custom | ccal9q r1, 4(r5) | f6 4c 0b 04
+ccal9q | r1; -200(r1) | custom | ccal9q r1, -200(r1) | f6 4c 0a bf 38
+ccal9q | r1; 100000(r2) | custom | ccal9q r1, 100000(r2) | f6 8c 0a c0 01 86 a0
+ccmp0d | r1; r2 | custom | ccmp0d r1, r2 | b6 89 08
+ccmp0d | $7; r2 | custom | ccmp0d $7, r2 | b6 89 a0 00 00 00 07
+ccmp0d | 4(r5); r2 | custom | ccmp0d 4(r5), r2 | b6 89 68 04
+ccmp0d | -200(r1); r2 | custom | ccmp0d -200(r1), r2 | b6 89 48 bf 38
+ccmp0d | r1; $7 | custom | ccmp0d r1, $7 | b6 09 0d 00 00 00 07
+ccmp0d | r1; 4(r5) | custom | ccmp0d r1, 4(r5) | b6 49 0b 04
+ccmp0d | r1; -200(r1) | custom | ccmp0d r1, -200(r1) | b6 49 0a bf 38
+ccmp0q | r1; r2 | custom | ccmp0q r1, r2 | b6 88 08
+ccmp0q | $9; r2 | custom | ccmp0q $9, r2 | b6 88 a0 00 00 00 00 00 00 00 09
+ccmp0q | 4(r5); r2 | custom | ccmp0q 4(r5), r2 | b6 88 68 04
+ccmp0q | -200(r1); r2 | custom | ccmp0q -200(r1), r2 | b6 88 48 bf 38
+ccmp0q | r1; $9 | custom | ccmp0q r1, $9 | b6 08 0d 00 00 00 00 00 00 00 09
+ccmp0q | r1; 4(r5) | custom | ccmp0q r1, 4(r5) | b6 48 0b 04
+ccmp0q | r1; -200(r1) | custom | ccmp0q r1, -200(r1) | b6 48 0a bf 38
+ccmp1d | r1; r2 | custom | ccmp1d r1, r2 | b6 8d 08
+ccmp1d | $7; r2 | custom | ccmp1d $7, r2 | b6 8d a0 00 00 00 07
+ccmp1d | 4(r5); r2 | custom | ccmp1d 4(r5), r2 | b6 8d 68 04
+ccmp1d | -200(r1); r2 | custom | ccmp1d -200(r1), r2 | b6 8d 48 bf 38
+ccmp1d | r1; $7 | custom | ccmp1d r1, $7 | b6 0d 0d 00 00 00 07
+ccmp1d | r1; 4(r5) | custom | ccmp1d r1, 4(r5) | b6 4d 0b 04
+ccmp1d | r1; -200(r1) | custom | ccmp1d r1, -200(r1) | b6 4d 0a bf 38
+ccmp1q | r1; r2 | custom | ccmp1q r1, r2 | b6 8c 08
+ccmp1q | $9; r2 | custom | ccmp1q $9, r2 | b6 8c a0 00 00 00 00 00 00 00 09
+ccmp1q | 4(r5); r2 | custom | ccmp1q 4(r5), r2 | b6 8c 68 04
+ccmp1q | -200(r1); r2 | custom | ccmp1q -200(r1), r2 | b6 8c 48 bf 38
+ccmp1q | r1; $9 | custom | ccmp1q r1, $9 | b6 0c 0d 00 00 00 00 00 00 00 09
+ccmp1q | r1; 4(r5) | custom | ccmp1q r1, 4(r5) | b6 4c 0b 04
+ccmp1q | r1; -200(r1) | custom | ccmp1q r1, -200(r1) | b6 4c 0a bf 38
+ccv0db | r1; r2 | custom | ccv0db r1, r2 | 36 bc 08
+ccv0db | $7; r2 | custom | ccv0db $7, r2 | 36 bc a0 00 00 00 07
+ccv0db | 4(r5); r2 | custom | ccv0db 4(r5), r2 | 36 bc 68 04
+ccv0db | -200(r1); r2 | custom | ccv0db -200(r1), r2 | 36 bc 48 bf 38
+ccv0db | r1; 4(r5) | custom | ccv0db r1, 4(r5) | 36 7c 0b 04
+ccv0db | r1; -200(r1) | custom | ccv0db r1, -200(r1) | 36 7c 0a bf 38
+ccv0db | r1; 100000(r2) | custom | ccv0db r1, 100000(r2) | 36 bc 0a c0 01 86 a0
+ccv0dd | r1; r2 | custom | ccv0dd r1, r2 | 36 bf 08
+ccv0dd | $7; r2 | custom | ccv0dd $7, r2 | 36 bf a0 00 00 00 07
+ccv0dd | 4(r5); r2 | custom | ccv0dd 4(r5), r2 | 36 bf 68 04
+ccv0dd | -200(r1); r2 | custom | ccv0dd -200(r1), r2 | 36 bf 48 bf 38
+ccv0dd | r1; 4(r5) | custom | ccv0dd r1, 4(r5) | 36 7f 0b 04
+ccv0dd | r1; -200(r1) | custom | ccv0dd r1, -200(r1) | 36 7f 0a bf 38
+ccv0dd | r1; 100000(r2) | custom | ccv0dd r1, 100000(r2) | 36 bf 0a c0 01 86 a0
+ccv0dw | r1; r2 | custom | ccv0dw r1, r2 | 36 bd 08
+ccv0dw | $7; r2 | custom | ccv0dw $7, r2 | 36 bd a0 00 00 00 07
+ccv0dw | 4(r5); r2 | custom | ccv0dw 4(r5), r2 | 36 bd 68 04
+ccv0dw | -200(r1); r2 | custom | ccv0dw -200(r1), r2 | 36 bd 48 bf 38
+ccv0dw | r1; 4(r5) | custom | ccv0dw r1, 4(r5) | 36 7d 0b 04
+ccv0dw | r1; -200(r1) | custom | ccv0dw r1, -200(r1) | 36 7d 0a bf 38
+ccv0dw | r1; 100000(r2) | custom | ccv0dw r1, 100000(r2) | 36 bd 0a c0 01 86 a0
+ccv0qb | r1; r2 | custom | ccv0qb r1, r2 | 36 b8 08
+ccv0qb | $9; r2 | custom | ccv0qb $9, r2 | 36 b8 a0 00 00 00 00 00 00 00 09
+ccv0qb | 4(r5); r2 | custom | ccv0qb 4(r5), r2 | 36 b8 68 04
+ccv0qb | -200(r1); r2 | custom | ccv0qb -200(r1), r2 | 36 b8 48 bf 38
+ccv0qb | r1; 4(r5) | custom | ccv0qb r1, 4(r5) | 36 78 0b 04
+ccv0qb | r1; -200(r1) | custom | ccv0qb r1, -200(r1) | 36 78 0a bf 38
+ccv0qb | r1; 100000(r2) | custom | ccv0qb r1, 100000(r2) | 36 b8 0a c0 01 86 a0
+ccv0qd | r1; r2 | custom | ccv0qd r1, r2 | 36 bb 08
+ccv0qd | $9; r2 | custom | ccv0qd $9, r2 | 36 bb a0 00 00 00 00 00 00 00 09
+ccv0qd | 4(r5); r2 | custom | ccv0qd 4(r5), r2 | 36 bb 68 04
+ccv0qd | -200(r1); r2 | custom | ccv0qd -200(r1), r2 | 36 bb 48 bf 38
+ccv0qd | r1; 4(r5) | custom | ccv0qd r1, 4(r5) | 36 7b 0b 04
+ccv0qd | r1; -200(r1) | custom | ccv0qd r1, -200(r1) | 36 7b 0a bf 38
+ccv0qd | r1; 100000(r2) | custom | ccv0qd r1, 100000(r2) | 36 bb 0a c0 01 86 a0
+ccv0qw | r1; r2 | custom | ccv0qw r1, r2 | 36 b9 08
+ccv0qw | $9; r2 | custom | ccv0qw $9, r2 | 36 b9 a0 00 00 00 00 00 00 00 09
+ccv0qw | 4(r5); r2 | custom | ccv0qw 4(r5), r2 | 36 b9 68 04
+ccv0qw | -200(r1); r2 | custom | ccv0qw -200(r1), r2 | 36 b9 48 bf 38
+ccv0qw | r1; 4(r5) | custom | ccv0qw r1, 4(r5) | 36 79 0b 04
+ccv0qw | r1; -200(r1) | custom | ccv0qw r1, -200(r1) | 36 79 0a bf 38
+ccv0qw | r1; 100000(r2) | custom | ccv0qw r1, 100000(r2) | 36 b9 0a c0 01 86 a0
+ccv1db | r1; r2 | custom | ccv1db r1, r2 | 36 ac 08
+ccv1db | $7; r2 | custom | ccv1db $7, r2 | 36 ac a0 00 00 00 07
+ccv1db | 4(r5); r2 | custom | ccv1db 4(r5), r2 | 36 ac 68 04
+ccv1db | -200(r1); r2 | custom | ccv1db -200(r1), r2 | 36 ac 48 bf 38
+ccv1db | r1; 4(r5) | custom | ccv1db r1, 4(r5) | 36 6c 0b 04
+ccv1db | r1; -200(r1) | custom | ccv1db r1, -200(r1) | 36 6c 0a bf 38
+ccv1db | r1; 100000(r2) | custom | ccv1db r1, 100000(r2) | 36 ac 0a c0 01 86 a0
+ccv1dd | r1; r2 | custom | ccv1dd r1, r2 | 36 af 08
+ccv1dd | $7; r2 | custom | ccv1dd $7, r2 | 36 af a0 00 00 00 07
+ccv1dd | 4(r5); r2 | custom | ccv1dd 4(r5), r2 | 36 af 68 04
+ccv1dd | -200(r1); r2 | custom | ccv1dd -200(r1), r2 | 36 af 48 bf 38
+ccv1dd | r1; 4(r5) | custom | ccv1dd r1, 4(r5) | 36 6f 0b 04
+ccv1dd | r1; -200(r1) | custom | ccv1dd r1, -200(r1) | 36 6f 0a bf 38
+ccv1dd | r1; 100000(r2) | custom | ccv1dd r1, 100000(r2) | 36 af 0a c0 01 86 a0
+ccv1dw | r1; r2 | custom | ccv1dw r1, r2 | 36 ad 08
+ccv1dw | $7; r2 | custom | ccv1dw $7, r2 | 36 ad a0 00 00 00 07
+ccv1dw | 4(r5); r2 | custom | ccv1dw 4(r5), r2 | 36 ad 68 04
+ccv1dw | -200(r1); r2 | custom | ccv1dw -200(r1), r2 | 36 ad 48 bf 38
+ccv1dw | r1; 4(r5) | custom | ccv1dw r1, 4(r5) | 36 6d 0b 04
+ccv1dw | r1; -200(r1) | custom | ccv1dw r1, -200(r1) | 36 6d 0a bf 38
+ccv1dw | r1; 100000(r2) | custom | ccv1dw r1, 100000(r2) | 36 ad 0a c0 01 86 a0
+ccv1qb | r1; r2 | custom | ccv1qb r1, r2 | 36 a8 08
+ccv1qb | $9; r2 | custom | ccv1qb $9, r2 | 36 a8 a0 00 00 00 00 00 00 00 09
+ccv1qb | 4(r5); r2 | custom | ccv1qb 4(r5), r2 | 36 a8 68 04
+ccv1qb | -200(r1); r2 | custom | ccv1qb -200(r1), r2 | 36 a8 48 bf 38
+ccv1qb | r1; 4(r5) | custom | ccv1qb r1, 4(r5) | 36 68 0b 04
+ccv1qb | r1; -200(r1) | custom | ccv1qb r1, -200(r1) | 36 68 0a bf 38
+ccv1qb | r1; 100000(r2) | custom | ccv1qb r1, 100000(r2) | 36 a8 0a c0 01 86 a0
+ccv1qd | r1; r2 | custom | ccv1qd r1, r2 | 36 ab 08
+ccv1qd | $9; r2 | custom | ccv1qd $9, r2 | 36 ab a0 00 00 00 00 00 00 00 09
+ccv1qd | 4(r5); r2 | custom | ccv1qd 4(r5), r2 | 36 ab 68 04
+ccv1qd | -200(r1); r2 | custom | ccv1qd -200(r1), r2 | 36 ab 48 bf 38
+ccv1qd | r1; 4(r5) | custom | ccv1qd r1, 4(r5) | 36 6b 0b 04
+ccv1qd | r1; -200(r1) | custom | ccv1qd r1, -200(r1) | 36 6b 0a bf 38
+ccv1qd | r1; 100000(r2) | custom | ccv1qd r1, 100000(r2) | 36 ab 0a c0 01 86 a0
+ccv1qw | r1; r2 | custom | ccv1qw r1, r2 | 36 a9 08
+ccv1qw | $9; r2 | custom | ccv1qw $9, r2 | 36 a9 a0 00 00 00 00 00 00 00 09
+ccv1qw | 4(r5); r2 | custom | ccv1qw 4(r5), r2 | 36 a9 68 04
+ccv1qw | -200(r1); r2 | custom | ccv1qw -200(r1), r2 | 36 a9 48 bf 38
+ccv1qw | r1; 4(r5) | custom | ccv1qw r1, 4(r5) | 36 69 0b 04
+ccv1qw | r1; -200(r1) | custom | ccv1qw r1, -200(r1) | 36 69 0a bf 38
+ccv1qw | r1; 100000(r2) | custom | ccv1qw r1, 100000(r2) | 36 a9 0a c0 01 86 a0
+ccv2db | r1; r2 | custom | ccv2db r1, r2 | 36 a4 08
+ccv2db | $7; r2 | custom | ccv2db $7, r2 | 36 a4 a0 00 00 00 07
+ccv2db | 4(r5); r2 | custom | ccv2db 4(r5), r2 | 36 a4 68 04
+ccv2db | -200(r1); r2 | custom | ccv2db -200(r1), r2 | 36 a4 48 bf 38
+ccv2db | r1; 4(r5) | custom | ccv2db r1, 4(r5) | 36 64 0b 04
+ccv2db | r1; -200(r1) | custom | ccv2db r1, -200(r1) | 36 64 0a bf 38
+ccv2db | r1; 100000(r2) | custom | ccv2db r1, 100000(r2) | 36 a4 0a c0 01 86 a0
+ccv2dd | r1; r2 | custom | ccv2dd r1, r2 | 36 a7 08
+ccv2dd | $7; r2 | custom | ccv2dd $7, r2 | 36 a7 a0 00 00 00 07
+ccv2dd | 4(r5); r2 | custom | ccv2dd 4(r5), r2 | 36 a7 68 04
+ccv2dd | -200(r1); r2 | custom | ccv2dd -200(r1), r2 | 36 a7 48 bf 38
+ccv2dd | r1; 4(r5) | custom | ccv2dd r1, 4(r5) | 36 67 0b 04
+ccv2dd | r1; -200(r1) | custom | ccv2dd r1, -200(r1) | 36 67 0a bf 38
+ccv2dd | r1; 100000(r2) | custom | ccv2dd r1, 100000(r2) | 36 a7 0a c0 01 86 a0
+ccv2dw | r1; r2 | custom | ccv2dw r1, r2 | 36 a5 08
+ccv2dw | $7; r2 | custom | ccv2dw $7, r2 | 36 a5 a0 00 00 00 07
+ccv2dw | 4(r5); r2 | custom | ccv2dw 4(r5), r2 | 36 a5 68 04
+ccv2dw | -200(r1); r2 | custom | ccv2dw -200(r1), r2 | 36 a5 48 bf 38
+ccv2dw | r1; 4(r5) | custom | ccv2dw r1, 4(r5) | 36 65 0b 04
+ccv2dw | r1; -200(r1) | custom | ccv2dw r1, -200(r1) | 36 65 0a bf 38
+ccv2dw | r1; 100000(r2) | custom | ccv2dw r1, 100000(r2) | 36 a5 0a c0 01 86 a0
+ccv2qb | r1; r2 | custom | ccv2qb r1, r2 | 36 a0 08
+ccv2qb | $9; r2 | custom | ccv2qb $9, r2 | 36 a0 a0 00 00 00 00 00 00 00 09
+ccv2qb | 4(r5); r2 | custom | ccv2qb 4(r5), r2 | 36 a0 68 04
+ccv2qb | -200(r1); r2 | custom | ccv2qb -200(r1), r2 | 36 a0 48 bf 38
+ccv2qb | r1; 4(r5) | custom | ccv2qb r1, 4(r5) | 36 60 0b 04
+ccv2qb | r1; -200(r1) | custom | ccv2qb r1, -200(r1) | 36 60 0a bf 38
+ccv2qb | r1; 100000(r2) | custom | ccv2qb r1, 100000(r2) | 36 a0 0a c0 01 86 a0
+ccv2qd | r1; r2 | custom | ccv2qd r1, r2 | 36 a3 08
+ccv2qd | $9; r2 | custom | ccv2qd $9, r2 | 36 a3 a0 00 00 00 00 00 00 00 09
+ccv2qd | 4(r5); r2 | custom | ccv2qd 4(r5), r2 | 36 a3 68 04
+ccv2qd | -200(r1); r2 | custom | ccv2qd -200(r1), r2 | 36 a3 48 bf 38
+ccv2qd | r1; 4(r5) | custom | ccv2qd r1, 4(r5) | 36 63 0b 04
+ccv2qd | r1; -200(r1) | custom | ccv2qd r1, -200(r1) | 36 63 0a bf 38
+ccv2qd | r1; 100000(r2) | custom | ccv2qd r1, 100000(r2) | 36 a3 0a c0 01 86 a0
+ccv2qw | r1; r2 | custom | ccv2qw r1, r2 | 36 a1 08
+ccv2qw | $9; r2 | custom | ccv2qw $9, r2 | 36 a1 a0 00 00 00 00 00 00 00 09
+ccv2qw | 4(r5); r2 | custom | ccv2qw 4(r5), r2 | 36 a1 68 04
+ccv2qw | -200(r1); r2 | custom | ccv2qw -200(r1), r2 | 36 a1 48 bf 38
+ccv2qw | r1; 4(r5) | custom | ccv2qw r1, 4(r5) | 36 61 0b 04
+ccv2qw | r1; -200(r1) | custom | ccv2qw r1, -200(r1) | 36 61 0a bf 38
+ccv2qw | r1; 100000(r2) | custom | ccv2qw r1, 100000(r2) | 36 a1 0a c0 01 86 a0
+ccv3bd | r1; r2 | custom | ccv3bd r1, r2 | 36 84 08
+ccv3bd | $-3; r2 | custom | ccv3bd $-3, r2 | 36 84 a0 fd
+ccv3bd | 4(r5); r2 | custom | ccv3bd 4(r5), r2 | 36 84 68 04
+ccv3bd | -200(r1); r2 | custom | ccv3bd -200(r1), r2 | 36 84 48 bf 38
+ccv3bd | r1; 4(r5) | custom | ccv3bd r1, 4(r5) | 36 44 0b 04
+ccv3bd | r1; -200(r1) | custom | ccv3bd r1, -200(r1) | 36 44 0a bf 38
+ccv3bd | r1; 100000(r2) | custom | ccv3bd r1, 100000(r2) | 36 84 0a c0 01 86 a0
+ccv3bq | r1; r2 | custom | ccv3bq r1, r2 | 36 80 08
+ccv3bq | $-3; r2 | custom | ccv3bq $-3, r2 | 36 80 a0 fd
+ccv3bq | 4(r5); r2 | custom | ccv3bq 4(r5), r2 | 36 80 68 04
+ccv3bq | -200(r1); r2 | custom | ccv3bq -200(r1), r2 | 36 80 48 bf 38
+ccv3bq | r1; 4(r5) | custom | ccv3bq r1, 4(r5) | 36 40 0b 04
+ccv3bq | r1; -200(r1) | custom | ccv3bq r1, -200(r1) | 36 40 0a bf 38
+ccv3bq | r1; 100000(r2) | custom | ccv3bq r1, 100000(r2) | 36 80 0a c0 01 86 a0
+ccv3dd | r1; r2 | custom | ccv3dd r1, r2 | 36 87 08
+ccv3dd | $0x12345678; r2 | custom | ccv3dd $0x12345678, r2 | 36 87 a0 12 34 56 78
+ccv3dd | 4(r5); r2 | custom | ccv3dd 4(r5), r2 | 36 87 68 04
+ccv3dd | -200(r1); r2 | custom | ccv3dd -200(r1), r2 | 36 87 48 bf 38
+ccv3dd | r1; 4(r5) | custom | ccv3dd r1, 4(r5) | 36 47 0b 04
+ccv3dd | r1; -200(r1) | custom | ccv3dd r1, -200(r1) | 36 47 0a bf 38
+ccv3dd | r1; 100000(r2) | custom | ccv3dd r1, 100000(r2) | 36 87 0a c0 01 86 a0
+ccv3dq | r1; r2 | custom | ccv3dq r1, r2 | 36 83 08
+ccv3dq | $0x12345678; r2 | custom | ccv3dq $0x12345678, r2 | 36 83 a0 12 34 56 78
+ccv3dq | 4(r5); r2 | custom | ccv3dq 4(r5), r2 | 36 83 68 04
+ccv3dq | -200(r1); r2 | custom | ccv3dq -200(r1), r2 | 36 83 48 bf 38
+ccv3dq | r1; 4(r5) | custom | ccv3dq r1, 4(r5) | 36 43 0b 04
+ccv3dq | r1; -200(r1) | custom | ccv3dq r1, -200(r1) | 36 43 0a bf 38
+ccv3dq | r1; 100000(r2) | custom | ccv3dq r1, 100000(r2) | 36 83 0a c0 01 86 a0
+ccv3wd | r1; r2 | custom | ccv3wd r1, r2 | 36 85 08
+ccv3wd | $0x1234; r2 | custom | ccv3wd $0x1234, r2 | 36 85 a0 12 34
+ccv3wd | 4(r5); r2 | custom | ccv3wd 4(r5), r2 | 36 85 68 04
+ccv3wd | -200(r1); r2 | custom | ccv3wd -200(r1), r2 | 36 85 48 bf 38
+ccv3wd | r1; 4(r5) | custom | ccv3wd r1, 4(r5) | 36 45 0b 04
+ccv3wd | r1; -200(r1) | custom | ccv3wd r1, -200(r1) | 36 45 0a bf 38
+ccv3wd | r1; 100000(r2) | custom | ccv3wd r1, 100000(r2) | 36 85 0a c0 01 86 a0
+ccv3wq | r1; r2 | custom | ccv3wq r1, r2 | 36 81 08
+ccv3wq | $0x1234; r2 | custom | ccv3wq $0x1234, r2 | 36 81 a0 12 34
+ccv3wq | 4(r5); r2 | custom | ccv3wq 4(r5), r2 | 36 81 68 04
+ccv3wq | -200(r1); r2 | custom | ccv3wq -200(r1), r2 | 36 81 48 bf 38
+ccv3wq | r1; 4(r5) | custom | ccv3wq r1, 4(r5) | 36 41 0b 04
+ccv3wq | r1; -200(r1) | custom | ccv3wq r1, -200(r1) | 36 41 0a bf 38
+ccv3wq | r1; 100000(r2) | custom | ccv3wq r1, 100000(r2) | 36 81 0a c0 01 86 a0
+ccv4dq | r1; r2 | custom | ccv4dq r1, r2 | 36 9b 08
+ccv4dq | $7; r2 | custom | ccv4dq $7, r2 | 36 9b a0 00 00 00 07
+ccv4dq | 4(r5); r2 | custom | ccv4dq 4(r5), r2 | 36 9b 68 04
+ccv4dq | -200(r1); r2 | custom | ccv4dq -200(r1), r2 | 36 9b 48 bf 38
+ccv4dq | r1; 4(r5) | custom | ccv4dq r1, 4(r5) | 36 5b 0b 04
+ccv4dq | r1; -200(r1) | custom | ccv4dq r1, -200(r1) | 36 5b 0a bf 38
+ccv4dq | r1; 100000(r2) | custom | ccv4dq r1, 100000(r2) | 36 9b 0a c0 01 86 a0
+ccv5qd | r1; r2 | custom | ccv5qd r1, r2 | 36 96 08
+ccv5qd | $9; r2 | custom | ccv5qd $9, r2 | 36 96 a0 00 00 00 00 00 00 00 09
+ccv5qd | 4(r5); r2 | custom | ccv5qd 4(r5), r2 | 36 96 68 04
+ccv5qd | -200(r1); r2 | custom | ccv5qd -200(r1), r2 | 36 96 48 bf 38
+ccv5qd | r1; 4(r5) | custom | ccv5qd r1, 4(r5) | 36 56 0b 04
+ccv5qd | r1; -200(r1) | custom | ccv5qd r1, -200(r1) | 36 56 0a bf 38
+ccv5qd | r1; 100000(r2) | custom | ccv5qd r1, 100000(r2) | 36 96 0a c0 01 86 a0
+checkb | 4(r5); r2 | base | checkb r6, 4(r5), r2 | ee b0 68 04
+checkb | -200(r1); r2 | base | checkb r6, -200(r1), r2 | ee b0 48 bf 38
+checkb | 100000(r2); r2 | base | checkb r6, 100000(r2), r2 | ee b0 50 c0 01 86 a0
+checkb | 8(-4(fp)); r2 | base | checkb r6, 8(-4(fp)), r2 | ee b0 80 7c 08
+checkb | 4(r5); $-3 | base | checkb r6, 4(r5), $-3 | ee 30 6d 04 fd
+checkb | 4(r5); 4(r5) | base | checkb r6, 4(r5), 4(r5) | ee 70 6b 04 04
+checkb | 4(r5); -200(r1) | base | checkb r6, 4(r5), -200(r1) | ee 70 6a 04 bf 38
+checkd | 4(r5); r2 | base | checkd r6, 4(r5), r2 | ee b3 68 04
+checkd | -200(r1); r2 | base | checkd r6, -200(r1), r2 | ee b3 48 bf 38
+checkd | 100000(r2); r2 | base | checkd r6, 100000(r2), r2 | ee b3 50 c0 01 86 a0
+checkd | 8(-4(fp)); r2 | base | checkd r6, 8(-4(fp)), r2 | ee b3 80 7c 08
+checkd | 4(r5); $0x12345678 | base | checkd r6, 4(r5), $0x12345678 | ee 33 6d 04 12 34 56 78
+checkd | 4(r5); 4(r5) | base | checkd r6, 4(r5), 4(r5) | ee 73 6b 04 04
+checkd | 4(r5); -200(r1) | base | checkd r6, 4(r5), -200(r1) | ee 73 6a 04 bf 38
+checkw | 4(r5); r2 | base | checkw r6, 4(r5), r2 | ee b1 68 04
+checkw | -200(r1); r2 | base | checkw r6, -200(r1), r2 | ee b1 48 bf 38
+checkw | 100000(r2); r2 | base | checkw r6, 100000(r2), r2 | ee b1 50 c0 01 86 a0
+checkw | 8(-4(fp)); r2 | base | checkw r6, 8(-4(fp)), r2 | ee b1 80 7c 08
+checkw | 3(12(sp)); r2 | base | checkw r6, 3(12(sp)), r2 | ee b1 88 0c 03
+checkw | 0(16(sb)); r2 | base | checkw r6, 0(16(sb)), r2 | ee b1 90 10 00
+checkw | @0x1234; r2 | base | checkw r6, @0x1234, r2 | ee b1 a8 92 34
+checkw | ext(2)+6; r2 | base | checkw r6, ext(2)+6, r2 | ee b1 b0 02 06
+checkw | ext(3)-1; r2 | base | checkw r6, ext(3)-1, r2 | ee b1 b0 03 7f
+checkw | tos; r2 | base | checkw r6, tos, r2 | ee b1 b8
+checkw | -8(fp); r2 | base | checkw r6, -8(fp), r2 | ee b1 c0 78
+checkw | 12(sp); r2 | base | checkw r6, 12(sp), r2 | ee b1 c8 0c
+checkw | 20(sb); r2 | base | checkw r6, 20(sb), r2 | ee b1 d0 14
+checkw | *+10; r2 | base | checkw r6, *+10, r2 | ee b1 d8 0a
+checkw | 16(pc); r2 | base | checkw r6, 16(pc), r2 | ee b1 d8 10
+checkw | .+6; r2 | base | checkw r6, .+6, r2 | ee b1 d8 06
+checkw | 4(r1)[r2:w]; r2 | base | checkw r6, 4(r1)[r2:w], r2 | ee b1 e8 4a 04
+checkw | @0x40[r0:d]; r2 | base | checkw r6, @0x40[r0:d], r2 | ee b1 f0 a8 80 40
+checkw | -4(fp)[r7:q]; r2 | base | checkw r6, -4(fp)[r7:q], r2 | ee b1 f8 c7 7c
+checkw | tos[r1:d]; r2 | base | checkw r6, tos[r1:d], r2 | ee b1 f0 b9
+checkw | 4(r5); $0x1234 | base | checkw r6, 4(r5), $0x1234 | ee 31 6d 04 12 34
+checkw | 4(r5); 4(r5) | base | checkw r6, 4(r5), 4(r5) | ee 71 6b 04 04
+checkw | 4(r5); -200(r1) | base | checkw r6, 4(r5), -200(r1) | ee 71 6a 04 bf 38
+checkw | 4(r5); 100000(r2) | base | checkw r6, 4(r5), 100000(r2) | ee b1 6a 04 c0 01 86 a0
+checkw | 4(r5); 8(-4(fp)) | base | checkw r6, 4(r5), 8(-4(fp)) | ee 31 6c 04 7c 08
+checkw | 4(r5); 3(12(sp)) | base | checkw r6, 4(r5), 3(12(sp)) | ee 71 6c 04 0c 03
+checkw | 4(r5); 0(16(sb)) | base | checkw r6, 4(r5), 0(16(sb)) | ee b1 6c 04 10 00
+checkw | 4(r5); @0x1234 | base | checkw r6, 4(r5), @0x1234 | ee 71 6d 04 92 34
+checkw | 4(r5); ext(2)+6 | base | checkw r6, 4(r5), ext(2)+6 | ee b1 6d 04 02 06
+checkw | 4(r5); ext(3)-1 | base | checkw r6, 4(r5), ext(3)-1 | ee b1 6d 04 03 7f
+checkw | 4(r5); tos | base | checkw r6, 4(r5), tos | ee f1 6d 04
+checkw | 4(r5); -8(fp) | base | checkw r6, 4(r5), -8(fp) | ee 31 6e 04 78
+checkw | 4(r5); 12(sp) | base | checkw r6, 4(r5), 12(sp) | ee 71 6e 04 0c
+checkw | 4(r5); 20(sb) | base | checkw r6, 4(r5), 20(sb) | ee b1 6e 04 14
+checkw | 4(r5); *+10 | base | checkw r6, 4(r5), *+10 | ee f1 6e 04 0a
+checkw | 4(r5); 16(pc) | base | checkw r6, 4(r5), 16(pc) | ee f1 6e 04 10
+checkw | 4(r5); .+6 | base | checkw r6, 4(r5), .+6 | ee f1 6e 04 06
+checkw | 4(r5); 4(r1)[r2:w] | base | checkw r6, 4(r5), 4(r1)[r2:w] | ee 71 6f 4a 04 04
+checkw | 4(r5); r3[r4:b] | base | checkw r6, 4(r5), r3[r4:b] | ee 31 6f 1c 04
+checkw | 4(r5); @0x40[r0:d] | base | checkw r6, 4(r5), @0x40[r0:d] | ee b1 6f a8 04 80 40
+checkw | 4(r5); -4(fp)[r7:q] | base | checkw r6, 4(r5), -4(fp)[r7:q] | ee f1 6f c7 04 7c
+checkw | 4(r5); tos[r1:d] | base | checkw r6, 4(r5), tos[r1:d] | ee b1 6f b9 04
+cinv | r1 | ns32532 | cinv [a,i,d], r1 | 1e a7 0b
+cinv | $0x12345678 | ns32532 | cinv [a,i,d], $0x12345678 | 1e a7 a3 12 34 56 78
+cinv | 4(r5) | ns32532 | cinv [a,i,d], 4(r5) | 1e a7 6b 04
+cinv | -200(r1) | ns32532 | cinv [a,i,d], -200(r1) | 1e a7 4b bf 38
+cinv | r1 | ns32532 | cinv [i], r1 | 1e 27 09
+cmov0d | r1; r2 | custom | cmov0d r1, r2 | b6 85 08
+cmov0d | $7; r2 | custom | cmov0d $7, r2 | b6 85 a0 00 00 00 07
+cmov0d | 4(r5); r2 | custom | cmov0d 4(r5), r2 | b6 85 68 04
+cmov0d | -200(r1); r2 | custom | cmov0d -200(r1), r2 | b6 85 48 bf 38
+cmov0d | r1; 4(r5) | custom | cmov0d r1, 4(r5) | b6 45 0b 04
+cmov0d | r1; -200(r1) | custom | cmov0d r1, -200(r1) | b6 45 0a bf 38
+cmov0d | r1; 100000(r2) | custom | cmov0d r1, 100000(r2) | b6 85 0a c0 01 86 a0
+cmov0q | r1; r2 | custom | cmov0q r1, r2 | b6 84 08
+cmov0q | $9; r2 | custom | cmov0q $9, r2 | b6 84 a0 00 00 00 00 00 00 00 09
+cmov0q | 4(r5); r2 | custom | cmov0q 4(r5), r2 | b6 84 68 04
+cmov0q | -200(r1); r2 | custom | cmov0q -200(r1), r2 | b6 84 48 bf 38
+cmov0q | r1; 4(r5) | custom | cmov0q r1, 4(r5) | b6 44 0b 04
+cmov0q | r1; -200(r1) | custom | cmov0q r1, -200(r1) | b6 44 0a bf 38
+cmov0q | r1; 100000(r2) | custom | cmov0q r1, 100000(r2) | b6 84 0a c0 01 86 a0
+cmov1d | r1; r2 | custom | cmov1d r1, r2 | b6 b5 08
+cmov1d | $7; r2 | custom | cmov1d $7, r2 | b6 b5 a0 00 00 00 07
+cmov1d | 4(r5); r2 | custom | cmov1d 4(r5), r2 | b6 b5 68 04
+cmov1d | -200(r1); r2 | custom | cmov1d -200(r1), r2 | b6 b5 48 bf 38
+cmov1d | r1; 4(r5) | custom | cmov1d r1, 4(r5) | b6 75 0b 04
+cmov1d | r1; -200(r1) | custom | cmov1d r1, -200(r1) | b6 75 0a bf 38
+cmov1d | r1; 100000(r2) | custom | cmov1d r1, 100000(r2) | b6 b5 0a c0 01 86 a0
+cmov1q | r1; r2 | custom | cmov1q r1, r2 | b6 b4 08
+cmov1q | $9; r2 | custom | cmov1q $9, r2 | b6 b4 a0 00 00 00 00 00 00 00 09
+cmov1q | 4(r5); r2 | custom | cmov1q 4(r5), r2 | b6 b4 68 04
+cmov1q | -200(r1); r2 | custom | cmov1q -200(r1), r2 | b6 b4 48 bf 38
+cmov1q | r1; 4(r5) | custom | cmov1q r1, 4(r5) | b6 74 0b 04
+cmov1q | r1; -200(r1) | custom | cmov1q r1, -200(r1) | b6 74 0a bf 38
+cmov1q | r1; 100000(r2) | custom | cmov1q r1, 100000(r2) | b6 b4 0a c0 01 86 a0
+cmov2d | r1; r2 | custom | cmov2d r1, r2 | b6 95 08
+cmov2d | $7; r2 | custom | cmov2d $7, r2 | b6 95 a0 00 00 00 07
+cmov2d | 4(r5); r2 | custom | cmov2d 4(r5), r2 | b6 95 68 04
+cmov2d | -200(r1); r2 | custom | cmov2d -200(r1), r2 | b6 95 48 bf 38
+cmov2d | r1; 4(r5) | custom | cmov2d r1, 4(r5) | b6 55 0b 04
+cmov2d | r1; -200(r1) | custom | cmov2d r1, -200(r1) | b6 55 0a bf 38
+cmov2d | r1; 100000(r2) | custom | cmov2d r1, 100000(r2) | b6 95 0a c0 01 86 a0
+cmov2q | r1; r2 | custom | cmov2q r1, r2 | b6 94 08
+cmov2q | $9; r2 | custom | cmov2q $9, r2 | b6 94 a0 00 00 00 00 00 00 00 09
+cmov2q | 4(r5); r2 | custom | cmov2q 4(r5), r2 | b6 94 68 04
+cmov2q | -200(r1); r2 | custom | cmov2q -200(r1), r2 | b6 94 48 bf 38
+cmov2q | r1; 4(r5) | custom | cmov2q r1, 4(r5) | b6 54 0b 04
+cmov2q | r1; -200(r1) | custom | cmov2q r1, -200(r1) | b6 54 0a bf 38
+cmov2q | r1; 100000(r2) | custom | cmov2q r1, 100000(r2) | b6 94 0a c0 01 86 a0
+cmov3d | r1; r2 | custom | cmov3d r1, r2 | b6 a5 08
+cmov3d | $7; r2 | custom | cmov3d $7, r2 | b6 a5 a0 00 00 00 07
+cmov3d | 4(r5); r2 | custom | cmov3d 4(r5), r2 | b6 a5 68 04
+cmov3d | -200(r1); r2 | custom | cmov3d -200(r1), r2 | b6 a5 48 bf 38
+cmov3d | r1; 4(r5) | custom | cmov3d r1, 4(r5) | b6 65 0b 04
+cmov3d | r1; -200(r1) | custom | cmov3d r1, -200(r1) | b6 65 0a bf 38
+cmov3d | r1; 100000(r2) | custom | cmov3d r1, 100000(r2) | b6 a5 0a c0 01 86 a0
+cmov3q | r1; r2 | custom | cmov3q r1, r2 | b6 a4 08
+cmov3q | $9; r2 | custom | cmov3q $9, r2 | b6 a4 a0 00 00 00 00 00 00 00 09
+cmov3q | 4(r5); r2 | custom | cmov3q 4(r5), r2 | b6 a4 68 04
+cmov3q | -200(r1); r2 | custom | cmov3q -200(r1), r2 | b6 a4 48 bf 38
+cmov3q | r1; 4(r5) | custom | cmov3q r1, 4(r5) | b6 64 0b 04
+cmov3q | r1; -200(r1) | custom | cmov3q r1, -200(r1) | b6 64 0a bf 38
+cmov3q | r1; 100000(r2) | custom | cmov3q r1, 100000(r2) | b6 a4 0a c0 01 86 a0
+cmov4d | r1; r2 | custom | cmov4d r1, r2 | f6 85 08
+cmov4d | $7; r2 | custom | cmov4d $7, r2 | f6 85 a0 00 00 00 07
+cmov4d | 4(r5); r2 | custom | cmov4d 4(r5), r2 | f6 85 68 04
+cmov4d | -200(r1); r2 | custom | cmov4d -200(r1), r2 | f6 85 48 bf 38
+cmov4d | r1; 4(r5) | custom | cmov4d r1, 4(r5) | f6 45 0b 04
+cmov4d | r1; -200(r1) | custom | cmov4d r1, -200(r1) | f6 45 0a bf 38
+cmov4d | r1; 100000(r2) | custom | cmov4d r1, 100000(r2) | f6 85 0a c0 01 86 a0
+cmov4q | r1; r2 | custom | cmov4q r1, r2 | f6 84 08
+cmov4q | $9; r2 | custom | cmov4q $9, r2 | f6 84 a0 00 00 00 00 00 00 00 09
+cmov4q | 4(r5); r2 | custom | cmov4q 4(r5), r2 | f6 84 68 04
+cmov4q | -200(r1); r2 | custom | cmov4q -200(r1), r2 | f6 84 48 bf 38
+cmov4q | r1; 4(r5) | custom | cmov4q r1, 4(r5) | f6 44 0b 04
+cmov4q | r1; -200(r1) | custom | cmov4q r1, -200(r1) | f6 44 0a bf 38
+cmov4q | r1; 100000(r2) | custom | cmov4q r1, 100000(r2) | f6 84 0a c0 01 86 a0
+cmov5d | r1; r2 | custom | cmov5d r1, r2 | f6 b5 08
+cmov5d | $7; r2 | custom | cmov5d $7, r2 | f6 b5 a0 00 00 00 07
+cmov5d | 4(r5); r2 | custom | cmov5d 4(r5), r2 | f6 b5 68 04
+cmov5d | -200(r1); r2 | custom | cmov5d -200(r1), r2 | f6 b5 48 bf 38
+cmov5d | r1; 4(r5) | custom | cmov5d r1, 4(r5) | f6 75 0b 04
+cmov5d | r1; -200(r1) | custom | cmov5d r1, -200(r1) | f6 75 0a bf 38
+cmov5d | r1; 100000(r2) | custom | cmov5d r1, 100000(r2) | f6 b5 0a c0 01 86 a0
+cmov5q | r1; r2 | custom | cmov5q r1, r2 | f6 b4 08
+cmov5q | $9; r2 | custom | cmov5q $9, r2 | f6 b4 a0 00 00 00 00 00 00 00 09
+cmov5q | 4(r5); r2 | custom | cmov5q 4(r5), r2 | f6 b4 68 04
+cmov5q | -200(r1); r2 | custom | cmov5q -200(r1), r2 | f6 b4 48 bf 38
+cmov5q | r1; 4(r5) | custom | cmov5q r1, 4(r5) | f6 74 0b 04
+cmov5q | r1; -200(r1) | custom | cmov5q r1, -200(r1) | f6 74 0a bf 38
+cmov5q | r1; 100000(r2) | custom | cmov5q r1, 100000(r2) | f6 b4 0a c0 01 86 a0
+cmov6d | r1; r2 | custom | cmov6d r1, r2 | f6 95 08
+cmov6d | $7; r2 | custom | cmov6d $7, r2 | f6 95 a0 00 00 00 07
+cmov6d | 4(r5); r2 | custom | cmov6d 4(r5), r2 | f6 95 68 04
+cmov6d | -200(r1); r2 | custom | cmov6d -200(r1), r2 | f6 95 48 bf 38
+cmov6d | r1; 4(r5) | custom | cmov6d r1, 4(r5) | f6 55 0b 04
+cmov6d | r1; -200(r1) | custom | cmov6d r1, -200(r1) | f6 55 0a bf 38
+cmov6d | r1; 100000(r2) | custom | cmov6d r1, 100000(r2) | f6 95 0a c0 01 86 a0
+cmov6q | r1; r2 | custom | cmov6q r1, r2 | f6 94 08
+cmov6q | $9; r2 | custom | cmov6q $9, r2 | f6 94 a0 00 00 00 00 00 00 00 09
+cmov6q | 4(r5); r2 | custom | cmov6q 4(r5), r2 | f6 94 68 04
+cmov6q | -200(r1); r2 | custom | cmov6q -200(r1), r2 | f6 94 48 bf 38
+cmov6q | r1; 4(r5) | custom | cmov6q r1, 4(r5) | f6 54 0b 04
+cmov6q | r1; -200(r1) | custom | cmov6q r1, -200(r1) | f6 54 0a bf 38
+cmov6q | r1; 100000(r2) | custom | cmov6q r1, 100000(r2) | f6 94 0a c0 01 86 a0
+cmov7d | r1; r2 | custom | cmov7d r1, r2 | f6 a5 08
+cmov7d | $7; r2 | custom | cmov7d $7, r2 | f6 a5 a0 00 00 00 07
+cmov7d | 4(r5); r2 | custom | cmov7d 4(r5), r2 | f6 a5 68 04
+cmov7d | -200(r1); r2 | custom | cmov7d -200(r1), r2 | f6 a5 48 bf 38
+cmov7d | r1; 4(r5) | custom | cmov7d r1, 4(r5) | f6 65 0b 04
+cmov7d | r1; -200(r1) | custom | cmov7d r1, -200(r1) | f6 65 0a bf 38
+cmov7d | r1; 100000(r2) | custom | cmov7d r1, 100000(r2) | f6 a5 0a c0 01 86 a0
+cmov7q | r1; r2 | custom | cmov7q r1, r2 | f6 a4 08
+cmov7q | $9; r2 | custom | cmov7q $9, r2 | f6 a4 a0 00 00 00 00 00 00 00 09
+cmov7q | 4(r5); r2 | custom | cmov7q 4(r5), r2 | f6 a4 68 04
+cmov7q | -200(r1); r2 | custom | cmov7q -200(r1), r2 | f6 a4 48 bf 38
+cmov7q | r1; 4(r5) | custom | cmov7q r1, 4(r5) | f6 64 0b 04
+cmov7q | r1; -200(r1) | custom | cmov7q r1, -200(r1) | f6 64 0a bf 38
+cmov7q | r1; 100000(r2) | custom | cmov7q r1, 100000(r2) | f6 a4 0a c0 01 86 a0
+cmpb | r1; r2 | base | cmpb r1, r2 | 84 08
+cmpb | $-3; r2 | base | cmpb $-3, r2 | 84 a0 fd
+cmpb | 4(r5); r2 | base | cmpb 4(r5), r2 | 84 68 04
+cmpb | -200(r1); r2 | base | cmpb -200(r1), r2 | 84 48 bf 38
+cmpb | r1; $-3 | base | cmpb r1, $-3 | 04 0d fd
+cmpb | r1; 4(r5) | base | cmpb r1, 4(r5) | 44 0b 04
+cmpb | r1; -200(r1) | base | cmpb r1, -200(r1) | 44 0a bf 38
+cmpd | r1; r2 | base | cmpd r1, r2 | 87 08
+cmpd | $0x12345678; r2 | base | cmpd $0x12345678, r2 | 87 a0 12 34 56 78
+cmpd | 4(r5); r2 | base | cmpd 4(r5), r2 | 87 68 04
+cmpd | -200(r1); r2 | base | cmpd -200(r1), r2 | 87 48 bf 38
+cmpd | r1; $0x12345678 | base | cmpd r1, $0x12345678 | 07 0d 12 34 56 78
+cmpd | r1; 4(r5) | base | cmpd r1, 4(r5) | 47 0b 04
+cmpd | r1; -200(r1) | base | cmpd r1, -200(r1) | 47 0a bf 38
+cmpf | f1; f2 | fpu | cmpf f1, f2 | be 89 08
+cmpf | $1.5; f2 | fpu | cmpf $1.5, f2 | be 89 a0 3f c0 00 00
+cmpf | 4(r5); f2 | fpu | cmpf 4(r5), f2 | be 89 68 04
+cmpf | -200(r1); f2 | fpu | cmpf -200(r1), f2 | be 89 48 bf 38
+cmpf | f1; $1.5 | fpu | cmpf f1, $1.5 | be 09 0d 3f c0 00 00
+cmpf | f1; 4(r5) | fpu | cmpf f1, 4(r5) | be 49 0b 04
+cmpf | f1; -200(r1) | fpu | cmpf f1, -200(r1) | be 49 0a bf 38
+cmpl | f1; f2 | fpu | cmpl f1, f2 | be 88 08
+cmpl | $-2.25; f2 | fpu | cmpl $-2.25, f2 | be 88 a0 c0 02 00 00 00 00 00 00
+cmpl | 4(r5); f2 | fpu | cmpl 4(r5), f2 | be 88 68 04
+cmpl | -200(r1); f2 | fpu | cmpl -200(r1), f2 | be 88 48 bf 38
+cmpl | f1; $-2.25 | fpu | cmpl f1, $-2.25 | be 08 0d c0 02 00 00 00 00 00 00
+cmpl | f1; 4(r5) | fpu | cmpl f1, 4(r5) | be 48 0b 04
+cmpl | f1; -200(r1) | fpu | cmpl f1, -200(r1) | be 48 0a bf 38
+cmpmb | 4(r5); 4(r5) | base | cmpmb 4(r5), 4(r5), 2 | ce 44 6b 04 04 01
+cmpmb | -200(r1); 4(r5) | base | cmpmb -200(r1), 4(r5), 2 | ce 44 4b bf 38 04 01
+cmpmb | 100000(r2); 4(r5) | base | cmpmb 100000(r2), 4(r5), 2 | ce 44 53 c0 01 86 a0 04 01
+cmpmb | 8(-4(fp)); 4(r5) | base | cmpmb 8(-4(fp)), 4(r5), 2 | ce 44 83 7c 08 04 01
+cmpmb | 4(r5); -200(r1) | base | cmpmb 4(r5), -200(r1), 2 | ce 44 6a 04 bf 38 01
+cmpmb | 4(r5); 100000(r2) | base | cmpmb 4(r5), 100000(r2), 2 | ce 84 6a 04 c0 01 86 a0 01
+cmpmb | 4(r5); 8(-4(fp)) | base | cmpmb 4(r5), 8(-4(fp)), 2 | ce 04 6c 04 7c 08 01
+cmpmb | 4(r5); 4(r5) | base | cmpmb 4(r5), 4(r5), 16 | ce 44 6b 04 04 0f
+cmpmd | 4(r5); 4(r5) | base | cmpmd 4(r5), 4(r5), 8 | ce 47 6b 04 04 04
+cmpmd | -200(r1); 4(r5) | base | cmpmd -200(r1), 4(r5), 8 | ce 47 4b bf 38 04 04
+cmpmd | 100000(r2); 4(r5) | base | cmpmd 100000(r2), 4(r5), 8 | ce 47 53 c0 01 86 a0 04 04
+cmpmd | 8(-4(fp)); 4(r5) | base | cmpmd 8(-4(fp)), 4(r5), 8 | ce 47 83 7c 08 04 04
+cmpmd | 4(r5); -200(r1) | base | cmpmd 4(r5), -200(r1), 8 | ce 47 6a 04 bf 38 04
+cmpmd | 4(r5); 100000(r2) | base | cmpmd 4(r5), 100000(r2), 8 | ce 87 6a 04 c0 01 86 a0 04
+cmpmd | 4(r5); 8(-4(fp)) | base | cmpmd 4(r5), 8(-4(fp)), 8 | ce 07 6c 04 7c 08 04
+cmpmd | 4(r5); 4(r5) | base | cmpmd 4(r5), 4(r5), 16 | ce 47 6b 04 04 0c
+cmpmw | 4(r5); 4(r5) | base | cmpmw 4(r5), 4(r5), 4 | ce 45 6b 04 04 02
+cmpmw | -200(r1); 4(r5) | base | cmpmw -200(r1), 4(r5), 4 | ce 45 4b bf 38 04 02
+cmpmw | 100000(r2); 4(r5) | base | cmpmw 100000(r2), 4(r5), 4 | ce 45 53 c0 01 86 a0 04 02
+cmpmw | 8(-4(fp)); 4(r5) | base | cmpmw 8(-4(fp)), 4(r5), 4 | ce 45 83 7c 08 04 02
+cmpmw | 4(r5); -200(r1) | base | cmpmw 4(r5), -200(r1), 4 | ce 45 6a 04 bf 38 02
+cmpmw | 4(r5); 100000(r2) | base | cmpmw 4(r5), 100000(r2), 4 | ce 85 6a 04 c0 01 86 a0 02
+cmpmw | 4(r5); 8(-4(fp)) | base | cmpmw 4(r5), 8(-4(fp)), 4 | ce 05 6c 04 7c 08 02
+cmpmw | 4(r5); 4(r5) | base | cmpmw 4(r5), 4(r5), 16 | ce 45 6b 04 04 0e
+cmpqb | r1 | base | cmpqb -3, r1 | 9c 0e
+cmpqb | $-3 | base | cmpqb -3, $-3 | 9c a6 fd
+cmpqb | 4(r5) | base | cmpqb -3, 4(r5) | 9c 6e 04
+cmpqb | -200(r1) | base | cmpqb -3, -200(r1) | 9c 4e bf 38
+cmpqb | r1 | base | cmpqb 7, r1 | 9c 0b
+cmpqd | r1 | base | cmpqd -3, r1 | 9f 0e
+cmpqd | $0x12345678 | base | cmpqd -3, $0x12345678 | 9f a6 12 34 56 78
+cmpqd | 4(r5) | base | cmpqd -3, 4(r5) | 9f 6e 04
+cmpqd | -200(r1) | base | cmpqd -3, -200(r1) | 9f 4e bf 38
+cmpqd | r1 | base | cmpqd 7, r1 | 9f 0b
+cmpqw | r1 | base | cmpqw -3, r1 | 9d 0e
+cmpqw | $0x1234 | base | cmpqw -3, $0x1234 | 9d a6 12 34
+cmpqw | 4(r5) | base | cmpqw -3, 4(r5) | 9d 6e 04
+cmpqw | -200(r1) | base | cmpqw -3, -200(r1) | 9d 4e bf 38
+cmpqw | r1 | base | cmpqw 7, r1 | 9d 0b
+cmpsb | - | base | cmpsb | 0e 04 00
+cmpsb | - | base | cmpsb b | 0e 04 01
+cmpsb | - | base | cmpsb w | 0e 04 02
+cmpsb | - | base | cmpsb u | 0e 04 06
+cmpsb | - | base | cmpsb b,u | 0e 04 07
+cmpsd | - | base | cmpsd | 0e 07 00
+cmpsd | - | base | cmpsd b | 0e 07 01
+cmpsd | - | base | cmpsd w | 0e 07 02
+cmpsd | - | base | cmpsd u | 0e 07 06
+cmpsd | - | base | cmpsd b,u | 0e 07 07
+cmpst | - | base | cmpst | 0e 84 00
+cmpst | - | base | cmpst b | 0e 84 01
+cmpst | - | base | cmpst w | 0e 84 02
+cmpst | - | base | cmpst u | 0e 84 06
+cmpst | - | base | cmpst b,u | 0e 84 07
+cmpsw | - | base | cmpsw | 0e 05 00
+cmpsw | - | base | cmpsw b | 0e 05 01
+cmpsw | - | base | cmpsw w | 0e 05 02
+cmpsw | - | base | cmpsw u | 0e 05 06
+cmpsw | - | base | cmpsw b,u | 0e 05 07
+cmpw | r1; r2 | base | cmpw r1, r2 | 85 08
+cmpw | $0x1234; r2 | base | cmpw $0x1234, r2 | 85 a0 12 34
+cmpw | 4(r5); r2 | base | cmpw 4(r5), r2 | 85 68 04
+cmpw | -200(r1); r2 | base | cmpw -200(r1), r2 | 85 48 bf 38
+cmpw | 100000(r2); r2 | base | cmpw 100000(r2), r2 | 85 50 c0 01 86 a0
+cmpw | 8(-4(fp)); r2 | base | cmpw 8(-4(fp)), r2 | 85 80 7c 08
+cmpw | 3(12(sp)); r2 | base | cmpw 3(12(sp)), r2 | 85 88 0c 03
+cmpw | 0(16(sb)); r2 | base | cmpw 0(16(sb)), r2 | 85 90 10 00
+cmpw | @0x1234; r2 | base | cmpw @0x1234, r2 | 85 a8 92 34
+cmpw | ext(2)+6; r2 | base | cmpw ext(2)+6, r2 | 85 b0 02 06
+cmpw | ext(3)-1; r2 | base | cmpw ext(3)-1, r2 | 85 b0 03 7f
+cmpw | tos; r2 | base | cmpw tos, r2 | 85 b8
+cmpw | -8(fp); r2 | base | cmpw -8(fp), r2 | 85 c0 78
+cmpw | 12(sp); r2 | base | cmpw 12(sp), r2 | 85 c8 0c
+cmpw | 20(sb); r2 | base | cmpw 20(sb), r2 | 85 d0 14
+cmpw | *+10; r2 | base | cmpw *+10, r2 | 85 d8 0a
+cmpw | 16(pc); r2 | base | cmpw 16(pc), r2 | 85 d8 10
+cmpw | .+6; r2 | base | cmpw .+6, r2 | 85 d8 06
+cmpw | 4(r1)[r2:w]; r2 | base | cmpw 4(r1)[r2:w], r2 | 85 e8 4a 04
+cmpw | r3[r4:b]; r2 | base | cmpw r3[r4:b], r2 | 85 e0 1c
+cmpw | @0x40[r0:d]; r2 | base | cmpw @0x40[r0:d], r2 | 85 f0 a8 80 40
+cmpw | -4(fp)[r7:q]; r2 | base | cmpw -4(fp)[r7:q], r2 | 85 f8 c7 7c
+cmpw | tos[r1:d]; r2 | base | cmpw tos[r1:d], r2 | 85 f0 b9
+cmpw | r1; $0x1234 | base | cmpw r1, $0x1234 | 05 0d 12 34
+cmpw | r1; 4(r5) | base | cmpw r1, 4(r5) | 45 0b 04
+cmpw | r1; -200(r1) | base | cmpw r1, -200(r1) | 45 0a bf 38
+cmpw | r1; 100000(r2) | base | cmpw r1, 100000(r2) | 85 0a c0 01 86 a0
+cmpw | r1; 8(-4(fp)) | base | cmpw r1, 8(-4(fp)) | 05 0c 7c 08
+cmpw | r1; 3(12(sp)) | base | cmpw r1, 3(12(sp)) | 45 0c 0c 03
+cmpw | r1; 0(16(sb)) | base | cmpw r1, 0(16(sb)) | 85 0c 10 00
+cmpw | r1; @0x1234 | base | cmpw r1, @0x1234 | 45 0d 92 34
+cmpw | r1; ext(2)+6 | base | cmpw r1, ext(2)+6 | 85 0d 02 06
+cmpw | r1; ext(3)-1 | base | cmpw r1, ext(3)-1 | 85 0d 03 7f
+cmpw | r1; tos | base | cmpw r1, tos | c5 0d
+cmpw | r1; -8(fp) | base | cmpw r1, -8(fp) | 05 0e 78
+cmpw | r1; 12(sp) | base | cmpw r1, 12(sp) | 45 0e 0c
+cmpw | r1; 20(sb) | base | cmpw r1, 20(sb) | 85 0e 14
+cmpw | r1; *+10 | base | cmpw r1, *+10 | c5 0e 0a
+cmpw | r1; 16(pc) | base | cmpw r1, 16(pc) | c5 0e 10
+cmpw | r1; .+6 | base | cmpw r1, .+6 | c5 0e 06
+cmpw | r1; 4(r1)[r2:w] | base | cmpw r1, 4(r1)[r2:w] | 45 0f 4a 04
+cmpw | r1; r3[r4:b] | base | cmpw r1, r3[r4:b] | 05 0f 1c
+cmpw | r1; @0x40[r0:d] | base | cmpw r1, @0x40[r0:d] | 85 0f a8 80 40
+cmpw | r1; -4(fp)[r7:q] | base | cmpw r1, -4(fp)[r7:q] | c5 0f c7 7c
+cmpw | r1; tos[r1:d] | base | cmpw r1, tos[r1:d] | 85 0f b9
+comb | r1; r2 | base | comb r1, r2 | 4e b4 08
+comb | $-3; r2 | base | comb $-3, r2 | 4e b4 a0 fd
+comb | 4(r5); r2 | base | comb 4(r5), r2 | 4e b4 68 04
+comb | -200(r1); r2 | base | comb -200(r1), r2 | 4e b4 48 bf 38
+comb | r1; 4(r5) | base | comb r1, 4(r5) | 4e 74 0b 04
+comb | r1; -200(r1) | base | comb r1, -200(r1) | 4e 74 0a bf 38
+comb | r1; 100000(r2) | base | comb r1, 100000(r2) | 4e b4 0a c0 01 86 a0
+comd | r1; r2 | base | comd r1, r2 | 4e b7 08
+comd | $0x12345678; r2 | base | comd $0x12345678, r2 | 4e b7 a0 12 34 56 78
+comd | 4(r5); r2 | base | comd 4(r5), r2 | 4e b7 68 04
+comd | -200(r1); r2 | base | comd -200(r1), r2 | 4e b7 48 bf 38
+comd | r1; 4(r5) | base | comd r1, 4(r5) | 4e 77 0b 04
+comd | r1; -200(r1) | base | comd r1, -200(r1) | 4e 77 0a bf 38
+comd | r1; 100000(r2) | base | comd r1, 100000(r2) | 4e b7 0a c0 01 86 a0
+comw | r1; r2 | base | comw r1, r2 | 4e b5 08
+comw | $0x1234; r2 | base | comw $0x1234, r2 | 4e b5 a0 12 34
+comw | 4(r5); r2 | base | comw 4(r5), r2 | 4e b5 68 04
+comw | -200(r1); r2 | base | comw -200(r1), r2 | 4e b5 48 bf 38
+comw | r1; 4(r5) | base | comw r1, 4(r5) | 4e 75 0b 04
+comw | r1; -200(r1) | base | comw r1, -200(r1) | 4e 75 0a bf 38
+comw | r1; 100000(r2) | base | comw r1, 100000(r2) | 4e b5 0a c0 01 86 a0
+cvtp | 4(r5); r2 | base | cvtp r6, 4(r5), r2 | 6e b3 68 04
+cvtp | -200(r1); r2 | base | cvtp r6, -200(r1), r2 | 6e b3 48 bf 38
+cvtp | 100000(r2); r2 | base | cvtp r6, 100000(r2), r2 | 6e b3 50 c0 01 86 a0
+cvtp | 8(-4(fp)); r2 | base | cvtp r6, 8(-4(fp)), r2 | 6e b3 80 7c 08
+cvtp | 4(r5); 4(r5) | base | cvtp r6, 4(r5), 4(r5) | 6e 73 6b 04 04
+cvtp | 4(r5); -200(r1) | base | cvtp r6, 4(r5), -200(r1) | 6e 73 6a 04 bf 38
+cvtp | 4(r5); 100000(r2) | base | cvtp r6, 4(r5), 100000(r2) | 6e b3 6a 04 c0 01 86 a0
+cxp | - | base | cxp 8 | 22 08
+cxp | - | base | cxp 300 | 22 81 2c
+cxpd | 4(r5) | base | cxpd 4(r5) | 7f 68 04
+cxpd | -200(r1) | base | cxpd -200(r1) | 7f 48 bf 38
+cxpd | 100000(r2) | base | cxpd 100000(r2) | 7f 50 c0 01 86 a0
+cxpd | 8(-4(fp)) | base | cxpd 8(-4(fp)) | 7f 80 7c 08
+deib | r1; r2 | base | deib r1, r2 | ce ac 08
+deib | $-3; r2 | base | deib $-3, r2 | ce ac a0 fd
+deib | 4(r5); r2 | base | deib 4(r5), r2 | ce ac 68 04
+deib | -200(r1); r2 | base | deib -200(r1), r2 | ce ac 48 bf 38
+deib | r1; 4(r5) | base | deib r1, 4(r5) | ce 6c 0b 04
+deib | r1; -200(r1) | base | deib r1, -200(r1) | ce 6c 0a bf 38
+deib | r1; 100000(r2) | base | deib r1, 100000(r2) | ce ac 0a c0 01 86 a0
+deid | r1; r2 | base | deid r1, r2 | ce af 08
+deid | $0x12345678; r2 | base | deid $0x12345678, r2 | ce af a0 12 34 56 78
+deid | 4(r5); r2 | base | deid 4(r5), r2 | ce af 68 04
+deid | -200(r1); r2 | base | deid -200(r1), r2 | ce af 48 bf 38
+deid | r1; 4(r5) | base | deid r1, 4(r5) | ce 6f 0b 04
+deid | r1; -200(r1) | base | deid r1, -200(r1) | ce 6f 0a bf 38
+deid | r1; 100000(r2) | base | deid r1, 100000(r2) | ce af 0a c0 01 86 a0
+deiw | r1; r2 | base | deiw r1, r2 | ce ad 08
+deiw | $0x1234; r2 | base | deiw $0x1234, r2 | ce ad a0 12 34
+deiw | 4(r5); r2 | base | deiw 4(r5), r2 | ce ad 68 04
+deiw | -200(r1); r2 | base | deiw -200(r1), r2 | ce ad 48 bf 38
+deiw | r1; 4(r5) | base | deiw r1, 4(r5) | ce 6d 0b 04
+deiw | r1; -200(r1) | base | deiw r1, -200(r1) | ce 6d 0a bf 38
+deiw | r1; 100000(r2) | base | deiw r1, 100000(r2) | ce ad 0a c0 01 86 a0
+dia | no operand | base | dia | c2
+dia | operand | base | dia r0 | REJECT takes no operand
+divb | r1; r2 | base | divb r1, r2 | ce bc 08
+divb | $-3; r2 | base | divb $-3, r2 | ce bc a0 fd
+divb | 4(r5); r2 | base | divb 4(r5), r2 | ce bc 68 04
+divb | -200(r1); r2 | base | divb -200(r1), r2 | ce bc 48 bf 38
+divb | r1; 4(r5) | base | divb r1, 4(r5) | ce 7c 0b 04
+divb | r1; -200(r1) | base | divb r1, -200(r1) | ce 7c 0a bf 38
+divb | r1; 100000(r2) | base | divb r1, 100000(r2) | ce bc 0a c0 01 86 a0
+divd | r1; r2 | base | divd r1, r2 | ce bf 08
+divd | $0x12345678; r2 | base | divd $0x12345678, r2 | ce bf a0 12 34 56 78
+divd | 4(r5); r2 | base | divd 4(r5), r2 | ce bf 68 04
+divd | -200(r1); r2 | base | divd -200(r1), r2 | ce bf 48 bf 38
+divd | r1; 4(r5) | base | divd r1, 4(r5) | ce 7f 0b 04
+divd | r1; -200(r1) | base | divd r1, -200(r1) | ce 7f 0a bf 38
+divd | r1; 100000(r2) | base | divd r1, 100000(r2) | ce bf 0a c0 01 86 a0
+divf | f1; f2 | fpu | divf f1, f2 | be a1 08
+divf | $1.5; f2 | fpu | divf $1.5, f2 | be a1 a0 3f c0 00 00
+divf | 4(r5); f2 | fpu | divf 4(r5), f2 | be a1 68 04
+divf | -200(r1); f2 | fpu | divf -200(r1), f2 | be a1 48 bf 38
+divf | f1; 4(r5) | fpu | divf f1, 4(r5) | be 61 0b 04
+divf | f1; -200(r1) | fpu | divf f1, -200(r1) | be 61 0a bf 38
+divf | f1; 100000(r2) | fpu | divf f1, 100000(r2) | be a1 0a c0 01 86 a0
+divl | f1; f2 | fpu | divl f1, f2 | be a0 08
+divl | $-2.25; f2 | fpu | divl $-2.25, f2 | be a0 a0 c0 02 00 00 00 00 00 00
+divl | 4(r5); f2 | fpu | divl 4(r5), f2 | be a0 68 04
+divl | -200(r1); f2 | fpu | divl -200(r1), f2 | be a0 48 bf 38
+divl | f1; 4(r5) | fpu | divl f1, 4(r5) | be 60 0b 04
+divl | f1; -200(r1) | fpu | divl f1, -200(r1) | be 60 0a bf 38
+divl | f1; 100000(r2) | fpu | divl f1, 100000(r2) | be a0 0a c0 01 86 a0
+divw | r1; r2 | base | divw r1, r2 | ce bd 08
+divw | $0x1234; r2 | base | divw $0x1234, r2 | ce bd a0 12 34
+divw | 4(r5); r2 | base | divw 4(r5), r2 | ce bd 68 04
+divw | -200(r1); r2 | base | divw -200(r1), r2 | ce bd 48 bf 38
+divw | r1; 4(r5) | base | divw r1, 4(r5) | ce 7d 0b 04
+divw | r1; -200(r1) | base | divw r1, -200(r1) | ce 7d 0a bf 38
+divw | r1; 100000(r2) | base | divw r1, 100000(r2) | ce bd 0a c0 01 86 a0
+dotf | f1; f2 | ns32381 | dotf f1, f2 | fe 8d 08
+dotf | $1.5; f2 | ns32381 | dotf $1.5, f2 | fe 8d a0 3f c0 00 00
+dotf | 4(r5); f2 | ns32381 | dotf 4(r5), f2 | fe 8d 68 04
+dotf | -200(r1); f2 | ns32381 | dotf -200(r1), f2 | fe 8d 48 bf 38
+dotf | f1; $1.5 | ns32381 | dotf f1, $1.5 | fe 0d 0d 3f c0 00 00
+dotf | f1; 4(r5) | ns32381 | dotf f1, 4(r5) | fe 4d 0b 04
+dotf | f1; -200(r1) | ns32381 | dotf f1, -200(r1) | fe 4d 0a bf 38
+dotl | f1; f2 | ns32381 | dotl f1, f2 | fe 8c 08
+dotl | $-2.25; f2 | ns32381 | dotl $-2.25, f2 | fe 8c a0 c0 02 00 00 00 00 00 00
+dotl | 4(r5); f2 | ns32381 | dotl 4(r5), f2 | fe 8c 68 04
+dotl | -200(r1); f2 | ns32381 | dotl -200(r1), f2 | fe 8c 48 bf 38
+dotl | f1; $-2.25 | ns32381 | dotl f1, $-2.25 | fe 0c 0d c0 02 00 00 00 00 00 00
+dotl | f1; 4(r5) | ns32381 | dotl f1, 4(r5) | fe 4c 0b 04
+dotl | f1; -200(r1) | ns32381 | dotl f1, -200(r1) | fe 4c 0a bf 38
+enter | - | base | enter [r0,r3,r7], 8 | 82 89 08
+enter | - | base | enter [r0,r3,r7], 300 | 82 89 81 2c
+exit | - | base | exit [r0,r3,r7] | 92 91
+extb | r1; r2 | base | extb r6, r1, r2, 8 | 2e b0 08 08
+extb | 4(r5); r2 | base | extb r6, 4(r5), r2, 8 | 2e b0 68 04 08
+extb | -200(r1); r2 | base | extb r6, -200(r1), r2, 8 | 2e b0 48 bf 38 08
+extb | 100000(r2); r2 | base | extb r6, 100000(r2), r2, 8 | 2e b0 50 c0 01 86 a0 08
+extb | r1; 4(r5) | base | extb r6, r1, 4(r5), 8 | 2e 70 0b 04 08
+extb | r1; -200(r1) | base | extb r6, r1, -200(r1), 8 | 2e 70 0a bf 38 08
+extb | r1; 100000(r2) | base | extb r6, r1, 100000(r2), 8 | 2e b0 0a c0 01 86 a0 08
+extb | r1; r2 | base | extb r6, r1, r2, 300 | 2e b0 08 81 2c
+extd | r1; r2 | base | extd r6, r1, r2, 8 | 2e b3 08 08
+extd | 4(r5); r2 | base | extd r6, 4(r5), r2, 8 | 2e b3 68 04 08
+extd | -200(r1); r2 | base | extd r6, -200(r1), r2, 8 | 2e b3 48 bf 38 08
+extd | 100000(r2); r2 | base | extd r6, 100000(r2), r2, 8 | 2e b3 50 c0 01 86 a0 08
+extd | 8(-4(fp)); r2 | base | extd r6, 8(-4(fp)), r2, 8 | 2e b3 80 7c 08 08
+extd | 3(12(sp)); r2 | base | extd r6, 3(12(sp)), r2, 8 | 2e b3 88 0c 03 08
+extd | 0(16(sb)); r2 | base | extd r6, 0(16(sb)), r2, 8 | 2e b3 90 10 00 08
+extd | @0x1234; r2 | base | extd r6, @0x1234, r2, 8 | 2e b3 a8 92 34 08
+extd | ext(2)+6; r2 | base | extd r6, ext(2)+6, r2, 8 | 2e b3 b0 02 06 08
+extd | ext(3)-1; r2 | base | extd r6, ext(3)-1, r2, 8 | 2e b3 b0 03 7f 08
+extd | tos; r2 | base | extd r6, tos, r2, 8 | 2e b3 b8 08
+extd | -8(fp); r2 | base | extd r6, -8(fp), r2, 8 | 2e b3 c0 78 08
+extd | 12(sp); r2 | base | extd r6, 12(sp), r2, 8 | 2e b3 c8 0c 08
+extd | 20(sb); r2 | base | extd r6, 20(sb), r2, 8 | 2e b3 d0 14 08
+extd | *+10; r2 | base | extd r6, *+10, r2, 8 | 2e b3 d8 0a 08
+extd | 16(pc); r2 | base | extd r6, 16(pc), r2, 8 | 2e b3 d8 10 08
+extd | .+6; r2 | base | extd r6, .+6, r2, 8 | 2e b3 d8 06 08
+extd | 4(r1)[r2:w]; r2 | base | extd r6, 4(r1)[r2:w], r2, 8 | 2e b3 e8 4a 04 08
+extd | r3[r4:b]; r2 | base | extd r6, r3[r4:b], r2, 8 | 2e b3 e0 1c 08
+extd | @0x40[r0:d]; r2 | base | extd r6, @0x40[r0:d], r2, 8 | 2e b3 f0 a8 80 40 08
+extd | -4(fp)[r7:q]; r2 | base | extd r6, -4(fp)[r7:q], r2, 8 | 2e b3 f8 c7 7c 08
+extd | tos[r1:d]; r2 | base | extd r6, tos[r1:d], r2, 8 | 2e b3 f0 b9 08
+extd | r1; 4(r5) | base | extd r6, r1, 4(r5), 8 | 2e 73 0b 04 08
+extd | r1; -200(r1) | base | extd r6, r1, -200(r1), 8 | 2e 73 0a bf 38 08
+extd | r1; 100000(r2) | base | extd r6, r1, 100000(r2), 8 | 2e b3 0a c0 01 86 a0 08
+extd | r1; 8(-4(fp)) | base | extd r6, r1, 8(-4(fp)), 8 | 2e 33 0c 7c 08 08
+extd | r1; 3(12(sp)) | base | extd r6, r1, 3(12(sp)), 8 | 2e 73 0c 0c 03 08
+extd | r1; 0(16(sb)) | base | extd r6, r1, 0(16(sb)), 8 | 2e b3 0c 10 00 08
+extd | r1; @0x1234 | base | extd r6, r1, @0x1234, 8 | 2e 73 0d 92 34 08
+extd | r1; ext(2)+6 | base | extd r6, r1, ext(2)+6, 8 | 2e b3 0d 02 06 08
+extd | r1; ext(3)-1 | base | extd r6, r1, ext(3)-1, 8 | 2e b3 0d 03 7f 08
+extd | r1; tos | base | extd r6, r1, tos, 8 | 2e f3 0d 08
+extd | r1; -8(fp) | base | extd r6, r1, -8(fp), 8 | 2e 33 0e 78 08
+extd | r1; 12(sp) | base | extd r6, r1, 12(sp), 8 | 2e 73 0e 0c 08
+extd | r1; 20(sb) | base | extd r6, r1, 20(sb), 8 | 2e b3 0e 14 08
+extd | r1; *+10 | base | extd r6, r1, *+10, 8 | 2e f3 0e 0a 08
+extd | r1; 16(pc) | base | extd r6, r1, 16(pc), 8 | 2e f3 0e 10 08
+extd | r1; .+6 | base | extd r6, r1, .+6, 8 | 2e f3 0e 06 08
+extd | r1; 4(r1)[r2:w] | base | extd r6, r1, 4(r1)[r2:w], 8 | 2e 73 0f 4a 04 08
+extd | r1; r3[r4:b] | base | extd r6, r1, r3[r4:b], 8 | 2e 33 0f 1c 08
+extd | r1; @0x40[r0:d] | base | extd r6, r1, @0x40[r0:d], 8 | 2e b3 0f a8 80 40 08
+extd | r1; -4(fp)[r7:q] | base | extd r6, r1, -4(fp)[r7:q], 8 | 2e f3 0f c7 7c 08
+extd | r1; tos[r1:d] | base | extd r6, r1, tos[r1:d], 8 | 2e b3 0f b9 08
+extd | r1; r2 | base | extd r6, r1, r2, 300 | 2e b3 08 81 2c
+extsb | r1; r2 | base | extsb r1, r2, 5, 12 | ce 8c 08 ab
+extsb | 4(r5); r2 | base | extsb 4(r5), r2, 5, 12 | ce 8c 68 04 ab
+extsb | -200(r1); r2 | base | extsb -200(r1), r2, 5, 12 | ce 8c 48 bf 38 ab
+extsb | 100000(r2); r2 | base | extsb 100000(r2), r2, 5, 12 | ce 8c 50 c0 01 86 a0 ab
+extsb | r1; 4(r5) | base | extsb r1, 4(r5), 5, 12 | ce 4c 0b 04 ab
+extsb | r1; -200(r1) | base | extsb r1, -200(r1), 5, 12 | ce 4c 0a bf 38 ab
+extsb | r1; 100000(r2) | base | extsb r1, 100000(r2), 5, 12 | ce 8c 0a c0 01 86 a0 ab
+extsd | r1; r2 | base | extsd r1, r2, 5, 12 | ce 8f 08 ab
+extsd | 4(r5); r2 | base | extsd 4(r5), r2, 5, 12 | ce 8f 68 04 ab
+extsd | -200(r1); r2 | base | extsd -200(r1), r2, 5, 12 | ce 8f 48 bf 38 ab
+extsd | 100000(r2); r2 | base | extsd 100000(r2), r2, 5, 12 | ce 8f 50 c0 01 86 a0 ab
+extsd | r1; 4(r5) | base | extsd r1, 4(r5), 5, 12 | ce 4f 0b 04 ab
+extsd | r1; -200(r1) | base | extsd r1, -200(r1), 5, 12 | ce 4f 0a bf 38 ab
+extsd | r1; 100000(r2) | base | extsd r1, 100000(r2), 5, 12 | ce 8f 0a c0 01 86 a0 ab
+extsw | r1; r2 | base | extsw r1, r2, 5, 12 | ce 8d 08 ab
+extsw | 4(r5); r2 | base | extsw 4(r5), r2, 5, 12 | ce 8d 68 04 ab
+extsw | -200(r1); r2 | base | extsw -200(r1), r2, 5, 12 | ce 8d 48 bf 38 ab
+extsw | 100000(r2); r2 | base | extsw 100000(r2), r2, 5, 12 | ce 8d 50 c0 01 86 a0 ab
+extsw | r1; 4(r5) | base | extsw r1, 4(r5), 5, 12 | ce 4d 0b 04 ab
+extsw | r1; -200(r1) | base | extsw r1, -200(r1), 5, 12 | ce 4d 0a bf 38 ab
+extsw | r1; 100000(r2) | base | extsw r1, 100000(r2), 5, 12 | ce 8d 0a c0 01 86 a0 ab
+extw | r1; r2 | base | extw r6, r1, r2, 8 | 2e b1 08 08
+extw | 4(r5); r2 | base | extw r6, 4(r5), r2, 8 | 2e b1 68 04 08
+extw | -200(r1); r2 | base | extw r6, -200(r1), r2, 8 | 2e b1 48 bf 38 08
+extw | 100000(r2); r2 | base | extw r6, 100000(r2), r2, 8 | 2e b1 50 c0 01 86 a0 08
+extw | r1; 4(r5) | base | extw r6, r1, 4(r5), 8 | 2e 71 0b 04 08
+extw | r1; -200(r1) | base | extw r6, r1, -200(r1), 8 | 2e 71 0a bf 38 08
+extw | r1; 100000(r2) | base | extw r6, r1, 100000(r2), 8 | 2e b1 0a c0 01 86 a0 08
+extw | r1; r2 | base | extw r6, r1, r2, 300 | 2e b1 08 81 2c
+ffsb | r1; r2 | base | ffsb r1, r2 | 6e 84 08
+ffsb | $-3; r2 | base | ffsb $-3, r2 | 6e 84 a0 fd
+ffsb | 4(r5); r2 | base | ffsb 4(r5), r2 | 6e 84 68 04
+ffsb | -200(r1); r2 | base | ffsb -200(r1), r2 | 6e 84 48 bf 38
+ffsb | r1; 4(r5) | base | ffsb r1, 4(r5) | 6e 44 0b 04
+ffsb | r1; -200(r1) | base | ffsb r1, -200(r1) | 6e 44 0a bf 38
+ffsb | r1; 100000(r2) | base | ffsb r1, 100000(r2) | 6e 84 0a c0 01 86 a0
+ffsd | r1; r2 | base | ffsd r1, r2 | 6e 87 08
+ffsd | $0x12345678; r2 | base | ffsd $0x12345678, r2 | 6e 87 a0 12 34 56 78
+ffsd | 4(r5); r2 | base | ffsd 4(r5), r2 | 6e 87 68 04
+ffsd | -200(r1); r2 | base | ffsd -200(r1), r2 | 6e 87 48 bf 38
+ffsd | r1; 4(r5) | base | ffsd r1, 4(r5) | 6e 47 0b 04
+ffsd | r1; -200(r1) | base | ffsd r1, -200(r1) | 6e 47 0a bf 38
+ffsd | r1; 100000(r2) | base | ffsd r1, 100000(r2) | 6e 87 0a c0 01 86 a0
+ffsw | r1; r2 | base | ffsw r1, r2 | 6e 85 08
+ffsw | $0x1234; r2 | base | ffsw $0x1234, r2 | 6e 85 a0 12 34
+ffsw | 4(r5); r2 | base | ffsw 4(r5), r2 | 6e 85 68 04
+ffsw | -200(r1); r2 | base | ffsw -200(r1), r2 | 6e 85 48 bf 38
+ffsw | r1; 4(r5) | base | ffsw r1, 4(r5) | 6e 45 0b 04
+ffsw | r1; -200(r1) | base | ffsw r1, -200(r1) | 6e 45 0a bf 38
+ffsw | r1; 100000(r2) | base | ffsw r1, 100000(r2) | 6e 85 0a c0 01 86 a0
+flag | no operand | base | flag | d2
+flag | operand | base | flag r0 | REJECT takes no operand
+floorfb | f1; r2 | fpu | floorfb f1, r2 | 3e bc 08
+floorfb | $1.5; r2 | fpu | floorfb $1.5, r2 | 3e bc a0 3f c0 00 00
+floorfb | 4(r5); r2 | fpu | floorfb 4(r5), r2 | 3e bc 68 04
+floorfb | -200(r1); r2 | fpu | floorfb -200(r1), r2 | 3e bc 48 bf 38
+floorfb | f1; 4(r5) | fpu | floorfb f1, 4(r5) | 3e 7c 0b 04
+floorfb | f1; -200(r1) | fpu | floorfb f1, -200(r1) | 3e 7c 0a bf 38
+floorfb | f1; 100000(r2) | fpu | floorfb f1, 100000(r2) | 3e bc 0a c0 01 86 a0
+floorfd | f1; r2 | fpu | floorfd f1, r2 | 3e bf 08
+floorfd | $1.5; r2 | fpu | floorfd $1.5, r2 | 3e bf a0 3f c0 00 00
+floorfd | 4(r5); r2 | fpu | floorfd 4(r5), r2 | 3e bf 68 04
+floorfd | -200(r1); r2 | fpu | floorfd -200(r1), r2 | 3e bf 48 bf 38
+floorfd | f1; 4(r5) | fpu | floorfd f1, 4(r5) | 3e 7f 0b 04
+floorfd | f1; -200(r1) | fpu | floorfd f1, -200(r1) | 3e 7f 0a bf 38
+floorfd | f1; 100000(r2) | fpu | floorfd f1, 100000(r2) | 3e bf 0a c0 01 86 a0
+floorfw | f1; r2 | fpu | floorfw f1, r2 | 3e bd 08
+floorfw | $1.5; r2 | fpu | floorfw $1.5, r2 | 3e bd a0 3f c0 00 00
+floorfw | 4(r5); r2 | fpu | floorfw 4(r5), r2 | 3e bd 68 04
+floorfw | -200(r1); r2 | fpu | floorfw -200(r1), r2 | 3e bd 48 bf 38
+floorfw | f1; 4(r5) | fpu | floorfw f1, 4(r5) | 3e 7d 0b 04
+floorfw | f1; -200(r1) | fpu | floorfw f1, -200(r1) | 3e 7d 0a bf 38
+floorfw | f1; 100000(r2) | fpu | floorfw f1, 100000(r2) | 3e bd 0a c0 01 86 a0
+floorlb | f1; r2 | fpu | floorlb f1, r2 | 3e b8 08
+floorlb | $-2.25; r2 | fpu | floorlb $-2.25, r2 | 3e b8 a0 c0 02 00 00 00 00 00 00
+floorlb | 4(r5); r2 | fpu | floorlb 4(r5), r2 | 3e b8 68 04
+floorlb | -200(r1); r2 | fpu | floorlb -200(r1), r2 | 3e b8 48 bf 38
+floorlb | f1; 4(r5) | fpu | floorlb f1, 4(r5) | 3e 78 0b 04
+floorlb | f1; -200(r1) | fpu | floorlb f1, -200(r1) | 3e 78 0a bf 38
+floorlb | f1; 100000(r2) | fpu | floorlb f1, 100000(r2) | 3e b8 0a c0 01 86 a0
+floorld | f1; r2 | fpu | floorld f1, r2 | 3e bb 08
+floorld | $-2.25; r2 | fpu | floorld $-2.25, r2 | 3e bb a0 c0 02 00 00 00 00 00 00
+floorld | 4(r5); r2 | fpu | floorld 4(r5), r2 | 3e bb 68 04
+floorld | -200(r1); r2 | fpu | floorld -200(r1), r2 | 3e bb 48 bf 38
+floorld | f1; 4(r5) | fpu | floorld f1, 4(r5) | 3e 7b 0b 04
+floorld | f1; -200(r1) | fpu | floorld f1, -200(r1) | 3e 7b 0a bf 38
+floorld | f1; 100000(r2) | fpu | floorld f1, 100000(r2) | 3e bb 0a c0 01 86 a0
+floorlw | f1; r2 | fpu | floorlw f1, r2 | 3e b9 08
+floorlw | $-2.25; r2 | fpu | floorlw $-2.25, r2 | 3e b9 a0 c0 02 00 00 00 00 00 00
+floorlw | 4(r5); r2 | fpu | floorlw 4(r5), r2 | 3e b9 68 04
+floorlw | -200(r1); r2 | fpu | floorlw -200(r1), r2 | 3e b9 48 bf 38
+floorlw | f1; 4(r5) | fpu | floorlw f1, 4(r5) | 3e 79 0b 04
+floorlw | f1; -200(r1) | fpu | floorlw f1, -200(r1) | 3e 79 0a bf 38
+floorlw | f1; 100000(r2) | fpu | floorlw f1, 100000(r2) | 3e b9 0a c0 01 86 a0
+ibitb | r1; r2 | base | ibitb r1, r2 | 4e b8 08
+ibitb | $-3; r2 | base | ibitb $-3, r2 | 4e b8 a0 fd
+ibitb | 4(r5); r2 | base | ibitb 4(r5), r2 | 4e b8 68 04
+ibitb | -200(r1); r2 | base | ibitb -200(r1), r2 | 4e b8 48 bf 38
+ibitb | r1; 4(r5) | base | ibitb r1, 4(r5) | 4e 78 0b 04
+ibitb | r1; -200(r1) | base | ibitb r1, -200(r1) | 4e 78 0a bf 38
+ibitb | r1; 100000(r2) | base | ibitb r1, 100000(r2) | 4e b8 0a c0 01 86 a0
+ibitd | r1; r2 | base | ibitd r1, r2 | 4e bb 08
+ibitd | $0x12345678; r2 | base | ibitd $0x12345678, r2 | 4e bb a0 12 34 56 78
+ibitd | 4(r5); r2 | base | ibitd 4(r5), r2 | 4e bb 68 04
+ibitd | -200(r1); r2 | base | ibitd -200(r1), r2 | 4e bb 48 bf 38
+ibitd | r1; 4(r5) | base | ibitd r1, 4(r5) | 4e 7b 0b 04
+ibitd | r1; -200(r1) | base | ibitd r1, -200(r1) | 4e 7b 0a bf 38
+ibitd | r1; 100000(r2) | base | ibitd r1, 100000(r2) | 4e bb 0a c0 01 86 a0
+ibitw | r1; r2 | base | ibitw r1, r2 | 4e b9 08
+ibitw | $0x1234; r2 | base | ibitw $0x1234, r2 | 4e b9 a0 12 34
+ibitw | 4(r5); r2 | base | ibitw 4(r5), r2 | 4e b9 68 04
+ibitw | -200(r1); r2 | base | ibitw -200(r1), r2 | 4e b9 48 bf 38
+ibitw | r1; 4(r5) | base | ibitw r1, 4(r5) | 4e 79 0b 04
+ibitw | r1; -200(r1) | base | ibitw r1, -200(r1) | 4e 79 0a bf 38
+ibitw | r1; 100000(r2) | base | ibitw r1, 100000(r2) | 4e b9 0a c0 01 86 a0
+indexb | r1; r2 | base | indexb r6, r1, r2 | 2e b4 08
+indexb | $-3; r2 | base | indexb r6, $-3, r2 | 2e b4 a0 fd
+indexb | 4(r5); r2 | base | indexb r6, 4(r5), r2 | 2e b4 68 04
+indexb | -200(r1); r2 | base | indexb r6, -200(r1), r2 | 2e b4 48 bf 38
+indexb | r1; $-3 | base | indexb r6, r1, $-3 | 2e 34 0d fd
+indexb | r1; 4(r5) | base | indexb r6, r1, 4(r5) | 2e 74 0b 04
+indexb | r1; -200(r1) | base | indexb r6, r1, -200(r1) | 2e 74 0a bf 38
+indexd | r1; r2 | base | indexd r6, r1, r2 | 2e b7 08
+indexd | $0x12345678; r2 | base | indexd r6, $0x12345678, r2 | 2e b7 a0 12 34 56 78
+indexd | 4(r5); r2 | base | indexd r6, 4(r5), r2 | 2e b7 68 04
+indexd | -200(r1); r2 | base | indexd r6, -200(r1), r2 | 2e b7 48 bf 38
+indexd | r1; $0x12345678 | base | indexd r6, r1, $0x12345678 | 2e 37 0d 12 34 56 78
+indexd | r1; 4(r5) | base | indexd r6, r1, 4(r5) | 2e 77 0b 04
+indexd | r1; -200(r1) | base | indexd r6, r1, -200(r1) | 2e 77 0a bf 38
+indexw | r1; r2 | base | indexw r6, r1, r2 | 2e b5 08
+indexw | $0x1234; r2 | base | indexw r6, $0x1234, r2 | 2e b5 a0 12 34
+indexw | 4(r5); r2 | base | indexw r6, 4(r5), r2 | 2e b5 68 04
+indexw | -200(r1); r2 | base | indexw r6, -200(r1), r2 | 2e b5 48 bf 38
+indexw | r1; $0x1234 | base | indexw r6, r1, $0x1234 | 2e 35 0d 12 34
+indexw | r1; 4(r5) | base | indexw r6, r1, 4(r5) | 2e 75 0b 04
+indexw | r1; -200(r1) | base | indexw r6, r1, -200(r1) | 2e 75 0a bf 38
+insb | r1; r2 | base | insb r6, r1, r2, 8 | ae b0 08 08
+insb | $-3; r2 | base | insb r6, $-3, r2, 8 | ae b0 a0 fd 08
+insb | 4(r5); r2 | base | insb r6, 4(r5), r2, 8 | ae b0 68 04 08
+insb | -200(r1); r2 | base | insb r6, -200(r1), r2, 8 | ae b0 48 bf 38 08
+insb | r1; 4(r5) | base | insb r6, r1, 4(r5), 8 | ae 70 0b 04 08
+insb | r1; -200(r1) | base | insb r6, r1, -200(r1), 8 | ae 70 0a bf 38 08
+insb | r1; 100000(r2) | base | insb r6, r1, 100000(r2), 8 | ae b0 0a c0 01 86 a0 08
+insb | r1; r2 | base | insb r6, r1, r2, 300 | ae b0 08 81 2c
+insd | r1; r2 | base | insd r6, r1, r2, 8 | ae b3 08 08
+insd | $0x12345678; r2 | base | insd r6, $0x12345678, r2, 8 | ae b3 a0 12 34 56 78 08
+insd | 4(r5); r2 | base | insd r6, 4(r5), r2, 8 | ae b3 68 04 08
+insd | -200(r1); r2 | base | insd r6, -200(r1), r2, 8 | ae b3 48 bf 38 08
+insd | r1; 4(r5) | base | insd r6, r1, 4(r5), 8 | ae 73 0b 04 08
+insd | r1; -200(r1) | base | insd r6, r1, -200(r1), 8 | ae 73 0a bf 38 08
+insd | r1; 100000(r2) | base | insd r6, r1, 100000(r2), 8 | ae b3 0a c0 01 86 a0 08
+insd | r1; r2 | base | insd r6, r1, r2, 300 | ae b3 08 81 2c
+inssb | r1; r2 | base | inssb r1, r2, 5, 12 | ce 88 08 ab
+inssb | $-3; r2 | base | inssb $-3, r2, 5, 12 | ce 88 a0 fd ab
+inssb | 4(r5); r2 | base | inssb 4(r5), r2, 5, 12 | ce 88 68 04 ab
+inssb | -200(r1); r2 | base | inssb -200(r1), r2, 5, 12 | ce 88 48 bf 38 ab
+inssb | r1; 4(r5) | base | inssb r1, 4(r5), 5, 12 | ce 48 0b 04 ab
+inssb | r1; -200(r1) | base | inssb r1, -200(r1), 5, 12 | ce 48 0a bf 38 ab
+inssb | r1; 100000(r2) | base | inssb r1, 100000(r2), 5, 12 | ce 88 0a c0 01 86 a0 ab
+inssd | r1; r2 | base | inssd r1, r2, 5, 12 | ce 8b 08 ab
+inssd | $0x12345678; r2 | base | inssd $0x12345678, r2, 5, 12 | ce 8b a0 12 34 56 78 ab
+inssd | 4(r5); r2 | base | inssd 4(r5), r2, 5, 12 | ce 8b 68 04 ab
+inssd | -200(r1); r2 | base | inssd -200(r1), r2, 5, 12 | ce 8b 48 bf 38 ab
+inssd | 100000(r2); r2 | base | inssd 100000(r2), r2, 5, 12 | ce 8b 50 c0 01 86 a0 ab
+inssd | 8(-4(fp)); r2 | base | inssd 8(-4(fp)), r2, 5, 12 | ce 8b 80 7c 08 ab
+inssd | 3(12(sp)); r2 | base | inssd 3(12(sp)), r2, 5, 12 | ce 8b 88 0c 03 ab
+inssd | 0(16(sb)); r2 | base | inssd 0(16(sb)), r2, 5, 12 | ce 8b 90 10 00 ab
+inssd | @0x1234; r2 | base | inssd @0x1234, r2, 5, 12 | ce 8b a8 92 34 ab
+inssd | ext(2)+6; r2 | base | inssd ext(2)+6, r2, 5, 12 | ce 8b b0 02 06 ab
+inssd | ext(3)-1; r2 | base | inssd ext(3)-1, r2, 5, 12 | ce 8b b0 03 7f ab
+inssd | tos; r2 | base | inssd tos, r2, 5, 12 | ce 8b b8 ab
+inssd | -8(fp); r2 | base | inssd -8(fp), r2, 5, 12 | ce 8b c0 78 ab
+inssd | 12(sp); r2 | base | inssd 12(sp), r2, 5, 12 | ce 8b c8 0c ab
+inssd | 20(sb); r2 | base | inssd 20(sb), r2, 5, 12 | ce 8b d0 14 ab
+inssd | *+10; r2 | base | inssd *+10, r2, 5, 12 | ce 8b d8 0a ab
+inssd | 16(pc); r2 | base | inssd 16(pc), r2, 5, 12 | ce 8b d8 10 ab
+inssd | .+6; r2 | base | inssd .+6, r2, 5, 12 | ce 8b d8 06 ab
+inssd | 4(r1)[r2:w]; r2 | base | inssd 4(r1)[r2:w], r2, 5, 12 | ce 8b e8 4a 04 ab
+inssd | r3[r4:b]; r2 | base | inssd r3[r4:b], r2, 5, 12 | ce 8b e0 1c ab
+inssd | @0x40[r0:d]; r2 | base | inssd @0x40[r0:d], r2, 5, 12 | ce 8b f0 a8 80 40 ab
+inssd | -4(fp)[r7:q]; r2 | base | inssd -4(fp)[r7:q], r2, 5, 12 | ce 8b f8 c7 7c ab
+inssd | tos[r1:d]; r2 | base | inssd tos[r1:d], r2, 5, 12 | ce 8b f0 b9 ab
+inssd | r1; 4(r5) | base | inssd r1, 4(r5), 5, 12 | ce 4b 0b 04 ab
+inssd | r1; -200(r1) | base | inssd r1, -200(r1), 5, 12 | ce 4b 0a bf 38 ab
+inssd | r1; 100000(r2) | base | inssd r1, 100000(r2), 5, 12 | ce 8b 0a c0 01 86 a0 ab
+inssd | r1; 8(-4(fp)) | base | inssd r1, 8(-4(fp)), 5, 12 | ce 0b 0c 7c 08 ab
+inssd | r1; 3(12(sp)) | base | inssd r1, 3(12(sp)), 5, 12 | ce 4b 0c 0c 03 ab
+inssd | r1; 0(16(sb)) | base | inssd r1, 0(16(sb)), 5, 12 | ce 8b 0c 10 00 ab
+inssd | r1; @0x1234 | base | inssd r1, @0x1234, 5, 12 | ce 4b 0d 92 34 ab
+inssd | r1; ext(2)+6 | base | inssd r1, ext(2)+6, 5, 12 | ce 8b 0d 02 06 ab
+inssd | r1; ext(3)-1 | base | inssd r1, ext(3)-1, 5, 12 | ce 8b 0d 03 7f ab
+inssd | r1; tos | base | inssd r1, tos, 5, 12 | ce cb 0d ab
+inssd | r1; -8(fp) | base | inssd r1, -8(fp), 5, 12 | ce 0b 0e 78 ab
+inssd | r1; 12(sp) | base | inssd r1, 12(sp), 5, 12 | ce 4b 0e 0c ab
+inssd | r1; 20(sb) | base | inssd r1, 20(sb), 5, 12 | ce 8b 0e 14 ab
+inssd | r1; *+10 | base | inssd r1, *+10, 5, 12 | ce cb 0e 0a ab
+inssd | r1; 16(pc) | base | inssd r1, 16(pc), 5, 12 | ce cb 0e 10 ab
+inssd | r1; .+6 | base | inssd r1, .+6, 5, 12 | ce cb 0e 06 ab
+inssd | r1; 4(r1)[r2:w] | base | inssd r1, 4(r1)[r2:w], 5, 12 | ce 4b 0f 4a 04 ab
+inssd | r1; r3[r4:b] | base | inssd r1, r3[r4:b], 5, 12 | ce 0b 0f 1c ab
+inssd | r1; @0x40[r0:d] | base | inssd r1, @0x40[r0:d], 5, 12 | ce 8b 0f a8 80 40 ab
+inssd | r1; -4(fp)[r7:q] | base | inssd r1, -4(fp)[r7:q], 5, 12 | ce cb 0f c7 7c ab
+inssd | r1; tos[r1:d] | base | inssd r1, tos[r1:d], 5, 12 | ce 8b 0f b9 ab
+inssw | r1; r2 | base | inssw r1, r2, 5, 12 | ce 89 08 ab
+inssw | $0x1234; r2 | base | inssw $0x1234, r2, 5, 12 | ce 89 a0 12 34 ab
+inssw | 4(r5); r2 | base | inssw 4(r5), r2, 5, 12 | ce 89 68 04 ab
+inssw | -200(r1); r2 | base | inssw -200(r1), r2, 5, 12 | ce 89 48 bf 38 ab
+inssw | r1; 4(r5) | base | inssw r1, 4(r5), 5, 12 | ce 49 0b 04 ab
+inssw | r1; -200(r1) | base | inssw r1, -200(r1), 5, 12 | ce 49 0a bf 38 ab
+inssw | r1; 100000(r2) | base | inssw r1, 100000(r2), 5, 12 | ce 89 0a c0 01 86 a0 ab
+insw | r1; r2 | base | insw r6, r1, r2, 8 | ae b1 08 08
+insw | $0x1234; r2 | base | insw r6, $0x1234, r2, 8 | ae b1 a0 12 34 08
+insw | 4(r5); r2 | base | insw r6, 4(r5), r2, 8 | ae b1 68 04 08
+insw | -200(r1); r2 | base | insw r6, -200(r1), r2, 8 | ae b1 48 bf 38 08
+insw | r1; 4(r5) | base | insw r6, r1, 4(r5), 8 | ae 71 0b 04 08
+insw | r1; -200(r1) | base | insw r6, r1, -200(r1), 8 | ae 71 0a bf 38 08
+insw | r1; 100000(r2) | base | insw r6, r1, 100000(r2), 8 | ae b1 0a c0 01 86 a0 08
+insw | r1; r2 | base | insw r6, r1, r2, 300 | ae b1 08 81 2c
+jsr | 4(r5) | base | jsr 4(r5) | 7f 6e 04
+jsr | -200(r1) | base | jsr -200(r1) | 7f 4e bf 38
+jsr | 100000(r2) | base | jsr 100000(r2) | 7f 56 c0 01 86 a0
+jsr | 8(-4(fp)) | base | jsr 8(-4(fp)) | 7f 86 7c 08
+jump | 4(r5) | base | jump 4(r5) | 7f 6a 04
+jump | -200(r1) | base | jump -200(r1) | 7f 4a bf 38
+jump | 100000(r2) | base | jump 100000(r2) | 7f 52 c0 01 86 a0
+jump | 8(-4(fp)) | base | jump 8(-4(fp)) | 7f 82 7c 08
+jump | 3(12(sp)) | base | jump 3(12(sp)) | 7f 8a 0c 03
+jump | 0(16(sb)) | base | jump 0(16(sb)) | 7f 92 10 00
+jump | @0x1234 | base | jump @0x1234 | 7f aa 92 34
+jump | ext(2)+6 | base | jump ext(2)+6 | 7f b2 02 06
+jump | ext(3)-1 | base | jump ext(3)-1 | 7f b2 03 7f
+jump | tos | base | jump tos | 7f ba
+jump | -8(fp) | base | jump -8(fp) | 7f c2 78
+jump | 12(sp) | base | jump 12(sp) | 7f ca 0c
+jump | 20(sb) | base | jump 20(sb) | 7f d2 14
+jump | *+10 | base | jump *+10 | 7f da 0a
+jump | 16(pc) | base | jump 16(pc) | 7f da 10
+jump | .+6 | base | jump .+6 | 7f da 06
+jump | 4(r1)[r2:w] | base | jump 4(r1)[r2:w] | 7f ea 4a 04
+jump | @0x40[r0:d] | base | jump @0x40[r0:d] | 7f f2 a8 80 40
+jump | -4(fp)[r7:q] | base | jump -4(fp)[r7:q] | 7f fa c7 7c
+jump | tos[r1:d] | base | jump tos[r1:d] | 7f f2 b9
+lcr | r1 | custom | lcr 5, r1 | 16 ab 0a
+lcr | $0x12345678 | custom | lcr 5, $0x12345678 | 16 ab a2 12 34 56 78
+lcr | 4(r5) | custom | lcr 5, 4(r5) | 16 ab 6a 04
+lcr | -200(r1) | custom | lcr 5, -200(r1) | 16 ab 4a bf 38
+lcsr | r1 | custom | lcsr r1 | 36 0f 08
+lcsr | $0x12345678 | custom | lcsr $0x12345678 | 36 0f a0 12 34 56 78
+lcsr | 4(r5) | custom | lcsr 4(r5) | 36 0f 68 04
+lcsr | -200(r1) | custom | lcsr -200(r1) | 36 0f 48 bf 38
+lfsr | r1 | fpu | lfsr r1 | 3e 0f 08
+lfsr | $0x12345678 | fpu | lfsr $0x12345678 | 3e 0f a0 12 34 56 78
+lfsr | 4(r5) | fpu | lfsr 4(r5) | 3e 0f 68 04
+lfsr | -200(r1) | fpu | lfsr -200(r1) | 3e 0f 48 bf 38
+lmr | r1 | mmu | lmr ptb0, r1 | 1e 0b 0e
+lmr | $0x12345678 | mmu | lmr ptb0, $0x12345678 | 1e 0b a6 12 34 56 78
+lmr | 4(r5) | mmu | lmr ptb0, 4(r5) | 1e 0b 6e 04
+lmr | -200(r1) | mmu | lmr ptb0, -200(r1) | 1e 0b 4e bf 38
+lmr | 100000(r2) | mmu | lmr ptb0, 100000(r2) | 1e 0b 56 c0 01 86 a0
+lmr | 8(-4(fp)) | mmu | lmr ptb0, 8(-4(fp)) | 1e 0b 86 7c 08
+lmr | 3(12(sp)) | mmu | lmr ptb0, 3(12(sp)) | 1e 0b 8e 0c 03
+lmr | 0(16(sb)) | mmu | lmr ptb0, 0(16(sb)) | 1e 0b 96 10 00
+lmr | @0x1234 | mmu | lmr ptb0, @0x1234 | 1e 0b ae 92 34
+lmr | ext(2)+6 | mmu | lmr ptb0, ext(2)+6 | 1e 0b b6 02 06
+lmr | ext(3)-1 | mmu | lmr ptb0, ext(3)-1 | 1e 0b b6 03 7f
+lmr | tos | mmu | lmr ptb0, tos | 1e 0b be
+lmr | -8(fp) | mmu | lmr ptb0, -8(fp) | 1e 0b c6 78
+lmr | 12(sp) | mmu | lmr ptb0, 12(sp) | 1e 0b ce 0c
+lmr | 20(sb) | mmu | lmr ptb0, 20(sb) | 1e 0b d6 14
+lmr | *+10 | mmu | lmr ptb0, *+10 | 1e 0b de 0a
+lmr | 16(pc) | mmu | lmr ptb0, 16(pc) | 1e 0b de 10
+lmr | .+6 | mmu | lmr ptb0, .+6 | 1e 0b de 06
+lmr | 4(r1)[r2:w] | mmu | lmr ptb0, 4(r1)[r2:w] | 1e 0b ee 4a 04
+lmr | r3[r4:b] | mmu | lmr ptb0, r3[r4:b] | 1e 0b e6 1c
+lmr | @0x40[r0:d] | mmu | lmr ptb0, @0x40[r0:d] | 1e 0b f6 a8 80 40
+lmr | -4(fp)[r7:q] | mmu | lmr ptb0, -4(fp)[r7:q] | 1e 0b fe c7 7c
+lmr | tos[r1:d] | mmu | lmr ptb0, tos[r1:d] | 1e 0b f6 b9
+lmr | r1 | mmu | lmr msr, r1 | 1e 0b 0d
+lmr | r1 | mmu | lmr eia, r1 | 1e 8b 0f
+lmr | r1 | mmu | lmr bpr1, r1 | 1e 8b 08
+logbf | f1; f2 | ns32381 | logbf f1, f2 | fe 95 08
+logbf | $1.5; f2 | ns32381 | logbf $1.5, f2 | fe 95 a0 3f c0 00 00
+logbf | 4(r5); f2 | ns32381 | logbf 4(r5), f2 | fe 95 68 04
+logbf | -200(r1); f2 | ns32381 | logbf -200(r1), f2 | fe 95 48 bf 38
+logbf | f1; 4(r5) | ns32381 | logbf f1, 4(r5) | fe 55 0b 04
+logbf | f1; -200(r1) | ns32381 | logbf f1, -200(r1) | fe 55 0a bf 38
+logbf | f1; 100000(r2) | ns32381 | logbf f1, 100000(r2) | fe 95 0a c0 01 86 a0
+logbl | f1; f2 | ns32381 | logbl f1, f2 | fe 94 08
+logbl | $-2.25; f2 | ns32381 | logbl $-2.25, f2 | fe 94 a0 c0 02 00 00 00 00 00 00
+logbl | 4(r5); f2 | ns32381 | logbl 4(r5), f2 | fe 94 68 04
+logbl | -200(r1); f2 | ns32381 | logbl -200(r1), f2 | fe 94 48 bf 38
+logbl | f1; 4(r5) | ns32381 | logbl f1, 4(r5) | fe 54 0b 04
+logbl | f1; -200(r1) | ns32381 | logbl f1, -200(r1) | fe 54 0a bf 38
+logbl | f1; 100000(r2) | ns32381 | logbl f1, 100000(r2) | fe 94 0a c0 01 86 a0
+lprb | r1 | base | lprb sp, r1 | ec 0c
+lprb | $-3 | base | lprb sp, $-3 | ec a4 fd
+lprb | 4(r5) | base | lprb sp, 4(r5) | ec 6c 04
+lprb | -200(r1) | base | lprb sp, -200(r1) | ec 4c bf 38
+lprb | r1 | base | lprb psr, r1 | ec 0e
+lprb | r1 | base | lprb intbase, r1 | 6c 0f
+lprb | r1 | base | lprb upsr, r1 | 6c 08
+lprb | r1 | base | lprb mod, r1 | ec 0f
+lprd | r1 | base | lprd sp, r1 | ef 0c
+lprd | $0x12345678 | base | lprd sp, $0x12345678 | ef a4 12 34 56 78
+lprd | 4(r5) | base | lprd sp, 4(r5) | ef 6c 04
+lprd | -200(r1) | base | lprd sp, -200(r1) | ef 4c bf 38
+lprd | 100000(r2) | base | lprd sp, 100000(r2) | ef 54 c0 01 86 a0
+lprd | 8(-4(fp)) | base | lprd sp, 8(-4(fp)) | ef 84 7c 08
+lprd | 3(12(sp)) | base | lprd sp, 3(12(sp)) | ef 8c 0c 03
+lprd | 0(16(sb)) | base | lprd sp, 0(16(sb)) | ef 94 10 00
+lprd | @0x1234 | base | lprd sp, @0x1234 | ef ac 92 34
+lprd | ext(2)+6 | base | lprd sp, ext(2)+6 | ef b4 02 06
+lprd | ext(3)-1 | base | lprd sp, ext(3)-1 | ef b4 03 7f
+lprd | tos | base | lprd sp, tos | ef bc
+lprd | -8(fp) | base | lprd sp, -8(fp) | ef c4 78
+lprd | 12(sp) | base | lprd sp, 12(sp) | ef cc 0c
+lprd | 20(sb) | base | lprd sp, 20(sb) | ef d4 14
+lprd | *+10 | base | lprd sp, *+10 | ef dc 0a
+lprd | 16(pc) | base | lprd sp, 16(pc) | ef dc 10
+lprd | .+6 | base | lprd sp, .+6 | ef dc 06
+lprd | 4(r1)[r2:w] | base | lprd sp, 4(r1)[r2:w] | ef ec 4a 04
+lprd | r3[r4:b] | base | lprd sp, r3[r4:b] | ef e4 1c
+lprd | @0x40[r0:d] | base | lprd sp, @0x40[r0:d] | ef f4 a8 80 40
+lprd | -4(fp)[r7:q] | base | lprd sp, -4(fp)[r7:q] | ef fc c7 7c
+lprd | tos[r1:d] | base | lprd sp, tos[r1:d] | ef f4 b9
+lprd | r1 | base | lprd psr, r1 | ef 0e
+lprd | r1 | base | lprd intbase, r1 | 6f 0f
+lprd | r1 | base | lprd upsr, r1 | 6f 08
+lprd | r1 | base | lprd mod, r1 | ef 0f
+lprw | r1 | base | lprw sp, r1 | ed 0c
+lprw | $0x1234 | base | lprw sp, $0x1234 | ed a4 12 34
+lprw | 4(r5) | base | lprw sp, 4(r5) | ed 6c 04
+lprw | -200(r1) | base | lprw sp, -200(r1) | ed 4c bf 38
+lprw | r1 | base | lprw psr, r1 | ed 0e
+lprw | r1 | base | lprw intbase, r1 | 6d 0f
+lprw | r1 | base | lprw upsr, r1 | 6d 08
+lprw | r1 | base | lprw mod, r1 | ed 0f
+lshb | r1; r2 | base | lshb r1, r2 | 4e 94 08
+lshb | $-3; r2 | base | lshb $-3, r2 | 4e 94 a0 fd
+lshb | 4(r5); r2 | base | lshb 4(r5), r2 | 4e 94 68 04
+lshb | -200(r1); r2 | base | lshb -200(r1), r2 | 4e 94 48 bf 38
+lshb | r1; 4(r5) | base | lshb r1, 4(r5) | 4e 54 0b 04
+lshb | r1; -200(r1) | base | lshb r1, -200(r1) | 4e 54 0a bf 38
+lshb | r1; 100000(r2) | base | lshb r1, 100000(r2) | 4e 94 0a c0 01 86 a0
+lshd | r1; r2 | base | lshd r1, r2 | 4e 97 08
+lshd | $-3; r2 | base | lshd $-3, r2 | 4e 97 a0 fd
+lshd | 4(r5); r2 | base | lshd 4(r5), r2 | 4e 97 68 04
+lshd | -200(r1); r2 | base | lshd -200(r1), r2 | 4e 97 48 bf 38
+lshd | r1; 4(r5) | base | lshd r1, 4(r5) | 4e 57 0b 04
+lshd | r1; -200(r1) | base | lshd r1, -200(r1) | 4e 57 0a bf 38
+lshd | r1; 100000(r2) | base | lshd r1, 100000(r2) | 4e 97 0a c0 01 86 a0
+lshw | r1; r2 | base | lshw r1, r2 | 4e 95 08
+lshw | $-3; r2 | base | lshw $-3, r2 | 4e 95 a0 fd
+lshw | 4(r5); r2 | base | lshw 4(r5), r2 | 4e 95 68 04
+lshw | -200(r1); r2 | base | lshw -200(r1), r2 | 4e 95 48 bf 38
+lshw | r1; 4(r5) | base | lshw r1, 4(r5) | 4e 55 0b 04
+lshw | r1; -200(r1) | base | lshw r1, -200(r1) | 4e 55 0a bf 38
+lshw | r1; 100000(r2) | base | lshw r1, 100000(r2) | 4e 95 0a c0 01 86 a0
+meib | r1; r2 | base | meib r1, r2 | ce a4 08
+meib | $-3; r2 | base | meib $-3, r2 | ce a4 a0 fd
+meib | 4(r5); r2 | base | meib 4(r5), r2 | ce a4 68 04
+meib | -200(r1); r2 | base | meib -200(r1), r2 | ce a4 48 bf 38
+meib | r1; 4(r5) | base | meib r1, 4(r5) | ce 64 0b 04
+meib | r1; -200(r1) | base | meib r1, -200(r1) | ce 64 0a bf 38
+meib | r1; 100000(r2) | base | meib r1, 100000(r2) | ce a4 0a c0 01 86 a0
+meid | r1; r2 | base | meid r1, r2 | ce a7 08
+meid | $0x12345678; r2 | base | meid $0x12345678, r2 | ce a7 a0 12 34 56 78
+meid | 4(r5); r2 | base | meid 4(r5), r2 | ce a7 68 04
+meid | -200(r1); r2 | base | meid -200(r1), r2 | ce a7 48 bf 38
+meid | r1; 4(r5) | base | meid r1, 4(r5) | ce 67 0b 04
+meid | r1; -200(r1) | base | meid r1, -200(r1) | ce 67 0a bf 38
+meid | r1; 100000(r2) | base | meid r1, 100000(r2) | ce a7 0a c0 01 86 a0
+meiw | r1; r2 | base | meiw r1, r2 | ce a5 08
+meiw | $0x1234; r2 | base | meiw $0x1234, r2 | ce a5 a0 12 34
+meiw | 4(r5); r2 | base | meiw 4(r5), r2 | ce a5 68 04
+meiw | -200(r1); r2 | base | meiw -200(r1), r2 | ce a5 48 bf 38
+meiw | r1; 4(r5) | base | meiw r1, 4(r5) | ce 65 0b 04
+meiw | r1; -200(r1) | base | meiw r1, -200(r1) | ce 65 0a bf 38
+meiw | r1; 100000(r2) | base | meiw r1, 100000(r2) | ce a5 0a c0 01 86 a0
+modb | r1; r2 | base | modb r1, r2 | ce b8 08
+modb | $-3; r2 | base | modb $-3, r2 | ce b8 a0 fd
+modb | 4(r5); r2 | base | modb 4(r5), r2 | ce b8 68 04
+modb | -200(r1); r2 | base | modb -200(r1), r2 | ce b8 48 bf 38
+modb | r1; 4(r5) | base | modb r1, 4(r5) | ce 78 0b 04
+modb | r1; -200(r1) | base | modb r1, -200(r1) | ce 78 0a bf 38
+modb | r1; 100000(r2) | base | modb r1, 100000(r2) | ce b8 0a c0 01 86 a0
+modd | r1; r2 | base | modd r1, r2 | ce bb 08
+modd | $0x12345678; r2 | base | modd $0x12345678, r2 | ce bb a0 12 34 56 78
+modd | 4(r5); r2 | base | modd 4(r5), r2 | ce bb 68 04
+modd | -200(r1); r2 | base | modd -200(r1), r2 | ce bb 48 bf 38
+modd | r1; 4(r5) | base | modd r1, 4(r5) | ce 7b 0b 04
+modd | r1; -200(r1) | base | modd r1, -200(r1) | ce 7b 0a bf 38
+modd | r1; 100000(r2) | base | modd r1, 100000(r2) | ce bb 0a c0 01 86 a0
+modw | r1; r2 | base | modw r1, r2 | ce b9 08
+modw | $0x1234; r2 | base | modw $0x1234, r2 | ce b9 a0 12 34
+modw | 4(r5); r2 | base | modw 4(r5), r2 | ce b9 68 04
+modw | -200(r1); r2 | base | modw -200(r1), r2 | ce b9 48 bf 38
+modw | r1; 4(r5) | base | modw r1, 4(r5) | ce 79 0b 04
+modw | r1; -200(r1) | base | modw r1, -200(r1) | ce 79 0a bf 38
+modw | r1; 100000(r2) | base | modw r1, 100000(r2) | ce b9 0a c0 01 86 a0
+movb | r1; r2 | base | movb r1, r2 | 94 08
+movb | $-3; r2 | base | movb $-3, r2 | 94 a0 fd
+movb | 4(r5); r2 | base | movb 4(r5), r2 | 94 68 04
+movb | -200(r1); r2 | base | movb -200(r1), r2 | 94 48 bf 38
+movb | 100000(r2); r2 | base | movb 100000(r2), r2 | 94 50 c0 01 86 a0
+movb | 8(-4(fp)); r2 | base | movb 8(-4(fp)), r2 | 94 80 7c 08
+movb | 3(12(sp)); r2 | base | movb 3(12(sp)), r2 | 94 88 0c 03
+movb | 0(16(sb)); r2 | base | movb 0(16(sb)), r2 | 94 90 10 00
+movb | @0x1234; r2 | base | movb @0x1234, r2 | 94 a8 92 34
+movb | ext(2)+6; r2 | base | movb ext(2)+6, r2 | 94 b0 02 06
+movb | ext(3)-1; r2 | base | movb ext(3)-1, r2 | 94 b0 03 7f
+movb | tos; r2 | base | movb tos, r2 | 94 b8
+movb | -8(fp); r2 | base | movb -8(fp), r2 | 94 c0 78
+movb | 12(sp); r2 | base | movb 12(sp), r2 | 94 c8 0c
+movb | 20(sb); r2 | base | movb 20(sb), r2 | 94 d0 14
+movb | *+10; r2 | base | movb *+10, r2 | 94 d8 0a
+movb | 16(pc); r2 | base | movb 16(pc), r2 | 94 d8 10
+movb | .+6; r2 | base | movb .+6, r2 | 94 d8 06
+movb | 4(r1)[r2:w]; r2 | base | movb 4(r1)[r2:w], r2 | 94 e8 4a 04
+movb | r3[r4:b]; r2 | base | movb r3[r4:b], r2 | 94 e0 1c
+movb | @0x40[r0:d]; r2 | base | movb @0x40[r0:d], r2 | 94 f0 a8 80 40
+movb | -4(fp)[r7:q]; r2 | base | movb -4(fp)[r7:q], r2 | 94 f8 c7 7c
+movb | tos[r1:d]; r2 | base | movb tos[r1:d], r2 | 94 f0 b9
+movb | r1; 4(r5) | base | movb r1, 4(r5) | 54 0b 04
+movb | r1; -200(r1) | base | movb r1, -200(r1) | 54 0a bf 38
+movb | r1; 100000(r2) | base | movb r1, 100000(r2) | 94 0a c0 01 86 a0
+movb | r1; 8(-4(fp)) | base | movb r1, 8(-4(fp)) | 14 0c 7c 08
+movb | r1; 3(12(sp)) | base | movb r1, 3(12(sp)) | 54 0c 0c 03
+movb | r1; 0(16(sb)) | base | movb r1, 0(16(sb)) | 94 0c 10 00
+movb | r1; @0x1234 | base | movb r1, @0x1234 | 54 0d 92 34
+movb | r1; ext(2)+6 | base | movb r1, ext(2)+6 | 94 0d 02 06
+movb | r1; ext(3)-1 | base | movb r1, ext(3)-1 | 94 0d 03 7f
+movb | r1; tos | base | movb r1, tos | d4 0d
+movb | r1; -8(fp) | base | movb r1, -8(fp) | 14 0e 78
+movb | r1; 12(sp) | base | movb r1, 12(sp) | 54 0e 0c
+movb | r1; 20(sb) | base | movb r1, 20(sb) | 94 0e 14
+movb | r1; *+10 | base | movb r1, *+10 | d4 0e 0a
+movb | r1; 16(pc) | base | movb r1, 16(pc) | d4 0e 10
+movb | r1; .+6 | base | movb r1, .+6 | d4 0e 06
+movb | r1; 4(r1)[r2:w] | base | movb r1, 4(r1)[r2:w] | 54 0f 4a 04
+movb | r1; r3[r4:b] | base | movb r1, r3[r4:b] | 14 0f 1c
+movb | r1; @0x40[r0:d] | base | movb r1, @0x40[r0:d] | 94 0f a8 80 40
+movb | r1; -4(fp)[r7:q] | base | movb r1, -4(fp)[r7:q] | d4 0f c7 7c
+movb | r1; tos[r1:d] | base | movb r1, tos[r1:d] | 94 0f b9
+movbf | r1; f2 | fpu | movbf r1, f2 | 3e 84 08
+movbf | $-3; f2 | fpu | movbf $-3, f2 | 3e 84 a0 fd
+movbf | 4(r5); f2 | fpu | movbf 4(r5), f2 | 3e 84 68 04
+movbf | -200(r1); f2 | fpu | movbf -200(r1), f2 | 3e 84 48 bf 38
+movbf | r1; 4(r5) | fpu | movbf r1, 4(r5) | 3e 44 0b 04
+movbf | r1; -200(r1) | fpu | movbf r1, -200(r1) | 3e 44 0a bf 38
+movbf | r1; 100000(r2) | fpu | movbf r1, 100000(r2) | 3e 84 0a c0 01 86 a0
+movbl | r1; f2 | fpu | movbl r1, f2 | 3e 80 08
+movbl | $-3; f2 | fpu | movbl $-3, f2 | 3e 80 a0 fd
+movbl | 4(r5); f2 | fpu | movbl 4(r5), f2 | 3e 80 68 04
+movbl | -200(r1); f2 | fpu | movbl -200(r1), f2 | 3e 80 48 bf 38
+movbl | r1; 4(r5) | fpu | movbl r1, 4(r5) | 3e 40 0b 04
+movbl | r1; -200(r1) | fpu | movbl r1, -200(r1) | 3e 40 0a bf 38
+movbl | r1; 100000(r2) | fpu | movbl r1, 100000(r2) | 3e 80 0a c0 01 86 a0
+movd | r1; r2 | base | movd r1, r2 | 97 08
+movd | $0x12345678; r2 | base | movd $0x12345678, r2 | 97 a0 12 34 56 78
+movd | 4(r5); r2 | base | movd 4(r5), r2 | 97 68 04
+movd | -200(r1); r2 | base | movd -200(r1), r2 | 97 48 bf 38
+movd | 100000(r2); r2 | base | movd 100000(r2), r2 | 97 50 c0 01 86 a0
+movd | 8(-4(fp)); r2 | base | movd 8(-4(fp)), r2 | 97 80 7c 08
+movd | 3(12(sp)); r2 | base | movd 3(12(sp)), r2 | 97 88 0c 03
+movd | 0(16(sb)); r2 | base | movd 0(16(sb)), r2 | 97 90 10 00
+movd | @0x1234; r2 | base | movd @0x1234, r2 | 97 a8 92 34
+movd | ext(2)+6; r2 | base | movd ext(2)+6, r2 | 97 b0 02 06
+movd | ext(3)-1; r2 | base | movd ext(3)-1, r2 | 97 b0 03 7f
+movd | tos; r2 | base | movd tos, r2 | 97 b8
+movd | -8(fp); r2 | base | movd -8(fp), r2 | 97 c0 78
+movd | 12(sp); r2 | base | movd 12(sp), r2 | 97 c8 0c
+movd | 20(sb); r2 | base | movd 20(sb), r2 | 97 d0 14
+movd | *+10; r2 | base | movd *+10, r2 | 97 d8 0a
+movd | 16(pc); r2 | base | movd 16(pc), r2 | 97 d8 10
+movd | .+6; r2 | base | movd .+6, r2 | 97 d8 06
+movd | 4(r1)[r2:w]; r2 | base | movd 4(r1)[r2:w], r2 | 97 e8 4a 04
+movd | r3[r4:b]; r2 | base | movd r3[r4:b], r2 | 97 e0 1c
+movd | @0x40[r0:d]; r2 | base | movd @0x40[r0:d], r2 | 97 f0 a8 80 40
+movd | -4(fp)[r7:q]; r2 | base | movd -4(fp)[r7:q], r2 | 97 f8 c7 7c
+movd | tos[r1:d]; r2 | base | movd tos[r1:d], r2 | 97 f0 b9
+movd | r1; 4(r5) | base | movd r1, 4(r5) | 57 0b 04
+movd | r1; -200(r1) | base | movd r1, -200(r1) | 57 0a bf 38
+movd | r1; 100000(r2) | base | movd r1, 100000(r2) | 97 0a c0 01 86 a0
+movd | r1; 8(-4(fp)) | base | movd r1, 8(-4(fp)) | 17 0c 7c 08
+movd | r1; 3(12(sp)) | base | movd r1, 3(12(sp)) | 57 0c 0c 03
+movd | r1; 0(16(sb)) | base | movd r1, 0(16(sb)) | 97 0c 10 00
+movd | r1; @0x1234 | base | movd r1, @0x1234 | 57 0d 92 34
+movd | r1; ext(2)+6 | base | movd r1, ext(2)+6 | 97 0d 02 06
+movd | r1; ext(3)-1 | base | movd r1, ext(3)-1 | 97 0d 03 7f
+movd | r1; tos | base | movd r1, tos | d7 0d
+movd | r1; -8(fp) | base | movd r1, -8(fp) | 17 0e 78
+movd | r1; 12(sp) | base | movd r1, 12(sp) | 57 0e 0c
+movd | r1; 20(sb) | base | movd r1, 20(sb) | 97 0e 14
+movd | r1; *+10 | base | movd r1, *+10 | d7 0e 0a
+movd | r1; 16(pc) | base | movd r1, 16(pc) | d7 0e 10
+movd | r1; .+6 | base | movd r1, .+6 | d7 0e 06
+movd | r1; 4(r1)[r2:w] | base | movd r1, 4(r1)[r2:w] | 57 0f 4a 04
+movd | r1; r3[r4:b] | base | movd r1, r3[r4:b] | 17 0f 1c
+movd | r1; @0x40[r0:d] | base | movd r1, @0x40[r0:d] | 97 0f a8 80 40
+movd | r1; -4(fp)[r7:q] | base | movd r1, -4(fp)[r7:q] | d7 0f c7 7c
+movd | r1; tos[r1:d] | base | movd r1, tos[r1:d] | 97 0f b9
+movdf | r1; f2 | fpu | movdf r1, f2 | 3e 87 08
+movdf | $0x12345678; f2 | fpu | movdf $0x12345678, f2 | 3e 87 a0 12 34 56 78
+movdf | 4(r5); f2 | fpu | movdf 4(r5), f2 | 3e 87 68 04
+movdf | -200(r1); f2 | fpu | movdf -200(r1), f2 | 3e 87 48 bf 38
+movdf | r1; 4(r5) | fpu | movdf r1, 4(r5) | 3e 47 0b 04
+movdf | r1; -200(r1) | fpu | movdf r1, -200(r1) | 3e 47 0a bf 38
+movdf | r1; 100000(r2) | fpu | movdf r1, 100000(r2) | 3e 87 0a c0 01 86 a0
+movdl | r1; f2 | fpu | movdl r1, f2 | 3e 83 08
+movdl | $0x12345678; f2 | fpu | movdl $0x12345678, f2 | 3e 83 a0 12 34 56 78
+movdl | 4(r5); f2 | fpu | movdl 4(r5), f2 | 3e 83 68 04
+movdl | -200(r1); f2 | fpu | movdl -200(r1), f2 | 3e 83 48 bf 38
+movdl | 100000(r2); f2 | fpu | movdl 100000(r2), f2 | 3e 83 50 c0 01 86 a0
+movdl | 8(-4(fp)); f2 | fpu | movdl 8(-4(fp)), f2 | 3e 83 80 7c 08
+movdl | 3(12(sp)); f2 | fpu | movdl 3(12(sp)), f2 | 3e 83 88 0c 03
+movdl | 0(16(sb)); f2 | fpu | movdl 0(16(sb)), f2 | 3e 83 90 10 00
+movdl | @0x1234; f2 | fpu | movdl @0x1234, f2 | 3e 83 a8 92 34
+movdl | ext(2)+6; f2 | fpu | movdl ext(2)+6, f2 | 3e 83 b0 02 06
+movdl | ext(3)-1; f2 | fpu | movdl ext(3)-1, f2 | 3e 83 b0 03 7f
+movdl | tos; f2 | fpu | movdl tos, f2 | 3e 83 b8
+movdl | -8(fp); f2 | fpu | movdl -8(fp), f2 | 3e 83 c0 78
+movdl | 12(sp); f2 | fpu | movdl 12(sp), f2 | 3e 83 c8 0c
+movdl | 20(sb); f2 | fpu | movdl 20(sb), f2 | 3e 83 d0 14
+movdl | *+10; f2 | fpu | movdl *+10, f2 | 3e 83 d8 0a
+movdl | 16(pc); f2 | fpu | movdl 16(pc), f2 | 3e 83 d8 10
+movdl | .+6; f2 | fpu | movdl .+6, f2 | 3e 83 d8 06
+movdl | 4(r1)[r2:w]; f2 | fpu | movdl 4(r1)[r2:w], f2 | 3e 83 e8 4a 04
+movdl | r3[r4:b]; f2 | fpu | movdl r3[r4:b], f2 | 3e 83 e0 1c
+movdl | @0x40[r0:d]; f2 | fpu | movdl @0x40[r0:d], f2 | 3e 83 f0 a8 80 40
+movdl | -4(fp)[r7:q]; f2 | fpu | movdl -4(fp)[r7:q], f2 | 3e 83 f8 c7 7c
+movdl | tos[r1:d]; f2 | fpu | movdl tos[r1:d], f2 | 3e 83 f0 b9
+movdl | r1; 4(r5) | fpu | movdl r1, 4(r5) | 3e 43 0b 04
+movdl | r1; -200(r1) | fpu | movdl r1, -200(r1) | 3e 43 0a bf 38
+movdl | r1; 100000(r2) | fpu | movdl r1, 100000(r2) | 3e 83 0a c0 01 86 a0
+movdl | r1; 8(-4(fp)) | fpu | movdl r1, 8(-4(fp)) | 3e 03 0c 7c 08
+movdl | r1; 3(12(sp)) | fpu | movdl r1, 3(12(sp)) | 3e 43 0c 0c 03
+movdl | r1; 0(16(sb)) | fpu | movdl r1, 0(16(sb)) | 3e 83 0c 10 00
+movdl | r1; @0x1234 | fpu | movdl r1, @0x1234 | 3e 43 0d 92 34
+movdl | r1; ext(2)+6 | fpu | movdl r1, ext(2)+6 | 3e 83 0d 02 06
+movdl | r1; ext(3)-1 | fpu | movdl r1, ext(3)-1 | 3e 83 0d 03 7f
+movdl | r1; tos | fpu | movdl r1, tos | 3e c3 0d
+movdl | r1; -8(fp) | fpu | movdl r1, -8(fp) | 3e 03 0e 78
+movdl | r1; 12(sp) | fpu | movdl r1, 12(sp) | 3e 43 0e 0c
+movdl | r1; 20(sb) | fpu | movdl r1, 20(sb) | 3e 83 0e 14
+movdl | r1; *+10 | fpu | movdl r1, *+10 | 3e c3 0e 0a
+movdl | r1; 16(pc) | fpu | movdl r1, 16(pc) | 3e c3 0e 10
+movdl | r1; .+6 | fpu | movdl r1, .+6 | 3e c3 0e 06
+movdl | r1; 4(r1)[r2:w] | fpu | movdl r1, 4(r1)[r2:w] | 3e 43 0f 4a 04
+movdl | r1; r3[r4:b] | fpu | movdl r1, r3[r4:b] | 3e 03 0f 1c
+movdl | r1; @0x40[r0:d] | fpu | movdl r1, @0x40[r0:d] | 3e 83 0f a8 80 40
+movdl | r1; -4(fp)[r7:q] | fpu | movdl r1, -4(fp)[r7:q] | 3e c3 0f c7 7c
+movdl | r1; tos[r1:d] | fpu | movdl r1, tos[r1:d] | 3e 83 0f b9
+movf | f1; f2 | fpu | movf f1, f2 | be 85 08
+movf | $1.5; f2 | fpu | movf $1.5, f2 | be 85 a0 3f c0 00 00
+movf | 4(r5); f2 | fpu | movf 4(r5), f2 | be 85 68 04
+movf | -200(r1); f2 | fpu | movf -200(r1), f2 | be 85 48 bf 38
+movf | f1; 4(r5) | fpu | movf f1, 4(r5) | be 45 0b 04
+movf | f1; -200(r1) | fpu | movf f1, -200(r1) | be 45 0a bf 38
+movf | f1; 100000(r2) | fpu | movf f1, 100000(r2) | be 85 0a c0 01 86 a0
+movfl | f1; f2 | fpu | movfl f1, f2 | 3e 9b 08
+movfl | $1.5; f2 | fpu | movfl $1.5, f2 | 3e 9b a0 3f c0 00 00
+movfl | 4(r5); f2 | fpu | movfl 4(r5), f2 | 3e 9b 68 04
+movfl | -200(r1); f2 | fpu | movfl -200(r1), f2 | 3e 9b 48 bf 38
+movfl | f1; 4(r5) | fpu | movfl f1, 4(r5) | 3e 5b 0b 04
+movfl | f1; -200(r1) | fpu | movfl f1, -200(r1) | 3e 5b 0a bf 38
+movfl | f1; 100000(r2) | fpu | movfl f1, 100000(r2) | 3e 9b 0a c0 01 86 a0
+movl | f1; f2 | fpu | movl f1, f2 | be 84 08
+movl | $-2.25; f2 | fpu | movl $-2.25, f2 | be 84 a0 c0 02 00 00 00 00 00 00
+movl | 4(r5); f2 | fpu | movl 4(r5), f2 | be 84 68 04
+movl | -200(r1); f2 | fpu | movl -200(r1), f2 | be 84 48 bf 38
+movl | f1; 4(r5) | fpu | movl f1, 4(r5) | be 44 0b 04
+movl | f1; -200(r1) | fpu | movl f1, -200(r1) | be 44 0a bf 38
+movl | f1; 100000(r2) | fpu | movl f1, 100000(r2) | be 84 0a c0 01 86 a0
+movlf | f1; f2 | fpu | movlf f1, f2 | 3e 96 08
+movlf | $-2.25; f2 | fpu | movlf $-2.25, f2 | 3e 96 a0 c0 02 00 00 00 00 00 00
+movlf | 4(r5); f2 | fpu | movlf 4(r5), f2 | 3e 96 68 04
+movlf | -200(r1); f2 | fpu | movlf -200(r1), f2 | 3e 96 48 bf 38
+movlf | f1; 4(r5) | fpu | movlf f1, 4(r5) | 3e 56 0b 04
+movlf | f1; -200(r1) | fpu | movlf f1, -200(r1) | 3e 56 0a bf 38
+movlf | f1; 100000(r2) | fpu | movlf f1, 100000(r2) | 3e 96 0a c0 01 86 a0
+movmb | 4(r5); 4(r5) | base | movmb 4(r5), 4(r5), 2 | ce 40 6b 04 04 01
+movmb | -200(r1); 4(r5) | base | movmb -200(r1), 4(r5), 2 | ce 40 4b bf 38 04 01
+movmb | 100000(r2); 4(r5) | base | movmb 100000(r2), 4(r5), 2 | ce 40 53 c0 01 86 a0 04 01
+movmb | 8(-4(fp)); 4(r5) | base | movmb 8(-4(fp)), 4(r5), 2 | ce 40 83 7c 08 04 01
+movmb | 4(r5); -200(r1) | base | movmb 4(r5), -200(r1), 2 | ce 40 6a 04 bf 38 01
+movmb | 4(r5); 100000(r2) | base | movmb 4(r5), 100000(r2), 2 | ce 80 6a 04 c0 01 86 a0 01
+movmb | 4(r5); 8(-4(fp)) | base | movmb 4(r5), 8(-4(fp)), 2 | ce 00 6c 04 7c 08 01
+movmb | 4(r5); 4(r5) | base | movmb 4(r5), 4(r5), 16 | ce 40 6b 04 04 0f
+movmd | 4(r5); 4(r5) | base | movmd 4(r5), 4(r5), 8 | ce 43 6b 04 04 04
+movmd | -200(r1); 4(r5) | base | movmd -200(r1), 4(r5), 8 | ce 43 4b bf 38 04 04
+movmd | 100000(r2); 4(r5) | base | movmd 100000(r2), 4(r5), 8 | ce 43 53 c0 01 86 a0 04 04
+movmd | 8(-4(fp)); 4(r5) | base | movmd 8(-4(fp)), 4(r5), 8 | ce 43 83 7c 08 04 04
+movmd | 4(r5); -200(r1) | base | movmd 4(r5), -200(r1), 8 | ce 43 6a 04 bf 38 04
+movmd | 4(r5); 100000(r2) | base | movmd 4(r5), 100000(r2), 8 | ce 83 6a 04 c0 01 86 a0 04
+movmd | 4(r5); 8(-4(fp)) | base | movmd 4(r5), 8(-4(fp)), 8 | ce 03 6c 04 7c 08 04
+movmd | 4(r5); 4(r5) | base | movmd 4(r5), 4(r5), 16 | ce 43 6b 04 04 0c
+movmw | 4(r5); 4(r5) | base | movmw 4(r5), 4(r5), 4 | ce 41 6b 04 04 02
+movmw | -200(r1); 4(r5) | base | movmw -200(r1), 4(r5), 4 | ce 41 4b bf 38 04 02
+movmw | 100000(r2); 4(r5) | base | movmw 100000(r2), 4(r5), 4 | ce 41 53 c0 01 86 a0 04 02
+movmw | 8(-4(fp)); 4(r5) | base | movmw 8(-4(fp)), 4(r5), 4 | ce 41 83 7c 08 04 02
+movmw | 3(12(sp)); 4(r5) | base | movmw 3(12(sp)), 4(r5), 4 | ce 41 8b 0c 03 04 02
+movmw | 0(16(sb)); 4(r5) | base | movmw 0(16(sb)), 4(r5), 4 | ce 41 93 10 00 04 02
+movmw | @0x1234; 4(r5) | base | movmw @0x1234, 4(r5), 4 | ce 41 ab 92 34 04 02
+movmw | ext(2)+6; 4(r5) | base | movmw ext(2)+6, 4(r5), 4 | ce 41 b3 02 06 04 02
+movmw | ext(3)-1; 4(r5) | base | movmw ext(3)-1, 4(r5), 4 | ce 41 b3 03 7f 04 02
+movmw | tos; 4(r5) | base | movmw tos, 4(r5), 4 | ce 41 bb 04 02
+movmw | -8(fp); 4(r5) | base | movmw -8(fp), 4(r5), 4 | ce 41 c3 78 04 02
+movmw | 12(sp); 4(r5) | base | movmw 12(sp), 4(r5), 4 | ce 41 cb 0c 04 02
+movmw | 20(sb); 4(r5) | base | movmw 20(sb), 4(r5), 4 | ce 41 d3 14 04 02
+movmw | *+10; 4(r5) | base | movmw *+10, 4(r5), 4 | ce 41 db 0a 04 02
+movmw | 16(pc); 4(r5) | base | movmw 16(pc), 4(r5), 4 | ce 41 db 10 04 02
+movmw | .+6; 4(r5) | base | movmw .+6, 4(r5), 4 | ce 41 db 06 04 02
+movmw | 4(r1)[r2:w]; 4(r5) | base | movmw 4(r1)[r2:w], 4(r5), 4 | ce 41 eb 4a 04 04 02
+movmw | @0x40[r0:d]; 4(r5) | base | movmw @0x40[r0:d], 4(r5), 4 | ce 41 f3 a8 80 40 04 02
+movmw | -4(fp)[r7:q]; 4(r5) | base | movmw -4(fp)[r7:q], 4(r5), 4 | ce 41 fb c7 7c 04 02
+movmw | tos[r1:d]; 4(r5) | base | movmw tos[r1:d], 4(r5), 4 | ce 41 f3 b9 04 02
+movmw | 4(r5); -200(r1) | base | movmw 4(r5), -200(r1), 4 | ce 41 6a 04 bf 38 02
+movmw | 4(r5); 100000(r2) | base | movmw 4(r5), 100000(r2), 4 | ce 81 6a 04 c0 01 86 a0 02
+movmw | 4(r5); 8(-4(fp)) | base | movmw 4(r5), 8(-4(fp)), 4 | ce 01 6c 04 7c 08 02
+movmw | 4(r5); 3(12(sp)) | base | movmw 4(r5), 3(12(sp)), 4 | ce 41 6c 04 0c 03 02
+movmw | 4(r5); 0(16(sb)) | base | movmw 4(r5), 0(16(sb)), 4 | ce 81 6c 04 10 00 02
+movmw | 4(r5); @0x1234 | base | movmw 4(r5), @0x1234, 4 | ce 41 6d 04 92 34 02
+movmw | 4(r5); ext(2)+6 | base | movmw 4(r5), ext(2)+6, 4 | ce 81 6d 04 02 06 02
+movmw | 4(r5); ext(3)-1 | base | movmw 4(r5), ext(3)-1, 4 | ce 81 6d 04 03 7f 02
+movmw | 4(r5); tos | base | movmw 4(r5), tos, 4 | ce c1 6d 04 02
+movmw | 4(r5); -8(fp) | base | movmw 4(r5), -8(fp), 4 | ce 01 6e 04 78 02
+movmw | 4(r5); 12(sp) | base | movmw 4(r5), 12(sp), 4 | ce 41 6e 04 0c 02
+movmw | 4(r5); 20(sb) | base | movmw 4(r5), 20(sb), 4 | ce 81 6e 04 14 02
+movmw | 4(r5); *+10 | base | movmw 4(r5), *+10, 4 | ce c1 6e 04 0a 02
+movmw | 4(r5); 16(pc) | base | movmw 4(r5), 16(pc), 4 | ce c1 6e 04 10 02
+movmw | 4(r5); .+6 | base | movmw 4(r5), .+6, 4 | ce c1 6e 04 06 02
+movmw | 4(r5); 4(r1)[r2:w] | base | movmw 4(r5), 4(r1)[r2:w], 4 | ce 41 6f 4a 04 04 02
+movmw | 4(r5); @0x40[r0:d] | base | movmw 4(r5), @0x40[r0:d], 4 | ce 81 6f a8 04 80 40 02
+movmw | 4(r5); -4(fp)[r7:q] | base | movmw 4(r5), -4(fp)[r7:q], 4 | ce c1 6f c7 04 7c 02
+movmw | 4(r5); tos[r1:d] | base | movmw 4(r5), tos[r1:d], 4 | ce 81 6f b9 04 02
+movmw | 4(r5); 4(r5) | base | movmw 4(r5), 4(r5), 16 | ce 41 6b 04 04 0e
+movqb | r1 | base | movqb -3, r1 | dc 0e
+movqb | 4(r5) | base | movqb -3, 4(r5) | dc 6e 04
+movqb | -200(r1) | base | movqb -3, -200(r1) | dc 4e bf 38
+movqb | 100000(r2) | base | movqb -3, 100000(r2) | dc 56 c0 01 86 a0
+movqb | r1 | base | movqb 7, r1 | dc 0b
+movqd | r1 | base | movqd -3, r1 | df 0e
+movqd | 4(r5) | base | movqd -3, 4(r5) | df 6e 04
+movqd | -200(r1) | base | movqd -3, -200(r1) | df 4e bf 38
+movqd | 100000(r2) | base | movqd -3, 100000(r2) | df 56 c0 01 86 a0
+movqd | r1 | base | movqd 7, r1 | df 0b
+movqw | r1 | base | movqw -3, r1 | dd 0e
+movqw | 4(r5) | base | movqw -3, 4(r5) | dd 6e 04
+movqw | -200(r1) | base | movqw -3, -200(r1) | dd 4e bf 38
+movqw | 100000(r2) | base | movqw -3, 100000(r2) | dd 56 c0 01 86 a0
+movqw | r1 | base | movqw 7, r1 | dd 0b
+movsb | - | base | movsb | 0e 00 00
+movsb | - | base | movsb b | 0e 00 01
+movsb | - | base | movsb w | 0e 00 02
+movsb | - | base | movsb u | 0e 00 06
+movsb | - | base | movsb b,u | 0e 00 07
+movsd | - | base | movsd | 0e 03 00
+movsd | - | base | movsd b | 0e 03 01
+movsd | - | base | movsd w | 0e 03 02
+movsd | - | base | movsd u | 0e 03 06
+movsd | - | base | movsd b,u | 0e 03 07
+movst | - | base | movst | 0e 80 00
+movst | - | base | movst b | 0e 80 01
+movst | - | base | movst w | 0e 80 02
+movst | - | base | movst u | 0e 80 06
+movst | - | base | movst b,u | 0e 80 07
+movsub | 4(r5); 4(r5) | base | movsub 4(r5), 4(r5) | ae 4c 6b 04 04
+movsub | -200(r1); 4(r5) | base | movsub -200(r1), 4(r5) | ae 4c 4b bf 38 04
+movsub | 100000(r2); 4(r5) | base | movsub 100000(r2), 4(r5) | ae 4c 53 c0 01 86 a0 04
+movsub | 8(-4(fp)); 4(r5) | base | movsub 8(-4(fp)), 4(r5) | ae 4c 83 7c 08 04
+movsub | 4(r5); -200(r1) | base | movsub 4(r5), -200(r1) | ae 4c 6a 04 bf 38
+movsub | 4(r5); 100000(r2) | base | movsub 4(r5), 100000(r2) | ae 8c 6a 04 c0 01 86 a0
+movsub | 4(r5); 8(-4(fp)) | base | movsub 4(r5), 8(-4(fp)) | ae 0c 6c 04 7c 08
+movsud | 4(r5); 4(r5) | base | movsud 4(r5), 4(r5) | ae 4f 6b 04 04
+movsud | -200(r1); 4(r5) | base | movsud -200(r1), 4(r5) | ae 4f 4b bf 38 04
+movsud | 100000(r2); 4(r5) | base | movsud 100000(r2), 4(r5) | ae 4f 53 c0 01 86 a0 04
+movsud | 8(-4(fp)); 4(r5) | base | movsud 8(-4(fp)), 4(r5) | ae 4f 83 7c 08 04
+movsud | 4(r5); -200(r1) | base | movsud 4(r5), -200(r1) | ae 4f 6a 04 bf 38
+movsud | 4(r5); 100000(r2) | base | movsud 4(r5), 100000(r2) | ae 8f 6a 04 c0 01 86 a0
+movsud | 4(r5); 8(-4(fp)) | base | movsud 4(r5), 8(-4(fp)) | ae 0f 6c 04 7c 08
+movsuw | 4(r5); 4(r5) | base | movsuw 4(r5), 4(r5) | ae 4d 6b 04 04
+movsuw | -200(r1); 4(r5) | base | movsuw -200(r1), 4(r5) | ae 4d 4b bf 38 04
+movsuw | 100000(r2); 4(r5) | base | movsuw 100000(r2), 4(r5) | ae 4d 53 c0 01 86 a0 04
+movsuw | 8(-4(fp)); 4(r5) | base | movsuw 8(-4(fp)), 4(r5) | ae 4d 83 7c 08 04
+movsuw | 4(r5); -200(r1) | base | movsuw 4(r5), -200(r1) | ae 4d 6a 04 bf 38
+movsuw | 4(r5); 100000(r2) | base | movsuw 4(r5), 100000(r2) | ae 8d 6a 04 c0 01 86 a0
+movsuw | 4(r5); 8(-4(fp)) | base | movsuw 4(r5), 8(-4(fp)) | ae 0d 6c 04 7c 08
+movsw | - | base | movsw | 0e 01 00
+movsw | - | base | movsw b | 0e 01 01
+movsw | - | base | movsw w | 0e 01 02
+movsw | - | base | movsw u | 0e 01 06
+movsw | - | base | movsw b,u | 0e 01 07
+movusb | 4(r5); 4(r5) | base | movusb 4(r5), 4(r5) | ae 5c 6b 04 04
+movusb | -200(r1); 4(r5) | base | movusb -200(r1), 4(r5) | ae 5c 4b bf 38 04
+movusb | 100000(r2); 4(r5) | base | movusb 100000(r2), 4(r5) | ae 5c 53 c0 01 86 a0 04
+movusb | 8(-4(fp)); 4(r5) | base | movusb 8(-4(fp)), 4(r5) | ae 5c 83 7c 08 04
+movusb | 4(r5); -200(r1) | base | movusb 4(r5), -200(r1) | ae 5c 6a 04 bf 38
+movusb | 4(r5); 100000(r2) | base | movusb 4(r5), 100000(r2) | ae 9c 6a 04 c0 01 86 a0
+movusb | 4(r5); 8(-4(fp)) | base | movusb 4(r5), 8(-4(fp)) | ae 1c 6c 04 7c 08
+movusd | 4(r5); 4(r5) | base | movusd 4(r5), 4(r5) | ae 5f 6b 04 04
+movusd | -200(r1); 4(r5) | base | movusd -200(r1), 4(r5) | ae 5f 4b bf 38 04
+movusd | 100000(r2); 4(r5) | base | movusd 100000(r2), 4(r5) | ae 5f 53 c0 01 86 a0 04
+movusd | 8(-4(fp)); 4(r5) | base | movusd 8(-4(fp)), 4(r5) | ae 5f 83 7c 08 04
+movusd | 4(r5); -200(r1) | base | movusd 4(r5), -200(r1) | ae 5f 6a 04 bf 38
+movusd | 4(r5); 100000(r2) | base | movusd 4(r5), 100000(r2) | ae 9f 6a 04 c0 01 86 a0
+movusd | 4(r5); 8(-4(fp)) | base | movusd 4(r5), 8(-4(fp)) | ae 1f 6c 04 7c 08
+movusw | 4(r5); 4(r5) | base | movusw 4(r5), 4(r5) | ae 5d 6b 04 04
+movusw | -200(r1); 4(r5) | base | movusw -200(r1), 4(r5) | ae 5d 4b bf 38 04
+movusw | 100000(r2); 4(r5) | base | movusw 100000(r2), 4(r5) | ae 5d 53 c0 01 86 a0 04
+movusw | 8(-4(fp)); 4(r5) | base | movusw 8(-4(fp)), 4(r5) | ae 5d 83 7c 08 04
+movusw | 4(r5); -200(r1) | base | movusw 4(r5), -200(r1) | ae 5d 6a 04 bf 38
+movusw | 4(r5); 100000(r2) | base | movusw 4(r5), 100000(r2) | ae 9d 6a 04 c0 01 86 a0
+movusw | 4(r5); 8(-4(fp)) | base | movusw 4(r5), 8(-4(fp)) | ae 1d 6c 04 7c 08
+movw | r1; r2 | base | movw r1, r2 | 95 08
+movw | $0x1234; r2 | base | movw $0x1234, r2 | 95 a0 12 34
+movw | 4(r5); r2 | base | movw 4(r5), r2 | 95 68 04
+movw | -200(r1); r2 | base | movw -200(r1), r2 | 95 48 bf 38
+movw | r1; 4(r5) | base | movw r1, 4(r5) | 55 0b 04
+movw | r1; -200(r1) | base | movw r1, -200(r1) | 55 0a bf 38
+movw | r1; 100000(r2) | base | movw r1, 100000(r2) | 95 0a c0 01 86 a0
+movwf | r1; f2 | fpu | movwf r1, f2 | 3e 85 08
+movwf | $0x1234; f2 | fpu | movwf $0x1234, f2 | 3e 85 a0 12 34
+movwf | 4(r5); f2 | fpu | movwf 4(r5), f2 | 3e 85 68 04
+movwf | -200(r1); f2 | fpu | movwf -200(r1), f2 | 3e 85 48 bf 38
+movwf | r1; 4(r5) | fpu | movwf r1, 4(r5) | 3e 45 0b 04
+movwf | r1; -200(r1) | fpu | movwf r1, -200(r1) | 3e 45 0a bf 38
+movwf | r1; 100000(r2) | fpu | movwf r1, 100000(r2) | 3e 85 0a c0 01 86 a0
+movwl | r1; f2 | fpu | movwl r1, f2 | 3e 81 08
+movwl | $0x1234; f2 | fpu | movwl $0x1234, f2 | 3e 81 a0 12 34
+movwl | 4(r5); f2 | fpu | movwl 4(r5), f2 | 3e 81 68 04
+movwl | -200(r1); f2 | fpu | movwl -200(r1), f2 | 3e 81 48 bf 38
+movwl | r1; 4(r5) | fpu | movwl r1, 4(r5) | 3e 41 0b 04
+movwl | r1; -200(r1) | fpu | movwl r1, -200(r1) | 3e 41 0a bf 38
+movwl | r1; 100000(r2) | fpu | movwl r1, 100000(r2) | 3e 81 0a c0 01 86 a0
+movxbd | r1; r2 | base | movxbd r1, r2 | ce 9c 08
+movxbd | $-3; r2 | base | movxbd $-3, r2 | ce 9c a0 fd
+movxbd | 4(r5); r2 | base | movxbd 4(r5), r2 | ce 9c 68 04
+movxbd | -200(r1); r2 | base | movxbd -200(r1), r2 | ce 9c 48 bf 38
+movxbd | r1; 4(r5) | base | movxbd r1, 4(r5) | ce 5c 0b 04
+movxbd | r1; -200(r1) | base | movxbd r1, -200(r1) | ce 5c 0a bf 38
+movxbd | r1; 100000(r2) | base | movxbd r1, 100000(r2) | ce 9c 0a c0 01 86 a0
+movxbw | r1; r2 | base | movxbw r1, r2 | ce 90 08
+movxbw | $-3; r2 | base | movxbw $-3, r2 | ce 90 a0 fd
+movxbw | 4(r5); r2 | base | movxbw 4(r5), r2 | ce 90 68 04
+movxbw | -200(r1); r2 | base | movxbw -200(r1), r2 | ce 90 48 bf 38
+movxbw | r1; 4(r5) | base | movxbw r1, 4(r5) | ce 50 0b 04
+movxbw | r1; -200(r1) | base | movxbw r1, -200(r1) | ce 50 0a bf 38
+movxbw | r1; 100000(r2) | base | movxbw r1, 100000(r2) | ce 90 0a c0 01 86 a0
+movxwd | r1; r2 | base | movxwd r1, r2 | ce 9d 08
+movxwd | $0x1234; r2 | base | movxwd $0x1234, r2 | ce 9d a0 12 34
+movxwd | 4(r5); r2 | base | movxwd 4(r5), r2 | ce 9d 68 04
+movxwd | -200(r1); r2 | base | movxwd -200(r1), r2 | ce 9d 48 bf 38
+movxwd | r1; 4(r5) | base | movxwd r1, 4(r5) | ce 5d 0b 04
+movxwd | r1; -200(r1) | base | movxwd r1, -200(r1) | ce 5d 0a bf 38
+movxwd | r1; 100000(r2) | base | movxwd r1, 100000(r2) | ce 9d 0a c0 01 86 a0
+movzbd | r1; r2 | base | movzbd r1, r2 | ce 98 08
+movzbd | $-3; r2 | base | movzbd $-3, r2 | ce 98 a0 fd
+movzbd | 4(r5); r2 | base | movzbd 4(r5), r2 | ce 98 68 04
+movzbd | -200(r1); r2 | base | movzbd -200(r1), r2 | ce 98 48 bf 38
+movzbd | 100000(r2); r2 | base | movzbd 100000(r2), r2 | ce 98 50 c0 01 86 a0
+movzbd | 8(-4(fp)); r2 | base | movzbd 8(-4(fp)), r2 | ce 98 80 7c 08
+movzbd | 3(12(sp)); r2 | base | movzbd 3(12(sp)), r2 | ce 98 88 0c 03
+movzbd | 0(16(sb)); r2 | base | movzbd 0(16(sb)), r2 | ce 98 90 10 00
+movzbd | @0x1234; r2 | base | movzbd @0x1234, r2 | ce 98 a8 92 34
+movzbd | ext(2)+6; r2 | base | movzbd ext(2)+6, r2 | ce 98 b0 02 06
+movzbd | ext(3)-1; r2 | base | movzbd ext(3)-1, r2 | ce 98 b0 03 7f
+movzbd | tos; r2 | base | movzbd tos, r2 | ce 98 b8
+movzbd | -8(fp); r2 | base | movzbd -8(fp), r2 | ce 98 c0 78
+movzbd | 12(sp); r2 | base | movzbd 12(sp), r2 | ce 98 c8 0c
+movzbd | 20(sb); r2 | base | movzbd 20(sb), r2 | ce 98 d0 14
+movzbd | *+10; r2 | base | movzbd *+10, r2 | ce 98 d8 0a
+movzbd | 16(pc); r2 | base | movzbd 16(pc), r2 | ce 98 d8 10
+movzbd | .+6; r2 | base | movzbd .+6, r2 | ce 98 d8 06
+movzbd | 4(r1)[r2:w]; r2 | base | movzbd 4(r1)[r2:w], r2 | ce 98 e8 4a 04
+movzbd | r3[r4:b]; r2 | base | movzbd r3[r4:b], r2 | ce 98 e0 1c
+movzbd | @0x40[r0:d]; r2 | base | movzbd @0x40[r0:d], r2 | ce 98 f0 a8 80 40
+movzbd | -4(fp)[r7:q]; r2 | base | movzbd -4(fp)[r7:q], r2 | ce 98 f8 c7 7c
+movzbd | tos[r1:d]; r2 | base | movzbd tos[r1:d], r2 | ce 98 f0 b9
+movzbd | r1; 4(r5) | base | movzbd r1, 4(r5) | ce 58 0b 04
+movzbd | r1; -200(r1) | base | movzbd r1, -200(r1) | ce 58 0a bf 38
+movzbd | r1; 100000(r2) | base | movzbd r1, 100000(r2) | ce 98 0a c0 01 86 a0
+movzbd | r1; 8(-4(fp)) | base | movzbd r1, 8(-4(fp)) | ce 18 0c 7c 08
+movzbd | r1; 3(12(sp)) | base | movzbd r1, 3(12(sp)) | ce 58 0c 0c 03
+movzbd | r1; 0(16(sb)) | base | movzbd r1, 0(16(sb)) | ce 98 0c 10 00
+movzbd | r1; @0x1234 | base | movzbd r1, @0x1234 | ce 58 0d 92 34
+movzbd | r1; ext(2)+6 | base | movzbd r1, ext(2)+6 | ce 98 0d 02 06
+movzbd | r1; ext(3)-1 | base | movzbd r1, ext(3)-1 | ce 98 0d 03 7f
+movzbd | r1; tos | base | movzbd r1, tos | ce d8 0d
+movzbd | r1; -8(fp) | base | movzbd r1, -8(fp) | ce 18 0e 78
+movzbd | r1; 12(sp) | base | movzbd r1, 12(sp) | ce 58 0e 0c
+movzbd | r1; 20(sb) | base | movzbd r1, 20(sb) | ce 98 0e 14
+movzbd | r1; *+10 | base | movzbd r1, *+10 | ce d8 0e 0a
+movzbd | r1; 16(pc) | base | movzbd r1, 16(pc) | ce d8 0e 10
+movzbd | r1; .+6 | base | movzbd r1, .+6 | ce d8 0e 06
+movzbd | r1; 4(r1)[r2:w] | base | movzbd r1, 4(r1)[r2:w] | ce 58 0f 4a 04
+movzbd | r1; r3[r4:b] | base | movzbd r1, r3[r4:b] | ce 18 0f 1c
+movzbd | r1; @0x40[r0:d] | base | movzbd r1, @0x40[r0:d] | ce 98 0f a8 80 40
+movzbd | r1; -4(fp)[r7:q] | base | movzbd r1, -4(fp)[r7:q] | ce d8 0f c7 7c
+movzbd | r1; tos[r1:d] | base | movzbd r1, tos[r1:d] | ce 98 0f b9
+movzbw | r1; r2 | base | movzbw r1, r2 | ce 94 08
+movzbw | $-3; r2 | base | movzbw $-3, r2 | ce 94 a0 fd
+movzbw | 4(r5); r2 | base | movzbw 4(r5), r2 | ce 94 68 04
+movzbw | -200(r1); r2 | base | movzbw -200(r1), r2 | ce 94 48 bf 38
+movzbw | r1; 4(r5) | base | movzbw r1, 4(r5) | ce 54 0b 04
+movzbw | r1; -200(r1) | base | movzbw r1, -200(r1) | ce 54 0a bf 38
+movzbw | r1; 100000(r2) | base | movzbw r1, 100000(r2) | ce 94 0a c0 01 86 a0
+movzwd | r1; r2 | base | movzwd r1, r2 | ce 99 08
+movzwd | $0x1234; r2 | base | movzwd $0x1234, r2 | ce 99 a0 12 34
+movzwd | 4(r5); r2 | base | movzwd 4(r5), r2 | ce 99 68 04
+movzwd | -200(r1); r2 | base | movzwd -200(r1), r2 | ce 99 48 bf 38
+movzwd | r1; 4(r5) | base | movzwd r1, 4(r5) | ce 59 0b 04
+movzwd | r1; -200(r1) | base | movzwd r1, -200(r1) | ce 59 0a bf 38
+movzwd | r1; 100000(r2) | base | movzwd r1, 100000(r2) | ce 99 0a c0 01 86 a0
+mulb | r1; r2 | base | mulb r1, r2 | ce a0 08
+mulb | $-3; r2 | base | mulb $-3, r2 | ce a0 a0 fd
+mulb | 4(r5); r2 | base | mulb 4(r5), r2 | ce a0 68 04
+mulb | -200(r1); r2 | base | mulb -200(r1), r2 | ce a0 48 bf 38
+mulb | r1; 4(r5) | base | mulb r1, 4(r5) | ce 60 0b 04
+mulb | r1; -200(r1) | base | mulb r1, -200(r1) | ce 60 0a bf 38
+mulb | r1; 100000(r2) | base | mulb r1, 100000(r2) | ce a0 0a c0 01 86 a0
+muld | r1; r2 | base | muld r1, r2 | ce a3 08
+muld | $0x12345678; r2 | base | muld $0x12345678, r2 | ce a3 a0 12 34 56 78
+muld | 4(r5); r2 | base | muld 4(r5), r2 | ce a3 68 04
+muld | -200(r1); r2 | base | muld -200(r1), r2 | ce a3 48 bf 38
+muld | r1; 4(r5) | base | muld r1, 4(r5) | ce 63 0b 04
+muld | r1; -200(r1) | base | muld r1, -200(r1) | ce 63 0a bf 38
+muld | r1; 100000(r2) | base | muld r1, 100000(r2) | ce a3 0a c0 01 86 a0
+mulf | f1; f2 | fpu | mulf f1, f2 | be b1 08
+mulf | $1.5; f2 | fpu | mulf $1.5, f2 | be b1 a0 3f c0 00 00
+mulf | 4(r5); f2 | fpu | mulf 4(r5), f2 | be b1 68 04
+mulf | -200(r1); f2 | fpu | mulf -200(r1), f2 | be b1 48 bf 38
+mulf | f1; 4(r5) | fpu | mulf f1, 4(r5) | be 71 0b 04
+mulf | f1; -200(r1) | fpu | mulf f1, -200(r1) | be 71 0a bf 38
+mulf | f1; 100000(r2) | fpu | mulf f1, 100000(r2) | be b1 0a c0 01 86 a0
+mull | f1; f2 | fpu | mull f1, f2 | be b0 08
+mull | $-2.25; f2 | fpu | mull $-2.25, f2 | be b0 a0 c0 02 00 00 00 00 00 00
+mull | 4(r5); f2 | fpu | mull 4(r5), f2 | be b0 68 04
+mull | -200(r1); f2 | fpu | mull -200(r1), f2 | be b0 48 bf 38
+mull | f1; 4(r5) | fpu | mull f1, 4(r5) | be 70 0b 04
+mull | f1; -200(r1) | fpu | mull f1, -200(r1) | be 70 0a bf 38
+mull | f1; 100000(r2) | fpu | mull f1, 100000(r2) | be b0 0a c0 01 86 a0
+mulw | r1; r2 | base | mulw r1, r2 | ce a1 08
+mulw | $0x1234; r2 | base | mulw $0x1234, r2 | ce a1 a0 12 34
+mulw | 4(r5); r2 | base | mulw 4(r5), r2 | ce a1 68 04
+mulw | -200(r1); r2 | base | mulw -200(r1), r2 | ce a1 48 bf 38
+mulw | r1; 4(r5) | base | mulw r1, 4(r5) | ce 61 0b 04
+mulw | r1; -200(r1) | base | mulw r1, -200(r1) | ce 61 0a bf 38
+mulw | r1; 100000(r2) | base | mulw r1, 100000(r2) | ce a1 0a c0 01 86 a0
+negb | r1; r2 | base | negb r1, r2 | 4e a0 08
+negb | $-3; r2 | base | negb $-3, r2 | 4e a0 a0 fd
+negb | 4(r5); r2 | base | negb 4(r5), r2 | 4e a0 68 04
+negb | -200(r1); r2 | base | negb -200(r1), r2 | 4e a0 48 bf 38
+negb | r1; 4(r5) | base | negb r1, 4(r5) | 4e 60 0b 04
+negb | r1; -200(r1) | base | negb r1, -200(r1) | 4e 60 0a bf 38
+negb | r1; 100000(r2) | base | negb r1, 100000(r2) | 4e a0 0a c0 01 86 a0
+negd | r1; r2 | base | negd r1, r2 | 4e a3 08
+negd | $0x12345678; r2 | base | negd $0x12345678, r2 | 4e a3 a0 12 34 56 78
+negd | 4(r5); r2 | base | negd 4(r5), r2 | 4e a3 68 04
+negd | -200(r1); r2 | base | negd -200(r1), r2 | 4e a3 48 bf 38
+negd | r1; 4(r5) | base | negd r1, 4(r5) | 4e 63 0b 04
+negd | r1; -200(r1) | base | negd r1, -200(r1) | 4e 63 0a bf 38
+negd | r1; 100000(r2) | base | negd r1, 100000(r2) | 4e a3 0a c0 01 86 a0
+negf | f1; f2 | fpu | negf f1, f2 | be 95 08
+negf | $1.5; f2 | fpu | negf $1.5, f2 | be 95 a0 3f c0 00 00
+negf | 4(r5); f2 | fpu | negf 4(r5), f2 | be 95 68 04
+negf | -200(r1); f2 | fpu | negf -200(r1), f2 | be 95 48 bf 38
+negf | f1; 4(r5) | fpu | negf f1, 4(r5) | be 55 0b 04
+negf | f1; -200(r1) | fpu | negf f1, -200(r1) | be 55 0a bf 38
+negf | f1; 100000(r2) | fpu | negf f1, 100000(r2) | be 95 0a c0 01 86 a0
+negl | f1; f2 | fpu | negl f1, f2 | be 94 08
+negl | $-2.25; f2 | fpu | negl $-2.25, f2 | be 94 a0 c0 02 00 00 00 00 00 00
+negl | 4(r5); f2 | fpu | negl 4(r5), f2 | be 94 68 04
+negl | -200(r1); f2 | fpu | negl -200(r1), f2 | be 94 48 bf 38
+negl | f1; 4(r5) | fpu | negl f1, 4(r5) | be 54 0b 04
+negl | f1; -200(r1) | fpu | negl f1, -200(r1) | be 54 0a bf 38
+negl | f1; 100000(r2) | fpu | negl f1, 100000(r2) | be 94 0a c0 01 86 a0
+negw | r1; r2 | base | negw r1, r2 | 4e a1 08
+negw | $0x1234; r2 | base | negw $0x1234, r2 | 4e a1 a0 12 34
+negw | 4(r5); r2 | base | negw 4(r5), r2 | 4e a1 68 04
+negw | -200(r1); r2 | base | negw -200(r1), r2 | 4e a1 48 bf 38
+negw | r1; 4(r5) | base | negw r1, 4(r5) | 4e 61 0b 04
+negw | r1; -200(r1) | base | negw r1, -200(r1) | 4e 61 0a bf 38
+negw | r1; 100000(r2) | base | negw r1, 100000(r2) | 4e a1 0a c0 01 86 a0
+nop | no operand | base | nop | a2
+nop | operand | base | nop r0 | REJECT takes no operand
+notb | r1; r2 | base | notb r1, r2 | 4e a4 08
+notb | $-3; r2 | base | notb $-3, r2 | 4e a4 a0 fd
+notb | 4(r5); r2 | base | notb 4(r5), r2 | 4e a4 68 04
+notb | -200(r1); r2 | base | notb -200(r1), r2 | 4e a4 48 bf 38
+notb | r1; 4(r5) | base | notb r1, 4(r5) | 4e 64 0b 04
+notb | r1; -200(r1) | base | notb r1, -200(r1) | 4e 64 0a bf 38
+notb | r1; 100000(r2) | base | notb r1, 100000(r2) | 4e a4 0a c0 01 86 a0
+notd | r1; r2 | base | notd r1, r2 | 4e a7 08
+notd | $0x12345678; r2 | base | notd $0x12345678, r2 | 4e a7 a0 12 34 56 78
+notd | 4(r5); r2 | base | notd 4(r5), r2 | 4e a7 68 04
+notd | -200(r1); r2 | base | notd -200(r1), r2 | 4e a7 48 bf 38
+notd | r1; 4(r5) | base | notd r1, 4(r5) | 4e 67 0b 04
+notd | r1; -200(r1) | base | notd r1, -200(r1) | 4e 67 0a bf 38
+notd | r1; 100000(r2) | base | notd r1, 100000(r2) | 4e a7 0a c0 01 86 a0
+notw | r1; r2 | base | notw r1, r2 | 4e a5 08
+notw | $0x1234; r2 | base | notw $0x1234, r2 | 4e a5 a0 12 34
+notw | 4(r5); r2 | base | notw 4(r5), r2 | 4e a5 68 04
+notw | -200(r1); r2 | base | notw -200(r1), r2 | 4e a5 48 bf 38
+notw | r1; 4(r5) | base | notw r1, 4(r5) | 4e 65 0b 04
+notw | r1; -200(r1) | base | notw r1, -200(r1) | 4e 65 0a bf 38
+notw | r1; 100000(r2) | base | notw r1, 100000(r2) | 4e a5 0a c0 01 86 a0
+orb | r1; r2 | base | orb r1, r2 | 98 08
+orb | $-3; r2 | base | orb $-3, r2 | 98 a0 fd
+orb | 4(r5); r2 | base | orb 4(r5), r2 | 98 68 04
+orb | -200(r1); r2 | base | orb -200(r1), r2 | 98 48 bf 38
+orb | r1; 4(r5) | base | orb r1, 4(r5) | 58 0b 04
+orb | r1; -200(r1) | base | orb r1, -200(r1) | 58 0a bf 38
+orb | r1; 100000(r2) | base | orb r1, 100000(r2) | 98 0a c0 01 86 a0
+ord | r1; r2 | base | ord r1, r2 | 9b 08
+ord | $0x12345678; r2 | base | ord $0x12345678, r2 | 9b a0 12 34 56 78
+ord | 4(r5); r2 | base | ord 4(r5), r2 | 9b 68 04
+ord | -200(r1); r2 | base | ord -200(r1), r2 | 9b 48 bf 38
+ord | r1; 4(r5) | base | ord r1, 4(r5) | 5b 0b 04
+ord | r1; -200(r1) | base | ord r1, -200(r1) | 5b 0a bf 38
+ord | r1; 100000(r2) | base | ord r1, 100000(r2) | 9b 0a c0 01 86 a0
+orw | r1; r2 | base | orw r1, r2 | 99 08
+orw | $0x1234; r2 | base | orw $0x1234, r2 | 99 a0 12 34
+orw | 4(r5); r2 | base | orw 4(r5), r2 | 99 68 04
+orw | -200(r1); r2 | base | orw -200(r1), r2 | 99 48 bf 38
+orw | r1; 4(r5) | base | orw r1, 4(r5) | 59 0b 04
+orw | r1; -200(r1) | base | orw r1, -200(r1) | 59 0a bf 38
+orw | r1; 100000(r2) | base | orw r1, 100000(r2) | 99 0a c0 01 86 a0
+polyf | f1; f2 | ns32381 | polyf f1, f2 | fe 89 08
+polyf | $1.5; f2 | ns32381 | polyf $1.5, f2 | fe 89 a0 3f c0 00 00
+polyf | 4(r5); f2 | ns32381 | polyf 4(r5), f2 | fe 89 68 04
+polyf | -200(r1); f2 | ns32381 | polyf -200(r1), f2 | fe 89 48 bf 38
+polyf | f1; $1.5 | ns32381 | polyf f1, $1.5 | fe 09 0d 3f c0 00 00
+polyf | f1; 4(r5) | ns32381 | polyf f1, 4(r5) | fe 49 0b 04
+polyf | f1; -200(r1) | ns32381 | polyf f1, -200(r1) | fe 49 0a bf 38
+polyl | f1; f2 | ns32381 | polyl f1, f2 | fe 88 08
+polyl | $-2.25; f2 | ns32381 | polyl $-2.25, f2 | fe 88 a0 c0 02 00 00 00 00 00 00
+polyl | 4(r5); f2 | ns32381 | polyl 4(r5), f2 | fe 88 68 04
+polyl | -200(r1); f2 | ns32381 | polyl -200(r1), f2 | fe 88 48 bf 38
+polyl | f1; $-2.25 | ns32381 | polyl f1, $-2.25 | fe 08 0d c0 02 00 00 00 00 00 00
+polyl | f1; 4(r5) | ns32381 | polyl f1, 4(r5) | fe 48 0b 04
+polyl | f1; -200(r1) | ns32381 | polyl f1, -200(r1) | fe 48 0a bf 38
+quob | r1; r2 | base | quob r1, r2 | ce b0 08
+quob | $-3; r2 | base | quob $-3, r2 | ce b0 a0 fd
+quob | 4(r5); r2 | base | quob 4(r5), r2 | ce b0 68 04
+quob | -200(r1); r2 | base | quob -200(r1), r2 | ce b0 48 bf 38
+quob | r1; 4(r5) | base | quob r1, 4(r5) | ce 70 0b 04
+quob | r1; -200(r1) | base | quob r1, -200(r1) | ce 70 0a bf 38
+quob | r1; 100000(r2) | base | quob r1, 100000(r2) | ce b0 0a c0 01 86 a0
+quod | r1; r2 | base | quod r1, r2 | ce b3 08
+quod | $0x12345678; r2 | base | quod $0x12345678, r2 | ce b3 a0 12 34 56 78
+quod | 4(r5); r2 | base | quod 4(r5), r2 | ce b3 68 04
+quod | -200(r1); r2 | base | quod -200(r1), r2 | ce b3 48 bf 38
+quod | r1; 4(r5) | base | quod r1, 4(r5) | ce 73 0b 04
+quod | r1; -200(r1) | base | quod r1, -200(r1) | ce 73 0a bf 38
+quod | r1; 100000(r2) | base | quod r1, 100000(r2) | ce b3 0a c0 01 86 a0
+quow | r1; r2 | base | quow r1, r2 | ce b1 08
+quow | $0x1234; r2 | base | quow $0x1234, r2 | ce b1 a0 12 34
+quow | 4(r5); r2 | base | quow 4(r5), r2 | ce b1 68 04
+quow | -200(r1); r2 | base | quow -200(r1), r2 | ce b1 48 bf 38
+quow | r1; 4(r5) | base | quow r1, 4(r5) | ce 71 0b 04
+quow | r1; -200(r1) | base | quow r1, -200(r1) | ce 71 0a bf 38
+quow | r1; 100000(r2) | base | quow r1, 100000(r2) | ce b1 0a c0 01 86 a0
+rdval | 4(r5) | mmu | rdval 4(r5) | 1e 03 68 04
+rdval | -200(r1) | mmu | rdval -200(r1) | 1e 03 48 bf 38
+rdval | 100000(r2) | mmu | rdval 100000(r2) | 1e 03 50 c0 01 86 a0
+rdval | 8(-4(fp)) | mmu | rdval 8(-4(fp)) | 1e 03 80 7c 08
+rdval | 3(12(sp)) | mmu | rdval 3(12(sp)) | 1e 03 88 0c 03
+rdval | 0(16(sb)) | mmu | rdval 0(16(sb)) | 1e 03 90 10 00
+rdval | @0x1234 | mmu | rdval @0x1234 | 1e 03 a8 92 34
+rdval | ext(2)+6 | mmu | rdval ext(2)+6 | 1e 03 b0 02 06
+rdval | ext(3)-1 | mmu | rdval ext(3)-1 | 1e 03 b0 03 7f
+rdval | tos | mmu | rdval tos | 1e 03 b8
+rdval | -8(fp) | mmu | rdval -8(fp) | 1e 03 c0 78
+rdval | 12(sp) | mmu | rdval 12(sp) | 1e 03 c8 0c
+rdval | 20(sb) | mmu | rdval 20(sb) | 1e 03 d0 14
+rdval | *+10 | mmu | rdval *+10 | 1e 03 d8 0a
+rdval | 16(pc) | mmu | rdval 16(pc) | 1e 03 d8 10
+rdval | .+6 | mmu | rdval .+6 | 1e 03 d8 06
+rdval | 4(r1)[r2:w] | mmu | rdval 4(r1)[r2:w] | 1e 03 e8 4a 04
+rdval | @0x40[r0:d] | mmu | rdval @0x40[r0:d] | 1e 03 f0 a8 80 40
+rdval | -4(fp)[r7:q] | mmu | rdval -4(fp)[r7:q] | 1e 03 f8 c7 7c
+rdval | tos[r1:d] | mmu | rdval tos[r1:d] | 1e 03 f0 b9
+remb | r1; r2 | base | remb r1, r2 | ce b4 08
+remb | $-3; r2 | base | remb $-3, r2 | ce b4 a0 fd
+remb | 4(r5); r2 | base | remb 4(r5), r2 | ce b4 68 04
+remb | -200(r1); r2 | base | remb -200(r1), r2 | ce b4 48 bf 38
+remb | r1; 4(r5) | base | remb r1, 4(r5) | ce 74 0b 04
+remb | r1; -200(r1) | base | remb r1, -200(r1) | ce 74 0a bf 38
+remb | r1; 100000(r2) | base | remb r1, 100000(r2) | ce b4 0a c0 01 86 a0
+remd | r1; r2 | base | remd r1, r2 | ce b7 08
+remd | $0x12345678; r2 | base | remd $0x12345678, r2 | ce b7 a0 12 34 56 78
+remd | 4(r5); r2 | base | remd 4(r5), r2 | ce b7 68 04
+remd | -200(r1); r2 | base | remd -200(r1), r2 | ce b7 48 bf 38
+remd | r1; 4(r5) | base | remd r1, 4(r5) | ce 77 0b 04
+remd | r1; -200(r1) | base | remd r1, -200(r1) | ce 77 0a bf 38
+remd | r1; 100000(r2) | base | remd r1, 100000(r2) | ce b7 0a c0 01 86 a0
+remf | f1; f2 | ns32381 | remf f1, f2 | fe 81 08
+remf | $1.5; f2 | ns32381 | remf $1.5, f2 | fe 81 a0 3f c0 00 00
+remf | 4(r5); f2 | ns32381 | remf 4(r5), f2 | fe 81 68 04
+remf | -200(r1); f2 | ns32381 | remf -200(r1), f2 | fe 81 48 bf 38
+remf | f1; 4(r5) | ns32381 | remf f1, 4(r5) | fe 41 0b 04
+remf | f1; -200(r1) | ns32381 | remf f1, -200(r1) | fe 41 0a bf 38
+remf | f1; 100000(r2) | ns32381 | remf f1, 100000(r2) | fe 81 0a c0 01 86 a0
+reml | f1; f2 | ns32381 | reml f1, f2 | fe 80 08
+reml | $-2.25; f2 | ns32381 | reml $-2.25, f2 | fe 80 a0 c0 02 00 00 00 00 00 00
+reml | 4(r5); f2 | ns32381 | reml 4(r5), f2 | fe 80 68 04
+reml | -200(r1); f2 | ns32381 | reml -200(r1), f2 | fe 80 48 bf 38
+reml | f1; 4(r5) | ns32381 | reml f1, 4(r5) | fe 40 0b 04
+reml | f1; -200(r1) | ns32381 | reml f1, -200(r1) | fe 40 0a bf 38
+reml | f1; 100000(r2) | ns32381 | reml f1, 100000(r2) | fe 80 0a c0 01 86 a0
+remw | r1; r2 | base | remw r1, r2 | ce b5 08
+remw | $0x1234; r2 | base | remw $0x1234, r2 | ce b5 a0 12 34
+remw | 4(r5); r2 | base | remw 4(r5), r2 | ce b5 68 04
+remw | -200(r1); r2 | base | remw -200(r1), r2 | ce b5 48 bf 38
+remw | r1; 4(r5) | base | remw r1, 4(r5) | ce 75 0b 04
+remw | r1; -200(r1) | base | remw r1, -200(r1) | ce 75 0a bf 38
+remw | r1; 100000(r2) | base | remw r1, 100000(r2) | ce b5 0a c0 01 86 a0
+restore | - | base | restore [r0,r3,r7] | 72 91
+ret | - | base | ret 8 | 12 08
+ret | - | base | ret 300 | 12 81 2c
+reti | no operand | base | reti | 52
+reti | operand | base | reti r0 | REJECT takes no operand
+rett | - | base | rett 8 | 42 08
+rett | - | base | rett 300 | 42 81 2c
+rotb | r1; r2 | base | rotb r1, r2 | 4e 80 08
+rotb | $-3; r2 | base | rotb $-3, r2 | 4e 80 a0 fd
+rotb | 4(r5); r2 | base | rotb 4(r5), r2 | 4e 80 68 04
+rotb | -200(r1); r2 | base | rotb -200(r1), r2 | 4e 80 48 bf 38
+rotb | r1; 4(r5) | base | rotb r1, 4(r5) | 4e 40 0b 04
+rotb | r1; -200(r1) | base | rotb r1, -200(r1) | 4e 40 0a bf 38
+rotb | r1; 100000(r2) | base | rotb r1, 100000(r2) | 4e 80 0a c0 01 86 a0
+rotd | r1; r2 | base | rotd r1, r2 | 4e 83 08
+rotd | $-3; r2 | base | rotd $-3, r2 | 4e 83 a0 fd
+rotd | 4(r5); r2 | base | rotd 4(r5), r2 | 4e 83 68 04
+rotd | -200(r1); r2 | base | rotd -200(r1), r2 | 4e 83 48 bf 38
+rotd | r1; 4(r5) | base | rotd r1, 4(r5) | 4e 43 0b 04
+rotd | r1; -200(r1) | base | rotd r1, -200(r1) | 4e 43 0a bf 38
+rotd | r1; 100000(r2) | base | rotd r1, 100000(r2) | 4e 83 0a c0 01 86 a0
+rotw | r1; r2 | base | rotw r1, r2 | 4e 81 08
+rotw | $-3; r2 | base | rotw $-3, r2 | 4e 81 a0 fd
+rotw | 4(r5); r2 | base | rotw 4(r5), r2 | 4e 81 68 04
+rotw | -200(r1); r2 | base | rotw -200(r1), r2 | 4e 81 48 bf 38
+rotw | r1; 4(r5) | base | rotw r1, 4(r5) | 4e 41 0b 04
+rotw | r1; -200(r1) | base | rotw r1, -200(r1) | 4e 41 0a bf 38
+rotw | r1; 100000(r2) | base | rotw r1, 100000(r2) | 4e 81 0a c0 01 86 a0
+roundfb | f1; r2 | fpu | roundfb f1, r2 | 3e a4 08
+roundfb | $1.5; r2 | fpu | roundfb $1.5, r2 | 3e a4 a0 3f c0 00 00
+roundfb | 4(r5); r2 | fpu | roundfb 4(r5), r2 | 3e a4 68 04
+roundfb | -200(r1); r2 | fpu | roundfb -200(r1), r2 | 3e a4 48 bf 38
+roundfb | f1; 4(r5) | fpu | roundfb f1, 4(r5) | 3e 64 0b 04
+roundfb | f1; -200(r1) | fpu | roundfb f1, -200(r1) | 3e 64 0a bf 38
+roundfb | f1; 100000(r2) | fpu | roundfb f1, 100000(r2) | 3e a4 0a c0 01 86 a0
+roundfd | f1; r2 | fpu | roundfd f1, r2 | 3e a7 08
+roundfd | $1.5; r2 | fpu | roundfd $1.5, r2 | 3e a7 a0 3f c0 00 00
+roundfd | 4(r5); r2 | fpu | roundfd 4(r5), r2 | 3e a7 68 04
+roundfd | -200(r1); r2 | fpu | roundfd -200(r1), r2 | 3e a7 48 bf 38
+roundfd | 100000(r2); r2 | fpu | roundfd 100000(r2), r2 | 3e a7 50 c0 01 86 a0
+roundfd | 8(-4(fp)); r2 | fpu | roundfd 8(-4(fp)), r2 | 3e a7 80 7c 08
+roundfd | 3(12(sp)); r2 | fpu | roundfd 3(12(sp)), r2 | 3e a7 88 0c 03
+roundfd | 0(16(sb)); r2 | fpu | roundfd 0(16(sb)), r2 | 3e a7 90 10 00
+roundfd | @0x1234; r2 | fpu | roundfd @0x1234, r2 | 3e a7 a8 92 34
+roundfd | ext(2)+6; r2 | fpu | roundfd ext(2)+6, r2 | 3e a7 b0 02 06
+roundfd | ext(3)-1; r2 | fpu | roundfd ext(3)-1, r2 | 3e a7 b0 03 7f
+roundfd | tos; r2 | fpu | roundfd tos, r2 | 3e a7 b8
+roundfd | -8(fp); r2 | fpu | roundfd -8(fp), r2 | 3e a7 c0 78
+roundfd | 12(sp); r2 | fpu | roundfd 12(sp), r2 | 3e a7 c8 0c
+roundfd | 20(sb); r2 | fpu | roundfd 20(sb), r2 | 3e a7 d0 14
+roundfd | *+10; r2 | fpu | roundfd *+10, r2 | 3e a7 d8 0a
+roundfd | 16(pc); r2 | fpu | roundfd 16(pc), r2 | 3e a7 d8 10
+roundfd | .+6; r2 | fpu | roundfd .+6, r2 | 3e a7 d8 06
+roundfd | 4(r1)[r2:w]; r2 | fpu | roundfd 4(r1)[r2:w], r2 | 3e a7 e8 4a 04
+roundfd | r3[r4:b]; r2 | fpu | roundfd r3[r4:b], r2 | 3e a7 e0 1c
+roundfd | @0x40[r0:d]; r2 | fpu | roundfd @0x40[r0:d], r2 | 3e a7 f0 a8 80 40
+roundfd | -4(fp)[r7:q]; r2 | fpu | roundfd -4(fp)[r7:q], r2 | 3e a7 f8 c7 7c
+roundfd | tos[r1:d]; r2 | fpu | roundfd tos[r1:d], r2 | 3e a7 f0 b9
+roundfd | f1; 4(r5) | fpu | roundfd f1, 4(r5) | 3e 67 0b 04
+roundfd | f1; -200(r1) | fpu | roundfd f1, -200(r1) | 3e 67 0a bf 38
+roundfd | f1; 100000(r2) | fpu | roundfd f1, 100000(r2) | 3e a7 0a c0 01 86 a0
+roundfd | f1; 8(-4(fp)) | fpu | roundfd f1, 8(-4(fp)) | 3e 27 0c 7c 08
+roundfd | f1; 3(12(sp)) | fpu | roundfd f1, 3(12(sp)) | 3e 67 0c 0c 03
+roundfd | f1; 0(16(sb)) | fpu | roundfd f1, 0(16(sb)) | 3e a7 0c 10 00
+roundfd | f1; @0x1234 | fpu | roundfd f1, @0x1234 | 3e 67 0d 92 34
+roundfd | f1; ext(2)+6 | fpu | roundfd f1, ext(2)+6 | 3e a7 0d 02 06
+roundfd | f1; ext(3)-1 | fpu | roundfd f1, ext(3)-1 | 3e a7 0d 03 7f
+roundfd | f1; tos | fpu | roundfd f1, tos | 3e e7 0d
+roundfd | f1; -8(fp) | fpu | roundfd f1, -8(fp) | 3e 27 0e 78
+roundfd | f1; 12(sp) | fpu | roundfd f1, 12(sp) | 3e 67 0e 0c
+roundfd | f1; 20(sb) | fpu | roundfd f1, 20(sb) | 3e a7 0e 14
+roundfd | f1; *+10 | fpu | roundfd f1, *+10 | 3e e7 0e 0a
+roundfd | f1; 16(pc) | fpu | roundfd f1, 16(pc) | 3e e7 0e 10
+roundfd | f1; .+6 | fpu | roundfd f1, .+6 | 3e e7 0e 06
+roundfd | f1; 4(r1)[r2:w] | fpu | roundfd f1, 4(r1)[r2:w] | 3e 67 0f 4a 04
+roundfd | f1; r3[r4:b] | fpu | roundfd f1, r3[r4:b] | 3e 27 0f 1c
+roundfd | f1; @0x40[r0:d] | fpu | roundfd f1, @0x40[r0:d] | 3e a7 0f a8 80 40
+roundfd | f1; -4(fp)[r7:q] | fpu | roundfd f1, -4(fp)[r7:q] | 3e e7 0f c7 7c
+roundfd | f1; tos[r1:d] | fpu | roundfd f1, tos[r1:d] | 3e a7 0f b9
+roundfw | f1; r2 | fpu | roundfw f1, r2 | 3e a5 08
+roundfw | $1.5; r2 | fpu | roundfw $1.5, r2 | 3e a5 a0 3f c0 00 00
+roundfw | 4(r5); r2 | fpu | roundfw 4(r5), r2 | 3e a5 68 04
+roundfw | -200(r1); r2 | fpu | roundfw -200(r1), r2 | 3e a5 48 bf 38
+roundfw | f1; 4(r5) | fpu | roundfw f1, 4(r5) | 3e 65 0b 04
+roundfw | f1; -200(r1) | fpu | roundfw f1, -200(r1) | 3e 65 0a bf 38
+roundfw | f1; 100000(r2) | fpu | roundfw f1, 100000(r2) | 3e a5 0a c0 01 86 a0
+roundlb | f1; r2 | fpu | roundlb f1, r2 | 3e a0 08
+roundlb | $-2.25; r2 | fpu | roundlb $-2.25, r2 | 3e a0 a0 c0 02 00 00 00 00 00 00
+roundlb | 4(r5); r2 | fpu | roundlb 4(r5), r2 | 3e a0 68 04
+roundlb | -200(r1); r2 | fpu | roundlb -200(r1), r2 | 3e a0 48 bf 38
+roundlb | f1; 4(r5) | fpu | roundlb f1, 4(r5) | 3e 60 0b 04
+roundlb | f1; -200(r1) | fpu | roundlb f1, -200(r1) | 3e 60 0a bf 38
+roundlb | f1; 100000(r2) | fpu | roundlb f1, 100000(r2) | 3e a0 0a c0 01 86 a0
+roundld | f1; r2 | fpu | roundld f1, r2 | 3e a3 08
+roundld | $-2.25; r2 | fpu | roundld $-2.25, r2 | 3e a3 a0 c0 02 00 00 00 00 00 00
+roundld | 4(r5); r2 | fpu | roundld 4(r5), r2 | 3e a3 68 04
+roundld | -200(r1); r2 | fpu | roundld -200(r1), r2 | 3e a3 48 bf 38
+roundld | f1; 4(r5) | fpu | roundld f1, 4(r5) | 3e 63 0b 04
+roundld | f1; -200(r1) | fpu | roundld f1, -200(r1) | 3e 63 0a bf 38
+roundld | f1; 100000(r2) | fpu | roundld f1, 100000(r2) | 3e a3 0a c0 01 86 a0
+roundlw | f1; r2 | fpu | roundlw f1, r2 | 3e a1 08
+roundlw | $-2.25; r2 | fpu | roundlw $-2.25, r2 | 3e a1 a0 c0 02 00 00 00 00 00 00
+roundlw | 4(r5); r2 | fpu | roundlw 4(r5), r2 | 3e a1 68 04
+roundlw | -200(r1); r2 | fpu | roundlw -200(r1), r2 | 3e a1 48 bf 38
+roundlw | f1; 4(r5) | fpu | roundlw f1, 4(r5) | 3e 61 0b 04
+roundlw | f1; -200(r1) | fpu | roundlw f1, -200(r1) | 3e 61 0a bf 38
+roundlw | f1; 100000(r2) | fpu | roundlw f1, 100000(r2) | 3e a1 0a c0 01 86 a0
+rxp | - | base | rxp 8 | 32 08
+rxp | - | base | rxp 300 | 32 81 2c
+save | - | base | save [r0,r3,r7] | 62 89
+sbitb | r1; 4(r5) | base | sbitb r1, 4(r5) | 4e 58 0b 04
+sbitb | $-3; 4(r5) | base | sbitb $-3, 4(r5) | 4e 58 a3 fd 04
+sbitb | 4(r5); 4(r5) | base | sbitb 4(r5), 4(r5) | 4e 58 6b 04 04
+sbitb | -200(r1); 4(r5) | base | sbitb -200(r1), 4(r5) | 4e 58 4b bf 38 04
+sbitb | r1; -200(r1) | base | sbitb r1, -200(r1) | 4e 58 0a bf 38
+sbitb | r1; 100000(r2) | base | sbitb r1, 100000(r2) | 4e 98 0a c0 01 86 a0
+sbitb | r1; 8(-4(fp)) | base | sbitb r1, 8(-4(fp)) | 4e 18 0c 7c 08
+sbitd | r1; 4(r5) | base | sbitd r1, 4(r5) | 4e 5b 0b 04
+sbitd | $0x12345678; 4(r5) | base | sbitd $0x12345678, 4(r5) | 4e 5b a3 12 34 56 78 04
+sbitd | 4(r5); 4(r5) | base | sbitd 4(r5), 4(r5) | 4e 5b 6b 04 04
+sbitd | -200(r1); 4(r5) | base | sbitd -200(r1), 4(r5) | 4e 5b 4b bf 38 04
+sbitd | r1; -200(r1) | base | sbitd r1, -200(r1) | 4e 5b 0a bf 38
+sbitd | r1; 100000(r2) | base | sbitd r1, 100000(r2) | 4e 9b 0a c0 01 86 a0
+sbitd | r1; 8(-4(fp)) | base | sbitd r1, 8(-4(fp)) | 4e 1b 0c 7c 08
+sbitib | r1; 4(r5) | base | sbitib r1, 4(r5) | 4e 5c 0b 04
+sbitib | $-3; 4(r5) | base | sbitib $-3, 4(r5) | 4e 5c a3 fd 04
+sbitib | 4(r5); 4(r5) | base | sbitib 4(r5), 4(r5) | 4e 5c 6b 04 04
+sbitib | -200(r1); 4(r5) | base | sbitib -200(r1), 4(r5) | 4e 5c 4b bf 38 04
+sbitib | r1; -200(r1) | base | sbitib r1, -200(r1) | 4e 5c 0a bf 38
+sbitib | r1; 100000(r2) | base | sbitib r1, 100000(r2) | 4e 9c 0a c0 01 86 a0
+sbitib | r1; 8(-4(fp)) | base | sbitib r1, 8(-4(fp)) | 4e 1c 0c 7c 08
+sbitid | r1; 4(r5) | base | sbitid r1, 4(r5) | 4e 5f 0b 04
+sbitid | $0x12345678; 4(r5) | base | sbitid $0x12345678, 4(r5) | 4e 5f a3 12 34 56 78 04
+sbitid | 4(r5); 4(r5) | base | sbitid 4(r5), 4(r5) | 4e 5f 6b 04 04
+sbitid | -200(r1); 4(r5) | base | sbitid -200(r1), 4(r5) | 4e 5f 4b bf 38 04
+sbitid | r1; -200(r1) | base | sbitid r1, -200(r1) | 4e 5f 0a bf 38
+sbitid | r1; 100000(r2) | base | sbitid r1, 100000(r2) | 4e 9f 0a c0 01 86 a0
+sbitid | r1; 8(-4(fp)) | base | sbitid r1, 8(-4(fp)) | 4e 1f 0c 7c 08
+sbitiw | r1; 4(r5) | base | sbitiw r1, 4(r5) | 4e 5d 0b 04
+sbitiw | $0x1234; 4(r5) | base | sbitiw $0x1234, 4(r5) | 4e 5d a3 12 34 04
+sbitiw | 4(r5); 4(r5) | base | sbitiw 4(r5), 4(r5) | 4e 5d 6b 04 04
+sbitiw | -200(r1); 4(r5) | base | sbitiw -200(r1), 4(r5) | 4e 5d 4b bf 38 04
+sbitiw | r1; -200(r1) | base | sbitiw r1, -200(r1) | 4e 5d 0a bf 38
+sbitiw | r1; 100000(r2) | base | sbitiw r1, 100000(r2) | 4e 9d 0a c0 01 86 a0
+sbitiw | r1; 8(-4(fp)) | base | sbitiw r1, 8(-4(fp)) | 4e 1d 0c 7c 08
+sbitw | r1; 4(r5) | base | sbitw r1, 4(r5) | 4e 59 0b 04
+sbitw | $0x1234; 4(r5) | base | sbitw $0x1234, 4(r5) | 4e 59 a3 12 34 04
+sbitw | 4(r5); 4(r5) | base | sbitw 4(r5), 4(r5) | 4e 59 6b 04 04
+sbitw | -200(r1); 4(r5) | base | sbitw -200(r1), 4(r5) | 4e 59 4b bf 38 04
+sbitw | r1; -200(r1) | base | sbitw r1, -200(r1) | 4e 59 0a bf 38
+sbitw | r1; 100000(r2) | base | sbitw r1, 100000(r2) | 4e 99 0a c0 01 86 a0
+sbitw | r1; 8(-4(fp)) | base | sbitw r1, 8(-4(fp)) | 4e 19 0c 7c 08
+scalbf | f1; f2 | ns32381 | scalbf f1, f2 | fe 91 08
+scalbf | $1.5; f2 | ns32381 | scalbf $1.5, f2 | fe 91 a0 3f c0 00 00
+scalbf | 4(r5); f2 | ns32381 | scalbf 4(r5), f2 | fe 91 68 04
+scalbf | -200(r1); f2 | ns32381 | scalbf -200(r1), f2 | fe 91 48 bf 38
+scalbf | f1; 4(r5) | ns32381 | scalbf f1, 4(r5) | fe 51 0b 04
+scalbf | f1; -200(r1) | ns32381 | scalbf f1, -200(r1) | fe 51 0a bf 38
+scalbf | f1; 100000(r2) | ns32381 | scalbf f1, 100000(r2) | fe 91 0a c0 01 86 a0
+scalbl | f1; f2 | ns32381 | scalbl f1, f2 | fe 90 08
+scalbl | $-2.25; f2 | ns32381 | scalbl $-2.25, f2 | fe 90 a0 c0 02 00 00 00 00 00 00
+scalbl | 4(r5); f2 | ns32381 | scalbl 4(r5), f2 | fe 90 68 04
+scalbl | -200(r1); f2 | ns32381 | scalbl -200(r1), f2 | fe 90 48 bf 38
+scalbl | f1; 4(r5) | ns32381 | scalbl f1, 4(r5) | fe 50 0b 04
+scalbl | f1; -200(r1) | ns32381 | scalbl f1, -200(r1) | fe 50 0a bf 38
+scalbl | f1; 100000(r2) | ns32381 | scalbl f1, 100000(r2) | fe 90 0a c0 01 86 a0
+sccb | r1 | base | sccb r1 | bc 09
+sccb | 4(r5) | base | sccb 4(r5) | bc 69 04
+sccb | -200(r1) | base | sccb -200(r1) | bc 49 bf 38
+sccb | 100000(r2) | base | sccb 100000(r2) | bc 51 c0 01 86 a0
+sccd | r1 | base | sccd r1 | bf 09
+sccd | 4(r5) | base | sccd 4(r5) | bf 69 04
+sccd | -200(r1) | base | sccd -200(r1) | bf 49 bf 38
+sccd | 100000(r2) | base | sccd 100000(r2) | bf 51 c0 01 86 a0
+sccw | r1 | base | sccw r1 | bd 09
+sccw | 4(r5) | base | sccw 4(r5) | bd 69 04
+sccw | -200(r1) | base | sccw -200(r1) | bd 49 bf 38
+sccw | 100000(r2) | base | sccw 100000(r2) | bd 51 c0 01 86 a0
+scr | r1 | custom | scr 5, r1 | 16 af 0a
+scr | 4(r5) | custom | scr 5, 4(r5) | 16 af 6a 04
+scr | -200(r1) | custom | scr 5, -200(r1) | 16 af 4a bf 38
+scr | 100000(r2) | custom | scr 5, 100000(r2) | 16 af 52 c0 01 86 a0
+scsb | r1 | base | scsb r1 | 3c 09
+scsb | 4(r5) | base | scsb 4(r5) | 3c 69 04
+scsb | -200(r1) | base | scsb -200(r1) | 3c 49 bf 38
+scsb | 100000(r2) | base | scsb 100000(r2) | 3c 51 c0 01 86 a0
+scsd | r1 | base | scsd r1 | 3f 09
+scsd | 4(r5) | base | scsd 4(r5) | 3f 69 04
+scsd | -200(r1) | base | scsd -200(r1) | 3f 49 bf 38
+scsd | 100000(r2) | base | scsd 100000(r2) | 3f 51 c0 01 86 a0
+scsr | dest r4 | custom | scsr r4 | 36 37 01
+scsr | dest 4(r5) | custom | scsr 4(r5) | 36 77 03 04
+scsr | dest -200(r1) | custom | scsr -200(r1) | 36 77 02 bf 38
+scsr | dest 100000(r2) | custom | scsr 100000(r2) | 36 b7 02 c0 01 86 a0
+scsr | dest 8(-4(fp)) | custom | scsr 8(-4(fp)) | 36 37 04 7c 08
+scsw | r1 | base | scsw r1 | 3d 09
+scsw | 4(r5) | base | scsw 4(r5) | 3d 69 04
+scsw | -200(r1) | base | scsw -200(r1) | 3d 49 bf 38
+scsw | 100000(r2) | base | scsw 100000(r2) | 3d 51 c0 01 86 a0
+seqb | r1 | base | seqb r1 | 3c 08
+seqb | 4(r5) | base | seqb 4(r5) | 3c 68 04
+seqb | -200(r1) | base | seqb -200(r1) | 3c 48 bf 38
+seqb | 100000(r2) | base | seqb 100000(r2) | 3c 50 c0 01 86 a0
+seqb | 8(-4(fp)) | base | seqb 8(-4(fp)) | 3c 80 7c 08
+seqb | 3(12(sp)) | base | seqb 3(12(sp)) | 3c 88 0c 03
+seqb | 0(16(sb)) | base | seqb 0(16(sb)) | 3c 90 10 00
+seqb | @0x1234 | base | seqb @0x1234 | 3c a8 92 34
+seqb | ext(2)+6 | base | seqb ext(2)+6 | 3c b0 02 06
+seqb | ext(3)-1 | base | seqb ext(3)-1 | 3c b0 03 7f
+seqb | tos | base | seqb tos | 3c b8
+seqb | -8(fp) | base | seqb -8(fp) | 3c c0 78
+seqb | 12(sp) | base | seqb 12(sp) | 3c c8 0c
+seqb | 20(sb) | base | seqb 20(sb) | 3c d0 14
+seqb | *+10 | base | seqb *+10 | 3c d8 0a
+seqb | 16(pc) | base | seqb 16(pc) | 3c d8 10
+seqb | .+6 | base | seqb .+6 | 3c d8 06
+seqb | 4(r1)[r2:w] | base | seqb 4(r1)[r2:w] | 3c e8 4a 04
+seqb | r3[r4:b] | base | seqb r3[r4:b] | 3c e0 1c
+seqb | @0x40[r0:d] | base | seqb @0x40[r0:d] | 3c f0 a8 80 40
+seqb | -4(fp)[r7:q] | base | seqb -4(fp)[r7:q] | 3c f8 c7 7c
+seqb | tos[r1:d] | base | seqb tos[r1:d] | 3c f0 b9
+seqd | r1 | base | seqd r1 | 3f 08
+seqd | 4(r5) | base | seqd 4(r5) | 3f 68 04
+seqd | -200(r1) | base | seqd -200(r1) | 3f 48 bf 38
+seqd | 100000(r2) | base | seqd 100000(r2) | 3f 50 c0 01 86 a0
+seqw | r1 | base | seqw r1 | 3d 08
+seqw | 4(r5) | base | seqw 4(r5) | 3d 68 04
+seqw | -200(r1) | base | seqw -200(r1) | 3d 48 bf 38
+seqw | 100000(r2) | base | seqw 100000(r2) | 3d 50 c0 01 86 a0
+setcfg | - | base | setcfg [i,f,m,c] | 0e 8b 07
+setcfg | - | base | setcfg [] | 0e 0b 00
+setcfg | - | base | setcfg [f] | 0e 0b 01
+sfcb | r1 | base | sfcb r1 | bc 0c
+sfcb | 4(r5) | base | sfcb 4(r5) | bc 6c 04
+sfcb | -200(r1) | base | sfcb -200(r1) | bc 4c bf 38
+sfcb | 100000(r2) | base | sfcb 100000(r2) | bc 54 c0 01 86 a0
+sfcd | r1 | base | sfcd r1 | bf 0c
+sfcd | 4(r5) | base | sfcd 4(r5) | bf 6c 04
+sfcd | -200(r1) | base | sfcd -200(r1) | bf 4c bf 38
+sfcd | 100000(r2) | base | sfcd 100000(r2) | bf 54 c0 01 86 a0
+sfcw | r1 | base | sfcw r1 | bd 0c
+sfcw | 4(r5) | base | sfcw 4(r5) | bd 6c 04
+sfcw | -200(r1) | base | sfcw -200(r1) | bd 4c bf 38
+sfcw | 100000(r2) | base | sfcw 100000(r2) | bd 54 c0 01 86 a0
+sfsb | r1 | base | sfsb r1 | 3c 0c
+sfsb | 4(r5) | base | sfsb 4(r5) | 3c 6c 04
+sfsb | -200(r1) | base | sfsb -200(r1) | 3c 4c bf 38
+sfsb | 100000(r2) | base | sfsb 100000(r2) | 3c 54 c0 01 86 a0
+sfsd | r1 | base | sfsd r1 | 3f 0c
+sfsd | 4(r5) | base | sfsd 4(r5) | 3f 6c 04
+sfsd | -200(r1) | base | sfsd -200(r1) | 3f 4c bf 38
+sfsd | 100000(r2) | base | sfsd 100000(r2) | 3f 54 c0 01 86 a0
+sfsr | dest r4 | fpu | sfsr r4 | 3e 37 01
+sfsr | dest 4(r5) | fpu | sfsr 4(r5) | 3e 77 03 04
+sfsr | dest -200(r1) | fpu | sfsr -200(r1) | 3e 77 02 bf 38
+sfsr | dest 100000(r2) | fpu | sfsr 100000(r2) | 3e b7 02 c0 01 86 a0
+sfsr | dest 8(-4(fp)) | fpu | sfsr 8(-4(fp)) | 3e 37 04 7c 08
+sfsr | dest 3(12(sp)) | fpu | sfsr 3(12(sp)) | 3e 77 04 0c 03
+sfsr | dest 0(16(sb)) | fpu | sfsr 0(16(sb)) | 3e b7 04 10 00
+sfsr | dest @0x1234 | fpu | sfsr @0x1234 | 3e 77 05 92 34
+sfsr | dest ext(2)+6 | fpu | sfsr ext(2)+6 | 3e b7 05 02 06
+sfsr | dest ext(3)-1 | fpu | sfsr ext(3)-1 | 3e b7 05 03 7f
+sfsr | dest tos | fpu | sfsr tos | 3e f7 05
+sfsr | dest -8(fp) | fpu | sfsr -8(fp) | 3e 37 06 78
+sfsr | dest 12(sp) | fpu | sfsr 12(sp) | 3e 77 06 0c
+sfsr | dest 20(sb) | fpu | sfsr 20(sb) | 3e b7 06 14
+sfsr | dest *+10 | fpu | sfsr *+10 | 3e f7 06 0a
+sfsr | dest 16(pc) | fpu | sfsr 16(pc) | 3e f7 06 10
+sfsr | dest .+6 | fpu | sfsr .+6 | 3e f7 06 06
+sfsw | r1 | base | sfsw r1 | 3d 0c
+sfsw | 4(r5) | base | sfsw 4(r5) | 3d 6c 04
+sfsw | -200(r1) | base | sfsw -200(r1) | 3d 4c bf 38
+sfsw | 100000(r2) | base | sfsw 100000(r2) | 3d 54 c0 01 86 a0
+sgeb | r1 | base | sgeb r1 | bc 0e
+sgeb | 4(r5) | base | sgeb 4(r5) | bc 6e 04
+sgeb | -200(r1) | base | sgeb -200(r1) | bc 4e bf 38
+sgeb | 100000(r2) | base | sgeb 100000(r2) | bc 56 c0 01 86 a0
+sged | r1 | base | sged r1 | bf 0e
+sged | 4(r5) | base | sged 4(r5) | bf 6e 04
+sged | -200(r1) | base | sged -200(r1) | bf 4e bf 38
+sged | 100000(r2) | base | sged 100000(r2) | bf 56 c0 01 86 a0
+sgew | r1 | base | sgew r1 | bd 0e
+sgew | 4(r5) | base | sgew 4(r5) | bd 6e 04
+sgew | -200(r1) | base | sgew -200(r1) | bd 4e bf 38
+sgew | 100000(r2) | base | sgew 100000(r2) | bd 56 c0 01 86 a0
+sgtb | r1 | base | sgtb r1 | 3c 0b
+sgtb | 4(r5) | base | sgtb 4(r5) | 3c 6b 04
+sgtb | -200(r1) | base | sgtb -200(r1) | 3c 4b bf 38
+sgtb | 100000(r2) | base | sgtb 100000(r2) | 3c 53 c0 01 86 a0
+sgtd | r1 | base | sgtd r1 | 3f 0b
+sgtd | 4(r5) | base | sgtd 4(r5) | 3f 6b 04
+sgtd | -200(r1) | base | sgtd -200(r1) | 3f 4b bf 38
+sgtd | 100000(r2) | base | sgtd 100000(r2) | 3f 53 c0 01 86 a0
+sgtw | r1 | base | sgtw r1 | 3d 0b
+sgtw | 4(r5) | base | sgtw 4(r5) | 3d 6b 04
+sgtw | -200(r1) | base | sgtw -200(r1) | 3d 4b bf 38
+sgtw | 100000(r2) | base | sgtw 100000(r2) | 3d 53 c0 01 86 a0
+shib | r1 | base | shib r1 | 3c 0a
+shib | 4(r5) | base | shib 4(r5) | 3c 6a 04
+shib | -200(r1) | base | shib -200(r1) | 3c 4a bf 38
+shib | 100000(r2) | base | shib 100000(r2) | 3c 52 c0 01 86 a0
+shid | r1 | base | shid r1 | 3f 0a
+shid | 4(r5) | base | shid 4(r5) | 3f 6a 04
+shid | -200(r1) | base | shid -200(r1) | 3f 4a bf 38
+shid | 100000(r2) | base | shid 100000(r2) | 3f 52 c0 01 86 a0
+shiw | r1 | base | shiw r1 | 3d 0a
+shiw | 4(r5) | base | shiw 4(r5) | 3d 6a 04
+shiw | -200(r1) | base | shiw -200(r1) | 3d 4a bf 38
+shiw | 100000(r2) | base | shiw 100000(r2) | 3d 52 c0 01 86 a0
+shsb | r1 | base | shsb r1 | bc 0d
+shsb | 4(r5) | base | shsb 4(r5) | bc 6d 04
+shsb | -200(r1) | base | shsb -200(r1) | bc 4d bf 38
+shsb | 100000(r2) | base | shsb 100000(r2) | bc 55 c0 01 86 a0
+shsd | r1 | base | shsd r1 | bf 0d
+shsd | 4(r5) | base | shsd 4(r5) | bf 6d 04
+shsd | -200(r1) | base | shsd -200(r1) | bf 4d bf 38
+shsd | 100000(r2) | base | shsd 100000(r2) | bf 55 c0 01 86 a0
+shsw | r1 | base | shsw r1 | bd 0d
+shsw | 4(r5) | base | shsw 4(r5) | bd 6d 04
+shsw | -200(r1) | base | shsw -200(r1) | bd 4d bf 38
+shsw | 100000(r2) | base | shsw 100000(r2) | bd 55 c0 01 86 a0
+sicosf | f1; f2 | ns32381 | sicosf f1, f2 | fe b5 08
+sicosf | $1.5; f2 | ns32381 | sicosf $1.5, f2 | fe b5 a0 3f c0 00 00
+sicosf | 4(r5); f2 | ns32381 | sicosf 4(r5), f2 | fe b5 68 04
+sicosf | -200(r1); f2 | ns32381 | sicosf -200(r1), f2 | fe b5 48 bf 38
+sicosf | f1; 4(r5) | ns32381 | sicosf f1, 4(r5) | fe 75 0b 04
+sicosf | f1; -200(r1) | ns32381 | sicosf f1, -200(r1) | fe 75 0a bf 38
+sicosf | f1; 100000(r2) | ns32381 | sicosf f1, 100000(r2) | fe b5 0a c0 01 86 a0
+sicosl | f1; f2 | ns32381 | sicosl f1, f2 | fe b4 08
+sicosl | $-2.25; f2 | ns32381 | sicosl $-2.25, f2 | fe b4 a0 c0 02 00 00 00 00 00 00
+sicosl | 4(r5); f2 | ns32381 | sicosl 4(r5), f2 | fe b4 68 04
+sicosl | -200(r1); f2 | ns32381 | sicosl -200(r1), f2 | fe b4 48 bf 38
+sicosl | f1; 4(r5) | ns32381 | sicosl f1, 4(r5) | fe 74 0b 04
+sicosl | f1; -200(r1) | ns32381 | sicosl f1, -200(r1) | fe 74 0a bf 38
+sicosl | f1; 100000(r2) | ns32381 | sicosl f1, 100000(r2) | fe b4 0a c0 01 86 a0
+skpsb | - | base | skpsb | 0e 0c 00
+skpsb | - | base | skpsb b | 0e 0c 01
+skpsb | - | base | skpsb w | 0e 0c 02
+skpsb | - | base | skpsb u | 0e 0c 06
+skpsb | - | base | skpsb b,u | 0e 0c 07
+skpsd | - | base | skpsd | 0e 0f 00
+skpsd | - | base | skpsd b | 0e 0f 01
+skpsd | - | base | skpsd w | 0e 0f 02
+skpsd | - | base | skpsd u | 0e 0f 06
+skpsd | - | base | skpsd b,u | 0e 0f 07
+skpst | - | base | skpst | 0e 8c 00
+skpst | - | base | skpst b | 0e 8c 01
+skpst | - | base | skpst w | 0e 8c 02
+skpst | - | base | skpst u | 0e 8c 06
+skpst | - | base | skpst b,u | 0e 8c 07
+skpsw | - | base | skpsw | 0e 0d 00
+skpsw | - | base | skpsw b | 0e 0d 01
+skpsw | - | base | skpsw w | 0e 0d 02
+skpsw | - | base | skpsw u | 0e 0d 06
+skpsw | - | base | skpsw b,u | 0e 0d 07
+sleb | r1 | base | sleb r1 | bc 0b
+sleb | 4(r5) | base | sleb 4(r5) | bc 6b 04
+sleb | -200(r1) | base | sleb -200(r1) | bc 4b bf 38
+sleb | 100000(r2) | base | sleb 100000(r2) | bc 53 c0 01 86 a0
+sled | r1 | base | sled r1 | bf 0b
+sled | 4(r5) | base | sled 4(r5) | bf 6b 04
+sled | -200(r1) | base | sled -200(r1) | bf 4b bf 38
+sled | 100000(r2) | base | sled 100000(r2) | bf 53 c0 01 86 a0
+slew | r1 | base | slew r1 | bd 0b
+slew | 4(r5) | base | slew 4(r5) | bd 6b 04
+slew | -200(r1) | base | slew -200(r1) | bd 4b bf 38
+slew | 100000(r2) | base | slew 100000(r2) | bd 53 c0 01 86 a0
+slob | r1 | base | slob r1 | 3c 0d
+slob | 4(r5) | base | slob 4(r5) | 3c 6d 04
+slob | -200(r1) | base | slob -200(r1) | 3c 4d bf 38
+slob | 100000(r2) | base | slob 100000(r2) | 3c 55 c0 01 86 a0
+slod | r1 | base | slod r1 | 3f 0d
+slod | 4(r5) | base | slod 4(r5) | 3f 6d 04
+slod | -200(r1) | base | slod -200(r1) | 3f 4d bf 38
+slod | 100000(r2) | base | slod 100000(r2) | 3f 55 c0 01 86 a0
+slow | r1 | base | slow r1 | 3d 0d
+slow | 4(r5) | base | slow 4(r5) | 3d 6d 04
+slow | -200(r1) | base | slow -200(r1) | 3d 4d bf 38
+slow | 100000(r2) | base | slow 100000(r2) | 3d 55 c0 01 86 a0
+slsb | r1 | base | slsb r1 | bc 0a
+slsb | 4(r5) | base | slsb 4(r5) | bc 6a 04
+slsb | -200(r1) | base | slsb -200(r1) | bc 4a bf 38
+slsb | 100000(r2) | base | slsb 100000(r2) | bc 52 c0 01 86 a0
+slsd | r1 | base | slsd r1 | bf 0a
+slsd | 4(r5) | base | slsd 4(r5) | bf 6a 04
+slsd | -200(r1) | base | slsd -200(r1) | bf 4a bf 38
+slsd | 100000(r2) | base | slsd 100000(r2) | bf 52 c0 01 86 a0
+slsw | r1 | base | slsw r1 | bd 0a
+slsw | 4(r5) | base | slsw 4(r5) | bd 6a 04
+slsw | -200(r1) | base | slsw -200(r1) | bd 4a bf 38
+slsw | 100000(r2) | base | slsw 100000(r2) | bd 52 c0 01 86 a0
+sltb | r1 | base | sltb r1 | 3c 0e
+sltb | 4(r5) | base | sltb 4(r5) | 3c 6e 04
+sltb | -200(r1) | base | sltb -200(r1) | 3c 4e bf 38
+sltb | 100000(r2) | base | sltb 100000(r2) | 3c 56 c0 01 86 a0
+sltd | r1 | base | sltd r1 | 3f 0e
+sltd | 4(r5) | base | sltd 4(r5) | 3f 6e 04
+sltd | -200(r1) | base | sltd -200(r1) | 3f 4e bf 38
+sltd | 100000(r2) | base | sltd 100000(r2) | 3f 56 c0 01 86 a0
+sltw | r1 | base | sltw r1 | 3d 0e
+sltw | 4(r5) | base | sltw 4(r5) | 3d 6e 04
+sltw | -200(r1) | base | sltw -200(r1) | 3d 4e bf 38
+sltw | 100000(r2) | base | sltw 100000(r2) | 3d 56 c0 01 86 a0
+smr | r1 | mmu | smr ptb0, r1 | 1e 0f 0e
+smr | 4(r5) | mmu | smr ptb0, 4(r5) | 1e 0f 6e 04
+smr | -200(r1) | mmu | smr ptb0, -200(r1) | 1e 0f 4e bf 38
+smr | 100000(r2) | mmu | smr ptb0, 100000(r2) | 1e 0f 56 c0 01 86 a0
+smr | r1 | mmu | smr msr, r1 | 1e 0f 0d
+smr | r1 | mmu | smr eia, r1 | 1e 8f 0f
+smr | r1 | mmu | smr bpr1, r1 | 1e 8f 08
+sneb | r1 | base | sneb r1 | bc 08
+sneb | 4(r5) | base | sneb 4(r5) | bc 68 04
+sneb | -200(r1) | base | sneb -200(r1) | bc 48 bf 38
+sneb | 100000(r2) | base | sneb 100000(r2) | bc 50 c0 01 86 a0
+sned | r1 | base | sned r1 | bf 08
+sned | 4(r5) | base | sned 4(r5) | bf 68 04
+sned | -200(r1) | base | sned -200(r1) | bf 48 bf 38
+sned | 100000(r2) | base | sned 100000(r2) | bf 50 c0 01 86 a0
+snew | r1 | base | snew r1 | bd 08
+snew | 4(r5) | base | snew 4(r5) | bd 68 04
+snew | -200(r1) | base | snew -200(r1) | bd 48 bf 38
+snew | 100000(r2) | base | snew 100000(r2) | bd 50 c0 01 86 a0
+sprb | r1 | base | sprb sp, r1 | ac 0c
+sprb | 4(r5) | base | sprb sp, 4(r5) | ac 6c 04
+sprb | -200(r1) | base | sprb sp, -200(r1) | ac 4c bf 38
+sprb | 100000(r2) | base | sprb sp, 100000(r2) | ac 54 c0 01 86 a0
+sprb | r1 | base | sprb psr, r1 | ac 0e
+sprb | r1 | base | sprb intbase, r1 | 2c 0f
+sprb | r1 | base | sprb upsr, r1 | 2c 08
+sprb | r1 | base | sprb mod, r1 | ac 0f
+sprd | r1 | base | sprd sp, r1 | af 0c
+sprd | 4(r5) | base | sprd sp, 4(r5) | af 6c 04
+sprd | -200(r1) | base | sprd sp, -200(r1) | af 4c bf 38
+sprd | 100000(r2) | base | sprd sp, 100000(r2) | af 54 c0 01 86 a0
+sprd | r1 | base | sprd psr, r1 | af 0e
+sprd | r1 | base | sprd intbase, r1 | 2f 0f
+sprd | r1 | base | sprd upsr, r1 | 2f 08
+sprd | r1 | base | sprd mod, r1 | af 0f
+sprw | r1 | base | sprw sp, r1 | ad 0c
+sprw | 4(r5) | base | sprw sp, 4(r5) | ad 6c 04
+sprw | -200(r1) | base | sprw sp, -200(r1) | ad 4c bf 38
+sprw | 100000(r2) | base | sprw sp, 100000(r2) | ad 54 c0 01 86 a0
+sprw | r1 | base | sprw psr, r1 | ad 0e
+sprw | r1 | base | sprw intbase, r1 | 2d 0f
+sprw | r1 | base | sprw upsr, r1 | 2d 08
+sprw | r1 | base | sprw mod, r1 | ad 0f
+sqrtf | f1; f2 | ns32381 | sqrtf f1, f2 | fe 85 08
+sqrtf | $1.5; f2 | ns32381 | sqrtf $1.5, f2 | fe 85 a0 3f c0 00 00
+sqrtf | 4(r5); f2 | ns32381 | sqrtf 4(r5), f2 | fe 85 68 04
+sqrtf | -200(r1); f2 | ns32381 | sqrtf -200(r1), f2 | fe 85 48 bf 38
+sqrtf | f1; 4(r5) | ns32381 | sqrtf f1, 4(r5) | fe 45 0b 04
+sqrtf | f1; -200(r1) | ns32381 | sqrtf f1, -200(r1) | fe 45 0a bf 38
+sqrtf | f1; 100000(r2) | ns32381 | sqrtf f1, 100000(r2) | fe 85 0a c0 01 86 a0
+sqrtl | f1; f2 | ns32381 | sqrtl f1, f2 | fe 84 08
+sqrtl | $-2.25; f2 | ns32381 | sqrtl $-2.25, f2 | fe 84 a0 c0 02 00 00 00 00 00 00
+sqrtl | 4(r5); f2 | ns32381 | sqrtl 4(r5), f2 | fe 84 68 04
+sqrtl | -200(r1); f2 | ns32381 | sqrtl -200(r1), f2 | fe 84 48 bf 38
+sqrtl | f1; 4(r5) | ns32381 | sqrtl f1, 4(r5) | fe 44 0b 04
+sqrtl | f1; -200(r1) | ns32381 | sqrtl f1, -200(r1) | fe 44 0a bf 38
+sqrtl | f1; 100000(r2) | ns32381 | sqrtl f1, 100000(r2) | fe 84 0a c0 01 86 a0
+subb | r1; r2 | base | subb r1, r2 | a0 08
+subb | $-3; r2 | base | subb $-3, r2 | a0 a0 fd
+subb | 4(r5); r2 | base | subb 4(r5), r2 | a0 68 04
+subb | -200(r1); r2 | base | subb -200(r1), r2 | a0 48 bf 38
+subb | r1; 4(r5) | base | subb r1, 4(r5) | 60 0b 04
+subb | r1; -200(r1) | base | subb r1, -200(r1) | 60 0a bf 38
+subb | r1; 100000(r2) | base | subb r1, 100000(r2) | a0 0a c0 01 86 a0
+subcb | r1; r2 | base | subcb r1, r2 | b0 08
+subcb | $-3; r2 | base | subcb $-3, r2 | b0 a0 fd
+subcb | 4(r5); r2 | base | subcb 4(r5), r2 | b0 68 04
+subcb | -200(r1); r2 | base | subcb -200(r1), r2 | b0 48 bf 38
+subcb | r1; 4(r5) | base | subcb r1, 4(r5) | 70 0b 04
+subcb | r1; -200(r1) | base | subcb r1, -200(r1) | 70 0a bf 38
+subcb | r1; 100000(r2) | base | subcb r1, 100000(r2) | b0 0a c0 01 86 a0
+subcd | r1; r2 | base | subcd r1, r2 | b3 08
+subcd | $0x12345678; r2 | base | subcd $0x12345678, r2 | b3 a0 12 34 56 78
+subcd | 4(r5); r2 | base | subcd 4(r5), r2 | b3 68 04
+subcd | -200(r1); r2 | base | subcd -200(r1), r2 | b3 48 bf 38
+subcd | r1; 4(r5) | base | subcd r1, 4(r5) | 73 0b 04
+subcd | r1; -200(r1) | base | subcd r1, -200(r1) | 73 0a bf 38
+subcd | r1; 100000(r2) | base | subcd r1, 100000(r2) | b3 0a c0 01 86 a0
+subcw | r1; r2 | base | subcw r1, r2 | b1 08
+subcw | $0x1234; r2 | base | subcw $0x1234, r2 | b1 a0 12 34
+subcw | 4(r5); r2 | base | subcw 4(r5), r2 | b1 68 04
+subcw | -200(r1); r2 | base | subcw -200(r1), r2 | b1 48 bf 38
+subcw | r1; 4(r5) | base | subcw r1, 4(r5) | 71 0b 04
+subcw | r1; -200(r1) | base | subcw r1, -200(r1) | 71 0a bf 38
+subcw | r1; 100000(r2) | base | subcw r1, 100000(r2) | b1 0a c0 01 86 a0
+subd | r1; r2 | base | subd r1, r2 | a3 08
+subd | $0x12345678; r2 | base | subd $0x12345678, r2 | a3 a0 12 34 56 78
+subd | 4(r5); r2 | base | subd 4(r5), r2 | a3 68 04
+subd | -200(r1); r2 | base | subd -200(r1), r2 | a3 48 bf 38
+subd | r1; 4(r5) | base | subd r1, 4(r5) | 63 0b 04
+subd | r1; -200(r1) | base | subd r1, -200(r1) | 63 0a bf 38
+subd | r1; 100000(r2) | base | subd r1, 100000(r2) | a3 0a c0 01 86 a0
+subf | f1; f2 | fpu | subf f1, f2 | be 91 08
+subf | $1.5; f2 | fpu | subf $1.5, f2 | be 91 a0 3f c0 00 00
+subf | 4(r5); f2 | fpu | subf 4(r5), f2 | be 91 68 04
+subf | -200(r1); f2 | fpu | subf -200(r1), f2 | be 91 48 bf 38
+subf | f1; 4(r5) | fpu | subf f1, 4(r5) | be 51 0b 04
+subf | f1; -200(r1) | fpu | subf f1, -200(r1) | be 51 0a bf 38
+subf | f1; 100000(r2) | fpu | subf f1, 100000(r2) | be 91 0a c0 01 86 a0
+subl | f1; f2 | fpu | subl f1, f2 | be 90 08
+subl | $-2.25; f2 | fpu | subl $-2.25, f2 | be 90 a0 c0 02 00 00 00 00 00 00
+subl | 4(r5); f2 | fpu | subl 4(r5), f2 | be 90 68 04
+subl | -200(r1); f2 | fpu | subl -200(r1), f2 | be 90 48 bf 38
+subl | f1; 4(r5) | fpu | subl f1, 4(r5) | be 50 0b 04
+subl | f1; -200(r1) | fpu | subl f1, -200(r1) | be 50 0a bf 38
+subl | f1; 100000(r2) | fpu | subl f1, 100000(r2) | be 90 0a c0 01 86 a0
+subpb | r1; r2 | base | subpb r1, r2 | 4e ac 08
+subpb | $-3; r2 | base | subpb $-3, r2 | 4e ac a0 fd
+subpb | 4(r5); r2 | base | subpb 4(r5), r2 | 4e ac 68 04
+subpb | -200(r1); r2 | base | subpb -200(r1), r2 | 4e ac 48 bf 38
+subpb | r1; 4(r5) | base | subpb r1, 4(r5) | 4e 6c 0b 04
+subpb | r1; -200(r1) | base | subpb r1, -200(r1) | 4e 6c 0a bf 38
+subpb | r1; 100000(r2) | base | subpb r1, 100000(r2) | 4e ac 0a c0 01 86 a0
+subpd | r1; r2 | base | subpd r1, r2 | 4e af 08
+subpd | $0x12345678; r2 | base | subpd $0x12345678, r2 | 4e af a0 12 34 56 78
+subpd | 4(r5); r2 | base | subpd 4(r5), r2 | 4e af 68 04
+subpd | -200(r1); r2 | base | subpd -200(r1), r2 | 4e af 48 bf 38
+subpd | r1; 4(r5) | base | subpd r1, 4(r5) | 4e 6f 0b 04
+subpd | r1; -200(r1) | base | subpd r1, -200(r1) | 4e 6f 0a bf 38
+subpd | r1; 100000(r2) | base | subpd r1, 100000(r2) | 4e af 0a c0 01 86 a0
+subpw | r1; r2 | base | subpw r1, r2 | 4e ad 08
+subpw | $0x1234; r2 | base | subpw $0x1234, r2 | 4e ad a0 12 34
+subpw | 4(r5); r2 | base | subpw 4(r5), r2 | 4e ad 68 04
+subpw | -200(r1); r2 | base | subpw -200(r1), r2 | 4e ad 48 bf 38
+subpw | r1; 4(r5) | base | subpw r1, 4(r5) | 4e 6d 0b 04
+subpw | r1; -200(r1) | base | subpw r1, -200(r1) | 4e 6d 0a bf 38
+subpw | r1; 100000(r2) | base | subpw r1, 100000(r2) | 4e ad 0a c0 01 86 a0
+subw | r1; r2 | base | subw r1, r2 | a1 08
+subw | $0x1234; r2 | base | subw $0x1234, r2 | a1 a0 12 34
+subw | 4(r5); r2 | base | subw 4(r5), r2 | a1 68 04
+subw | -200(r1); r2 | base | subw -200(r1), r2 | a1 48 bf 38
+subw | r1; 4(r5) | base | subw r1, 4(r5) | 61 0b 04
+subw | r1; -200(r1) | base | subw r1, -200(r1) | 61 0a bf 38
+subw | r1; 100000(r2) | base | subw r1, 100000(r2) | a1 0a c0 01 86 a0
+sufb | r1 | base | sufb r1 | bc 0f
+sufb | 4(r5) | base | sufb 4(r5) | bc 6f 04
+sufb | -200(r1) | base | sufb -200(r1) | bc 4f bf 38
+sufb | 100000(r2) | base | sufb 100000(r2) | bc 57 c0 01 86 a0
+sufd | r1 | base | sufd r1 | bf 0f
+sufd | 4(r5) | base | sufd 4(r5) | bf 6f 04
+sufd | -200(r1) | base | sufd -200(r1) | bf 4f bf 38
+sufd | 100000(r2) | base | sufd 100000(r2) | bf 57 c0 01 86 a0
+sufw | r1 | base | sufw r1 | bd 0f
+sufw | 4(r5) | base | sufw 4(r5) | bd 6f 04
+sufw | -200(r1) | base | sufw -200(r1) | bd 4f bf 38
+sufw | 100000(r2) | base | sufw 100000(r2) | bd 57 c0 01 86 a0
+sutb | r1 | base | sutb r1 | 3c 0f
+sutb | 4(r5) | base | sutb 4(r5) | 3c 6f 04
+sutb | -200(r1) | base | sutb -200(r1) | 3c 4f bf 38
+sutb | 100000(r2) | base | sutb 100000(r2) | 3c 57 c0 01 86 a0
+sutd | r1 | base | sutd r1 | 3f 0f
+sutd | 4(r5) | base | sutd 4(r5) | 3f 6f 04
+sutd | -200(r1) | base | sutd -200(r1) | 3f 4f bf 38
+sutd | 100000(r2) | base | sutd 100000(r2) | 3f 57 c0 01 86 a0
+sutw | r1 | base | sutw r1 | 3d 0f
+sutw | 4(r5) | base | sutw 4(r5) | 3d 6f 04
+sutw | -200(r1) | base | sutw -200(r1) | 3d 4f bf 38
+sutw | 100000(r2) | base | sutw 100000(r2) | 3d 57 c0 01 86 a0
+svc | no operand | base | svc | e2
+svc | operand | base | svc r0 | REJECT takes no operand
+tbitb | r1; 4(r5) | base | tbitb r1, 4(r5) | 74 0b 04
+tbitb | $-3; 4(r5) | base | tbitb $-3, 4(r5) | 74 a3 fd 04
+tbitb | 4(r5); 4(r5) | base | tbitb 4(r5), 4(r5) | 74 6b 04 04
+tbitb | -200(r1); 4(r5) | base | tbitb -200(r1), 4(r5) | 74 4b bf 38 04
+tbitb | r1; -200(r1) | base | tbitb r1, -200(r1) | 74 0a bf 38
+tbitb | r1; 100000(r2) | base | tbitb r1, 100000(r2) | b4 0a c0 01 86 a0
+tbitb | r1; 8(-4(fp)) | base | tbitb r1, 8(-4(fp)) | 34 0c 7c 08
+tbitd | r1; 4(r5) | base | tbitd r1, 4(r5) | 77 0b 04
+tbitd | $0x12345678; 4(r5) | base | tbitd $0x12345678, 4(r5) | 77 a3 12 34 56 78 04
+tbitd | 4(r5); 4(r5) | base | tbitd 4(r5), 4(r5) | 77 6b 04 04
+tbitd | -200(r1); 4(r5) | base | tbitd -200(r1), 4(r5) | 77 4b bf 38 04
+tbitd | r1; -200(r1) | base | tbitd r1, -200(r1) | 77 0a bf 38
+tbitd | r1; 100000(r2) | base | tbitd r1, 100000(r2) | b7 0a c0 01 86 a0
+tbitd | r1; 8(-4(fp)) | base | tbitd r1, 8(-4(fp)) | 37 0c 7c 08
+tbitw | r1; 4(r5) | base | tbitw r1, 4(r5) | 75 0b 04
+tbitw | $0x1234; 4(r5) | base | tbitw $0x1234, 4(r5) | 75 a3 12 34 04
+tbitw | 4(r5); 4(r5) | base | tbitw 4(r5), 4(r5) | 75 6b 04 04
+tbitw | -200(r1); 4(r5) | base | tbitw -200(r1), 4(r5) | 75 4b bf 38 04
+tbitw | r1; -200(r1) | base | tbitw r1, -200(r1) | 75 0a bf 38
+tbitw | r1; 100000(r2) | base | tbitw r1, 100000(r2) | b5 0a c0 01 86 a0
+tbitw | r1; 8(-4(fp)) | base | tbitw r1, 8(-4(fp)) | 35 0c 7c 08
+truncfb | f1; r2 | fpu | truncfb f1, r2 | 3e ac 08
+truncfb | $1.5; r2 | fpu | truncfb $1.5, r2 | 3e ac a0 3f c0 00 00
+truncfb | 4(r5); r2 | fpu | truncfb 4(r5), r2 | 3e ac 68 04
+truncfb | -200(r1); r2 | fpu | truncfb -200(r1), r2 | 3e ac 48 bf 38
+truncfb | f1; 4(r5) | fpu | truncfb f1, 4(r5) | 3e 6c 0b 04
+truncfb | f1; -200(r1) | fpu | truncfb f1, -200(r1) | 3e 6c 0a bf 38
+truncfb | f1; 100000(r2) | fpu | truncfb f1, 100000(r2) | 3e ac 0a c0 01 86 a0
+truncfd | f1; r2 | fpu | truncfd f1, r2 | 3e af 08
+truncfd | $1.5; r2 | fpu | truncfd $1.5, r2 | 3e af a0 3f c0 00 00
+truncfd | 4(r5); r2 | fpu | truncfd 4(r5), r2 | 3e af 68 04
+truncfd | -200(r1); r2 | fpu | truncfd -200(r1), r2 | 3e af 48 bf 38
+truncfd | f1; 4(r5) | fpu | truncfd f1, 4(r5) | 3e 6f 0b 04
+truncfd | f1; -200(r1) | fpu | truncfd f1, -200(r1) | 3e 6f 0a bf 38
+truncfd | f1; 100000(r2) | fpu | truncfd f1, 100000(r2) | 3e af 0a c0 01 86 a0
+truncfw | f1; r2 | fpu | truncfw f1, r2 | 3e ad 08
+truncfw | $1.5; r2 | fpu | truncfw $1.5, r2 | 3e ad a0 3f c0 00 00
+truncfw | 4(r5); r2 | fpu | truncfw 4(r5), r2 | 3e ad 68 04
+truncfw | -200(r1); r2 | fpu | truncfw -200(r1), r2 | 3e ad 48 bf 38
+truncfw | f1; 4(r5) | fpu | truncfw f1, 4(r5) | 3e 6d 0b 04
+truncfw | f1; -200(r1) | fpu | truncfw f1, -200(r1) | 3e 6d 0a bf 38
+truncfw | f1; 100000(r2) | fpu | truncfw f1, 100000(r2) | 3e ad 0a c0 01 86 a0
+trunclb | f1; r2 | fpu | trunclb f1, r2 | 3e a8 08
+trunclb | $-2.25; r2 | fpu | trunclb $-2.25, r2 | 3e a8 a0 c0 02 00 00 00 00 00 00
+trunclb | 4(r5); r2 | fpu | trunclb 4(r5), r2 | 3e a8 68 04
+trunclb | -200(r1); r2 | fpu | trunclb -200(r1), r2 | 3e a8 48 bf 38
+trunclb | f1; 4(r5) | fpu | trunclb f1, 4(r5) | 3e 68 0b 04
+trunclb | f1; -200(r1) | fpu | trunclb f1, -200(r1) | 3e 68 0a bf 38
+trunclb | f1; 100000(r2) | fpu | trunclb f1, 100000(r2) | 3e a8 0a c0 01 86 a0
+truncld | f1; r2 | fpu | truncld f1, r2 | 3e ab 08
+truncld | $-2.25; r2 | fpu | truncld $-2.25, r2 | 3e ab a0 c0 02 00 00 00 00 00 00
+truncld | 4(r5); r2 | fpu | truncld 4(r5), r2 | 3e ab 68 04
+truncld | -200(r1); r2 | fpu | truncld -200(r1), r2 | 3e ab 48 bf 38
+truncld | f1; 4(r5) | fpu | truncld f1, 4(r5) | 3e 6b 0b 04
+truncld | f1; -200(r1) | fpu | truncld f1, -200(r1) | 3e 6b 0a bf 38
+truncld | f1; 100000(r2) | fpu | truncld f1, 100000(r2) | 3e ab 0a c0 01 86 a0
+trunclw | f1; r2 | fpu | trunclw f1, r2 | 3e a9 08
+trunclw | $-2.25; r2 | fpu | trunclw $-2.25, r2 | 3e a9 a0 c0 02 00 00 00 00 00 00
+trunclw | 4(r5); r2 | fpu | trunclw 4(r5), r2 | 3e a9 68 04
+trunclw | -200(r1); r2 | fpu | trunclw -200(r1), r2 | 3e a9 48 bf 38
+trunclw | f1; 4(r5) | fpu | trunclw f1, 4(r5) | 3e 69 0b 04
+trunclw | f1; -200(r1) | fpu | trunclw f1, -200(r1) | 3e 69 0a bf 38
+trunclw | f1; 100000(r2) | fpu | trunclw f1, 100000(r2) | 3e a9 0a c0 01 86 a0
+wait | no operand | base | wait | b2
+wait | operand | base | wait r0 | REJECT takes no operand
+wrval | 4(r5) | mmu | wrval 4(r5) | 1e 07 68 04
+wrval | -200(r1) | mmu | wrval -200(r1) | 1e 07 48 bf 38
+wrval | 100000(r2) | mmu | wrval 100000(r2) | 1e 07 50 c0 01 86 a0
+wrval | 8(-4(fp)) | mmu | wrval 8(-4(fp)) | 1e 07 80 7c 08
+xorb | r1; r2 | base | xorb r1, r2 | b8 08
+xorb | $-3; r2 | base | xorb $-3, r2 | b8 a0 fd
+xorb | 4(r5); r2 | base | xorb 4(r5), r2 | b8 68 04
+xorb | -200(r1); r2 | base | xorb -200(r1), r2 | b8 48 bf 38
+xorb | r1; 4(r5) | base | xorb r1, 4(r5) | 78 0b 04
+xorb | r1; -200(r1) | base | xorb r1, -200(r1) | 78 0a bf 38
+xorb | r1; 100000(r2) | base | xorb r1, 100000(r2) | b8 0a c0 01 86 a0
+xord | r1; r2 | base | xord r1, r2 | bb 08
+xord | $0x12345678; r2 | base | xord $0x12345678, r2 | bb a0 12 34 56 78
+xord | 4(r5); r2 | base | xord 4(r5), r2 | bb 68 04
+xord | -200(r1); r2 | base | xord -200(r1), r2 | bb 48 bf 38
+xord | r1; 4(r5) | base | xord r1, 4(r5) | 7b 0b 04
+xord | r1; -200(r1) | base | xord r1, -200(r1) | 7b 0a bf 38
+xord | r1; 100000(r2) | base | xord r1, 100000(r2) | bb 0a c0 01 86 a0
+xorw | r1; r2 | base | xorw r1, r2 | b9 08
+xorw | $0x1234; r2 | base | xorw $0x1234, r2 | b9 a0 12 34
+xorw | 4(r5); r2 | base | xorw 4(r5), r2 | b9 68 04
+xorw | -200(r1); r2 | base | xorw -200(r1), r2 | b9 48 bf 38
+xorw | r1; 4(r5) | base | xorw r1, 4(r5) | 79 0b 04
+xorw | r1; -200(r1) | base | xorw r1, -200(r1) | 79 0a bf 38
+xorw | r1; 100000(r2) | base | xorw r1, 100000(r2) | b9 0a c0 01 86 a0
