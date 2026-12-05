@@ -69,7 +69,7 @@ class M65C02Codegen : public Backend, protected TextCodegenBase {
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
     std::string name() const override { return "65c02"; }
     std::string description() const override { return "WDC 65C02"; }
-    TypeWidths typeWidths() const override { return {1, 2, 2, 4, 8}; }
+    TypeWidths typeWidths() const override { return {1, 2, 2, 4, 8, 8, 0, 0, 0, true}; }
     std::string sourceExtension() const override { return ".s65c"; }
     std::vector<std::string> assembledFormats() const override {
         return {"raw", "coff", "elf", "macho", "aout", "objraw"};

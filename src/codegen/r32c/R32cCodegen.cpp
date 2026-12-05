@@ -429,11 +429,27 @@ void R32cCodegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
+            // Same stack-push convention as the Call case above; the
+            // callee's own entry address is evaluated LAST, after every
+            // argument is already pushed, since genExpr() uses r0 as its
+            // own working register and would otherwise clobber it before
+            // the call.
+            int totalWords = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    totalWords += wordCountOf(e.args[i]->type);
+                } else {
+                    emit("push.w", "r0");
+                    totalWords += 1;
+                }
+            }
             genExpr(*e.lhs);
             std::string T = allocTemp();
             declareTemp(T);
             emit("mov.w", cat("r0,", T));
             emit("jsri.w", T);
+            if (totalWords > 0) emit("add.w", cat((2 * totalWords), ",sp"));
             return;
         }
         case ir::ExprKind::Binary: {

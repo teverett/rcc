@@ -897,9 +897,29 @@ void W65816Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // The 65816 has no indirect JSR either (only JSR (abs,X), for compile-time jump
-            // tables, and JSL (abs,X) doesn't exist at all) - same "jsr Lt; bra Ldone; Lt: jmp
-            // (ptr)" trampoline as M6502Codegen.cpp/M65C02Codegen.cpp.
+            // Same stack-based argument convention as the Call case above - the callee's
+            // own entry address is evaluated LAST, after every argument is already
+            // pushed, since genExpr() uses `ac` as scratch and would otherwise clobber it
+            // before the call. The 65816 has no indirect JSR either (only JSR (abs,X),
+            // for compile-time jump tables, and JSL (abs,X) doesn't exist at all) - same
+            // "jsr Lt; bra Ldone; Lt: jmp (ptr)" trampoline as
+            // M6502Codegen.cpp/M65C02Codegen.cpp.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                int w = std::max(widthOfType(e.args[i]->type), 2);
+                totalBytes += w;
+                addConst16("sp", "sp", -w);
+                if (w > 2) {
+                    for (int b = 0; b < w; b += 2) {
+                        emit("ldyi", b);
+                        emit("lda", wordAt("wac", b / 2));
+                        emit("sta", "(sp), y");
+                    }
+                } else {
+                    storeIndirect("sp", "ac");
+                }
+            }
             genExpr(*e.lhs);
             copy16("ptr", "ac");
             std::string Lt = newLabel();
@@ -909,6 +929,7 @@ void W65816Codegen::genExpr(const ir::Expr &e) {
             emitLabel(Lt);
             emit("jmp", "(ptr)");
             emitLabel(Ldone);
+            if (totalBytes > 0) addConst16("sp", "sp", totalBytes);
             return;
         }
         case ir::ExprKind::Binary: {

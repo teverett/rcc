@@ -407,9 +407,24 @@ void Z8000Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
+            // Same push-right-to-left argument convention as the Call case above - the
+            // callee's own entry address is evaluated LAST, into r0, after every
+            // argument is already pushed, since genExpr() uses r0 as scratch and would
+            // otherwise clobber it before the call.
+            int totalWords = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    totalWords += wordCountOf(e.args[i]->type);
+                } else {
+                    emit("push", "r0");
+                    totalWords += 1;
+                }
+            }
             genExpr(*e.lhs);  // r0 = the callee's own entry address
             emit("ld", "r2,r0");
             emit("callind", "r2");
+            if (totalWords > 0) emit("add", cat("r15,", (2 * totalWords)));
             return;
         }
         case ir::ExprKind::Binary: {

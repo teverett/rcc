@@ -617,10 +617,39 @@ void I8086Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // e.args is always empty (IRBuilder rejects arguments on this kind).
-            // "call ax" is a real near-indirect call through a register (FF /2).
+            // Same cdecl convention as the Call case above - the callee's own entry
+            // address is evaluated LAST, into ax, after every argument is already
+            // pushed, since argument evaluation (and the wide-argument shuffle) also
+            // uses ax/bx/si/di as scratch and would otherwise clobber it before the
+            // call. "call ax" is a real near-indirect call through a register (FF /2).
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                if (isWide(e.args[i]->type)) {
+                    int n = widthOfType(e.args[i]->type) / 2;
+                    int cell = acquireCell();
+                    emit("mov", cat("[bp-", cell, "], sp"));
+                    genExpr(*e.args[i]);  // ax = this argument's own address
+                    emit("mov", "si, ax");
+                    { emit("mov", cat("ax, [bp-", cell, "]")); emit("sub", cat("ax, ", (2 * n))); emit("mov", "di, ax"); }
+                    releaseCell();
+                    for (int w = n - 1; w >= 0; w--) {
+                        { emit("mov", "bx, si"); emit("mov", cat("ax, [bx+", (2 * w), "]")); }
+                        { emit("mov", "bx, di"); emit("mov", cat("[bx+", (2 * w), "], ax")); }
+                    }
+                    emit("mov", "sp, di");
+                    totalBytes += 2 * n;
+                } else {
+                    genExpr(*e.args[i]);
+                    emit("push", "ax");
+                    totalBytes += 2;
+                }
+            }
             genExpr(*e.lhs);  // ax = the callee's own entry address
             emit("call", "ax");
+            if (totalBytes > 0) emit("add", cat("sp, ", totalBytes));
+            // No isWide(e.type) copy-out here (unlike the Call case above): a CallPtr's
+            // own type is always plain int (IRBuilder.cpp never gives one a wide return
+            // type, since there's no callee signature to know one from).
             return;
         }
         case ir::ExprKind::Binary: {

@@ -705,20 +705,31 @@ void PIC18Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // The standard instruction set has no indirect CALL (CALLW
-            // is in the extended set, which needs XINST), so this is the
-            // standard mechanism: PUSH reserves a fresh
-            // slot on the hardware return stack, then its three bytes
-            // (TOSU/TOSH/TOSL) are overwritten with the real desired
-            // return point (a symbolic label, never a hand-counted
-            // offset). PCLATU/PCLATH/PCL are then loaded from the
-            // callee's address, PCL last - writing it latches
-            // PCLATH/PCLATU into the PC and jumps.
+            // Same per-argument frame-relative write as the direct Call
+            // case above, written BEFORE the callee's own address is
+            // evaluated (next), since genExpr() uses ac/ptr as its own
+            // working registers and would otherwise clobber the address.
+            {
+                int newFrameOff = frameSizeBytes_ + 1;
+                for (size_t i = 0; i < e.args.size(); i++) {
+                    genExpr(*e.args[i]);  // ac = this argument's value
+                    emit("movf", "FP,w");
+                    emit("addlw", newFrameOff + static_cast<int>(i) * 2);
+                    emit("movwf", "ptr");
+                    storeAcIndirect(2);
+                }
+            }
             genExpr(*e.lhs);  // ac/ac+1 = the callee's own address
-            // Same NFP handoff as the direct Call case; IRBuilder.cpp
-            // enforces 0 arguments for this kind. Recomputed fresh after
-            // evaluating the callee, which may itself call through a
-            // normal frame.
+            // Same NFP handoff as the direct Call case, recomputed fresh
+            // after evaluating the callee (which may itself call through a
+            // normal frame). The standard instruction set has no indirect
+            // CALL (CALLW is in the extended set, which needs XINST), so
+            // this is the standard mechanism: PUSH reserves a fresh slot on
+            // the hardware return stack, then its three bytes (TOSU/TOSH/
+            // TOSL) are overwritten with the real desired return point (a
+            // symbolic label, never a hand-counted offset). PCLATU/PCLATH/
+            // PCL are then loaded from the callee's address, PCL last -
+            // writing it latches PCLATH/PCLATU into the PC and jumps.
             int newFrameOff = frameSizeBytes_ + 1;
             emit("movf", "FP,w");
             emit("addlw", newFrameOff);

@@ -527,14 +527,32 @@ void SparcCodegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // e.args is always empty here - the callee isn't known until runtime, so
-            // there's no declared parameter list to match pushed arguments against.
-            // "jmpl t0,lr" transfers control to whatever address t0 holds and leaves the
-            // address of this instruction in lr, the same return-address convention a
-            // direct `call` leaves, so the callee's `retl` epilogue returns correctly
-            // regardless of how it was called.
+            // Same stack-based argument convention as the Call case above (no register
+            // windows involved - this backend's own ABI passes every argument on the stack,
+            // same as a RISC design with no hardware call-stack support would) - the
+            // callee's own entry address is evaluated LAST, after every argument is already
+            // pushed, since genExpr() uses t0/t1 as its own working registers and would
+            // otherwise clobber it before the call. "jmpl t0,lr" transfers control to
+            // whatever address t0 holds and leaves the address of this instruction in lr,
+            // the same return-address convention a direct `call` leaves, so the callee's
+            // `retl` epilogue returns correctly regardless of how it was called.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    emit("sub", "sp,8,sp");
+                    emit("stind", "sp,t0");
+                    emit("stind", "sp,t1,4");
+                    totalBytes += 8;
+                } else {
+                    emit("sub", "sp,4,sp");
+                    emit("stind", "sp,t0");
+                    totalBytes += 4;
+                }
+            }
             genExpr(*e.lhs);  // t0 = the callee's own entry address
             emitTransfer("jmpl", "t0,lr");
+            if (totalBytes > 0) emit("add", cat("sp,", totalBytes, ",sp"));
             return;
         }
         case ir::ExprKind::Binary: {

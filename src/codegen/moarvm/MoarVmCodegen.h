@@ -43,7 +43,7 @@ class MoarVmCodegen : public Backend {
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
     std::string name() const override { return "moarvm"; }
     std::string description() const override { return "MoarVM"; }
-    TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8}; }
+    TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8, 8, 0, 0, 0, true}; }
     std::string sourceExtension() const override { return ".moarvm.lst"; }
     std::vector<std::string> assembledFormats() const override { return {"raw"}; }
     std::optional<std::string> assembleInProcess(const std::string &asmText,

@@ -121,7 +121,7 @@ class M6502Codegen : public Backend, protected TextCodegenBase {
             default: return "MOS 6502";
         }
     }
-    TypeWidths typeWidths() const override { return {1, 2, 2, 4, 8}; }
+    TypeWidths typeWidths() const override { return {1, 2, 2, 4, 8, 8, 0, 0, 0, true}; }
     std::string sourceExtension() const override { return ".s65"; }
     std::vector<std::string> assembledFormats() const override {
         return {"raw", "coff", "elf", "macho", "aout", "objraw"};

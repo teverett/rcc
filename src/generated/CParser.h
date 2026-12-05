@@ -1393,6 +1393,22 @@ public:
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
   };
 
+  class  MemberCallPtrExprContext : public CondExprContext {
+  public:
+    MemberCallPtrExprContext(CondExprContext *ctx);
+
+    CParser::CondExprContext *base = nullptr;
+    antlr4::Token *name = nullptr;
+    antlr4::tree::TerminalNode *ARROW();
+    antlr4::tree::TerminalNode *LPAREN();
+    antlr4::tree::TerminalNode *RPAREN();
+    CondExprContext *condExpr();
+    antlr4::tree::TerminalNode *IDENT();
+    ArgListContext *argList();
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+  };
+
   class  PostIncDecDerefExprContext : public CondExprContext {
   public:
     PostIncDecDerefExprContext(CondExprContext *ctx);
@@ -1539,6 +1555,22 @@ public:
     CharExprContext(CondExprContext *ctx);
 
     antlr4::tree::TerminalNode *CHARLIT();
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+  };
+
+  class  MemberCallExprContext : public CondExprContext {
+  public:
+    MemberCallExprContext(CondExprContext *ctx);
+
+    CParser::CondExprContext *base = nullptr;
+    antlr4::Token *name = nullptr;
+    antlr4::tree::TerminalNode *DOT();
+    antlr4::tree::TerminalNode *LPAREN();
+    antlr4::tree::TerminalNode *RPAREN();
+    CondExprContext *condExpr();
+    antlr4::tree::TerminalNode *IDENT();
+    ArgListContext *argList();
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
   };

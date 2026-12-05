@@ -531,10 +531,26 @@ void STM32Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // e.args is always empty: no per-callee p_<fn>_<i> cell exists until the callee is
-            // known. `blx r0` is an indirect call through whatever address r0 holds.
+            // Same stack-based argument convention as the Call case above - the callee's own
+            // entry address is evaluated LAST, after every argument is already pushed, since
+            // genExpr() uses r0/r1 as its own working registers and would otherwise clobber
+            // it before the call. `blx r0` is an indirect call through whatever address r0
+            // holds.
+            int pushedWords = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    emit("push", "r1");
+                    emit("push", "r0");
+                    pushedWords += 2;
+                } else {
+                    emit("push", "r0");
+                    pushedWords += 1;
+                }
+            }
             genExpr(*e.lhs);  // r0 = the callee's own entry address
             emit("blx", "r0");
+            adjustSp(4 * pushedWords);
             return;
         }
         case ir::ExprKind::Binary: {

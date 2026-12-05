@@ -672,6 +672,42 @@ ExprPtr buildCondExpr(CParser::CondExprContext *ctx) {
         if (c->idx) e->memberIndex = buildExpr(c->idx);
         return e;
     }
+    // `o.fn(args)`/`p->fn(args)` - pure sugar for `(o.fn)(args)`/`(p->fn)(args)`:
+    // the exact same ExprKind::CallPtr a parenthesized callee builds (see
+    // CallPtrExprContext above), with `lhs` the member read itself (no
+    // '[idx]' here - a function-pointer member is never itself an array).
+    if (auto *c = dynamic_cast<CParser::MemberCallExprContext *>(ctx)) {
+        auto callee = std::make_unique<Expr>();
+        callee->kind = ExprKind::MemberAccess;
+        callee->line = c->getStart()->getLine();
+        callee->viaPointer = false;
+        callee->name = c->name->getText();
+        callee->lhs = buildCondExpr(c->base);
+        auto e = std::make_unique<Expr>();
+        e->kind = ExprKind::CallPtr;
+        e->line = c->getStart()->getLine();
+        e->lhs = std::move(callee);
+        if (auto *al = c->argList()) {
+            for (auto *ae : al->expr()) e->args.push_back(buildExpr(ae));
+        }
+        return e;
+    }
+    if (auto *c = dynamic_cast<CParser::MemberCallPtrExprContext *>(ctx)) {
+        auto callee = std::make_unique<Expr>();
+        callee->kind = ExprKind::MemberAccess;
+        callee->line = c->getStart()->getLine();
+        callee->viaPointer = true;
+        callee->name = c->name->getText();
+        callee->lhs = buildCondExpr(c->base);
+        auto e = std::make_unique<Expr>();
+        e->kind = ExprKind::CallPtr;
+        e->line = c->getStart()->getLine();
+        e->lhs = std::move(callee);
+        if (auto *al = c->argList()) {
+            for (auto *ae : al->expr()) e->args.push_back(buildExpr(ae));
+        }
+        return e;
+    }
     if (auto *c = dynamic_cast<CParser::MulExprContext *>(ctx)) {
         return makeBinary(c, c->op->getText(), buildCondExpr(c->condExpr(0)), buildCondExpr(c->condExpr(1)));
     }

@@ -447,11 +447,31 @@ void Riscv32Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // `jalr ra,t2` jumps to the address in t2 and leaves the
-            // return address in ra, like `call` for a runtime-known target.
+            // Same cdecl-style stack-push convention as the Call case
+            // above; the callee's own entry address is evaluated LAST,
+            // after every argument is already pushed, since genExpr() uses
+            // t0/t1 as its own working registers and would otherwise
+            // clobber the address before the call. `jalr ra,t2` jumps to
+            // the address in t2 and leaves the return address in ra, like
+            // `call` for a runtime-known target.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    emit("addi", "sp,sp,-8");
+                    emit("sw", "t0,sp,0");
+                    emit("sw", "t1,sp,4");
+                    totalBytes += 8;
+                } else {
+                    emit("addi", "sp,sp,-4");
+                    emit("sw", "t0,sp,0");
+                    totalBytes += 4;
+                }
+            }
             genExpr(*e.lhs);  // t0 = the callee's own entry address
             emit("add", "t2,t0,zero");
             emit("jalr", "ra,t2");
+            if (totalBytes > 0) addImm("sp", "sp", totalBytes);
             return;
         }
         case ir::ExprKind::Binary: {

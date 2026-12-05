@@ -399,14 +399,29 @@ void Pdp10Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // "pushj 15,[3+0]" jumps to the address computed as C(AC3)+0 - the callee's own
-            // entry address, computed at runtime, via index-mode addressing (confirmed
-            // directly: PUSHJ's E operand is the jump target itself, and index-mode
-            // resolution already folds in the index register's value before the jump, so no
-            // separate indirect-addressing bit is needed here).
+            // Same push convention as the Call case above - the callee's own address
+            // (e.lhs) is evaluated LAST, after every argument, since genExpr() uses
+            // AC1 as its own working register and would otherwise clobber it before
+            // the call. "pushj 15,[3+0]" jumps to the address computed as C(AC3)+0 -
+            // the callee's own entry address, computed at runtime, via index-mode
+            // addressing (confirmed directly: PUSHJ's E operand is the jump target
+            // itself, and index-mode resolution already folds in the index register's
+            // value before the jump, so no separate indirect-addressing bit is needed
+            // here).
+            int totalWords = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    totalWords += wordCountOf(e.args[i]->type);
+                } else {
+                    pushReg(1);
+                    totalWords += 1;
+                }
+            }
             genExpr(*e.lhs);  // AC1 = the callee's own entry address
             emit("move", "3,1");
             emit("pushj", "15,[3+0]");
+            if (totalWords > 0) emit("subi", cat("15,", totalWords));
             return;
         }
         case ir::ExprKind::Binary: {

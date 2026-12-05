@@ -500,9 +500,27 @@ void Esp8266Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
+            // Same stack-push convention as the Call case above - the callee's own entry
+            // address is evaluated LAST, after every argument is already pushed, since
+            // genExpr() uses t0/t1 as its own scratch and would otherwise clobber it.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    emit("addi", "sp,sp,-8");
+                    emit("s32i", "t0,sp,0");
+                    emit("s32i", "t1,sp,4");
+                    totalBytes += 8;
+                } else {
+                    emit("addi", "sp,sp,-4");
+                    emit("s32i", "t0,sp,0");
+                    totalBytes += 4;
+                }
+            }
             genExpr(*e.lhs);
             emit("mov", "t2,t0");
             emit("callx0", "t2");
+            if (totalBytes > 0) addImm("sp", "sp", totalBytes);
             return;
         }
         case ir::ExprKind::Binary: {

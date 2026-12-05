@@ -51,7 +51,7 @@ class Tms320C6713Codegen : public Backend, protected TextCodegenBase {
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
     std::string name() const override { return "tms320c6713"; }
     std::string description() const override { return "Texas Instruments TMS320C6713 DSP"; }
-    TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8}; }
+    TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8, 8, 0, 0, 0, true}; }
     std::string sourceExtension() const override { return ".stms6713"; }
     // Whole-program flat binary only: this target has no relocatable object format, so no
     // separate compilation.

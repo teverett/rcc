@@ -457,14 +457,28 @@ void ArmMCodegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // e.args is always empty: the callee is unknown at compile time, so
-            // there's no p_<fn>_<i> cell to write arguments into.
+            // Same push convention as the Call case above - the callee's own entry address is
+            // evaluated LAST, after every argument is already pushed, since genExpr() uses
+            // r0/r1 as its own scratch and would otherwise clobber it before the call.
             // blx r2 calls through whatever address r2 holds; r2's bit 0 must
             // already be 1 (ARMv7-M interworking), which genAddrOf()'s Func
             // case guarantees since nothing else here is callable.
+            int pushedWords = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    emit("push", "r1");
+                    emit("push", "r0");
+                    pushedWords += 2;
+                } else {
+                    emit("push", "r0");
+                    pushedWords += 1;
+                }
+            }
             genExpr(*e.lhs);  // r0 = the callee's own entry address
             emit("mov", "r2,r0");
             emit("blx", "r2");
+            for (int i = 0; i < pushedWords; i++) emit("pop", "r1");
             return;
         }
         case ir::ExprKind::Binary: {

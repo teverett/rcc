@@ -979,6 +979,19 @@ void I8008Codegen::genExpr(const ir::Expr &e) {
             // the placeholder `cal 0` below has its own operand bytes (Lcal+1/+2) overwritten with the callee's
             // address, computed into `ac`, immediately before the CPU falls through and executes it as an
             // ordinary CAL. Safe here since this backend has no interrupts or concurrency to race the patch.
+            //
+            // Same stack-pushed arguments as the Call case above, pushed first - the callee's own entry address
+            // is evaluated LAST, after every argument, since genExpr()/pointAt() use `ac` as scratch and would
+            // otherwise clobber it before the patched `cal` runs.
+            for (size_t i = 0; i < e.args.size(); i++) {
+                genExpr(*e.args[i]);
+                int w = std::max(widthOfType(e.args[i]->type), 2);
+                if (w > 2) {
+                    pushWide("wac", w);
+                } else {
+                    pushAc();
+                }
+            }
             genExpr(*e.lhs);  // ac = the callee's own entry address
             std::string Lcal = newLabel();
             pointAt("ac");

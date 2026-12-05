@@ -56,7 +56,7 @@ class M68kCodegen : public Backend, protected TextCodegenBase {
         if (platform_ == Platform::Sun2) return "Motorola 68010 (Sun-2)";
         return cpu_ == M68kCpu::M68010 ? "Motorola 68010" : "Motorola 68000";
     }
-    TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8}; }
+    TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8, 8, 0, 0, 0, true}; }
     std::string sourceExtension() const override { return ".s68"; }
     std::vector<std::string> assembledFormats() const override {
         return {"raw", "coff", "elf", "macho", "aout", "objraw"};

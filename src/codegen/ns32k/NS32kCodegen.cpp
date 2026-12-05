@@ -445,9 +445,24 @@ void NS32kCodegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // e.args is always empty here - the callee isn't known until runtime.
+            // Same push convention as the Call case above. The callee's own
+            // address (e.lhs) is evaluated LAST, after every argument, since
+            // genExpr() uses r0 as its own working register and would
+            // otherwise clobber it before the call.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    pushWide();
+                    totalBytes += 8;
+                } else {
+                    emit("movd", "r0, tos");
+                    totalBytes += 4;
+                }
+            }
             genExpr(*e.lhs);
             emit("jsr", "0(r0)");
+            popArgs(totalBytes);
             return;
         }
         case ir::ExprKind::Binary: {

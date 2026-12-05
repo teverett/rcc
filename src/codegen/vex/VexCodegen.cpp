@@ -833,9 +833,21 @@ void VexCodegen::genCall(const ir::Expr &e) {
 }
 
 void VexCodegen::genCallPtr(const ir::Expr &e) {
+    // Same push-right-to-left convention as genCall() above - the callee's own address
+    // is evaluated LAST, after every argument is already pushed, since genExpr() uses R0
+    // (the same register the address itself lands in) as scratch and would otherwise
+    // clobber it before the call.
+    for (auto it = e.args.rbegin(); it != e.args.rend(); ++it) {
+        genExpr(**it);
+        push(0);
+    }
     genExpr(*e.lhs);  // R0 = function address.
     mov(2, 0);
     emit("cal", reg(2));
+    if (!e.args.empty()) {
+        ldiNum(2, static_cast<uint32_t>(4 * e.args.size()));
+        alu3("add", 5, 5, 2);
+    }
 }
 
 // --- runtime routines ---------------------------------------------------

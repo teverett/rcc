@@ -38,7 +38,7 @@ class I8086Codegen : public Backend, protected TextCodegenBase {
     std::string description() const override {
         return dosAbi_ ? "Intel 8086/8088 (MS-DOS .com)" : "Intel 8086/8088";
     }
-    TypeWidths typeWidths() const override { return {1, 2, 2, 4, 8}; }
+    TypeWidths typeWidths() const override { return {1, 2, 2, 4, 8, 8, 0, 0, 0, true}; }
     std::string sourceExtension() const override { return ".asm"; }
     std::vector<std::string> assembledFormats() const override { return {"raw", "coff", "elf"}; }
     std::map<std::string, std::string> perFileAsm() const override;

@@ -52,7 +52,7 @@ class Msp430xCodegen : public Backend, protected TextCodegenBase {
     std::string name() const override { return "msp430x"; }
     bool parsesOwnAsmSyntax() const override { return true; }
     std::string description() const override { return "TI MSP430X (20-bit extended MSP430)"; }
-    TypeWidths typeWidths() const override { return {1, 2, 2, 4, 8}; }
+    TypeWidths typeWidths() const override { return {1, 2, 2, 4, 8, 8, 0, 0, 0, true}; }
     std::string sourceExtension() const override { return ".s430x"; }
     std::vector<std::string> assembledFormats() const override {
         return {"raw", "coff", "elf", "aout", "objraw"};

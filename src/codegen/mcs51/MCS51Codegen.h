@@ -53,7 +53,7 @@ class MCS51Codegen : public Backend, protected TextCodegenBase {
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
     std::string name() const override { return "8051"; }
     std::string description() const override { return "Intel MCS-51 (8051 family)"; }
-    TypeWidths typeWidths() const override { return {1, 2, 2, 4, 8}; }
+    TypeWidths typeWidths() const override { return {1, 2, 2, 4, 8, 8, 0, 0, 0, true}; }
     std::string sourceExtension() const override { return ".s51"; }
     bool parsesOwnAsmSyntax() const override { return true; }
     std::vector<std::string> assembledFormats() const override {

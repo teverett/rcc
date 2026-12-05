@@ -511,12 +511,28 @@ void Tms320C6713Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
+            // Same stack-based argument convention as the Call case above - the callee's
+            // own entry address is evaluated LAST, after every argument is already pushed,
+            // since genExpr() uses AC/T1 as its own working registers and would otherwise
+            // clobber it before the call.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    genPushWide(AC, T1);
+                    totalBytes += 8;
+                } else {
+                    genPush(AC);
+                    totalBytes += 4;
+                }
+            }
             genExpr(*e.lhs);  // AC = the callee's own entry address
             op3("ADD", T2, AC, ZERO);
             std::string retLbl = newLabel();
             loadAddress(RA, retLbl);
             emitBranchReg(T2);
             emitLabel(retLbl);
+            if (totalBytes > 0) adjustReg(SP, totalBytes);
             return;
         }
         case ir::ExprKind::Binary: {

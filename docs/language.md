@@ -26,8 +26,9 @@ Expressions: the usual arithmetic/comparison/logical/bitwise operators
 the ten compound-assignment operators (`+= -= *= /= %= &= ^= |= <<=
 >>=`), prefix/postfix `++`/`--`, the ternary operator (`cond ? then :
 els`), `&`/`*` (address-of/dereference), `arr[i]` indexing, `f(...)`
-calls (including a call through a computed address, `(expr)()` — see
-`IR.h`'s `ExprKind::CallPtr`), an explicit `(type)expr` cast,
+calls (including a call through a computed address, `(expr)(args)`,
+or directly through a function-pointer struct member, `o.fn(args)`/
+`p->fn(args)` — see "Function pointers" below), an explicit `(type)expr` cast,
 `sizeof(type)`/`sizeof(expr)`, and the three literal forms: a `NUMBER`
 (with an optional `u`/`U`/`l`/`L`/`ll`/`LL` integer suffix picking its
 type, same spelling as ISO C), a `CHARLIT` (`'x'`), and a `STRINGLIT`
@@ -169,14 +170,47 @@ but not otherwise retained or enforced anywhere, the declared return
 type becomes `name`'s own pointer type one level up (`void
 (*h)(int);`'s `h` is a `void*`), and calling through it is exactly
 `IR.h`'s `ExprKind::CallPtr` — a parenthesized callee expression,
-`(name)()`, with the same "no arguments" restriction a plain computed
-call already has (there's no per-callee calling-convention slot to
-put one in until the callee is known, which it never is at compile
-time — see `IRBuilder.cpp`'s own `ExprKind::CallPtr` case and
-`tests/func_ptr_call.c`). There's no separate function-pointer *type* distinct
-from an ordinary pointer's, and no comma-list mixing a function-
-pointer declarator with a plain scalar one (`int (*fp)(int), x;`
-doesn't parse — declare `x` separately).
+`(name)(args)`. A function-pointer struct member can also be called
+directly, without the extra parens: `o.fn(args)`/`p->fn(args)` is pure
+grammar sugar for `(o.fn)(args)`/`(p->fn)(args)` (see
+`grammar/c/CParser.g4`'s own `memberCallExpr`/`memberCallPtrExpr`),
+including chained through more than one pointer
+(`dn->ops->write(args)`, the usual OS-kernel syscall-dispatch-table
+shape). There's no separate function-pointer *type* distinct from an
+ordinary pointer's, and no comma-list mixing a function-pointer
+declarator with a plain scalar one (`int (*fp)(int), x;` doesn't parse
+— declare `x` separately).
+
+An argument passes through with no conversion — there's no declared
+callee signature to convert against until the callee is known, which
+it never is at compile time (the same passthrough an unprototyped
+external call's own arguments already get) — and only compiles on a
+target whose own backend has been taught to pass arguments through an
+indirect call (`Type.h`'s own `TypeWidths::supportsCallPtrArgs`,
+`false` by default, the same safe-default pattern `floatUnits`/
+`doubleUnits` use): a 0-argument call through a computed address
+(`(name)()`/`o.fn()`) works on every target already; a call with real
+arguments works on every target except `pic16` (whose hardware has no
+indirect-jump mechanism at all — calling through a function pointer,
+0-argument or otherwise, is rejected outright there) and `arm64`'s own
+hosted ABI (register-passed arguments there risk clobbering the
+callee's own address before it's used — see `Arm64Codegen.cpp`'s own
+comment); either gap is a clear compile error, never a silent
+miscompile, on the target that has it (see any other backend's own
+`genCallPtr()` for what the fix takes: pushing each argument the same
+way an ordinary call to a statically-known function already does,
+then evaluating the computed callee address last).
+
+A computed call's own result is always plain `int` — there's no
+declared return type to use instead, for the same "callee unknown at
+compile time" reason its arguments aren't converted — so calling
+through a function pointer whose real return type is wider than `int`
+on this target (e.g. `long` on `--target=6502`, where `int` is 2 bytes
+but `long` is 4) silently reads back only `int`'s own narrow portion
+of the real result; see [`docs/known-bugs.md`](known-bugs.md)'s entry
+on this. Pick a function pointer whose pointee never returns wider
+than `int` on whichever target matters, or avoid using the result of
+a computed call that might.
 
 ## Structs
 

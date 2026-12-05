@@ -59,4 +59,14 @@ $ANTLR -Dlanguage=Cpp -visitor -no-listener -o "$GEN_DIR" \
 $ANTLR -Dlanguage=Cpp -visitor -no-listener -o "$GEN_DIR" \
     "$GRAMMAR_DIR/pascal/PascalLexer.g4" "$GRAMMAR_DIR/pascal/PascalParser.g4"
 
+# KLexer.g4/KParser.g4 (see ../docs/k-language.md), consumed by
+# src/frontend/k/KFrontend.cpp. Run from inside grammar/k/ itself
+# (rather than naming the files with a grammar/k/ prefix, like every
+# invocation above does) - ANTLR resolves KParser.g4's tokenVocab
+# against the just-generated KLexer.tokens relative to the .g4's own
+# directory as given on the command line, which only lines up with
+# where it actually lands under $GEN_DIR when that directory is '.'.
+(cd "$GRAMMAR_DIR/k" && $ANTLR -Dlanguage=Cpp -visitor -no-listener -o "$GEN_DIR" \
+    "KLexer.g4" "KParser.g4")
+
 echo "Regenerated $GEN_DIR - review the diff and commit it along with the .g4 change." >&2

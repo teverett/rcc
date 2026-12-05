@@ -426,14 +426,26 @@ int MoarVmCodegen::genExpr(const ir::Expr &e) {
             return d;
         }
         case ir::ExprKind::CallPtr: {
+            // Same argument-collection shape as Call above - every argument
+            // evaluated into its own fresh local first, then the callee
+            // (here a dynamic lookup into funcs[] rather than a static
+            // frame index) resolved last, so a nested call inside a later
+            // argument can't invalidate an earlier one's already-computed
+            // register.
+            std::vector<int> argRegs = {memLocal_, funcsLocal_};
+            std::vector<uint8_t> flags = {MoarVmAssembler::kArgObj, MoarVmAssembler::kArgObj,
+                                           MoarVmAssembler::kArgObj};
+            for (const auto &a : e.args) {
+                argRegs.push_back(genExpr(*a));
+                flags.push_back(MoarVmAssembler::kArgInt);
+            }
             int idx = genExpr(*e.lhs);
             int codeObj = newLocal(MoarVmAssembler::LocalType::Obj);
             asm_.emitAtposO(codeObj, funcsLocal_, idx);
-            std::vector<int> fullArgs = {codeObj, memLocal_, funcsLocal_};
-            std::vector<uint8_t> flags = {MoarVmAssembler::kArgObj, MoarVmAssembler::kArgObj,
-                                           MoarVmAssembler::kArgObj};
-            int d = newLocal();
+            std::vector<int> fullArgs = {codeObj};
+            fullArgs.insert(fullArgs.end(), argRegs.begin(), argRegs.end());
             int cs = asm_.internCallsite(flags);
+            int d = newLocal();
             asm_.emitDispatchI(d, "lang-call", cs, fullArgs);
             return d;
         }

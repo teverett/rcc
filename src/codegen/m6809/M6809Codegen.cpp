@@ -911,6 +911,22 @@ void M6809Codegen::genExpr(const ir::Expr &e) {
             // address (see M6809Assembler.h), so a real CALL is emulated the
             // same way Z80's "jp [hl]" trick does: push the return address,
             // then jump through the register holding the callee's address.
+            //
+            // Same stack-pushed arguments as the Call case above, pushed
+            // first - the callee's own entry address is evaluated LAST,
+            // after every argument, since genExpr() uses `ac` as scratch
+            // and would otherwise clobber it before the jump runs.
+            int totalWords = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    totalWords += wordCountOf(e.args[i]->type);
+                } else {
+                    emit("ldd", "[ac]");
+                    emit("pshs", "a,b");
+                    totalWords += 1;
+                }
+            }
             genExpr(*e.lhs);  // ac = the callee's own entry address
             std::string Lret = newLabel();
             loadAddrX("ac");  // X = callee's address
@@ -918,6 +934,7 @@ void M6809Codegen::genExpr(const ir::Expr &e) {
             emit("pshs", "a,b");
             emit("jmp", "0,x");
             emitLabel(Lret);
+            for (int i = 0; i < totalWords; i++) emit("puls", "a,b");
             return;
         }
         case ir::ExprKind::Binary: {

@@ -442,10 +442,29 @@ void Riscv64Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
+            // Same right-to-left stack-push convention as the Call case
+            // above; the callee's own entry address is evaluated LAST,
+            // after every argument is already pushed, since genExpr() uses
+            // t0 as its own working register and would otherwise clobber
+            // it before the call.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    emit("addi", "sp,sp,-8");
+                    emit("sd", "t0,sp,0");
+                    totalBytes += 8;
+                } else {
+                    emit("addi", "sp,sp,-4");
+                    emit("sw", "t0,sp,0");
+                    totalBytes += 4;
+                }
+            }
             genExpr(*e.lhs);  // t0 = the callee's own entry address
             emit("add", "t2,t0,zero");
             canonicalizeAddress("t2");
             emit("jalr", "ra,t2");
+            if (totalBytes > 0) addImm("sp", "sp", totalBytes);
             return;
         }
         case ir::ExprKind::Binary: {

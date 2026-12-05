@@ -478,14 +478,34 @@ void PowerPCCodegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // Real PowerPC has no single-instruction indirect call - `bl`'s
-            // target is always a compile-time-relative displacement, never
-            // a register - so this uses the standard two-instruction idiom:
-            // `mtctr` moves the callee's address into the Count Register,
-            // then `bctrl` branches to it and sets the link register.
+            // Same right-to-left stack-push convention as the Call case
+            // above; the callee's own entry address is evaluated LAST,
+            // after every argument is already pushed, since genExpr() uses
+            // t0 as its own working register and would otherwise clobber
+            // it before the call. Real PowerPC has no single-instruction
+            // indirect call - `bl`'s target is always a compile-time-
+            // relative displacement, never a register - so this uses the
+            // standard two-instruction idiom: `mtctr` moves the callee's
+            // address into the Count Register, then `bctrl` branches to it
+            // and sets the link register.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    emit("addi", "sp,sp,-8");
+                    emit("stind", "sp,t0");
+                    emit("stindd", "sp,t1,4");
+                    totalBytes += 8;
+                } else {
+                    emit("addi", "sp,sp,-4");
+                    emit("stind", "sp,t0");
+                    totalBytes += 4;
+                }
+            }
             genExpr(*e.lhs);  // t0 = the callee's entry address
             emit("mtctr", "t0");
             emit("bctrl");
+            if (totalBytes > 0) emit("addi", cat("sp,sp,", totalBytes));
             return;
         }
         case ir::ExprKind::Binary: {

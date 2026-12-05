@@ -94,7 +94,7 @@ class ArmMCodegen : public Backend, protected TextCodegenBase {
     std::string description() const override {
         return isM33_ ? "ARM Cortex-M33 (ARMv8-M Mainline, non-secure)" : "ARM Cortex-M (ARMv7-M)";
     }
-    TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8}; }
+    TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8, 8, 0, 0, 0, true}; }
     std::string sourceExtension() const override { return ".sarm"; }
     std::vector<std::string> assembledFormats() const override {
         return {"raw", "coff", "elf", "macho", "aout", "objraw"};

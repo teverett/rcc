@@ -1031,6 +1031,23 @@ void STM8Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
+            // Same argument convention as the Call case above - the callee's own entry
+            // address is evaluated LAST, after every argument is already pushed, since
+            // genExpr() uses `ac`/`x` as its own working registers and would otherwise
+            // clobber it before the call.
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    int words = wordCountOf(e.args[i]->type);
+                    for (int w = 0; w < words; w++) {
+                        emit("popw", "x");
+                        emit("ldw", "ac,x");
+                        pushFrameWord("ac");
+                    }
+                } else {
+                    pushFrameWord("ac");
+                }
+            }
             genExpr(*e.lhs);
             emit("ldw", "x,ac");
             emit("call", "(x)");

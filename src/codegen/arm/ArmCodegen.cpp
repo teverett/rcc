@@ -945,13 +945,30 @@ void ArmCodegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // e.args is always empty here - IRBuilder.cpp rejects any
-            // argument on this kind, since the callee isn't known at
-            // compile time. `blx r2` is a near call through whatever
-            // address r2 holds, setting `lr` like `bl` does.
+            // Same right-to-left stack-push convention as the Call case above - the callee's
+            // own entry address is evaluated LAST, after every argument is already pushed,
+            // since genExpr() uses r0/r1 as its own scratch and would otherwise clobber it
+            // before the call. `blx r2` is a near call through whatever address r2 holds,
+            // setting `lr` like `bl` does.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    emit("sub", "sp,sp,4");
+                    emit("stind", "sp,r1");
+                    emit("sub", "sp,sp,4");
+                    emit("stind", "sp,r0");
+                    totalBytes += 8;
+                } else {
+                    emit("sub", "sp,sp,4");
+                    emit("stind", "sp,r0");
+                    totalBytes += 4;
+                }
+            }
             genExpr(*e.lhs);  // r0 = the callee's entry address
             emit("mov", "r2,r0");
             emit("blx", "r2");
+            if (totalBytes > 0) emitFrameOffset("sp", totalBytes, /*isAdd=*/true);
             return;
         }
         case ir::ExprKind::Binary: {

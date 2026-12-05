@@ -508,12 +508,30 @@ void CP1610Codegen::genExpr(const ir::Expr &e) {
             // the way a real `JSR` leaves it there, rather than pushed by hand, so the callee's
             // own prologue (which always starts with a plain `pshr r5`, expecting a real `JSR`)
             // still works completely unmodified.
+            //
+            // Same push convention as the Call case above - every argument is pushed first,
+            // and the callee's own entry address evaluated LAST, since genExpr() uses r0 as
+            // its own scratch and would otherwise clobber it before the jump.
+            int totalWords = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    int words = wordCountOf(e.args[i]->type);
+                    for (int k = 0; k < words; k++) emit("pulr", cat("r", k));
+                    for (int k = 0; k < words; k++) emit("pshr", cat("r", k));
+                    totalWords += words;
+                } else {
+                    emit("pshr", "r0");
+                    totalWords += 1;
+                }
+            }
             genExpr(*e.lhs);  // r0 = the callee's own entry address
             emit("movr", "r0,r2");
             std::string Lret = newLabel();
             emit("mvii", cat(Lret, ",r5"));
             emit("movr", "r2,r7");
             emitLabel(Lret);
+            if (totalWords > 0) emit("sub", cat(totalWords, ",r6"));
             return;
         }
         case ir::ExprKind::Binary: {

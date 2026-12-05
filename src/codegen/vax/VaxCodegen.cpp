@@ -458,11 +458,27 @@ void VaxCodegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // e.args is always empty here - the callee isn't known until runtime, so
-            // there's no declared parameter list to match pushed arguments against. The
-            // address in r0 is a function label, which starts with its entry mask.
+            // Same `calls` convention as the Call case above - arguments pushed
+            // right-to-left, with no declared parameter list to convert them against
+            // (the callee isn't known until runtime). The callee's own address is
+            // evaluated LAST, into r0, since each argument's own genExpr() also uses r0
+            // and would otherwise clobber it before the call. The address in r0 is a
+            // function label, which starts with its entry mask, same as the 0-argument
+            // case already relied on.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    emit("movq", "r0,-(sp)");
+                    totalBytes += 8;
+                } else {
+                    emit("pushl", "r0");
+                    totalBytes += 4;
+                }
+            }
+            if (totalBytes / 4 > 255) err(e.line, "too many call arguments for this target");
             genExpr(*e.lhs);
-            emit("calls", "#0,(r0)");
+            emit("calls", cat("#", totalBytes / 4, ",(r0)"));
             return;
         }
         case ir::ExprKind::Binary: {

@@ -1870,12 +1870,34 @@ void Pdp7Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // e.args is always empty - IRBuilder.cpp rejects any
-            // argument on this kind, since there's no ABI slot for one
-            // until the callee is known, which it never is here.
+            // The callee is never known, so the "_fast" static-cell entry
+            // point above is never eligible here - only the generic
+            // stack-pushed convention works, same as a Call to a callee
+            // that isn't fast-call-eligible. The callee's own entry
+            // address is evaluated LAST, after every argument is already
+            // pushed, since genExpr() uses AC as its own working
+            // accumulator and would otherwise clobber it before the call.
+            int totalWords = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                if (isWide(e.args[i]->type)) {
+                    genWideExpr(*e.args[i]);
+                    totalWords += widthOfType(e.args[i]->type);
+                } else {
+                    genExpr(*e.args[i]);
+                    pushAC();
+                    totalWords += 1;
+                }
+            }
             genExpr(*e.lhs);  // AC = the callee's entry address
             emit("dac", "__addr");
             emit("jms", "__addr i");
+            if (totalWords > 0) {
+                emit("dac", "__retval");
+                emit("lac", "__sp");
+                emit("tad", literalLabel(static_cast<long>(totalWords)));
+                emit("dac", "__sp");
+                emit("lac", "__retval");
+            }
             return;
         }
         case ir::ExprKind::Binary: {

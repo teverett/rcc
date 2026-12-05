@@ -470,6 +470,18 @@ condExpr
     // flatter primaries.
     | base=condExpr '.' name=IDENT ('[' idx=expr ']')?   # memberAccessExpr
     | base=condExpr '->' name=IDENT ('[' idx=expr ']')?  # memberAccessPtrExpr
+    // Calling a function-pointer member directly (`o.fn(1, 2)`,
+    // `p->fn(1, 2)`) rather than through callPtrExpr's own extra parens
+    // (`(o.fn)(1, 2)`, still the only form a plain non-member computed
+    // callee can take - see callExpr/callPtrExpr above). BuildAst.cpp
+    // lowers this to the exact same ExprKind::CallPtr a parenthesized
+    // callee builds, with `lhs` the member-read itself (MemberAccess) -
+    // this is purely sugar, not a new call shape. No ambiguity with
+    // memberAccessExpr/memberAccessPtrExpr above: a '(' immediately after
+    // the member name can only start this alternative, never theirs
+    // (whose own optional suffix is '[idx]', never '(...)').
+    | base=condExpr '.' name=IDENT '(' argList? ')'      # memberCallExpr
+    | base=condExpr '->' name=IDENT '(' argList? ')'     # memberCallPtrExpr
     | op=('-'|'!'|'~') condExpr                        # unaryExpr
     // Prefix '++'/'--' - same three assignable-target shapes as the
     // postfix form above, operator first; sits at this same tier as

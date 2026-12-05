@@ -401,11 +401,28 @@ void M68kCodegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // e.args is always empty here (IRBuilder rejects arguments on
-            // CallPtr); `jsr (a0)` calls through whatever address a0 holds.
+            // Same stack-pushed arguments as the Call case above, pushed
+            // first - the callee's own entry address is evaluated LAST,
+            // after every argument, since genExpr() uses d0/d1 as scratch
+            // and would otherwise clobber it before the jump.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    emit("move.l", "d1,-(sp)");
+                    emit("move.l", "d0,-(sp)");
+                    totalBytes += 8;
+                } else {
+                    emit("move.l", "d0,-(sp)");
+                    totalBytes += 4;
+                }
+            }
+            // `jsr (a0)` calls through whatever address a0 holds.
             genExpr(*e.lhs);  // d0 = the callee's own entry address
             emit("move.l", "d0,a0");
             emit("jsr", "(a0)");
+            if (totalBytes > 0 && totalBytes <= 8) emit("addq.l", cat("#", totalBytes, ",sp"));
+            if (totalBytes > 8) emit("adda.l", cat("#", totalBytes, ",sp"));
             return;
         }
         case ir::ExprKind::Binary: {

@@ -60,7 +60,7 @@ class CP1610Codegen : public Backend, protected TextCodegenBase {
     std::string name() const override { return "cp1610"; }
     std::string description() const override { return "General Instrument CP1610"; }
     // Word-addressed, no byte addressing: char/short/int are all one native 16-bit word.
-    TypeWidths typeWidths() const override { return {1, 1, 1, 2, 4, 16}; }
+    TypeWidths typeWidths() const override { return {1, 1, 1, 2, 4, 16, 0, 0, 0, true}; }
     std::string sourceExtension() const override { return ".s16"; }
     std::vector<std::string> assembledFormats() const override { return {"raw", "coff", "elf", "aout"}; }
     bool isObjectFormat(const std::string &format) const override { return format != "raw" && format != "asm"; }

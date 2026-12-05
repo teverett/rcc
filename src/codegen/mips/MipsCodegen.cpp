@@ -444,11 +444,26 @@ void MipsCodegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // jalr ra,t2 jumps to the address in t2 and leaves the
-            // return address in ra, like jal for a runtime-known target.
+            // Same cdecl push convention as the Call case above. `jalr ra,t2` jumps to
+            // the address in t2 and leaves the return address in ra, like jal for a
+            // runtime-known target. The callee's own address (e.lhs) is evaluated
+            // LAST, after every argument, since genExpr() uses t0/t1 as its own
+            // working registers and would otherwise clobber it before the call.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    { emit("addiu", "sp,sp,-8"); emit("stind", "sp,t0"); emit("stind", "sp,t1,4"); }
+                    totalBytes += 8;
+                } else {
+                    { emit("addiu", "sp,sp,-4"); emit("stind", "sp,t0"); }
+                    totalBytes += 4;
+                }
+            }
             genExpr(*e.lhs);  // t0 = the callee's own entry address
             emit("addu", "t2,t0,zero");
             { emit("jalr", "ra,t2"); emit("nop"); }
+            if (totalBytes > 0) emit("addiu", cat("sp,sp,", totalBytes));
             return;
         }
         case ir::ExprKind::Binary: {

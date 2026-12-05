@@ -1007,9 +1007,76 @@ void M6502Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // e.args is always empty: there's no per-callee p_<fn>_<i> cell
-            // to write into until the callee is known.
-            //
+            // Same hardware-stack argument convention as the Call case
+            // above (every argument parked on the stack, then unparked
+            // into its own aBase-relative cell) - the callee's own entry
+            // address is evaluated LAST, after every argument, since
+            // genExpr() uses `ac` (and this marshalling uses `ptr`) as
+            // scratch and would otherwise clobber it before the call.
+            std::vector<int> argWidths(e.args.size());
+            int totalBytes = 0;
+            for (size_t i = 0; i < e.args.size(); i++) {
+                genExpr(*e.args[i]);
+                int w = std::max(widthOfType(e.args[i]->type), 2);
+                argWidths[i] = w;
+                totalBytes += w;
+                if (w > 2) {
+                    pushWide("wac", w);
+                } else {
+                    emit("lda", "ac");
+                    emit("pha");
+                    emit("lda", "ac+1");
+                    emit("pha");
+                }
+            }
+            if (!e.args.empty()) {
+                emit("lda", "sp");
+                emit("sta", "aBase");
+                emit("lda", "sp+1");
+                emit("sta", "aBase+1");
+                emit("clc");
+                emit("lda", "sp");
+                emit("adci", totalBytes & 0xFF);
+                emit("sta", "sp");
+                emit("lda", "sp+1");
+                emit("adci", (totalBytes >> 8) & 0xFF);
+                emit("sta", "sp+1");
+                std::vector<int> offsets(e.args.size());
+                int running = 0;
+                for (size_t i = 0; i < e.args.size(); i++) {
+                    offsets[i] = running;
+                    running += argWidths[i];
+                }
+                for (size_t i = e.args.size(); i-- > 0;) {
+                    int w = argWidths[i];
+                    if (w > 2) {
+                        popWide("wac", w);
+                    } else {
+                        emit("pla");
+                        emit("sta", "ac+1");
+                        emit("pla");
+                        emit("sta", "ac");
+                    }
+                    int off = offsets[i];
+                    emit("clc");
+                    emit("lda", "aBase");
+                    emit("adci", off & 0xFF);
+                    emit("sta", "ptr");
+                    emit("lda", "aBase+1");
+                    emit("adci", (off >> 8) & 0xFF);
+                    emit("sta", "ptr+1");
+                    if (w > 2) {
+                        genWideStoreAtPtr(w / 2);
+                    } else {
+                        emit("ldyi", 0);
+                        emit("lda", "ac");
+                        emit("staind", "ptr");
+                        emit("ldyi", 1);
+                        emit("lda", "ac+1");
+                        emit("staind", "ptr");
+                    }
+                }
+            }
             // The 6502 has no indirect JSR. `jsr Lt` pushes the return address of the `jmp`
             // after it, and Lt jumps through ptr ("jmpi", opcode $6C), so the callee's rts lands
             // on that `jmp`. Every address here is a whole 16-bit relocation, so the sequence

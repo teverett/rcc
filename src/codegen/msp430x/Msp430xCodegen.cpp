@@ -488,9 +488,24 @@ void Msp430xCodegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
+            // Same push convention as the Call case above. The callee's own address
+            // (e.lhs) is evaluated LAST, after every argument, since genExpr() uses
+            // r4 as its own working register and would otherwise clobber it before
+            // the call.
+            int totalWords = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    totalWords += wordCountOf(e.args[i]->type);
+                } else {
+                    push("r4");
+                    totalWords += 1;
+                }
+            }
             genExpr(*e.lhs);
             emit("mov", "r4,r6");
             emit("call", "r6");
+            if (totalWords > 0) emit("add", cat("#", 2 * totalWords, ",sp"));
             return;
         }
         case ir::ExprKind::Binary: {

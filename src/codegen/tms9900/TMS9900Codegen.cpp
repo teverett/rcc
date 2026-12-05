@@ -361,6 +361,17 @@ void TMS9900Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
+            // Same stack-based argument convention as the Call case above - the callee's
+            // own entry address is evaluated LAST, after every argument is already pushed,
+            // since genExpr() uses r0 as its own working register and would otherwise
+            // clobber it before the call.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) failWide(e.line);
+                pushR0();
+                totalBytes += 2;
+            }
             genExpr(*e.lhs);  // r0 = the callee's own entry address
             emit("mov", "r0,r4");
             // Saves/restores r11 around the call exactly like a real `bl` would via another
@@ -372,6 +383,7 @@ void TMS9900Codegen::genExpr(const ir::Expr &e) {
             emit("li", cat("r11,", Lret));
             emit("b", "[r4]");
             emitLabel(Lret);
+            if (totalBytes > 0) emit("ai", cat("r15,", totalBytes));
             return;
         }
         case ir::ExprKind::Binary: {

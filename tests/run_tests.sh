@@ -3057,7 +3057,7 @@ is_known_unsupported() {
         vex:types_longlong_signed_cmp.c) return 0 ;;
         vex:types_params_return.c) return 0 ;;
         vex:unsigned_literal_above_long_max.c) return 0 ;;
-        # vex has no struct support yet - see VexCodegen.h's class comment.
+        # vex has no struct/union support yet - see VexCodegen.h's class comment.
         vex:struct_array_of_structs.c) return 0 ;;
         vex:struct_basic_fields.c) return 0 ;;
         vex:struct_global.c) return 0 ;;
@@ -3073,6 +3073,16 @@ is_known_unsupported() {
         vex:struct_pointer_local_and_member_layout.c) return 0 ;;
         vex:struct_ptr_access.c) return 0 ;;
         vex:struct_ptr_chain.c) return 0 ;;
+        vex:void_pointer_struct_member.c) return 0 ;;
+        vex:func_ptr_declarator_struct.c) return 0 ;;
+        vex:union_type_pun.c) return 0 ;;
+        vex:union_struct_nesting.c) return 0 ;;
+        vex:union_packed.c) return 0 ;;
+        vex:sizeof_struct_variable.c) return 0 ;;
+        vex:sizeof_struct_param.c) return 0 ;;
+        vex:global_struct_array.c) return 0 ;;
+        vex:global_union_array.c) return 0 ;;
+        vex:func_ptr_member_call_zero_arg.c) return 0 ;;
         # '@addr' pins a function to a fixed entry point; vex has no fixed-entry-point
         # convention beyond `main` (see VexCodegen.h's class comment).
         vex:identical_code_folding_addr_exclusion.c) return 0 ;;

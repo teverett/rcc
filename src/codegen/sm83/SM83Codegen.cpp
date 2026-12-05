@@ -1161,6 +1161,21 @@ void SM83Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
+            // Same argument convention as the Call case above - every argument pushed first,
+            // then the callee's own entry address evaluated LAST (into `ac`), since genExpr()
+            // uses `ac` as its own working register and would otherwise clobber it before the
+            // call.
+            int totalWords = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    totalWords += wordCountOf(e.args[i]->type);
+                } else {
+                    loadPairFromCell("hl", "ac");
+                    emit("push", "hl");
+                    totalWords += 1;
+                }
+            }
             genExpr(*e.lhs);
             std::string Lret = newLabel();
             loadPairFromCell("hl", "ac");
@@ -1168,6 +1183,14 @@ void SM83Codegen::genExpr(const ir::Expr &e) {
             emit("push", "de");
             emit("jp", "[hl]");
             emitLabel(Lret);
+            for (int i = 0; i < totalWords; i++) emit("pop", "hl");
+            if (isWide(e.type)) {
+                int words = wordCountOf(e.type);
+                for (int i = words - 1; i >= 0; i--) {
+                    loadPairFromCell("hl", wideScratch("ret", i));
+                    emit("push", "hl");
+                }
+            }
             return;
         }
         case ir::ExprKind::Binary: {

@@ -878,11 +878,24 @@ void AVRCodegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
+            // Same stack-push convention as the Call case above - the callee's own address is
+            // evaluated LAST, after every argument is already pushed, since genExpr() uses the
+            // same working place as argument evaluation and would otherwise clobber it.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                int aw = widthOfType(e.args[i]->type);
+                int pushWidth = aw > 2 ? aw : 2;
+                genExpr(*e.args[i]);
+                if (pushWidth > aw) extendPlace(canonicalPlace(aw), aw, pushWidth, /*isUnsigned=*/true);
+                pushPlace(canonicalPlace(pushWidth), pushWidth);
+                totalBytes += pushWidth;
+            }
             genExpr(*e.lhs);  // a flash *byte* address (see ldiwc's own comment) -> canonicalPlace(2)
             emit("movw", "r30, r16");
             emit("lsr", "r31");
             emit("ror", "r30");  // halve into a word address for `icall`
             emit("icall");
+            adjustSP(totalBytes);
             return;
         }
         case ir::ExprKind::Binary: {

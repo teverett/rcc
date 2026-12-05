@@ -44,7 +44,7 @@ class SaturnCodegen : public Backend, protected TextCodegenBase {
     // every pointer and array access. `char`/`short` get their own narrower `ldb`/`ldh`/`stb`/
     // `sth` access (see emitLoadSlot()/emitStoreSlot()); `int`/pointers use the plain 4-byte
     // `ld`/`st`; `long`/`long long` are handled in 4-byte chunks (see chunkCount()).
-    TypeWidths typeWidths() const override { return {1, 2, 4, 8, 8, 8, 4}; }
+    TypeWidths typeWidths() const override { return {1, 2, 4, 8, 8, 8, 4, 0, 0, true}; }
     std::string sourceExtension() const override { return ".s"; }
     std::vector<std::string> assembledFormats() const override { return {"raw", "coff"}; }
     std::map<std::string, std::string> perFileAsm() const override;

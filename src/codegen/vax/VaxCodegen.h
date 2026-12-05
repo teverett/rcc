@@ -59,7 +59,7 @@ class VaxCodegen : public Backend, protected TextCodegenBase {
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
     std::string name() const override { return "vax-KA780"; }
     std::string description() const override { return "DEC VAX (VAX-11, 8000, MicroVAX/VAXstation, 4000/6000/7000/9000, rtVAX series)"; }
-    TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8}; }
+    TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8, 8, 0, 0, 0, true}; }
     std::string sourceExtension() const override { return ".svax"; }
     bool parsesOwnAsmSyntax() const override { return true; }
     std::vector<std::string> assembledFormats() const override {

@@ -387,11 +387,22 @@ std::string ParrotVmCodegen::genExpr(const ir::Expr &e) {
             return d;
         }
         case ir::ExprKind::CallPtr: {
+            // Same argument shape as Call above (minus the narrow() -
+            // there's no declared param list to narrow against until the
+            // callee is known, same passthrough an unprototyped call's own
+            // arguments already get), with the callee itself (a dynamic
+            // funcs[] lookup here, rather than a static label) evaluated
+            // last, after every argument.
+            std::vector<std::string> argRegs;
+            argRegs.reserve(e.args.size());
+            for (const auto &a : e.args) argRegs.push_back(genExpr(*a));
             std::string idx = genExpr(*e.lhs);
             std::string sub = newReg("P");
             emit(sub, cat("= funcs[", idx, "]"));
+            std::string argList;
+            for (size_t i = 0; i < argRegs.size(); i++) argList += (i ? ", " : "") + argRegs[i];
             std::string d = newReg();
-            emit(d, cat("= ", sub, "()"));
+            emit(d, cat("= ", sub, "(", argList, ")"));
             return d;
         }
         case ir::ExprKind::Intrinsic: {

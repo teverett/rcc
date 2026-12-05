@@ -307,6 +307,10 @@ public:
     return visitChildren(ctx);
   }
 
+  virtual std::any visitMemberCallPtrExpr(CParser::MemberCallPtrExprContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
   virtual std::any visitPostIncDecDerefExpr(CParser::PostIncDecDerefExprContext *ctx) override {
     return visitChildren(ctx);
   }
@@ -348,6 +352,10 @@ public:
   }
 
   virtual std::any visitCharExpr(CParser::CharExprContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitMemberCallExpr(CParser::MemberCallExprContext *ctx) override {
     return visitChildren(ctx);
   }
 

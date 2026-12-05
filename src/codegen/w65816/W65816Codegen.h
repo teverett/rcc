@@ -94,7 +94,7 @@ class W65816Codegen : public Backend, protected TextCodegenBase {
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
     std::string name() const override { return "w65816"; }
     std::string description() const override { return "WDC 65C816"; }
-    TypeWidths typeWidths() const override { return {1, 2, 2, 4, 8}; }
+    TypeWidths typeWidths() const override { return {1, 2, 2, 4, 8, 8, 0, 0, 0, true}; }
     std::string sourceExtension() const override { return ".s816"; }
     std::vector<std::string> assembledFormats() const override {
         return {"raw", "coff", "elf", "macho", "aout", "objraw", "snesrom"};

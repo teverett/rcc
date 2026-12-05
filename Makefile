@@ -66,7 +66,11 @@ GENERATED_SRCS := \
     $(GEN_DIR)/PascalLexer.cpp \
     $(GEN_DIR)/PascalParser.cpp \
     $(GEN_DIR)/PascalParserBaseVisitor.cpp \
-    $(GEN_DIR)/PascalParserVisitor.cpp
+    $(GEN_DIR)/PascalParserVisitor.cpp \
+    $(GEN_DIR)/KLexer.cpp \
+    $(GEN_DIR)/KParser.cpp \
+    $(GEN_DIR)/KParserBaseVisitor.cpp \
+    $(GEN_DIR)/KParserVisitor.cpp
 
 SPACE :=
 SPACE +=
@@ -91,7 +95,7 @@ SPACE +=
 BACKEND_DIRS := $(SRC_DIR)/codegen/pdp1 $(SRC_DIR)/codegen/pdp7 $(SRC_DIR)/codegen/x86_8086 $(SRC_DIR)/codegen/m6502 $(SRC_DIR)/codegen/m65c02 $(SRC_DIR)/codegen/w65816 $(SRC_DIR)/codegen/m68k $(SRC_DIR)/codegen/mc68328 $(SRC_DIR)/codegen/msp430x $(SRC_DIR)/codegen/pdp11 $(SRC_DIR)/codegen/pdp10 $(SRC_DIR)/codegen/i8080 $(SRC_DIR)/codegen/pic16 $(SRC_DIR)/codegen/pic18 $(SRC_DIR)/codegen/z80 $(SRC_DIR)/codegen/i8008 $(SRC_DIR)/codegen/stm8 $(SRC_DIR)/codegen/m16c $(SRC_DIR)/codegen/m32c $(SRC_DIR)/codegen/r32c $(SRC_DIR)/codegen/mips $(SRC_DIR)/codegen/riscv32 $(SRC_DIR)/codegen/riscv64 $(SRC_DIR)/codegen/mcs51 $(SRC_DIR)/codegen/stm32 $(SRC_DIR)/codegen/i386 $(SRC_DIR)/codegen/i486 $(SRC_DIR)/codegen/i586 $(SRC_DIR)/codegen/armm $(SRC_DIR)/codegen/arm $(SRC_DIR)/codegen/arm64 $(SRC_DIR)/codegen/powerpc $(SRC_DIR)/codegen/sparc $(SRC_DIR)/codegen/vax $(SRC_DIR)/codegen/ns32k $(SRC_DIR)/codegen/avr $(SRC_DIR)/codegen/alpha $(SRC_DIR)/codegen/saturn $(SRC_DIR)/codegen/tms320c6713 $(SRC_DIR)/codegen/m6809 $(SRC_DIR)/codegen/tms9900 $(SRC_DIR)/codegen/z8000 $(SRC_DIR)/codegen/cp1610 $(SRC_DIR)/codegen/parrotvm $(SRC_DIR)/codegen/vex $(SRC_DIR)/codegen/moarvm $(SRC_DIR)/codegen/sm83 $(SRC_DIR)/codegen/esp8266
 AST_DIR      := $(SRC_DIR)/ast
 FRONTEND_DIR := $(SRC_DIR)/frontend
-FRONTEND_DIRS := $(FRONTEND_DIR)/c $(FRONTEND_DIR)/basic $(FRONTEND_DIR)/pascal
+FRONTEND_DIRS := $(FRONTEND_DIR)/c $(FRONTEND_DIR)/basic $(FRONTEND_DIR)/pascal $(FRONTEND_DIR)/k
 IR_DIR       := $(SRC_DIR)/ir
 LINKER_DIR   := $(SRC_DIR)/linker
 FACTORY_DIR  := $(LINKER_DIR)/factory
@@ -229,6 +233,7 @@ HAND_SRCS := \
     $(FRONTEND_DIR)/c/CFrontend.cpp \
     $(FRONTEND_DIR)/basic/BasicFrontend.cpp \
     $(FRONTEND_DIR)/pascal/PascalFrontend.cpp \
+    $(FRONTEND_DIR)/k/KFrontend.cpp \
     $(IR_DIR)/IRBuilder.cpp \
     $(IR_DIR)/IRPrinter.cpp \
     $(IR_DIR)/IRValidator.cpp \
@@ -522,6 +527,12 @@ $(BIN_DIR)/basic_frontend_test: tests/basic_frontend_test.cpp $(FRONTEND_DIR)/ba
 $(BIN_DIR)/pascal_frontend_test: tests/pascal_frontend_test.cpp $(FRONTEND_DIR)/pascal/PascalFrontend.cpp $(FRONTEND_DIR)/pascal/PascalFrontend.h $(GEN_DIR)/PascalLexer.cpp $(GEN_DIR)/PascalParser.cpp $(GEN_DIR)/PascalParserBaseVisitor.cpp $(GEN_DIR)/PascalParserVisitor.cpp $(IR_DIR)/IRBuilder.cpp $(IR_DIR)/IRValidator.cpp $(IR_DIR)/IRPrinter.cpp $(GEN_DIR)/RccIRLexer.cpp $(GEN_DIR)/RccIRParser.cpp $(GEN_DIR)/RccIRParserBaseVisitor.cpp $(GEN_DIR)/RccIRParserVisitor.cpp $(SRC_DIR)/Type.cpp $(SRC_DIR)/StructLayout.cpp
 	@mkdir -p $(BIN_DIR)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/pascal_frontend_test.cpp $(FRONTEND_DIR)/pascal/PascalFrontend.cpp $(GEN_DIR)/PascalLexer.cpp $(GEN_DIR)/PascalParser.cpp $(GEN_DIR)/PascalParserBaseVisitor.cpp $(GEN_DIR)/PascalParserVisitor.cpp $(IR_DIR)/IRBuilder.cpp $(IR_DIR)/IRValidator.cpp $(IR_DIR)/IRPrinter.cpp $(GEN_DIR)/RccIRLexer.cpp $(GEN_DIR)/RccIRParser.cpp $(GEN_DIR)/RccIRParserBaseVisitor.cpp $(GEN_DIR)/RccIRParserVisitor.cpp $(SRC_DIR)/Type.cpp $(SRC_DIR)/StructLayout.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# Links against the generated KLexer/KParser (ANTLR) plus
+# IRBuilder/IRValidator, same shape as $(BIN_DIR)/basic_frontend_test above.
+$(BIN_DIR)/k_frontend_test: tests/k_frontend_test.cpp $(FRONTEND_DIR)/k/KFrontend.cpp $(FRONTEND_DIR)/k/KFrontend.h $(GEN_DIR)/KLexer.cpp $(GEN_DIR)/KParser.cpp $(GEN_DIR)/KParserBaseVisitor.cpp $(GEN_DIR)/KParserVisitor.cpp $(IR_DIR)/IRBuilder.cpp $(IR_DIR)/IRValidator.cpp $(IR_DIR)/IRPrinter.cpp $(GEN_DIR)/RccIRLexer.cpp $(GEN_DIR)/RccIRParser.cpp $(GEN_DIR)/RccIRParserBaseVisitor.cpp $(GEN_DIR)/RccIRParserVisitor.cpp $(SRC_DIR)/Type.cpp $(SRC_DIR)/StructLayout.cpp
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/k_frontend_test.cpp $(FRONTEND_DIR)/k/KFrontend.cpp $(GEN_DIR)/KLexer.cpp $(GEN_DIR)/KParser.cpp $(GEN_DIR)/KParserBaseVisitor.cpp $(GEN_DIR)/KParserVisitor.cpp $(IR_DIR)/IRBuilder.cpp $(IR_DIR)/IRValidator.cpp $(IR_DIR)/IRPrinter.cpp $(GEN_DIR)/RccIRLexer.cpp $(GEN_DIR)/RccIRParser.cpp $(GEN_DIR)/RccIRParserBaseVisitor.cpp $(GEN_DIR)/RccIRParserVisitor.cpp $(SRC_DIR)/Type.cpp $(SRC_DIR)/StructLayout.cpp $(LDFLAGS) $(LDLIBS) -o $@
 
 # Builds a real CFG (via the C frontend + IRBuilder) and checks its shape
 # directly - if/else merge, for-loop break/continue edges, and switch's
@@ -914,7 +925,7 @@ test-hosted-internal: all $(BIN_DIR)/archive_reader_test $(BIN_DIR)/macho_data_t
 	python3 tests/hosted_internal_linker_test.py $(TARGET)
 	python3 tests/hosted_linux_linker_test.py $(TARGET)
 
-test: all $(BIN_DIR)/preprocessor_test $(BIN_DIR)/archive_reader_test $(BIN_DIR)/macho_data_test $(BIN_DIR)/cmd_format_test $(BIN_DIR)/colecorom_format_test $(BIN_DIR)/msxrom_format_test $(BIN_DIR)/smsrom_format_test $(BIN_DIR)/gameboyrom_format_test $(BIN_DIR)/snesrom_format_test $(BIN_DIR)/decb_format_test $(BIN_DIR)/vectrex_format_test $(BIN_DIR)/intvbin_format_test $(BIN_DIR)/prg_format_test $(BIN_DIR)/hex_format_test $(BIN_DIR)/ace_format_test $(BIN_DIR)/uf2_format_test $(BIN_DIR)/atari_exe_format_test $(BIN_DIR)/atari2600_rom_format_test $(BIN_DIR)/nes_rom_format_test $(BIN_DIR)/a5200_rom_format_test $(BIN_DIR)/sna_format_test $(BIN_DIR)/amsdos_format_test $(BIN_DIR)/dfs_format_test $(BIN_DIR)/m6809_assembler_test $(BIN_DIR)/m6502_assembler_test $(BIN_DIR)/apple2_boot_format_test $(BIN_DIR)/pcbios_boot_format_test $(BIN_DIR)/trs80_boot_format_test $(BIN_DIR)/m32c_assembler_test $(BIN_DIR)/i486_assembler_test $(BIN_DIR)/i586_assembler_test $(BIN_DIR)/i286_assembler_test $(BIN_DIR)/x86_8086_assembler_test $(BIN_DIR)/r32c_assembler_test $(BIN_DIR)/riscv32_assembler_test $(BIN_DIR)/riscv64_assembler_test $(BIN_DIR)/z80_in_out_c_test $(BIN_DIR)/i8080_in_out_test $(BIN_DIR)/tms9900_assembler_test $(BIN_DIR)/z8000_assembler_test $(BIN_DIR)/cp1610_assembler_test $(BIN_DIR)/stm8_assembler_test $(BIN_DIR)/parrotvm_codegen_test $(BIN_DIR)/parrotvm_asm_test $(BIN_DIR)/moarvm_codegen_test $(BIN_DIR)/moarvm_assembler_test $(BIN_DIR)/vex_assembler_test $(BIN_DIR)/alpha_assembler_test $(BIN_DIR)/arm_assembler_test $(BIN_DIR)/arm64_assembler_test $(BIN_DIR)/armm_assembler_test $(BIN_DIR)/stm32_assembler_test $(BIN_DIR)/avr_assembler_test $(BIN_DIR)/i8008_assembler_test $(BIN_DIR)/pdp1_assembler_test $(BIN_DIR)/pdp7_assembler_test $(BIN_DIR)/pdp10_assembler_test $(BIN_DIR)/msp430x_assembler_test $(BIN_DIR)/pdp11_assembler_test $(BIN_DIR)/vax_assembler_test $(BIN_DIR)/ns32k_assembler_test $(BIN_DIR)/i8080_assembler_test $(BIN_DIR)/z80_assembler_test $(BIN_DIR)/sm83_assembler_test $(BIN_DIR)/m16c_assembler_test $(BIN_DIR)/m65c02_assembler_test $(BIN_DIR)/w65816_assembler_test $(BIN_DIR)/m68k_assembler_test $(BIN_DIR)/mc68328_assembler_test $(BIN_DIR)/mcs51_assembler_test $(BIN_DIR)/mips_assembler_test $(BIN_DIR)/powerpc_assembler_test $(BIN_DIR)/sparc_assembler_test $(BIN_DIR)/pic16_assembler_test $(BIN_DIR)/pic18_assembler_test $(BIN_DIR)/saturn_assembler_test $(BIN_DIR)/tms320c6713_assembler_test $(BIN_DIR)/esp8266_assembler_test $(BIN_DIR)/esp8266image_format_test $(BIN_DIR)/basic_frontend_test $(BIN_DIR)/pascal_frontend_test $(BIN_DIR)/cfg_builder_test $(BIN_DIR)/dominators_test
+test: all $(BIN_DIR)/preprocessor_test $(BIN_DIR)/archive_reader_test $(BIN_DIR)/macho_data_test $(BIN_DIR)/cmd_format_test $(BIN_DIR)/colecorom_format_test $(BIN_DIR)/msxrom_format_test $(BIN_DIR)/smsrom_format_test $(BIN_DIR)/gameboyrom_format_test $(BIN_DIR)/snesrom_format_test $(BIN_DIR)/decb_format_test $(BIN_DIR)/vectrex_format_test $(BIN_DIR)/intvbin_format_test $(BIN_DIR)/prg_format_test $(BIN_DIR)/hex_format_test $(BIN_DIR)/ace_format_test $(BIN_DIR)/uf2_format_test $(BIN_DIR)/atari_exe_format_test $(BIN_DIR)/atari2600_rom_format_test $(BIN_DIR)/nes_rom_format_test $(BIN_DIR)/a5200_rom_format_test $(BIN_DIR)/sna_format_test $(BIN_DIR)/amsdos_format_test $(BIN_DIR)/dfs_format_test $(BIN_DIR)/m6809_assembler_test $(BIN_DIR)/m6502_assembler_test $(BIN_DIR)/apple2_boot_format_test $(BIN_DIR)/pcbios_boot_format_test $(BIN_DIR)/trs80_boot_format_test $(BIN_DIR)/m32c_assembler_test $(BIN_DIR)/i486_assembler_test $(BIN_DIR)/i586_assembler_test $(BIN_DIR)/i286_assembler_test $(BIN_DIR)/x86_8086_assembler_test $(BIN_DIR)/r32c_assembler_test $(BIN_DIR)/riscv32_assembler_test $(BIN_DIR)/riscv64_assembler_test $(BIN_DIR)/z80_in_out_c_test $(BIN_DIR)/i8080_in_out_test $(BIN_DIR)/tms9900_assembler_test $(BIN_DIR)/z8000_assembler_test $(BIN_DIR)/cp1610_assembler_test $(BIN_DIR)/stm8_assembler_test $(BIN_DIR)/parrotvm_codegen_test $(BIN_DIR)/parrotvm_asm_test $(BIN_DIR)/moarvm_codegen_test $(BIN_DIR)/moarvm_assembler_test $(BIN_DIR)/vex_assembler_test $(BIN_DIR)/alpha_assembler_test $(BIN_DIR)/arm_assembler_test $(BIN_DIR)/arm64_assembler_test $(BIN_DIR)/armm_assembler_test $(BIN_DIR)/stm32_assembler_test $(BIN_DIR)/avr_assembler_test $(BIN_DIR)/i8008_assembler_test $(BIN_DIR)/pdp1_assembler_test $(BIN_DIR)/pdp7_assembler_test $(BIN_DIR)/pdp10_assembler_test $(BIN_DIR)/msp430x_assembler_test $(BIN_DIR)/pdp11_assembler_test $(BIN_DIR)/vax_assembler_test $(BIN_DIR)/ns32k_assembler_test $(BIN_DIR)/i8080_assembler_test $(BIN_DIR)/z80_assembler_test $(BIN_DIR)/sm83_assembler_test $(BIN_DIR)/m16c_assembler_test $(BIN_DIR)/m65c02_assembler_test $(BIN_DIR)/w65816_assembler_test $(BIN_DIR)/m68k_assembler_test $(BIN_DIR)/mc68328_assembler_test $(BIN_DIR)/mcs51_assembler_test $(BIN_DIR)/mips_assembler_test $(BIN_DIR)/powerpc_assembler_test $(BIN_DIR)/sparc_assembler_test $(BIN_DIR)/pic16_assembler_test $(BIN_DIR)/pic18_assembler_test $(BIN_DIR)/saturn_assembler_test $(BIN_DIR)/tms320c6713_assembler_test $(BIN_DIR)/esp8266_assembler_test $(BIN_DIR)/esp8266image_format_test $(BIN_DIR)/basic_frontend_test $(BIN_DIR)/pascal_frontend_test $(BIN_DIR)/k_frontend_test $(BIN_DIR)/cfg_builder_test $(BIN_DIR)/dominators_test
 	$(BIN_DIR)/preprocessor_test
 	$(BIN_DIR)/archive_reader_test
 	$(BIN_DIR)/macho_data_test
@@ -993,6 +1004,7 @@ test: all $(BIN_DIR)/preprocessor_test $(BIN_DIR)/archive_reader_test $(BIN_DIR)
 	$(BIN_DIR)/tms320c6713_assembler_test
 	$(BIN_DIR)/basic_frontend_test
 	$(BIN_DIR)/pascal_frontend_test
+	$(BIN_DIR)/k_frontend_test
 	$(BIN_DIR)/cfg_builder_test
 	$(BIN_DIR)/dominators_test
 	python3 tests/qemu_wait_test.py

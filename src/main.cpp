@@ -37,6 +37,7 @@
 #include "codegen/i386/I386Assembler.h"
 #include "frontend/basic/BasicFrontend.h"
 #include "frontend/c/CFrontend.h"
+#include "frontend/k/KFrontend.h"
 #include "frontend/pascal/PascalFrontend.h"
 #include "ir/IRBuilder.h"
 #include "ir/IRPrinter.h"
@@ -168,7 +169,7 @@ void usage(const char *argv0) {
     std::cerr << "Usage: " << argv0
               << " [--target=<target>[-<host>]] [--format=asm|<target-specific>] [--out file]\n"
                  "       [-I<dir> ...] [--optimize] [--dump-ir] [--dump-asm] [--verbose]\n"
-                 "       file.c|file.bas|file.pas|file.s [file2.c|file2.bas|file2.pas|file2.s ...]\n"
+                 "       file.c|file.bas|file.pas|file.k|file.s [file2.c|file2.bas|file2.pas|file2.k|file2.s ...]\n"
                  "   or: " << argv0
               << " --link [--target=<target>[-<host>]] --format=<target-native> [--gc-sections] [--base=<word-addr>|0x<hex>|$<hex>] [--out file] file1.o [file2.o ...]\n"
                  "\n"
@@ -183,14 +184,14 @@ void usage(const char *argv0) {
                  "\n"
                  "-I<dir> (repeatable) adds a directory the C frontend's preprocessor searches for\n"
                  "a #include, after a \"...\"-form include's own including-file directory and before\n"
-                 "falling back to the as-given/cwd-relative path; ignored by the .bas/.pas frontends.\n"
+                 "falling back to the as-given/cwd-relative path; ignored by the .bas/.pas/.k frontends.\n"
                  "\n"
                  "A .s source file is assembled as-is: already-generated target assembly text in\n"
                  "rcc's own grammar (docs/asm.md, the same text --dump-asm saves and an `asm { }`\n"
                  "block's own syntax), handed straight to the selected --target's in-process\n"
                  "assembler with no preprocessing, frontend, or codegen pass.\n"
                  "\n"
-                 "A non-coff --format takes exactly one source file (.c, .bas, .pas, or .s) - real separate\n"
+                 "A non-coff --format takes exactly one source file (.c, .bas, .pas, .k, or .s) - real separate\n"
                  "compilation is now the only way to combine more than one: compile each file on its own\n"
                  "with --format=coff (one invocation, several files, each compiled completely\n"
                  "independently - one build/<name>.o per file), then combine every .o with\n"
@@ -206,7 +207,8 @@ void usage(const char *argv0) {
 std::string baseName(const std::string &srcPath) {
     size_t slash = srcPath.find_last_of('/');
     std::string base = (slash == std::string::npos) ? srcPath : srcPath.substr(slash + 1);
-    for (const std::string &ext : {std::string(".c"), std::string(".bas"), std::string(".pas"), std::string(".s")}) {
+    for (const std::string &ext :
+         {std::string(".c"), std::string(".bas"), std::string(".pas"), std::string(".k"), std::string(".s")}) {
         if (base.size() > ext.size() && base.substr(base.size() - ext.size()) == ext) {
             return base.substr(0, base.size() - ext.size());
         }
@@ -229,10 +231,13 @@ std::unique_ptr<rcc::Frontend> makeFrontend(const std::string &srcPath) {
     if (srcPath.size() > 4 && srcPath.substr(srcPath.size() - 4) == ".pas") {
         return std::make_unique<rcc::PascalFrontend>();
     }
+    if (srcPath.size() > 2 && srcPath.substr(srcPath.size() - 2) == ".k") {
+        return std::make_unique<rcc::KFrontend>();
+    }
     if (srcPath.size() > 2 && srcPath.substr(srcPath.size() - 2) == ".c") {
         return std::make_unique<rcc::CFrontend>();
     }
-    throw std::runtime_error(srcPath + ": unrecognized source file extension (expected .c, .bas, or .pas)");
+    throw std::runtime_error(srcPath + ": unrecognized source file extension (expected .c, .bas, .pas, or .k)");
 }
 
 // MinGW's mkdir() (no <sys/stat.h>) takes no mode argument, so every

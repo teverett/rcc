@@ -470,13 +470,26 @@ void Pdp11Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // e.args is always empty here - IRBuilder.cpp rejects any argument on this kind,
-            // since the callee is unknown at compile time. `jsr pc,(r2)` calls through
-            // whatever address r2 holds. No callee
-            // signature is known, so the result stays plain int.
+            // Same right-to-left stack-push convention as the Call case above; the callee's
+            // own entry address is evaluated LAST, after every argument is already pushed,
+            // since genExpr() uses r0 as its own working register and would otherwise clobber
+            // it before the call. `jsr pc,(r2)` calls through whatever address r2 holds. No
+            // callee signature is known, so an argument isn't converted and the result stays
+            // plain int.
+            int totalWords = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    totalWords += wordCountOf(e.args[i]->type);
+                } else {
+                    push("r0");
+                    totalWords += 1;
+                }
+            }
             genExpr(*e.lhs);  // r0 = the callee's own entry address
             emit("mov", "r0,r2");
             emit("jsr", "pc,(r2)");
+            if (totalWords > 0) emit("add", cat("#", 2 * totalWords, ",sp"));
             return;
         }
         case ir::ExprKind::Binary: {

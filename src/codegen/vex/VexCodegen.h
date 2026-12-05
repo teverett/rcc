@@ -90,8 +90,8 @@ namespace rcc {
 // add/sub/compare needs a carry chain, and this machine's ALU reports no carry/overflow out at
 // all (`ADD`/`SUB` just wrap silently), so there is no way to detect one; same documented gap as
 // Pdp1Codegen.h's own `long`/`long long` cut, drawn one step narrower here since plain `long`
-// costs this backend nothing extra. `struct` is NOT supported yet either (rejected with a clear
-// compile error) - unrelated to the register redesign, out of scope for this pass.
+// costs this backend nothing extra. `struct`/`union` are NOT supported yet either (rejected with
+// a clear compile error) - unrelated to the register redesign, out of scope for this pass.
 //
 // A Global (scalar or array) gets a label and that many `.word` cells (always 4 bytes each, even
 // for a `char`, per the storage model above) - see declareGlobal().
@@ -161,7 +161,7 @@ class VexCodegen : public Backend, protected TextCodegenBase {
     // Byte-addressed, `unitBits=8` (matching vex's own real address space), with every scalar
     // 4 storage units (one 32-bit cell) wide regardless of C type - see the class comment's
     // storage model.
-    TypeWidths typeWidths() const override { return {4, 4, 4, 4, 8, 8, 4}; }
+    TypeWidths typeWidths() const override { return {4, 4, 4, 4, 8, 8, 4, 0, 0, true}; }
     std::string sourceExtension() const override { return ".s"; }
     std::vector<std::string> assembledFormats() const override { return {"raw", "coff"}; }
     bool isObjectFormat(const std::string &format) const override { return format == "coff"; }

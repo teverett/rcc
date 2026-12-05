@@ -45,7 +45,7 @@ class NS32kCodegen : public Backend, protected TextCodegenBase {
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
     std::string name() const override { return "ns32k"; }
     std::string description() const override { return "National Semiconductor Series 32000 (NS32016/NS32032/NS32332/NS32532)"; }
-    TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8}; }
+    TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8, 8, 0, 0, 0, true}; }
     std::string sourceExtension() const override { return ".s32k"; }
     bool parsesOwnAsmSyntax() const override { return true; }
     std::vector<std::string> assembledFormats() const override {

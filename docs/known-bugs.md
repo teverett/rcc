@@ -1405,3 +1405,19 @@ regardless of which single `.g4` actually changed), on every grammar, not just `
 here without either patching ANTLR's own template or suppressing the warning specifically for
 `src/generated/` in this Makefile - a call the project should make deliberately, not as a side
 effect of an unrelated grammar change.
+
+## A call through a computed function address always returns a plain `int`, even when the real callee returns something wider
+
+`ExprKind::CallPtr`'s own result type is hardcoded to plain `int` (`IRBuilder.cpp`'s own
+`out->type = Type{BaseType::Int, false};`) since the real callee isn't known at compile time, so
+there's no declared return type to use instead. On a target where `int` is narrower than the
+real callee's actual return type (e.g. `--target=6502`, where `int` is 2 bytes but `long` is 4),
+calling a `long`-returning function through a computed address silently reads/sign-extends only
+the narrow portion a plain `int` result would occupy, discarding the rest - confirmed with zero
+arguments (`long (*fp)(void); fp = &f; return (fp)();`), so this predates (and is unrelated to)
+`CallPtr` gaining real-argument support. It doesn't reproduce on a target where `int` and `long`
+share the same width (e.g. `--target=i386`, where both are 4 bytes) - the narrow and real results
+happen to coincide there, which is why it went unnoticed until a value too large to fit `int`
+surfaced it on 6502. Affects every target whose own `int` is narrower than some wider type a
+function pointer might point to; not fixed, since fixing it for real needs a declared callee
+signature this subset's computed calls don't have access to by design.

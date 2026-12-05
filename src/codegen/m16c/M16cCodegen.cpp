@@ -464,10 +464,26 @@ void M16cCodegen::genExpr(const ir::Expr &e) {
         case ir::ExprKind::CallPtr: {
             // JSRI.A jumps to the 20-bit address in A1A0; a function pointer
             // is a 16-bit address, so A1 (the high half) is zero.
+            //
+            // Same stack-pushed arguments as the Call case above, pushed
+            // first - the callee's own entry address is evaluated LAST,
+            // after every argument, since genExpr() uses r0 as scratch and
+            // would otherwise clobber it before jsri.a runs.
+            int totalWords = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    totalWords += wordCountOf(e.args[i]->type);
+                } else {
+                    emit("push.w", "r0");
+                    totalWords += 1;
+                }
+            }
             genExpr(*e.lhs);  // r0 = the callee's own entry address
             emit("mov.w", "r0,a0");
             emit("mov.w", "0,a1");
             emit("jsri.a", "a1a0");
+            if (totalWords > 0) emit("add.w", cat((2 * totalWords), ",sp"));
             return;
         }
         case ir::ExprKind::Binary: {

@@ -41,12 +41,14 @@ handles `#include`, object-like `#define`/`#undef`, and `#ifdef`/
 macros, stringizing, and token pasting. No unions/typedefs, no
 floats.
 
-Two further source languages are chosen by file extension and lower
+Three further source languages are chosen by file extension and lower
 onto the same AST/IR/codegen pipeline as the C frontend: a
 line-numbered BASIC dialect (`.bas`, see
-[`docs/basic-language.md`](docs/basic-language.md)) and a Pascal
+[`docs/basic-language.md`](docs/basic-language.md)), a Pascal
 subset (`.pas`, see
-[`docs/pascal-language.md`](docs/pascal-language.md)).
+[`docs/pascal-language.md`](docs/pascal-language.md)), and K, a small
+C-family, object-oriented language with generics (`.k`, see
+[`docs/k-language.md`](docs/k-language.md)).
 
 ## Documentation
 
@@ -57,6 +59,7 @@ subset (`.pas`, see
   [`docs/language.md`](docs/language.md).
 - The BASIC frontend: see [`docs/basic-language.md`](docs/basic-language.md).
 - The Pascal frontend: see [`docs/pascal-language.md`](docs/pascal-language.md).
+- The K frontend: see [`docs/k-language.md`](docs/k-language.md).
 - Supported platforms/backends: see
   [`docs/platforms.md`](docs/platforms.md).
 - Building rcc from source: see

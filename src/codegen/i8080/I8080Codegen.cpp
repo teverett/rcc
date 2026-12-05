@@ -999,6 +999,21 @@ void I8080Codegen::genExpr(const ir::Expr &e) {
             // The 8080 has no indirect-CALL instruction, only `PCHL` (jump to the address in
             // HL), so a real CALL is emulated: push the return address, then `PCHL`. The
             // callee's `ret` pops that address back into PC, landing right after `pchl` below.
+            //
+            // Same stack-pushed arguments as the Call case above, pushed first - the callee's
+            // own entry address is evaluated LAST, after every argument, since genExpr() uses
+            // `ac`/HL as scratch and would otherwise clobber it before `pchl` runs.
+            int totalWords = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    totalWords += wordCountOf(e.args[i]->type);
+                } else {
+                    emit("lhld", "ac");
+                    emit("push", "h");
+                    totalWords += 1;
+                }
+            }
             genExpr(*e.lhs);  // ac = the callee's own entry address
             std::string Lret = newLabel();
             emit("lhld", "ac");  // HL = callee's address - pchl's implicit target
@@ -1006,6 +1021,12 @@ void I8080Codegen::genExpr(const ir::Expr &e) {
             emit("push", "d");
             emit("pchl");
             emitLabel(Lret);
+            // Same caller-side cleanup (cdecl) as the Call case above.
+            if (totalWords > 0) {
+                emit("lxi", "h, " + std::to_string(totalWords * 2));
+                emit("dad", "sp");
+                emit("sphl");
+            }
             return;
         }
         case ir::ExprKind::Binary: {

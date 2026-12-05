@@ -75,7 +75,7 @@ class AlphaCodegen : public Backend, protected TextCodegenBase {
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
     std::string name() const override { return "alpha"; }
     std::string description() const override { return "DEC Alpha AXP"; }
-    TypeWidths typeWidths() const override { return {1, 2, 4, 8, 8}; }
+    TypeWidths typeWidths() const override { return {1, 2, 4, 8, 8, 8, 0, 0, 0, true}; }
     std::string sourceExtension() const override { return ".salpha"; }
     std::vector<std::string> assembledFormats() const override {
         return {"raw", "coff", "elf", "macho", "aout", "objraw"};

@@ -165,6 +165,8 @@ public:
 
     virtual std::any visitBitXorExpr(CParser::BitXorExprContext *context) = 0;
 
+    virtual std::any visitMemberCallPtrExpr(CParser::MemberCallPtrExprContext *context) = 0;
+
     virtual std::any visitPostIncDecDerefExpr(CParser::PostIncDecDerefExprContext *context) = 0;
 
     virtual std::any visitUnaryExpr(CParser::UnaryExprContext *context) = 0;
@@ -186,6 +188,8 @@ public:
     virtual std::any visitFloatNumExpr(CParser::FloatNumExprContext *context) = 0;
 
     virtual std::any visitCharExpr(CParser::CharExprContext *context) = 0;
+
+    virtual std::any visitMemberCallExpr(CParser::MemberCallExprContext *context) = 0;
 
     virtual std::any visitSizeofTypeExpr(CParser::SizeofTypeExprContext *context) = 0;
 

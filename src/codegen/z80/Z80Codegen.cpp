@@ -1256,9 +1256,24 @@ void Z80Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
-            // No indirect-CALL instruction exists, only `JP (HL)` ("jp
-            // [hl]"), identical to the 8080's PCHL. A real CALL is emulated
-            // by pushing the return address, then jumping through HL.
+            // Same push-right-to-left argument convention as the Call case above - the
+            // callee's own entry address is evaluated LAST, into `ac`, after every
+            // argument is already pushed, since each argument's own genExpr() also
+            // writes through `ac` and would otherwise clobber it before the call. No
+            // indirect-CALL instruction exists, only `JP (HL)` ("jp [hl]"), identical to
+            // the 8080's PCHL. A real CALL is emulated by pushing the return address,
+            // then jumping through HL.
+            int totalWords = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    totalWords += wordCountOf(e.args[i]->type);
+                } else {
+                    emit("ld", "hl, [ac]");
+                    emit("push", "hl");
+                    totalWords += 1;
+                }
+            }
             genExpr(*e.lhs);  // ac = the callee's own entry address
             std::string Lret = newLabel();
             emit("ld", "hl, [ac]");  // HL = callee's address - jp [hl]'s own implicit target
@@ -1266,6 +1281,7 @@ void Z80Codegen::genExpr(const ir::Expr &e) {
             emit("push", "de");
             emit("jp", "[hl]");
             emitLabel(Lret);
+            for (int i = 0; i < totalWords; i++) emit("pop", "hl");
             return;
         }
         case ir::ExprKind::Binary: {

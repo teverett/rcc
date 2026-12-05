@@ -908,8 +908,24 @@ void SaturnCodegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
+            // Same stack-based argument convention as the Call case above - every argument
+            // pushed first, then the callee's own entry address evaluated LAST (into `a`),
+            // since genExpr()/genWideExpr() use `a` as their own working register and would
+            // otherwise clobber it before the call.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                if (isWide(e.args[i]->type)) {
+                    genWideExpr(*e.args[i]);
+                    totalBytes += widthOfType(e.args[i]->type);  // already real bytes, 4/chunk
+                } else {
+                    genExpr(*e.args[i]);
+                    emit("push", "a");
+                    totalBytes += 4;
+                }
+            }
             genExpr(*e.lhs);  // a = callee's entry address
             emit("gosbvlr", "a");
+            if (totalBytes > 0) emit("add", cat("d0, ", totalBytes));
             return;
         }
         case ir::ExprKind::Binary: {

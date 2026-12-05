@@ -472,9 +472,27 @@ void AlphaCodegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
+            // Same right-to-left stack-push convention as the Call case above - the callee's
+            // own entry address is evaluated LAST, after every argument is already pushed,
+            // since genExpr() uses t0 as its own scratch register and would otherwise clobber
+            // it before the jsr.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                if (isWide(e.args[i]->type)) {
+                    emit("lda", "sp,-8(sp)");
+                    emit("stq", "t0,0(sp)");
+                    totalBytes += 8;
+                } else {
+                    emit("lda", "sp,-4(sp)");
+                    emit("stl", "t0,0(sp)");
+                    totalBytes += 4;
+                }
+            }
             genExpr(*e.lhs);  // t0 = the callee's own entry address
             emit("bis", "t0,zero,t12");
             emit("jsr", "ra,(t12)");
+            if (totalBytes > 0) emit("lda", cat("sp,", totalBytes, "(sp)"));
             return;
         }
         case ir::ExprKind::Binary: {

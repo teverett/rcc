@@ -708,9 +708,26 @@ void Pdp1Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
+            // Same push convention as the Call case above. The callee's own
+            // address (e.lhs) is evaluated LAST, after every argument, since
+            // AC is the single accumulator genExpr() computes into and would
+            // otherwise be clobbered before the call.
+            int totalWords = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                pushAC();
+                totalWords += 1;
+            }
             genExpr(*e.lhs);
             emitRaw("   dac __addr");
             emitRaw("   jsp __addr i");
+            if (totalWords > 0) {
+                emitRaw("   dac __retval");
+                emitRaw("   lac __sp");
+                addConst(static_cast<long>(totalWords));
+                emitRaw("   dac __sp");
+                emitRaw("   lac __retval");
+            }
             return;
         }
         case ir::ExprKind::Binary: {

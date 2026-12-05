@@ -624,6 +624,15 @@ void MCS51Codegen::genExpr(const ir::Expr &e) {
             return;
         }
         case ir::ExprKind::CallPtr: {
+            // Same frame-stack argument convention as the Call case above - each
+            // argument computed and pushed positionally before the callee's own
+            // genPrologue() picks them back up. The callee's own address (e.lhs)
+            // is evaluated LAST, after every argument, since genExpr() uses _ac
+            // as its own working register and would otherwise clobber it.
+            for (size_t i = 0; i < e.args.size(); i++) {
+                genExpr(*e.args[i]);
+                pushFrameWord("_ac");
+            }
             // The real 8051 has no indirect CALL, only `JMP @A+DPTR`
             // (an indirect jump). A call through a computed address is
             // faked by manually pushing a return address (low byte

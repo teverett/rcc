@@ -935,6 +935,26 @@ void M65C02Codegen::genExpr(const ir::Expr &e) {
         case ir::ExprKind::CallPtr: {
             // The 65C02 has no indirect JSR. `jsr Lt` pushes the return address of the `bra`
             // after it, and Lt jumps through ptr, so the callee's rts lands on that `bra`.
+            //
+            // Same stack-pushed arguments as the Call case above, pushed first - the callee's
+            // own entry address is evaluated LAST, after every argument, since genExpr() uses
+            // `ac`/`ptr` as scratch and would otherwise clobber it before `jmpi` runs.
+            int totalBytes = 0;
+            for (size_t i = e.args.size(); i-- > 0;) {
+                genExpr(*e.args[i]);
+                int w = std::max(widthOfType(e.args[i]->type), 2);
+                totalBytes += w;
+                addConst16("sp", "sp", -w);
+                if (w > 2) {
+                    for (int b = 0; b < w; b++) {
+                        emit("ldyi", b);
+                        emit("lda", byteAt("wac", b));
+                        emit("staind", "sp");
+                    }
+                } else {
+                    storeIndirect("sp", "ac");
+                }
+            }
             genExpr(*e.lhs);  // ac = the callee's own entry address
             copy16("ptr", "ac");
             std::string Lt = newLabel();
@@ -944,6 +964,7 @@ void M65C02Codegen::genExpr(const ir::Expr &e) {
             emitLabel(Lt);
             emit("jmpi", "ptr");
             emitLabel(Ldone);
+            if (totalBytes > 0) addConst16("sp", "sp", totalBytes);
             return;
         }
         case ir::ExprKind::Binary: {
