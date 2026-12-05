@@ -8,8 +8,12 @@ namespace rcc {
 
 namespace {
 
+// A 'volatile' slot is never tracked: every read of it must stay a real
+// Var (never replaced by a cached literal), since another access this
+// pass can't see (another thread, an interrupt handler, hardware) may
+// have changed it since the value was last known here.
 bool isCandidateSlot(ir::Slot *slot) {
-    return slot != nullptr && slot->arraySize == 0 &&
+    return slot != nullptr && slot->arraySize == 0 && !slot->isVolatile &&
            (slot->kind == ir::SlotKind::Local || slot->kind == ir::SlotKind::Param);
 }
 

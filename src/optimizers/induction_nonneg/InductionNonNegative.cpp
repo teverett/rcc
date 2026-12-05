@@ -110,7 +110,14 @@ bool matchInit(ir::Stmt *s, ir::Slot *&slot, ir::Expr *&initExpr) {
     if (!s || s->kind != ir::StmtKind::ExprStmt) return false;
     ir::Expr *e = s->initOrReturnOrExpr.get();
     if (!e || e->kind != ir::ExprKind::Assign || e->lhs) return false;
-    if (!e->slot || e->slot->kind != ir::SlotKind::Local || e->slot->arraySize != 0) return false;
+    // A 'volatile' slot can change between any two accesses this function's
+    // own AST can see (another thread, an interrupt handler, hardware) -
+    // the "only ever written by this matched init/increment" proof below
+    // assumes no such outside writer exists, exactly the assumption
+    // 'volatile' denies, so it's never a candidate.
+    if (!e->slot || e->slot->kind != ir::SlotKind::Local || e->slot->arraySize != 0 || e->slot->isVolatile) {
+        return false;
+    }
     if (!e->rhs || e->rhs->kind != ir::ExprKind::IntLit || e->rhs->intValue < 0) return false;
     slot = e->slot;
     initExpr = e;

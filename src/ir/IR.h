@@ -94,6 +94,15 @@ struct Slot {
     // separate plumbing change.
     bool isRegister = false;
 
+    // Global/Local/Param. 'volatile': every read/write of this slot is a
+    // real access the optimizer must neither drop, reorder past another
+    // volatile access, nor assume equal to an earlier or later one. Every
+    // optimizer pass that could otherwise cache, merge, hoist, or elide a
+    // load/store checks this (see e.g. LocalCSE.cpp, ConstantPropagation.cpp,
+    // DeadStoreElimination.cpp, AlgebraicSimplification.cpp's own checks of
+    // it) - see docs/language.md's "Volatile declarations" section.
+    bool isVolatile = false;
+
     // Local only. Set by the induction-nonneg optimizer pass when this
     // slot provably holds a non-negative value at every read within the
     // one `for(slot=<nonneg literal>; ...; slot=slot+<positive literal>)`

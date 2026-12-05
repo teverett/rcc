@@ -147,6 +147,9 @@ struct Stmt {
     // LocalDecl: 'register' - accepted, not acted on (never set alongside isStatic;
     // the grammar doesn't allow both on the same declaration).
     bool isRegister = false;
+    // LocalDecl: 'volatile' - every read/write of this name is a real access;
+    // see docs/language.md's "Volatile declarations" section.
+    bool isVolatile = false;
     // Block: wraps a comma-separated declarator group (`int a, b;`) sharing
     // one source statement - like Label's own wrapped statement, this
     // doesn't open a real C scope of its own, so IRBuilder must build it
@@ -164,6 +167,7 @@ struct Param {
     Type type;
     bool isConst = false;    // 'const': writing to this parameter is rejected
     bool isRegister = false; // 'register': accepted, not acted on
+    bool isVolatile = false; // 'volatile': every read/write of this name is a real access
 };
 
 struct FunctionDecl {
@@ -223,6 +227,7 @@ struct GlobalVar {
     bool isExternDecl = false;  // 'extern': data defined in another file
     bool isStatic = false;      // 'static': internal linkage, not externally resolvable
     bool isConst = false;       // 'const': writing to this name after initialization is rejected
+    bool isVolatile = false;    // 'volatile': every read/write of this name is a real access
 };
 
 // One field of a struct definition, in declaration order; `type` carries

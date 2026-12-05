@@ -35,10 +35,30 @@ bool hasSideEffect(const ir::Expr *e) {
     return false;
 }
 
+// A 'volatile' slot's read must happen exactly as many times, in exactly
+// the same order, as the source demands - caching it (reusing the first
+// occurrence's value for a later one, instead of reading again) would
+// drop a real access, so no subtree that reads one is ever a CSE
+// candidate, same restriction hasSideEffect() already gives Call/Assign/...
+bool readsVolatile(const ir::Expr *e) {
+    if (!e) return false;
+    if ((e->kind == ir::ExprKind::Var || e->kind == ir::ExprKind::Index) && e->slot && e->slot->isVolatile) {
+        return true;
+    }
+    if (readsVolatile(e->lhs.get())) return true;
+    if (readsVolatile(e->rhs.get())) return true;
+    if (readsVolatile(e->elseExpr.get())) return true;
+    for (const auto &arg : e->args) {
+        if (readsVolatile(arg.get())) return true;
+    }
+    return false;
+}
+
 // `backend`/`fn`/`body` are non-null exactly from
 // runWithExpensiveVarCache() - `run()` passes nullptr for all three,
 // which this leaves exactly as narrow as before (Var never eligible).
 bool isEligible(const ir::Expr *e, const Backend *backend, const ir::Function *fn, const ir::Stmt *body) {
+    if (readsVolatile(e)) return false;
     if (e->kind == ir::ExprKind::Binary || e->kind == ir::ExprKind::Index) return !hasSideEffect(e);
     if (e->kind == ir::ExprKind::Var && backend && backend->isLocalReadExpensive(e->slot, fn, body)) return true;
     return false;

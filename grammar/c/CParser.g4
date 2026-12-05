@@ -207,12 +207,16 @@ paramList
 // distinction) protect. 'register' is an optional hint accepted for real
 // C's sake - see ../docs/language.md's "Register declarations" section;
 // this subset doesn't act on it, same as real C compilers are free not to.
+// 'volatile' marks every read/write of the declared name itself as a real
+// access the optimizer must neither drop, reorder past another volatile
+// access, nor assume equal to an earlier or later one - see
+// ../docs/language.md's "Volatile declarations" section.
 // The second alternative is a function-pointer parameter (`int (*cb)(int)`)
 // - see structMember's own comment above for what its declared type ends
 // up being and why its param-type list isn't retained.
 param
-    : reg='register'? cst='const'? typeSpec IDENT
-    | reg='register'? cst='const'? returnTypeSpec '(' '*' IDENT ')' '(' funcPtrParamTypeList? ')'
+    : reg='register'? cst='const'? vol='volatile'? typeSpec IDENT
+    | reg='register'? cst='const'? vol='volatile'? returnTypeSpec '(' '*' IDENT ')' '(' funcPtrParamTypeList? ')'
     ;
 
 // The optional '@' addr on each local alternative is the same fixed-
@@ -227,13 +231,15 @@ param
 // a function above. 'const' (on any alternative here, including 'extern')
 // marks the global as never written to after its declaration - see param's
 // own comment above and ../docs/language.md's "Const declarations" section.
+// 'volatile' (likewise on any alternative here) is the same real-access
+// guarantee as param's own - see param's comment above.
 // Each alternative admits a comma-separated list of declarators sharing
 // one base type/storage class (`int a, b[4];`), same as real C - every
 // declarator still picks its own array-vs-scalar shape, initializer and
 // '@' address independently (see globalDeclarator/externDeclarator below).
 globalDecl
-    : 'extern' cst='const'? typeSpec decl+=externDeclarator (',' decl+=externDeclarator)* ';'  # externDeclGroup
-    | stat='static'? cst='const'? typeSpec decl+=globalDeclarator (',' decl+=globalDeclarator)* ';'  # globalDeclGroup
+    : 'extern' cst='const'? vol='volatile'? typeSpec decl+=externDeclarator (',' decl+=externDeclarator)* ';'  # externDeclGroup
+    | stat='static'? cst='const'? vol='volatile'? typeSpec decl+=globalDeclarator (',' decl+=globalDeclarator)* ';'  # globalDeclGroup
     ;
 
 externDeclarator
@@ -310,11 +316,13 @@ statement
 // A function-pointer local (`int (*cb)(int) = &f;`) - see structMember's
 // own comment above for what its declared type ends up being; unlike
 // localDeclGroup/staticLocalDeclGroup it's always a single declarator,
-// never a comma-shared-type list.
+// never a comma-shared-type list. 'volatile' (on every alternative here)
+// is the same real-access guarantee as param's own - see param's comment
+// above.
 simpleStmt
-    : reg='register'? cst='const'? typeSpec decl+=localDeclarator (',' decl+=localDeclarator)*                 # localDeclGroup
-    | 'static' cst='const'? typeSpec decl+=staticLocalDeclarator (',' decl+=staticLocalDeclarator)*             # staticLocalDeclGroup
-    | reg='register'? cst='const'? returnTypeSpec '(' '*' IDENT ')' '(' funcPtrParamTypeList? ')' ('=' expr)?   # funcPtrLocalDeclStmt
+    : reg='register'? cst='const'? vol='volatile'? typeSpec decl+=localDeclarator (',' decl+=localDeclarator)*                 # localDeclGroup
+    | 'static' cst='const'? vol='volatile'? typeSpec decl+=staticLocalDeclarator (',' decl+=staticLocalDeclarator)*             # staticLocalDeclGroup
+    | reg='register'? cst='const'? vol='volatile'? returnTypeSpec '(' '*' IDENT ')' '(' funcPtrParamTypeList? ')' ('=' expr)?   # funcPtrLocalDeclStmt
     | expr                                                                  # exprStmt
     ;
 

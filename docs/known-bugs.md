@@ -1389,3 +1389,19 @@ so the cast rejects it instead of falling back to the ordinary (non-addressable)
 path `ip = b.data;` already takes. Affects every target; worked around in
 `tests/void_pointer_struct_member.c` by reading the member into a plain local first and casting
 that instead of the member access directly.
+
+## ANTLR-generated `*Sempred()` functions warn `-Wunused-parameter` on `_localctx`
+
+Every generated parser's `<Rule>Sempred(<Rule>Context *_localctx, size_t predicateIndex)` (e.g.
+`BasicParser::exprSempred`, `CParser::condExprSempred`) reads the shared `_ctx` member instead of
+its own `_localctx` parameter, so `-Wall -Wextra` (this Makefile's own `CXXFLAGS`) warns
+`unused parameter '_localctx'` on every one of them - confirmed on `CParser.cpp`/`BasicParser.cpp`.
+Pre-existing in the checked-in `src/generated/` output of ANTLR 4.13.2's own C++ target template
+(byte-identical before and after any of this session's own `grammar/c/CParser.g4` edits - `git
+diff` shows no change to either function), just never seen because `src/generated/*.cpp.o` are
+normally already up to date and never recompiled from scratch; it resurfaces on any `make`
+following `scripts/generate-grammars.sh` (which rewrites every file in `src/generated/`,
+regardless of which single `.g4` actually changed), on every grammar, not just `c`'s. Not fixable
+here without either patching ANTLR's own template or suppressing the warning specifically for
+`src/generated/` in this Makefile - a call the project should make deliberately, not as a side
+effect of an unrelated grammar change.

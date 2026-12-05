@@ -213,6 +213,12 @@ bool GuardNonNegative::run(ir::Program &prog, const std::string &sourceFile, boo
             if (candidate->kind != ir::SlotKind::Local && candidate->kind != ir::SlotKind::Param) continue;
             if (candidate->arraySize != 0) continue;
             if (candidate->knownNonNegative) continue;
+            // A 'volatile' slot could change between the guard's own read
+            // and a later one inside thenStmt (another thread, an
+            // interrupt handler, hardware) - exactly what the guard-then-
+            // reuse proof below assumes can't happen, so it's never a
+            // candidate.
+            if (candidate->isVolatile) continue;
 
             const ir::Expr *guardRead = matchNonNegativeGuard(ifStmt->cond.get(), candidate);
             if (!guardRead) continue;

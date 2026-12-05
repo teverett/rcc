@@ -544,6 +544,7 @@ class Builder {
             if (g.isExternDecl) {
                 slot->isExternal = true;
                 slot->isConst = g.isConst;
+                slot->isVolatile = g.isVolatile;
                 slot->sourceFile = g.sourceFile;
                 globalByName_[g.name] = slot;
                 continue;
@@ -576,6 +577,7 @@ class Builder {
             slot->address = g.address;
             slot->isStatic = g.isStatic;
             slot->isConst = g.isConst;
+            slot->isVolatile = g.isVolatile;
             if (g.isStatic) slot->sourceName = mangleStaticName(g.sourceFile, g.name);
             slot->sourceFile = g.sourceFile;
             globalByName_[g.name] = slot;
@@ -640,6 +642,7 @@ class Builder {
                 rejectIncompleteByValue(p->type, fn.line, "a function parameter");
                 p->isConst = fn.params[i].isConst;
                 p->isRegister = fn.params[i].isRegister;
+                p->isVolatile = fn.params[i].isVolatile;
                 p->ownerFunctionName = fn.name;
                 p->paramIndex = static_cast<int>(i);
                 // No alignUp: the caller's push sequence lays params
@@ -1794,6 +1797,7 @@ class Builder {
                     slot->type = resolveStructType(s.type, s.line);
                     slot->isStatic = true;
                     slot->isConst = s.isConst;
+                    slot->isVolatile = s.isVolatile;
                     slot->sourceFile = currentSourceFile_;
                     if (isStructValue(slot->type) && s.arraySize > 0) {
                         err(s.line, "an array of 'struct " + slot->type.structTag +
@@ -1831,6 +1835,7 @@ class Builder {
                 slot->type = resolveStructType(s.type, s.line);
                 slot->isConst = s.isConst;
                 slot->isRegister = s.isRegister;
+                slot->isVolatile = s.isVolatile;
                 if (isStructValue(slot->type)) {
                     // A struct local (scalar or array) starts uninitialized,
                     // same as any other local with no initializer - skip

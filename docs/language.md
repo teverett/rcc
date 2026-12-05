@@ -541,6 +541,53 @@ const int x`, not `const register int x`), same fixed order the
 grammar's other storage-class-specifier-then-`const` alternatives
 (`extern`/`static`) use.
 
+## Volatile declarations
+
+`volatile` marks a global, a local, or a function parameter as a real
+access on every read and write: the optimizer never drops, merges,
+reorders relative to another volatile access, or substitutes a cached
+value for one, even when nothing in this function's own source
+appears to need the fresh value:
+
+```c
+volatile int status_reg;
+
+int poll(void) {
+    while (status_reg == 0) {
+        // busy-wait for hardware (or an interrupt handler) to set it
+    }
+    return status_reg;
+}
+```
+
+Without `volatile` here, `ConstantPropagation` would read `status_reg`
+once and treat every later read in the function as that same known
+value - turning `poll`'s loop condition into an infinite (or
+never-entered) loop depending on what value happened to be known,
+since nothing else in `poll`'s own source ever assigns it. The same
+risk applies to `DeadStoreElimination` (an overwritten-with-no-
+read-in-between store, or a written-but-never-read slot, are both
+still real accesses when volatile), `LocalCSE` (a repeated subexpression
+that reads a volatile slot is never cached), `DeadCodeElimination` (a
+volatile local's own declaration-time initializer is kept even when
+the slot is never referenced again), and `GuardNonNegative`/
+`InductionNonNegative` (an `if (x >= 0)`/`for(x=0;...)` proof that `x`
+stays non-negative assumes nothing outside this function's own control
+flow can change it, which is exactly the assumption `volatile` denies).
+
+Same syntax and placement as `const`/`register` — it may combine with
+either (`register`, if present, comes first: `register volatile int
+x`, not `volatile register int x`), with `static`, and with `extern`.
+Like `const` (see "Const declarations" above), it's tracked only on
+the declared name itself, not per pointer-indirection level: `volatile
+int *p` and `int *volatile p` aren't distinguished, since this
+subset's `Type` has no separate pointer-vs-pointee qualifier - here,
+either spelling just marks `p` itself (the pointer variable) volatile,
+never its pointee. `volatile` isn't yet available on a `struct` member
+- that's the one place `const`'s own existing syntax doesn't reach
+either, so `volatile` doesn't extend past it in this first pass (see
+`grammar/c/CParser.g4`'s own `param`/`globalDecl`/`simpleStmt` comments).
+
 ## Building / Usage
 
 Building rcc from source, and every compile-mode/link-mode

@@ -405,9 +405,10 @@ Type buildFuncPtrType(CParser::ReturnTypeSpecContext *retCtx, CParser::FuncPtrPa
 Param buildParam(CParser::ParamContext *ctx) {
     if (ctx->returnTypeSpec()) {
         return Param{ctx->IDENT()->getText(), buildFuncPtrType(ctx->returnTypeSpec(), ctx->funcPtrParamTypeList()),
-                     ctx->cst != nullptr, ctx->reg != nullptr};
+                     ctx->cst != nullptr, ctx->reg != nullptr, ctx->vol != nullptr};
     }
-    return Param{ctx->IDENT()->getText(), buildType(ctx->typeSpec()), ctx->cst != nullptr, ctx->reg != nullptr};
+    return Param{ctx->IDENT()->getText(), buildType(ctx->typeSpec()), ctx->cst != nullptr, ctx->reg != nullptr,
+                 ctx->vol != nullptr};
 }
 
 std::vector<ArrayInitElem> buildArrayInit(CParser::ArrayInitContext *ctx) {
@@ -803,6 +804,7 @@ StmtPtr buildSimpleStmt(CParser::SimpleStmtContext *ctx) {
         Type baseType = buildType(c->typeSpec());
         bool isConst = c->cst != nullptr;
         bool isRegister = c->reg != nullptr;
+        bool isVolatile = c->vol != nullptr;
         std::vector<StmtPtr> stmts;
         for (auto *d : c->decl) {
             if (auto *arr = dynamic_cast<CParser::LocalArrayDeclaratorContext *>(d)) {
@@ -816,6 +818,7 @@ StmtPtr buildSimpleStmt(CParser::SimpleStmtContext *ctx) {
                 padArrayInit(s->arrayInit, s->arraySize, arr);
                 s->isConst = isConst;
                 s->isRegister = isRegister;
+                s->isVolatile = isVolatile;
                 stmts.push_back(std::move(s));
             } else if (auto *sc = dynamic_cast<CParser::LocalScalarDeclaratorContext *>(d)) {
                 auto s = std::make_unique<Stmt>();
@@ -826,6 +829,7 @@ StmtPtr buildSimpleStmt(CParser::SimpleStmtContext *ctx) {
                 if (auto *e = sc->expr()) s->initOrReturnOrExpr = buildExpr(e);
                 s->isConst = isConst;
                 s->isRegister = isRegister;
+                s->isVolatile = isVolatile;
                 if (s->isConst && !s->initOrReturnOrExpr) {
                     err(sc, "a 'const' local must have an initializer");
                 }
@@ -839,6 +843,7 @@ StmtPtr buildSimpleStmt(CParser::SimpleStmtContext *ctx) {
     if (auto *c = dynamic_cast<CParser::StaticLocalDeclGroupContext *>(ctx)) {
         Type baseType = buildType(c->typeSpec());
         bool isConst = c->cst != nullptr;
+        bool isVolatile = c->vol != nullptr;
         std::vector<StmtPtr> stmts;
         for (auto *d : c->decl) {
             if (auto *arr = dynamic_cast<CParser::StaticLocalArrayDeclaratorContext *>(d)) {
@@ -852,6 +857,7 @@ StmtPtr buildSimpleStmt(CParser::SimpleStmtContext *ctx) {
                 s->arrayInit = buildArrayInit(arr->arrayInit());
                 padArrayInit(s->arrayInit, s->arraySize, arr);
                 s->isConst = isConst;
+                s->isVolatile = isVolatile;
                 stmts.push_back(std::move(s));
             } else if (auto *sc = dynamic_cast<CParser::StaticLocalScalarDeclaratorContext *>(d)) {
                 auto s = std::make_unique<Stmt>();
@@ -861,6 +867,7 @@ StmtPtr buildSimpleStmt(CParser::SimpleStmtContext *ctx) {
                 s->declName = sc->IDENT(0)->getText();
                 s->type = baseType;
                 s->isConst = isConst;
+                s->isVolatile = isVolatile;
                 if (sc->val || sc->identVal) {
                     ConstInit init = resolveConstOrEnumInit(sc->val, sc->sign, sc->identVal, sc, "a static local initializer");
                     auto lit = std::make_unique<Expr>();
@@ -893,6 +900,7 @@ StmtPtr buildSimpleStmt(CParser::SimpleStmtContext *ctx) {
         if (auto *e = c->expr()) s->initOrReturnOrExpr = buildExpr(e);
         s->isConst = c->cst != nullptr;
         s->isRegister = c->reg != nullptr;
+        s->isVolatile = c->vol != nullptr;
         if (s->isConst && !s->initOrReturnOrExpr) {
             err(c, "a 'const' local must have an initializer");
         }
@@ -1190,12 +1198,14 @@ Program buildProgram(CParser::ProgramContext *ctx) {
             if (auto *extGroup = dynamic_cast<CParser::ExternDeclGroupContext *>(gd)) {
                 Type baseType = buildType(extGroup->typeSpec());
                 bool isConst = extGroup->cst != nullptr;
+                bool isVolatile = extGroup->vol != nullptr;
                 for (auto *d : extGroup->decl) {
                     GlobalVar g;
                     g.line = line;
                     g.type = baseType;
                     g.isExternDecl = true;
                     g.isConst = isConst;
+                    g.isVolatile = isVolatile;
                     if (auto *extArr = dynamic_cast<CParser::ExternArrayDeclaratorContext *>(d)) {
                         g.name = extArr->IDENT()->getText();
                         std::tie(g.arrayDims, g.arraySize) = parseArrayDims(extArr->dims, extArr, "an array size");
@@ -1210,12 +1220,14 @@ Program buildProgram(CParser::ProgramContext *ctx) {
                 Type baseType = buildType(group->typeSpec());
                 bool isStatic = group->stat != nullptr;
                 bool isConst = group->cst != nullptr;
+                bool isVolatile = group->vol != nullptr;
                 for (auto *d : group->decl) {
                     GlobalVar g;
                     g.line = line;
                     g.type = baseType;
                     g.isStatic = isStatic;
                     g.isConst = isConst;
+                    g.isVolatile = isVolatile;
                     if (auto *arr = dynamic_cast<CParser::GlobalArrayDeclaratorContext *>(d)) {
                         g.name = arr->IDENT()->getText();
                         std::tie(g.arrayDims, g.arraySize) = parseArrayDims(arr->dims, arr, "an array size");

@@ -156,7 +156,11 @@ void removeDeadDecls(ir::Stmt *s, const std::unordered_set<ir::Slot *> &used, bo
             std::vector<ir::StmtPtr> newBody;
             newBody.reserve(s->body.size());
             for (auto &child : s->body) {
-                if (child->kind == ir::StmtKind::LocalDecl && used.find(child->declSlot) == used.end()) {
+                // A 'volatile' local's own declaration-time initializer (if
+                // any) is a real, required store - never dropped just
+                // because nothing reads the slot again afterward.
+                if (child->kind == ir::StmtKind::LocalDecl && used.find(child->declSlot) == used.end() &&
+                    !child->declSlot->isVolatile) {
                     changed = true;
                     bool isArray = child->declSlot->arraySize > 0;
                     if (isArray || !child->initOrReturnOrExpr || !hasSideEffect(child->initOrReturnOrExpr.get())) {

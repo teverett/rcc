@@ -16,17 +16,17 @@ public:
     SIGNED_KW = 7, UNSIGNED_KW = 8, VOID_KW = 9, SIZEOF_KW = 10, IF_KW = 11, 
     ELSE_KW = 12, WHILE_KW = 13, FOR_KW = 14, SWITCH_KW = 15, CASE_KW = 16, 
     DEFAULT_KW = 17, RETURN_KW = 18, BREAK_KW = 19, CONTINUE_KW = 20, GOTO_KW = 21, 
-    EXTERN_KW = 22, STATIC_KW = 23, CONST_KW = 24, REGISTER_KW = 25, STRUCT_KW = 26, 
-    ENUM_KW = 27, LPAREN = 28, RPAREN = 29, LBRACK = 30, RBRACK = 31, LBRACE = 32, 
-    RBRACE = 33, AT = 34, SEMI = 35, COMMA = 36, ASSIGN = 37, STAR = 38, 
-    AMP = 39, MINUS = 40, BANG = 41, TILDE = 42, SLASH = 43, PERCENT = 44, 
-    PLUS = 45, SHL = 46, SHR = 47, LE = 48, GE = 49, LT = 50, GT = 51, EQ = 52, 
-    NE = 53, CARET = 54, PIPE = 55, ANDAND = 56, OROR = 57, PLUSEQ = 58, 
-    MINUSEQ = 59, STAREQ = 60, SLASHEQ = 61, PERCENTEQ = 62, AMPEQ = 63, 
-    CARETEQ = 64, PIPEEQ = 65, SHLEQ = 66, SHREQ = 67, INC = 68, DEC = 69, 
-    QUESTION = 70, COLON = 71, DOT = 72, ARROW = 73, IDENT = 74, NUMBER = 75, 
-    FLOAT_NUMBER = 76, CHARLIT = 77, STRINGLIT = 78, LINE_COMMENT = 79, 
-    BLOCK_COMMENT = 80, WS = 81, ASM_BEGIN = 82, ASM_TEXT = 83, ASM_END = 84
+    EXTERN_KW = 22, STATIC_KW = 23, CONST_KW = 24, REGISTER_KW = 25, VOLATILE_KW = 26, 
+    STRUCT_KW = 27, ENUM_KW = 28, LPAREN = 29, RPAREN = 30, LBRACK = 31, 
+    RBRACK = 32, LBRACE = 33, RBRACE = 34, AT = 35, SEMI = 36, COMMA = 37, 
+    ASSIGN = 38, STAR = 39, AMP = 40, MINUS = 41, BANG = 42, TILDE = 43, 
+    SLASH = 44, PERCENT = 45, PLUS = 46, SHL = 47, SHR = 48, LE = 49, GE = 50, 
+    LT = 51, GT = 52, EQ = 53, NE = 54, CARET = 55, PIPE = 56, ANDAND = 57, 
+    OROR = 58, PLUSEQ = 59, MINUSEQ = 60, STAREQ = 61, SLASHEQ = 62, PERCENTEQ = 63, 
+    AMPEQ = 64, CARETEQ = 65, PIPEEQ = 66, SHLEQ = 67, SHREQ = 68, INC = 69, 
+    DEC = 70, QUESTION = 71, COLON = 72, DOT = 73, ARROW = 74, IDENT = 75, 
+    NUMBER = 76, FLOAT_NUMBER = 77, CHARLIT = 78, STRINGLIT = 79, LINE_COMMENT = 80, 
+    BLOCK_COMMENT = 81, WS = 82, ASM_BEGIN = 83, ASM_TEXT = 84, ASM_END = 85
   };
 
   enum {
@@ -450,12 +450,14 @@ public:
   public:
     antlr4::Token *reg = nullptr;
     antlr4::Token *cst = nullptr;
+    antlr4::Token *vol = nullptr;
     ParamContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
     TypeSpecContext *typeSpec();
     antlr4::tree::TerminalNode *IDENT();
     antlr4::tree::TerminalNode *REGISTER_KW();
     antlr4::tree::TerminalNode *CONST_KW();
+    antlr4::tree::TerminalNode *VOLATILE_KW();
     ReturnTypeSpecContext *returnTypeSpec();
     std::vector<antlr4::tree::TerminalNode *> LPAREN();
     antlr4::tree::TerminalNode* LPAREN(size_t i);
@@ -490,6 +492,7 @@ public:
 
     antlr4::Token *stat = nullptr;
     antlr4::Token *cst = nullptr;
+    antlr4::Token *vol = nullptr;
     CParser::GlobalDeclaratorContext *globalDeclaratorContext = nullptr;
     std::vector<GlobalDeclaratorContext *> decl;
     TypeSpecContext *typeSpec();
@@ -500,6 +503,7 @@ public:
     antlr4::tree::TerminalNode* COMMA(size_t i);
     antlr4::tree::TerminalNode *STATIC_KW();
     antlr4::tree::TerminalNode *CONST_KW();
+    antlr4::tree::TerminalNode *VOLATILE_KW();
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
   };
@@ -509,6 +513,7 @@ public:
     ExternDeclGroupContext(GlobalDeclContext *ctx);
 
     antlr4::Token *cst = nullptr;
+    antlr4::Token *vol = nullptr;
     CParser::ExternDeclaratorContext *externDeclaratorContext = nullptr;
     std::vector<ExternDeclaratorContext *> decl;
     antlr4::tree::TerminalNode *EXTERN_KW();
@@ -519,6 +524,7 @@ public:
     std::vector<antlr4::tree::TerminalNode *> COMMA();
     antlr4::tree::TerminalNode* COMMA(size_t i);
     antlr4::tree::TerminalNode *CONST_KW();
+    antlr4::tree::TerminalNode *VOLATILE_KW();
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
   };
@@ -886,6 +892,7 @@ public:
     StaticLocalDeclGroupContext(SimpleStmtContext *ctx);
 
     antlr4::Token *cst = nullptr;
+    antlr4::Token *vol = nullptr;
     CParser::StaticLocalDeclaratorContext *staticLocalDeclaratorContext = nullptr;
     std::vector<StaticLocalDeclaratorContext *> decl;
     antlr4::tree::TerminalNode *STATIC_KW();
@@ -895,6 +902,7 @@ public:
     std::vector<antlr4::tree::TerminalNode *> COMMA();
     antlr4::tree::TerminalNode* COMMA(size_t i);
     antlr4::tree::TerminalNode *CONST_KW();
+    antlr4::tree::TerminalNode *VOLATILE_KW();
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
   };
@@ -914,6 +922,7 @@ public:
 
     antlr4::Token *reg = nullptr;
     antlr4::Token *cst = nullptr;
+    antlr4::Token *vol = nullptr;
     CParser::LocalDeclaratorContext *localDeclaratorContext = nullptr;
     std::vector<LocalDeclaratorContext *> decl;
     TypeSpecContext *typeSpec();
@@ -923,6 +932,7 @@ public:
     antlr4::tree::TerminalNode* COMMA(size_t i);
     antlr4::tree::TerminalNode *REGISTER_KW();
     antlr4::tree::TerminalNode *CONST_KW();
+    antlr4::tree::TerminalNode *VOLATILE_KW();
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
   };
@@ -933,6 +943,7 @@ public:
 
     antlr4::Token *reg = nullptr;
     antlr4::Token *cst = nullptr;
+    antlr4::Token *vol = nullptr;
     ReturnTypeSpecContext *returnTypeSpec();
     std::vector<antlr4::tree::TerminalNode *> LPAREN();
     antlr4::tree::TerminalNode* LPAREN(size_t i);
@@ -945,6 +956,7 @@ public:
     ExprContext *expr();
     antlr4::tree::TerminalNode *REGISTER_KW();
     antlr4::tree::TerminalNode *CONST_KW();
+    antlr4::tree::TerminalNode *VOLATILE_KW();
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
   };

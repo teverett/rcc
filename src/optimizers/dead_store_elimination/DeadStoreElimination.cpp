@@ -8,8 +8,13 @@ namespace rcc {
 
 namespace {
 
+// A 'volatile' slot is never a candidate for either case below: an
+// overwritten-with-no-read-in-between store (case 1) and a never-read
+// write (case 2) are both still real, required accesses when the slot is
+// volatile - the store itself is the whole point, not something to
+// elide just because this pass can't see anything reading the value back.
 bool isCandidateSlot(ir::Slot *slot) {
-    return slot != nullptr && slot->arraySize == 0 &&
+    return slot != nullptr && slot->arraySize == 0 && !slot->isVolatile &&
            (slot->kind == ir::SlotKind::Local || slot->kind == ir::SlotKind::Param);
 }
 
