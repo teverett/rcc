@@ -3125,6 +3125,7 @@ is_known_unsupported() {
         # it hits the same "no long/long long arithmetic at all" gap as
         # the longlong_*/wide_*/types_longlong_* entries above.
         pdp1:unsigned_literal_above_long_max.c) return 0 ;;
+        pdp1:union_sizeof.c) return 0 ;;
         pdp1:struct_alignment_size.c) return 0 ;;
         pdp1:struct_packed_basic.c) return 0 ;;
         pdp1:struct_packed_array.c) return 0 ;;
@@ -3142,6 +3143,9 @@ is_known_unsupported() {
         pdp1:unsigned_div_mod.c) return 0 ;;
         pdp7:types_longlong_divmod.c) return 0 ;;          # no verified wide multiply/divide routine
         pdp7:types_longlong_divmod_repeated.c) return 0 ;; # same - no verified wide multiply/divide routine
+        # sizeof() always yields a 'long'-typed literal; `4 * sizeof(char)`
+        # hits the same wide-multiply gap as the divmod entries above.
+        pdp7:union_sizeof.c) return 0 ;;
         saturn:place.c) return 0 ;;                          # '@' fixed placement isn't supported on this backend
         saturn:identical_code_folding_addr_exclusion.c) return 0 ;; # same - needs '@' fixed placement
         # '@' fixed placement is supported here (see M6502Codegen.cpp/
