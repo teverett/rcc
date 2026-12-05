@@ -159,7 +159,7 @@ expr
     // which can start an expr.
     | LPAREN typeSpec RPAREN LPAREN expr RPAREN                     # convertExpr
     | ref LPAREN argList? RPAREN                                    # callExpr
-    | LPAREN expr RPAREN LPAREN RPAREN                              # callPtrExpr      // CallPtr - always 0 args, see IR.h
+    | LPAREN expr RPAREN LPAREN argList? RPAREN                     # callPtrExpr      // CallPtr - see IR.h
     | IDENT LPAREN RPAREN                                           # intrinsicExpr    // "_ion()" / "_iof()"
     | ref                                                           # varExpr
     ;

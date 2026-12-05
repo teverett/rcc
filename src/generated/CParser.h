@@ -411,6 +411,7 @@ public:
   public:
     ExternFunctionDeclContext(FunctionDeclContext *ctx);
 
+    antlr4::Token *cst = nullptr;
     antlr4::Token *tag = nullptr;
     antlr4::tree::TerminalNode *EXTERN_KW();
     ReturnTypeSpecContext *returnTypeSpec();
@@ -421,6 +422,7 @@ public:
     antlr4::tree::TerminalNode *SEMI();
     ParamListContext *paramList();
     antlr4::tree::TerminalNode *AT();
+    antlr4::tree::TerminalNode *CONST_KW();
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
   };
@@ -430,6 +432,7 @@ public:
     LocalFunctionDeclContext(FunctionDeclContext *ctx);
 
     antlr4::Token *stat = nullptr;
+    antlr4::Token *cst = nullptr;
     antlr4::Token *tag = nullptr;
     antlr4::Token *addr = nullptr;
     ReturnTypeSpecContext *returnTypeSpec();
@@ -443,6 +446,7 @@ public:
     std::vector<antlr4::tree::TerminalNode *> AT();
     antlr4::tree::TerminalNode* AT(size_t i);
     antlr4::tree::TerminalNode *STATIC_KW();
+    antlr4::tree::TerminalNode *CONST_KW();
     antlr4::tree::TerminalNode *NUMBER();
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;

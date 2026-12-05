@@ -221,14 +221,18 @@ std::string Tms320C6713Codegen::generate(const ir::Program &prog, bool objectMod
             dataOffset += 1;
         }
         dataOffset += totalBytes;
-        if (slot->arraySize > 0) {
+        if (isAggregateValue(slot->type)) {
+            // No struct/union initializer exists in this subset, so this
+            // (whether a single aggregate or an array of them - checked
+            // ahead of the plain-array branch below, since arraySize > 0
+            // means an element count here, not a scalar array of
+            // slot->type) is always zero-filled; reuses declareArray's own
+            // element-list emission rather than the width-bucketed logic
+            // below, which only handles 1/2/4/8-byte widths.
+            int count = std::max(slot->arraySize, 1) * slot->type.structSize;
+            declareArray(lbl, std::vector<ir::ArrayInitElem>(count), Type{BaseType::Char, false});
+        } else if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (isAggregateValue(slot->type)) {
-            // No struct initializer exists in this subset, so this is
-            // always zero-filled; reuses declareArray's own element-list
-            // emission rather than the width-bucketed logic below, which
-            // only handles 1/2/4/8-byte widths.
-            declareArray(lbl, std::vector<ir::ArrayInitElem>(slot->type.structSize), Type{BaseType::Char, false});
         } else {
             long v = slot->hasInit ? slot->initValue : 0;
             if (elemW == 8) {

@@ -124,15 +124,21 @@ std::string Pdp11Codegen::generate(const ir::Program &prog, bool objectMode) {
             globalByteOffset += 1;
         }
         globalByteOffset += totalBytes;
-        if (slot->arraySize > 0) {
+        if (isAggregateValue(slot->type)) {
+            // No struct/union initializer exists in this subset, so this
+            // (whether a single aggregate or an array of them - checked
+            // ahead of the plain-array branch below, since arraySize > 0
+            // means an element count here, not a scalar array of
+            // slot->type) is always zero-filled; reuses declareArray's own
+            // element-list emission (one zero "db" per byte - byte-exact
+            // even when structSize is odd, unlike the word-pair loop below)
+            // rather than a new directive. `elemW` (above) is already
+            // this aggregate's own structSize, so the total byte count is
+            // just that times the element count (1 for a lone aggregate).
+            declareArray(lbl, std::vector<ir::ArrayInitElem>(static_cast<size_t>(totalBytes)),
+                         Type{BaseType::Char, false});
+        } else if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (isAggregateValue(slot->type)) {
-            // No struct initializer exists in this subset, so this is
-            // always zero-filled; reuses declareArray's own element-list
-            // emission (one zero "db" per byte - byte-exact even when
-            // structSize is odd, unlike the word-pair loop below) rather
-            // than a new directive.
-            declareArray(lbl, std::vector<ir::ArrayInitElem>(slot->type.structSize), Type{BaseType::Char, false});
         } else {
             long v = slot->hasInit ? slot->initValue : 0;
             int w = widthOfType(slot->type);

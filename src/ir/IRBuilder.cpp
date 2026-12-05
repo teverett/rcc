@@ -561,12 +561,6 @@ class Builder {
                 globalByName_[g.name] = slot;
                 continue;
             }
-            if (isAggregateValue(slot->type) && g.arraySize > 0) {
-                err(g.line, "an array of '" + std::string(aggregateKeyword(slot->type.base)) + " " +
-                                 slot->type.structTag + "' isn't supported yet as a global (only a single " +
-                                 aggregateKeyword(slot->type.base) + " variable, or a local array of one, is) - "
-                                 "see docs/language.md's \"Structs\"/\"Unions\" sections");
-            }
             if (isAggregateValue(slot->type) && g.hasInit) {
                 err(g.line, "a " + std::string(aggregateKeyword(slot->type.base)) +
                                  " global can't have an initializer yet - set its fields after "
@@ -1657,18 +1651,26 @@ class Builder {
                 return out;
             }
             case ExprKind::CallPtr:
-                // No callee is known at compile time, so there's no ABI
-                // slot for an argument and no signature for a real return
-                // type (stays plain int); only a 0-argument (expr)() works.
-                if (!e.args.empty()) {
+                // No callee is known at compile time, so there's no
+                // declared parameter list to convert an argument against
+                // (same passthrough as an unprototyped external call's own
+                // arguments just above - see that case's own comment) and
+                // no signature for a real return type (stays plain int).
+                // Pushing an argument through a computed call needs a
+                // backend whose own genCallPtr() pushes e.args the same
+                // way genCall() pushes a direct call's - not yet every
+                // backend's (see Type.h's own TypeWidths::
+                // supportsCallPtrArgs comment); one that hasn't is a loud
+                // compile error here, not a silent miscompile.
+                if (!e.args.empty() && !widths_.supportsCallPtrArgs) {
                     err(e.line, "a call through a computed function address ((expr)(...)) can't take "
-                                 "arguments - there's no per-callee calling-convention slot to put one in "
-                                 "until the callee is known, which it isn't at compile time; only a "
-                                 "0-argument (expr)() is supported");
+                                 "arguments on this target yet - its own codegen hasn't been taught to pass "
+                                 "them through an indirect call; only a 0-argument (expr)() is supported here");
                 }
                 out->kind = ir::ExprKind::CallPtr;
                 out->type = Type{BaseType::Int, false};
                 out->lhs = buildExpr(*e.lhs);
+                for (const auto &a : e.args) out->args.push_back(buildExpr(*a));
                 return out;
             case ExprKind::Cast: {
                 ir::ExprPtr inner = buildExpr(*e.rhs);

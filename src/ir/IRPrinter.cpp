@@ -154,10 +154,16 @@ void printExpr(const ir::Expr &e, std::ostream &out) {
             out << ")";
             return;
         case ir::ExprKind::CallPtr:
-            // Always 0 args; the callee is an arbitrary expr, not a `ref`.
+            // The callee is an arbitrary expr, not a `ref` - same argList
+            // shape as Call otherwise.
             out << "(";
             printExpr(*e.lhs, out);
-            out << ")()";
+            out << ")(";
+            for (size_t i = 0; i < e.args.size(); i++) {
+                if (i > 0) out << ", ";
+                printExpr(*e.args[i], out);
+            }
+            out << ")";
             return;
         case ir::ExprKind::Intrinsic:
             out << "_" << e.op << "()";

@@ -1,5 +1,6 @@
 #include "Z8000Codegen.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <tuple>
 #include <stdexcept>
@@ -97,10 +98,16 @@ std::string Z8000Codegen::generate(const ir::Program &prog, bool objectMode) {
             globalByteOffset += 1;
         }
         globalByteOffset += totalBytes;
-        if (slot->arraySize > 0) {
+        if (isAggregateValue(slot->type)) {
+            // No struct/union initializer exists in this subset, so this
+            // (whether a single aggregate or an array of them - checked
+            // ahead of the plain-array branch below, since arraySize > 0
+            // means an element count here, not a scalar array of
+            // slot->type) is always zero-filled.
+            int count = std::max(slot->arraySize, 1) * slot->type.structSize;
+            declareArray(lbl, std::vector<ir::ArrayInitElem>(count), Type{BaseType::Char, false});
+        } else if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (isAggregateValue(slot->type)) {
-            declareArray(lbl, std::vector<ir::ArrayInitElem>(slot->type.structSize), Type{BaseType::Char, false});
         } else {
             long v = slot->hasInit ? slot->initValue : 0;
             int w = widthOfType(slot->type);

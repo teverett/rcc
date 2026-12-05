@@ -148,15 +148,19 @@ std::string I386Codegen::generate(const ir::Program &prog, bool objectMode) {
         if (debugMapEnabled_) debugSymbols_.push_back({label(slot.get()), /*isFunc=*/false});
         size_t gTrailerStart = trailer_.size();
         const std::string lbl = label(slot.get());
-        if (slot->arraySize > 0) {
+        if (isAggregateValue(slot->type)) {
+            // No struct/union initializer exists in this subset, so this
+            // (whether a single aggregate or an array of them - checked
+            // ahead of the plain-array branch below, since arraySize > 0
+            // means an element count here, not a scalar array of
+            // slot->type) is always zero-filled; reuses declareArray's own
+            // element-list emission (one zero "db" per byte) rather than a
+            // new directive, since this assembler dialect has no "reserve
+            // N zero bytes" form of its own.
+            int count = std::max(slot->arraySize, 1) * slot->type.structSize;
+            declareArray(lbl, std::vector<ir::ArrayInitElem>(count), Type{BaseType::Char, false});
+        } else if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (isAggregateValue(slot->type)) {
-            // No struct initializer exists in this subset, so this is
-            // always zero-filled; reuses declareArray's own element-list
-            // emission (one zero "db" per byte) rather than a new
-            // directive, since this assembler dialect has no "reserve N
-            // zero bytes" form of its own.
-            declareArray(lbl, std::vector<ir::ArrayInitElem>(slot->type.structSize), Type{BaseType::Char, false});
         } else if (isFloatType(slot->type)) {
             double v = slot->hasInit ? slot->floatInitValue : 0.0;
             if (widthOfType(slot->type) == 4) {
@@ -519,18 +523,53 @@ void I386Codegen::genCall(const ir::Expr &e) {
 }
 
 void I386Codegen::genCallPtr(const ir::Expr &e) {
-    // e.args is always empty here: IRBuilder rejects any argument on this kind before it
-    // reaches a backend, since the callee is never known at compile time.
-    genExpr(*e.lhs);  // eax = the callee's entry address
+    // Same cdecl convention as genCall() above, just an indirect `call eax` in place of a
+    // direct `call <label>` - the callee's own entry address (e.lhs) is evaluated LAST, after
+    // every argument is already pushed, since genExpr() uses eax as its own general working
+    // register and would otherwise clobber it before the call.
+    int totalBytes = 0;
+    for (const auto &arg : e.args) {
+        totalBytes += isFloatType(arg->type) ? widthOfType(arg->type) : (isWide(arg->type) ? 8 : 4);
+    }
     if (hostedAbi_) {
         emit("push", "esi");
         emit("mov", "esi,esp");
         emit("and", "esp,-16");
+        int padding = (16 - totalBytes % 16) % 16;
+        if (padding > 0) emit("sub", cat("esp,", padding));
     }
+    for (size_t i = e.args.size(); i-- > 0;) {
+        const ir::Expr &arg = *e.args[i];
+        if (isFloatType(arg.type)) {
+            genFloatExpr(arg);
+            std::string tmp = allocFloatTemp(arg.type);
+            storeFloatOperand("[" + tmp + "]", arg.type, /*pop=*/true);
+            if (widthOfType(arg.type) == 8) {
+                emit("mov", cat("eax,[", tmp, "+4]"));
+                emit("push", "eax");
+                emit("mov", cat("eax,[", tmp, "]"));
+                emit("push", "eax");
+            } else {
+                emit("mov", cat("eax,[", tmp, "]"));
+                emit("push", "eax");
+            }
+        } else {
+            genExpr(arg);
+            if (isWide(arg.type)) {
+                emit("push", "edx");
+                emit("push", "eax");
+            } else {
+                emit("push", "eax");
+            }
+        }
+    }
+    genExpr(*e.lhs);  // eax = the callee's entry address
     emit("call", "eax");
     if (hostedAbi_) {
         emit("mov", "esp,esi");
         emit("pop", "esi");
+    } else if (totalBytes > 0) {
+        emit("add", cat("esp,", totalBytes));
     }
 }
 

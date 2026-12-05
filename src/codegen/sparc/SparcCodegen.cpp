@@ -207,15 +207,19 @@ std::string SparcCodegen::generate(const ir::Program &prog, bool objectMode) {
         // natural boundary (a struct's or a long long's on a word one).
         int elemW = isAggregateValue(slot->type) ? 4 : widthOfType(slot->type);
         trailer_.push_back(cat("align ", elemW >= 4 ? 4 : elemW));
-        if (slot->arraySize > 0) {
-            declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (isAggregateValue(slot->type)) {
-            // No struct initializer exists in this subset, so this is
-            // always zero-filled; reuses declareArray's own element-list
-            // emission rather than a new directive, since this
-            // assembler dialect has no "reserve N zero bytes" form of
+        if (isAggregateValue(slot->type)) {
+            // No struct/union initializer exists in this subset, so this
+            // (whether a single aggregate or an array of them - checked
+            // ahead of the plain-array branch below, since arraySize > 0
+            // means an element count here, not a scalar array of
+            // slot->type) is always zero-filled; reuses declareArray's own
+            // element-list emission rather than a new directive, since
+            // this assembler dialect has no "reserve N zero bytes" form of
             // its own.
-            declareArray(lbl, std::vector<ir::ArrayInitElem>(slot->type.structSize), Type{BaseType::Char, false});
+            int count = std::max(slot->arraySize, 1) * slot->type.structSize;
+            declareArray(lbl, std::vector<ir::ArrayInitElem>(count), Type{BaseType::Char, false});
+        } else if (slot->arraySize > 0) {
+            declareArray(lbl, slot->arrayInit, slot->type);
         } else {
             long v = slot->hasInit ? slot->initValue : 0;
             int w = widthOfType(slot->type);

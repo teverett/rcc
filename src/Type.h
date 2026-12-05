@@ -70,6 +70,16 @@ struct TypeWidths {
     int pointerUnits = 0;  // 0 uses intUnits
     int floatUnits = 0;    // 0 = float unsupported on this backend
     int doubleUnits = 0;   // 0 = double unsupported on this backend
+    // Appended, not inserted earlier (same reasoning as floatUnits/
+    // doubleUnits's own placement above - every existing positional
+    // `TypeWidths{...}`/`typeWidths()` call site keeps compiling
+    // unchanged). false by default: a call through a computed function
+    // address ((expr)(args)) with any arguments hard-fails on a backend
+    // that hasn't set this, the same safe-default pattern floatUnits==0
+    // uses - rather than silently miscompiling one whose genCallPtr()
+    // hasn't been taught to push them yet. See IRBuilder.cpp's own
+    // ExprKind::CallPtr case.
+    bool supportsCallPtrArgs = false;
 };
 
 // Char=0 .. Double=6 (Struct/Union/Void are never ranked - see BaseType's own comment).

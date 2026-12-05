@@ -110,7 +110,17 @@ std::string I8086Codegen::generate(const ir::Program &prog, bool objectMode) {
         if (debugMapEnabled_) debugSymbols_.push_back({label(slot.get()), /*isFunc=*/false});
         const std::string lbl = label(slot.get());
         int w = widthOfType(slot->type);
-        if (slot->arraySize > 0) {
+        if (isAggregateValue(slot->type)) {
+            // No struct/union initializer exists in this subset, so this
+            // (whether a single aggregate or an array of them - checked
+            // ahead of the plain-array branch below, since arraySize > 0
+            // means an element count here, not a scalar array of
+            // slot->type) is always zero-filled; reuses declareArray's own
+            // element-list emission (byte-exact for any size) rather than
+            // the word-pair logic below, which assumes an even width.
+            int count = std::max(slot->arraySize, 1) * slot->type.structSize;
+            declareArray(lbl, std::vector<ir::ArrayInitElem>(count), Type{BaseType::Char, false});
+        } else if (slot->arraySize > 0) {
             std::ostringstream line;
             line << lbl << ": " << (w == 1 ? "db " : "dw ");
             for (size_t i = 0; i < slot->arrayInit.size(); i++) {
@@ -130,12 +140,6 @@ std::string I8086Codegen::generate(const ir::Program &prog, bool objectMode) {
             }
             line << "  ; " << slot->sourceName;
             trailer_.push_back(line.str());
-        } else if (isAggregateValue(slot->type)) {
-            // No struct initializer exists in this subset, so this is
-            // always zero-filled; reuses declareArray's own element-list
-            // emission (byte-exact for any size) rather than the
-            // word-pair logic below, which assumes an even width.
-            declareArray(lbl, std::vector<ir::ArrayInitElem>(slot->type.structSize), Type{BaseType::Char, false});
         } else if (w > 2) {
             auto v = static_cast<uint64_t>(slot->hasInit ? slot->initValue : 0);
             std::ostringstream line;

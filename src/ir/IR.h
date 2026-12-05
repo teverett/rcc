@@ -229,8 +229,12 @@ enum class ExprKind {
     // call); `func` holds the Function, `slot` unused.
     Func,
     // A call through a computed address (`lhs`) rather than a literal
-    // function name; `args` is always empty since there's no known callee
-    // ABI to place arguments against at this point.
+    // function name. `args`, if any, pass through with no conversion -
+    // there's no known callee ABI to convert them against at this point,
+    // the same passthrough an unprototyped external Call's own arguments
+    // already get - and only lower to a real call on a backend whose own
+    // TypeWidths::supportsCallPtrArgs is true (IRBuilder.cpp's own
+    // ExprKind::CallPtr case rejects a non-empty `args` everywhere else).
     CallPtr,
     // A single bare target instruction with no C-level calling convention,
     // named by `op` (currently only "ion"/"iof": enable/disable interrupts).
@@ -260,7 +264,7 @@ struct Expr {
     std::unique_ptr<Expr> rhs;  // Binary rhs; Assign/DerefAssign/CompoundAssign(DerefAssign) value;
                                   // Unary operand; Ternary's then-branch
     std::unique_ptr<Expr> elseExpr;  // Ternary's else-branch
-    std::vector<std::unique_ptr<Expr>> args;  // Call arguments (CallPtr's is always empty - see ExprKind::CallPtr)
+    std::vector<std::unique_ptr<Expr>> args;  // Call/CallPtr arguments (CallPtr's own - see ExprKind::CallPtr)
 };
 
 using ExprPtr = std::unique_ptr<Expr>;

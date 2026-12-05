@@ -197,9 +197,14 @@ enumMember
 // BuildAst.cpp's own check of its text (a plain IDENT, not a reserved
 // keyword, so 'nonrecursive' stays usable as an ordinary identifier
 // everywhere else).
+// 'const' before the return type is accepted the same way param's own
+// 'register' is - see param's comment below - and unenforced: Type has
+// no qualifier concept to apply it to, so it's purely a parse-level
+// accommodation for callers who write it out of habit (e.g. a getter
+// like `static const char * state_name(...)`).
 functionDecl
-    : 'extern' returnTypeSpec IDENT '(' paramList? ')' ('@' tag=IDENT)? ';'                   # externFunctionDecl
-    | stat='static'? returnTypeSpec IDENT '(' paramList? ')' ('@' tag=IDENT)? ('@' addr=NUMBER)? (block | ';') # localFunctionDecl
+    : 'extern' cst='const'? returnTypeSpec IDENT '(' paramList? ')' ('@' tag=IDENT)? ';'                   # externFunctionDecl
+    | stat='static'? cst='const'? returnTypeSpec IDENT '(' paramList? ')' ('@' tag=IDENT)? ('@' addr=NUMBER)? (block | ';') # localFunctionDecl
     ;
 
 // A function's return type is either an ordinary typeSpec or 'void'
@@ -424,16 +429,18 @@ condExpr
     | '*' ptr=condExpr op=('++'|'--')                 # postIncDecDerefExpr
     | IDENT '(' argList? ')'                          # callExpr
     // Calling through a computed function address (e.g.
-    // (table[i])(), (fp)()) rather than a literal function name -
+    // (table[i])(1, 2), (fp)()) rather than a literal function name -
     // the dispatch-table idiom's other half, alongside '&' on a
     // function name (addrOfExpr above). The callee is any
     // parenthesized expr, not just IDENT, same as parenExpr below -
     // ANTLR's lookahead tells the two apart by whether a '(' argList?
-    // ')' follows the closing paren. See IRBuilder's buildExpr for
-    // this subset's real restriction: no arguments, only ever a bare
-    // (expr)() - there's no per-callee ABI slot to put an argument in
-    // until the callee is known, which for this alternative it isn't,
-    // at compile time.
+    // ')' follows the closing paren. Every argument passes through with
+    // no conversion - there's no declared callee signature to convert
+    // against until the callee is known, which for this alternative it
+    // isn't, at compile time (same passthrough an unprototyped external
+    // call's own arguments already get) - and only lowers to a real call
+    // on a backend whose own TypeWidths::supportsCallPtrArgs is true; see
+    // IRBuilder.cpp's own ExprKind::CallPtr case for the one that isn't.
     | '(' expr ')' '(' argList? ')'                   # callPtrExpr
     | IDENT ('[' idx+=expr ']')+                      # indexExpr
     | IDENT                                           # varExpr

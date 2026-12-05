@@ -163,17 +163,21 @@ std::string ArmMCodegen::generate(const ir::Program &prog, bool objectMode) {
             dataOffset += padding;
         }
         const std::string lbl = label(slot.get());
-        if (slot->arraySize > 0) {
+        if (isAggregateValue(slot->type)) {
+            // No struct/union initializer exists in this subset, so this
+            // (whether a single aggregate or an array of them - checked
+            // ahead of the plain-array branch below, since arraySize > 0
+            // means an element count here, not a scalar array of
+            // slot->type) is always zero-filled; reuses declareArray's own
+            // element-list emission (one zero "db" per byte) rather than a
+            // new directive, since this assembler dialect has no "reserve N
+            // zero bytes" form of its own.
+            size_t count = static_cast<size_t>(std::max(slot->arraySize, 1)) * static_cast<size_t>(slot->type.structSize);
+            declareArray(lbl, std::vector<ir::ArrayInitElem>(count), Type{BaseType::Char, false});
+            dataOffset += count;
+        } else if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
             dataOffset += static_cast<size_t>(widthOfType(slot->type)) * static_cast<size_t>(slot->arraySize);
-        } else if (isAggregateValue(slot->type)) {
-            // No struct initializer exists in this subset, so this is
-            // always zero-filled; reuses declareArray's own element-list
-            // emission (one zero "db" per byte) rather than a new
-            // directive, since this assembler dialect has no "reserve N
-            // zero bytes" form of its own.
-            declareArray(lbl, std::vector<ir::ArrayInitElem>(slot->type.structSize), Type{BaseType::Char, false});
-            dataOffset += static_cast<size_t>(slot->type.structSize);
         } else {
             long v = slot->hasInit ? slot->initValue : 0;
             int w = widthOfType(slot->type);

@@ -32,7 +32,7 @@ class I386Codegen : public Backend, protected TextCodegenBase {
     std::string description() const override { return "Intel 386"; }
     // floatUnits/doubleUnits=4/8: real x87 hardware floating point (see genFloatExpr()'s
     // own header comment).
-    TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8, 8, 0, 4, 8}; }
+    TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8, 8, 0, 4, 8, true}; }
     std::string sourceExtension() const override { return ".s386"; }
     std::vector<std::string> assembledFormats() const override {
         return {"raw", "coff", "elf", "macho", "aout", "objraw"};
