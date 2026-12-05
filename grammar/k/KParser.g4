@@ -10,7 +10,8 @@ options { tokenVocab = KLexer; }
 // top level besides a class (externalDecl), each with member data and
 // methods ('this' inside a method, one-dimensional arrays, a static
 // array initializer `T name[N] = [v0, v1, ...];`), if/else, return,
-// the usual expression operators with C precedence, and `asm { ... }`
+// foreach (the only loop - see foreachStmt), the usual expression
+// operators with C precedence, and `asm { ... }`
 // (same escape-hatch raw-text mechanism as ../c/CLexer.g4/CParser.g4's
 // own - see ASM_BEGIN/ASM_MODE/ASM_TEXT/ASM_END in KLexer.g4). No
 // preprocessor, typedef, struct/union/enum, char/string literals,
@@ -126,6 +127,7 @@ blockItem
 statement
     : block                                 # blockStatement
     | ifStmt                                 # ifStatement
+    | foreachStmt                            # foreachStatement
     | 'return' expr? ';'                     # returnStatement
     | ASM_BEGIN text=ASM_TEXT? ASM_END       # asmStatement
     | expr? ';'                              # exprStatement
@@ -133,6 +135,14 @@ statement
 
 ifStmt
     : 'if' '(' expr ')' statement ('else' statement)?
+    ;
+
+// `foreach (T x : arr) BODY` - a counted loop over a real fixed-size
+// array (not an array parameter, which carries no compile-time length -
+// see KFrontend.cpp's VarInfo::arrayLen); desugars to a plain index-
+// counted `while` the same way C's own `for` desugars in BuildAst.cpp.
+foreachStmt
+    : 'foreach' '(' type Identifier ':' Identifier ')' statement
     ;
 
 // --- Expressions: lowest to highest precedence; assignment is

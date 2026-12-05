@@ -52,6 +52,8 @@ a field, every piece of code is a method.
   precedence (including `sizeof`, a cast, `?:`, and the ten
   compound-assignment operators) - all lower onto their existing
   AST.h counterpart unchanged.
+- **`foreach (T x : arr) { ... }`** - K's only loop; see "foreach"
+  below.
 - **`asm { ... }`** - see "Inline asm" below.
 
 ## Scope: out
@@ -60,9 +62,10 @@ Free functions and global variables (fully OO - see above),
 preprocessor, `typedef`, `struct`/`union`/`enum` (classes cover the
 "named aggregate" need), `char`/string literals, inheritance,
 constructors, access specifiers, floats, function pointers, `switch`,
-`goto`, and **loops of any kind** (`while`/`for`/`do` aren't in the
-grammar at all - a loop has to be written as recursion). A general
-initializer list (any form besides a scalar's own plain expression, or
+`goto`, and general-purpose loops (`while`/`for`/`do` aren't in the
+grammar at all - `foreach` is the only loop, and it only iterates a
+real array - anything else still has to be written as recursion). A
+general initializer list (any form besides a scalar's own plain expression, or
 an array's own `[v0, v1, ...]` - see "Static arrays") is still out:
 there's no way to initialize a class's fields at its own declaration
 site, and no nested-array/multi-dimensional form either, since K's
@@ -153,6 +156,36 @@ as a bare class-typed scalar - see "Scope: in"): there's no literal
 syntax for a class value to put in the list, so `Counter cs[3];` (no
 `=` at all) is the only legal way to declare one, and giving it an
 initializer of any kind is a compile error.
+
+## foreach
+
+`foreach (T x : arr) { ... }` is K's only loop (see "Scope: out" -
+`while`/`for`/`do` aren't in the grammar at all, so anything a
+`foreach` can't express has to be written as recursion instead). It
+iterates a real array of compile-time-known length - a local array or
+a class field array (see "Static arrays"/"Class field defaults") - not
+an array *parameter*, which is a bare pointer with no length of its
+own to iterate to; passing one is a compile error. `x` is a fresh
+variable, scoped to the loop body, holding a copy of each element in
+order - assigning to it doesn't write back into `arr`.
+
+```
+class Application {
+    int32 main() {
+        int32 arr[3] = [1, 2, 3];
+        int32 sum = 0;
+        foreach (int32 x : arr) { sum = sum + x; }
+        return sum;    // 6
+    }
+};
+```
+
+It desugars to a plain index-counted loop (`KFrontend.cpp`'s
+`lowerForeach`) - `{ int32 __i = 0; while (__i < N) { T x = arr[__i];
+...; __i = __i + 1; } }` - over `AST.h`'s existing `StmtKind::While`,
+the same node C's own `for`/`while` already lower onto; nothing past
+`KFrontend.cpp` (IR, optimizers, any codegen backend) needed a change
+to support it.
 
 ## Class field defaults
 

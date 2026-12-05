@@ -161,10 +161,14 @@ StmtPtr makeEmpty(int line) {
 // `indexable`) the element type an array-shaped name of this kind
 // (a real fixed array, or an array parameter - always a pointer under
 // the hood, same as C) can be indexed into; see Chain::ArrayElem.
+// `arrayLen` is the compile-time element count for a real local array
+// (0 for a scalar, and also 0 for an array *parameter* - a bare pointer
+// with no length of its own) - only `foreach` (lowerForeach) needs it.
 struct VarInfo {
     Type type;
     bool indexable = false;
     Type elemType;
+    int arrayLen = 0;
 };
 
 struct KParamSig {
@@ -824,7 +828,7 @@ class Lowerer {
                     }
                     s->arrayInit = evalArrayInit(ai, static_cast<int>(size), name, line);
                 }
-                declareLocal(name, VarInfo{base, true, base}, line);
+                declareLocal(name, VarInfo{base, true, base, static_cast<int>(size)}, line);
             } else {
                 s->type = base;
                 if (base.base == BaseType::Struct) {
@@ -910,6 +914,7 @@ class Lowerer {
         int line = lineOf(s);
         if (auto *b = dynamic_cast<KParser::BlockStatementContext *>(s)) return lowerBlock(b->block());
         if (auto *i = dynamic_cast<KParser::IfStatementContext *>(s)) return lowerIf(i->ifStmt());
+        if (auto *f = dynamic_cast<KParser::ForeachStatementContext *>(s)) return lowerForeach(f->foreachStmt());
         if (auto *r = dynamic_cast<KParser::ReturnStatementContext *>(s)) return lowerReturn(r, line);
         if (auto *a = dynamic_cast<KParser::AsmStatementContext *>(s)) return lowerAsm(a, line);
         if (auto *e = dynamic_cast<KParser::ExprStatementContext *>(s)) return lowerExprStatement(e, line);
@@ -932,6 +937,97 @@ class Lowerer {
         if (c->text) s->asmText = c->text->getText();
         checkAsmSyntax(s->asmText, c->text ? static_cast<int>(c->text->getLine()) : line);
         return s;
+    }
+
+    // `foreach (T x : arr) BODY` is the only loop K has (see
+    // docs/k-language.md's "foreach") - sugar over a plain index-counted
+    // `while`, the same desugaring the C frontend's own `for` does in
+    // BuildAst.cpp:
+    //   { int32 __foreach_i = 0; while (__foreach_i < N) {
+    //       T x = arr[__foreach_i]; BODY
+    //     } }
+    // (incrementing `__foreach_i` lives in While::postStmt, not inside
+    // the loop body itself, so it still runs even if a future `continue`
+    // statement is added.) Only legal over a real local array - an array
+    // *parameter* is a bare pointer with no compile-time length
+    // (VarInfo::arrayLen stays 0), so there's nothing to count to.
+    StmtPtr lowerForeach(KParser::ForeachStmtContext *c) {
+        int line = lineOf(c);
+        Type elemType = resolveType(c->type());
+        std::string varName = c->Identifier(0)->getText();
+        std::string arrName = c->Identifier(1)->getText();
+
+        const VarInfo *arrInfo = lookupVar(arrName);
+        if (!arrInfo || !arrInfo->indexable) {
+            err(line, srcPath_, "'" + arrName + "' isn't an array - 'foreach' needs a real array");
+        }
+        if (arrInfo->arrayLen <= 0) {
+            err(line, srcPath_,
+                "'" + arrName + "' has no compile-time-known length - 'foreach' can't iterate an array parameter");
+        }
+        int len = arrInfo->arrayLen;
+
+        std::string idxName = "__foreach_i";
+        pushScope();
+        declareLocal(idxName, VarInfo{Type{BaseType::Int}, false, {}, 0}, line);
+
+        auto idxDecl = std::make_unique<Stmt>();
+        idxDecl->kind = StmtKind::LocalDecl;
+        idxDecl->declName = idxName;
+        idxDecl->line = line;
+        idxDecl->type = Type{BaseType::Int};
+        idxDecl->initOrReturnOrExpr = makeIntLit(0, line);
+
+        auto whileStmt = std::make_unique<Stmt>();
+        whileStmt->kind = StmtKind::While;
+        whileStmt->line = line;
+        auto cond = std::make_unique<Expr>();
+        cond->kind = ExprKind::Binary;
+        cond->line = line;
+        cond->op = "<";
+        cond->lhs = makeVar(idxName, line);
+        cond->rhs = makeIntLit(len, line);
+        whileStmt->cond = std::move(cond);
+
+        pushScope();
+        declareLocal(varName, VarInfo{elemType, false, {}, 0}, line);
+
+        auto elemDecl = std::make_unique<Stmt>();
+        elemDecl->kind = StmtKind::LocalDecl;
+        elemDecl->declName = varName;
+        elemDecl->line = line;
+        elemDecl->type = elemType;
+        auto elem = std::make_unique<Expr>();
+        elem->kind = ExprKind::Index;
+        elem->line = line;
+        elem->name = arrName;
+        elem->lhs = makeVar(idxName, line);
+        elemDecl->initOrReturnOrExpr = std::move(elem);
+
+        std::vector<StmtPtr> bodyStmts;
+        bodyStmts.push_back(std::move(elemDecl));
+        bodyStmts.push_back(lowerStatement(c->statement()));
+        popScope();
+        whileStmt->loopBody = makeBlock(std::move(bodyStmts), line);
+
+        auto incVal = std::make_unique<Expr>();
+        incVal->kind = ExprKind::Binary;
+        incVal->line = line;
+        incVal->op = "+";
+        incVal->lhs = makeVar(idxName, line);
+        incVal->rhs = makeIntLit(1, line);
+        auto inc = std::make_unique<Expr>();
+        inc->kind = ExprKind::Assign;
+        inc->line = line;
+        inc->name = idxName;
+        inc->rhs = std::move(incVal);
+        whileStmt->postStmt = makeExprStmt(std::move(inc), line);
+
+        std::vector<StmtPtr> outer;
+        outer.push_back(std::move(idxDecl));
+        outer.push_back(std::move(whileStmt));
+        popScope();
+        return makeBlock(std::move(outer), line);
     }
 
     // Wraps `stmt` behind any comma-expression side effects a condition/

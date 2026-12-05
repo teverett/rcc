@@ -55,146 +55,150 @@ void kparserParserInitialize() {
       "program", "externalDecl", "classDecl", "typeParams", "classMember", 
       "declaration", "initDeclarator", "initializer", "arrayInit", "declarator", 
       "typeSpec", "functionDef", "type", "typeArgs", "returnType", "paramList", 
-      "param", "block", "blockItem", "statement", "ifStmt", "expr", "assignExpr", 
-      "assignOp", "ternary", "binary", "unary", "postfix", "postfixOp", 
-      "argList", "primary", "typeName"
+      "param", "block", "blockItem", "statement", "ifStmt", "foreachStmt", 
+      "expr", "assignExpr", "assignOp", "ternary", "binary", "unary", "postfix", 
+      "postfixOp", "argList", "primary", "typeName"
     },
     std::vector<std::string>{
       "", "'class'", "'int8'", "'int16'", "'int32'", "'int64'", "'void'", 
-      "'if'", "'else'", "'return'", "'sizeof'", "'this'", "'('", "')'", 
-      "'['", "']'", "'{'", "", "';'", "','", "'.'", "'='", "'*'", "'-'", 
-      "'!'", "'~'", "'/'", "'%'", "'+'", "'<='", "'>='", "'<'", "'>'", "'=='", 
-      "'!='", "'&&'", "'||'", "'+='", "'-='", "'*='", "'/='", "'%='", "'++'", 
-      "'--'", "'\\u003F'", "':'"
+      "'if'", "'else'", "'foreach'", "'return'", "'sizeof'", "'this'", "'('", 
+      "')'", "'['", "']'", "'{'", "", "';'", "','", "'.'", "'='", "'*'", 
+      "'-'", "'!'", "'~'", "'/'", "'%'", "'+'", "'<='", "'>='", "'<'", "'>'", 
+      "'=='", "'!='", "'&&'", "'||'", "'+='", "'-='", "'*='", "'/='", "'%='", 
+      "'++'", "'--'", "'\\u003F'", "':'"
     },
     std::vector<std::string>{
       "", "CLASS_KW", "INT8_KW", "INT16_KW", "INT32_KW", "INT64_KW", "VOID_KW", 
-      "IF_KW", "ELSE_KW", "RETURN_KW", "SIZEOF_KW", "THIS_KW", "LPAREN", 
-      "RPAREN", "LBRACK", "RBRACK", "LBRACE", "RBRACE", "SEMI", "COMMA", 
-      "DOT", "ASSIGN", "STAR", "MINUS", "BANG", "TILDE", "SLASH", "PERCENT", 
-      "PLUS", "LE", "GE", "LT", "GT", "EQ", "NE", "ANDAND", "OROR", "PLUSEQ", 
-      "MINUSEQ", "STAREQ", "SLASHEQ", "PERCENTEQ", "INC", "DEC", "QUESTION", 
-      "COLON", "Identifier", "IntLiteral", "LineComment", "BlockComment", 
+      "IF_KW", "ELSE_KW", "FOREACH_KW", "RETURN_KW", "SIZEOF_KW", "THIS_KW", 
+      "LPAREN", "RPAREN", "LBRACK", "RBRACK", "LBRACE", "RBRACE", "SEMI", 
+      "COMMA", "DOT", "ASSIGN", "STAR", "MINUS", "BANG", "TILDE", "SLASH", 
+      "PERCENT", "PLUS", "LE", "GE", "LT", "GT", "EQ", "NE", "ANDAND", "OROR", 
+      "PLUSEQ", "MINUSEQ", "STAREQ", "SLASHEQ", "PERCENTEQ", "INC", "DEC", 
+      "QUESTION", "COLON", "Identifier", "IntLiteral", "LineComment", "BlockComment", 
       "Whitespace", "ASM_BEGIN", "ASM_TEXT", "ASM_END"
     }
   );
   static const int32_t serializedATNSegment[] = {
-  	4,1,53,347,2,0,7,0,2,1,7,1,2,2,7,2,2,3,7,3,2,4,7,4,2,5,7,5,2,6,7,6,2,
+  	4,1,54,359,2,0,7,0,2,1,7,1,2,2,7,2,2,3,7,3,2,4,7,4,2,5,7,5,2,6,7,6,2,
   	7,7,7,2,8,7,8,2,9,7,9,2,10,7,10,2,11,7,11,2,12,7,12,2,13,7,13,2,14,7,
   	14,2,15,7,15,2,16,7,16,2,17,7,17,2,18,7,18,2,19,7,19,2,20,7,20,2,21,7,
   	21,2,22,7,22,2,23,7,23,2,24,7,24,2,25,7,25,2,26,7,26,2,27,7,27,2,28,7,
-  	28,2,29,7,29,2,30,7,30,2,31,7,31,1,0,5,0,66,8,0,10,0,12,0,69,9,0,1,0,
-  	1,0,1,1,1,1,1,2,1,2,1,2,3,2,78,8,2,1,2,1,2,5,2,82,8,2,10,2,12,2,85,9,
-  	2,1,2,1,2,1,2,1,3,1,3,1,3,1,3,5,3,94,8,3,10,3,12,3,97,9,3,1,3,1,3,1,4,
-  	1,4,3,4,103,8,4,1,5,1,5,1,5,1,5,5,5,109,8,5,10,5,12,5,112,9,5,1,5,1,5,
-  	1,6,1,6,1,6,3,6,119,8,6,1,7,1,7,3,7,123,8,7,1,8,1,8,1,8,1,8,5,8,129,8,
-  	8,10,8,12,8,132,9,8,1,8,1,8,1,8,1,8,1,8,1,8,1,8,3,8,141,8,8,1,9,1,9,1,
-  	9,3,9,146,8,9,1,9,3,9,149,8,9,1,10,1,10,1,11,1,11,1,11,1,11,3,11,157,
-  	8,11,1,11,1,11,1,11,1,12,1,12,1,12,3,12,165,8,12,3,12,167,8,12,1,13,1,
-  	13,1,13,1,13,5,13,173,8,13,10,13,12,13,176,9,13,1,13,1,13,1,14,1,14,3,
-  	14,182,8,14,1,15,1,15,1,15,1,15,5,15,188,8,15,10,15,12,15,191,9,15,3,
-  	15,193,8,15,1,16,1,16,1,16,1,17,1,17,5,17,200,8,17,10,17,12,17,203,9,
-  	17,1,17,1,17,1,18,1,18,3,18,209,8,18,1,19,1,19,1,19,1,19,3,19,215,8,19,
-  	1,19,1,19,1,19,3,19,220,8,19,1,19,1,19,3,19,224,8,19,1,19,3,19,227,8,
-  	19,1,20,1,20,1,20,1,20,1,20,1,20,1,20,3,20,236,8,20,1,21,1,21,1,21,5,
-  	21,241,8,21,10,21,12,21,244,9,21,1,22,1,22,1,22,1,22,1,22,3,22,251,8,
-  	22,1,23,1,23,1,24,1,24,1,24,1,24,1,24,1,24,3,24,261,8,24,1,25,1,25,1,
-  	25,1,25,1,25,1,25,1,25,1,25,1,25,1,25,1,25,1,25,1,25,1,25,1,25,1,25,1,
-  	25,1,25,1,25,1,25,1,25,5,25,284,8,25,10,25,12,25,287,9,25,1,26,1,26,1,
-  	26,1,26,1,26,1,26,1,26,1,26,1,26,1,26,1,26,1,26,1,26,1,26,1,26,3,26,304,
-  	8,26,1,27,1,27,5,27,308,8,27,10,27,12,27,311,9,27,1,28,1,28,1,28,1,28,
-  	1,28,1,28,1,28,1,28,3,28,321,8,28,1,28,1,28,1,28,3,28,326,8,28,1,29,1,
-  	29,1,29,5,29,331,8,29,10,29,12,29,334,9,29,1,30,1,30,1,30,1,30,1,30,1,
-  	30,1,30,3,30,343,8,30,1,31,1,31,1,31,0,1,50,32,0,2,4,6,8,10,12,14,16,
-  	18,20,22,24,26,28,30,32,34,36,38,40,42,44,46,48,50,52,54,56,58,60,62,
-  	0,7,1,0,2,5,2,0,21,21,37,41,2,0,22,22,26,27,2,0,23,23,28,28,1,0,29,32,
-  	1,0,33,34,3,0,23,25,28,28,42,43,366,0,67,1,0,0,0,2,72,1,0,0,0,4,74,1,
-  	0,0,0,6,89,1,0,0,0,8,102,1,0,0,0,10,104,1,0,0,0,12,115,1,0,0,0,14,122,
-  	1,0,0,0,16,140,1,0,0,0,18,142,1,0,0,0,20,150,1,0,0,0,22,152,1,0,0,0,24,
-  	166,1,0,0,0,26,168,1,0,0,0,28,181,1,0,0,0,30,192,1,0,0,0,32,194,1,0,0,
-  	0,34,197,1,0,0,0,36,208,1,0,0,0,38,226,1,0,0,0,40,228,1,0,0,0,42,237,
-  	1,0,0,0,44,250,1,0,0,0,46,252,1,0,0,0,48,254,1,0,0,0,50,262,1,0,0,0,52,
-  	303,1,0,0,0,54,305,1,0,0,0,56,325,1,0,0,0,58,327,1,0,0,0,60,342,1,0,0,
-  	0,62,344,1,0,0,0,64,66,3,2,1,0,65,64,1,0,0,0,66,69,1,0,0,0,67,65,1,0,
-  	0,0,67,68,1,0,0,0,68,70,1,0,0,0,69,67,1,0,0,0,70,71,5,0,0,1,71,1,1,0,
-  	0,0,72,73,3,4,2,0,73,3,1,0,0,0,74,75,5,1,0,0,75,77,5,46,0,0,76,78,3,6,
-  	3,0,77,76,1,0,0,0,77,78,1,0,0,0,78,79,1,0,0,0,79,83,5,16,0,0,80,82,3,
-  	8,4,0,81,80,1,0,0,0,82,85,1,0,0,0,83,81,1,0,0,0,83,84,1,0,0,0,84,86,1,
-  	0,0,0,85,83,1,0,0,0,86,87,5,17,0,0,87,88,5,18,0,0,88,5,1,0,0,0,89,90,
-  	5,31,0,0,90,95,5,46,0,0,91,92,5,19,0,0,92,94,5,46,0,0,93,91,1,0,0,0,94,
-  	97,1,0,0,0,95,93,1,0,0,0,95,96,1,0,0,0,96,98,1,0,0,0,97,95,1,0,0,0,98,
-  	99,5,32,0,0,99,7,1,0,0,0,100,103,3,22,11,0,101,103,3,10,5,0,102,100,1,
-  	0,0,0,102,101,1,0,0,0,103,9,1,0,0,0,104,105,3,24,12,0,105,110,3,12,6,
-  	0,106,107,5,19,0,0,107,109,3,12,6,0,108,106,1,0,0,0,109,112,1,0,0,0,110,
-  	108,1,0,0,0,110,111,1,0,0,0,111,113,1,0,0,0,112,110,1,0,0,0,113,114,5,
-  	18,0,0,114,11,1,0,0,0,115,118,3,18,9,0,116,117,5,21,0,0,117,119,3,14,
-  	7,0,118,116,1,0,0,0,118,119,1,0,0,0,119,13,1,0,0,0,120,123,3,44,22,0,
-  	121,123,3,16,8,0,122,120,1,0,0,0,122,121,1,0,0,0,123,15,1,0,0,0,124,125,
-  	5,14,0,0,125,130,3,44,22,0,126,127,5,19,0,0,127,129,3,44,22,0,128,126,
-  	1,0,0,0,129,132,1,0,0,0,130,128,1,0,0,0,130,131,1,0,0,0,131,133,1,0,0,
-  	0,132,130,1,0,0,0,133,134,5,15,0,0,134,141,1,0,0,0,135,136,5,14,0,0,136,
-  	137,3,44,22,0,137,138,5,22,0,0,138,139,5,15,0,0,139,141,1,0,0,0,140,124,
-  	1,0,0,0,140,135,1,0,0,0,141,17,1,0,0,0,142,148,5,46,0,0,143,145,5,14,
-  	0,0,144,146,5,47,0,0,145,144,1,0,0,0,145,146,1,0,0,0,146,147,1,0,0,0,
-  	147,149,5,15,0,0,148,143,1,0,0,0,148,149,1,0,0,0,149,19,1,0,0,0,150,151,
-  	7,0,0,0,151,21,1,0,0,0,152,153,3,28,14,0,153,154,5,46,0,0,154,156,5,12,
-  	0,0,155,157,3,30,15,0,156,155,1,0,0,0,156,157,1,0,0,0,157,158,1,0,0,0,
-  	158,159,5,13,0,0,159,160,3,34,17,0,160,23,1,0,0,0,161,167,3,20,10,0,162,
-  	164,5,46,0,0,163,165,3,26,13,0,164,163,1,0,0,0,164,165,1,0,0,0,165,167,
-  	1,0,0,0,166,161,1,0,0,0,166,162,1,0,0,0,167,25,1,0,0,0,168,169,5,31,0,
-  	0,169,174,3,24,12,0,170,171,5,19,0,0,171,173,3,24,12,0,172,170,1,0,0,
-  	0,173,176,1,0,0,0,174,172,1,0,0,0,174,175,1,0,0,0,175,177,1,0,0,0,176,
-  	174,1,0,0,0,177,178,5,32,0,0,178,27,1,0,0,0,179,182,3,24,12,0,180,182,
-  	5,6,0,0,181,179,1,0,0,0,181,180,1,0,0,0,182,29,1,0,0,0,183,193,5,6,0,
-  	0,184,189,3,32,16,0,185,186,5,19,0,0,186,188,3,32,16,0,187,185,1,0,0,
-  	0,188,191,1,0,0,0,189,187,1,0,0,0,189,190,1,0,0,0,190,193,1,0,0,0,191,
-  	189,1,0,0,0,192,183,1,0,0,0,192,184,1,0,0,0,193,31,1,0,0,0,194,195,3,
-  	24,12,0,195,196,3,18,9,0,196,33,1,0,0,0,197,201,5,16,0,0,198,200,3,36,
-  	18,0,199,198,1,0,0,0,200,203,1,0,0,0,201,199,1,0,0,0,201,202,1,0,0,0,
-  	202,204,1,0,0,0,203,201,1,0,0,0,204,205,5,17,0,0,205,35,1,0,0,0,206,209,
-  	3,10,5,0,207,209,3,38,19,0,208,206,1,0,0,0,208,207,1,0,0,0,209,37,1,0,
-  	0,0,210,227,3,34,17,0,211,227,3,40,20,0,212,214,5,9,0,0,213,215,3,42,
-  	21,0,214,213,1,0,0,0,214,215,1,0,0,0,215,216,1,0,0,0,216,227,5,18,0,0,
-  	217,219,5,51,0,0,218,220,5,52,0,0,219,218,1,0,0,0,219,220,1,0,0,0,220,
-  	221,1,0,0,0,221,227,5,53,0,0,222,224,3,42,21,0,223,222,1,0,0,0,223,224,
-  	1,0,0,0,224,225,1,0,0,0,225,227,5,18,0,0,226,210,1,0,0,0,226,211,1,0,
-  	0,0,226,212,1,0,0,0,226,217,1,0,0,0,226,223,1,0,0,0,227,39,1,0,0,0,228,
-  	229,5,7,0,0,229,230,5,12,0,0,230,231,3,42,21,0,231,232,5,13,0,0,232,235,
-  	3,38,19,0,233,234,5,8,0,0,234,236,3,38,19,0,235,233,1,0,0,0,235,236,1,
-  	0,0,0,236,41,1,0,0,0,237,242,3,44,22,0,238,239,5,19,0,0,239,241,3,44,
-  	22,0,240,238,1,0,0,0,241,244,1,0,0,0,242,240,1,0,0,0,242,243,1,0,0,0,
-  	243,43,1,0,0,0,244,242,1,0,0,0,245,246,3,52,26,0,246,247,3,46,23,0,247,
-  	248,3,44,22,0,248,251,1,0,0,0,249,251,3,48,24,0,250,245,1,0,0,0,250,249,
-  	1,0,0,0,251,45,1,0,0,0,252,253,7,1,0,0,253,47,1,0,0,0,254,260,3,50,25,
-  	0,255,256,5,44,0,0,256,257,3,42,21,0,257,258,5,45,0,0,258,259,3,48,24,
-  	0,259,261,1,0,0,0,260,255,1,0,0,0,260,261,1,0,0,0,261,49,1,0,0,0,262,
-  	263,6,25,-1,0,263,264,3,52,26,0,264,285,1,0,0,0,265,266,10,7,0,0,266,
-  	267,7,2,0,0,267,284,3,50,25,8,268,269,10,6,0,0,269,270,7,3,0,0,270,284,
-  	3,50,25,7,271,272,10,5,0,0,272,273,7,4,0,0,273,284,3,50,25,6,274,275,
-  	10,4,0,0,275,276,7,5,0,0,276,284,3,50,25,5,277,278,10,3,0,0,278,279,5,
-  	35,0,0,279,284,3,50,25,4,280,281,10,2,0,0,281,282,5,36,0,0,282,284,3,
-  	50,25,3,283,265,1,0,0,0,283,268,1,0,0,0,283,271,1,0,0,0,283,274,1,0,0,
-  	0,283,277,1,0,0,0,283,280,1,0,0,0,284,287,1,0,0,0,285,283,1,0,0,0,285,
-  	286,1,0,0,0,286,51,1,0,0,0,287,285,1,0,0,0,288,289,7,6,0,0,289,304,3,
-  	52,26,0,290,291,5,10,0,0,291,292,5,12,0,0,292,293,3,62,31,0,293,294,5,
-  	13,0,0,294,304,1,0,0,0,295,296,5,10,0,0,296,304,3,52,26,0,297,298,5,12,
-  	0,0,298,299,3,62,31,0,299,300,5,13,0,0,300,301,3,52,26,0,301,304,1,0,
-  	0,0,302,304,3,54,27,0,303,288,1,0,0,0,303,290,1,0,0,0,303,295,1,0,0,0,
-  	303,297,1,0,0,0,303,302,1,0,0,0,304,53,1,0,0,0,305,309,3,60,30,0,306,
-  	308,3,56,28,0,307,306,1,0,0,0,308,311,1,0,0,0,309,307,1,0,0,0,309,310,
-  	1,0,0,0,310,55,1,0,0,0,311,309,1,0,0,0,312,313,5,14,0,0,313,314,3,42,
-  	21,0,314,315,5,15,0,0,315,326,1,0,0,0,316,317,5,20,0,0,317,326,5,46,0,
-  	0,318,320,5,12,0,0,319,321,3,58,29,0,320,319,1,0,0,0,320,321,1,0,0,0,
-  	321,322,1,0,0,0,322,326,5,13,0,0,323,326,5,42,0,0,324,326,5,43,0,0,325,
-  	312,1,0,0,0,325,316,1,0,0,0,325,318,1,0,0,0,325,323,1,0,0,0,325,324,1,
-  	0,0,0,326,57,1,0,0,0,327,332,3,44,22,0,328,329,5,19,0,0,329,331,3,44,
-  	22,0,330,328,1,0,0,0,331,334,1,0,0,0,332,330,1,0,0,0,332,333,1,0,0,0,
-  	333,59,1,0,0,0,334,332,1,0,0,0,335,343,5,11,0,0,336,343,5,46,0,0,337,
-  	343,5,47,0,0,338,339,5,12,0,0,339,340,3,42,21,0,340,341,5,13,0,0,341,
-  	343,1,0,0,0,342,335,1,0,0,0,342,336,1,0,0,0,342,337,1,0,0,0,342,338,1,
-  	0,0,0,343,61,1,0,0,0,344,345,3,20,10,0,345,63,1,0,0,0,37,67,77,83,95,
-  	102,110,118,122,130,140,145,148,156,164,166,174,181,189,192,201,208,214,
-  	219,223,226,235,242,250,260,283,285,303,309,320,325,332,342
+  	28,2,29,7,29,2,30,7,30,2,31,7,31,2,32,7,32,1,0,5,0,68,8,0,10,0,12,0,71,
+  	9,0,1,0,1,0,1,1,1,1,1,2,1,2,1,2,3,2,80,8,2,1,2,1,2,5,2,84,8,2,10,2,12,
+  	2,87,9,2,1,2,1,2,1,2,1,3,1,3,1,3,1,3,5,3,96,8,3,10,3,12,3,99,9,3,1,3,
+  	1,3,1,4,1,4,3,4,105,8,4,1,5,1,5,1,5,1,5,5,5,111,8,5,10,5,12,5,114,9,5,
+  	1,5,1,5,1,6,1,6,1,6,3,6,121,8,6,1,7,1,7,3,7,125,8,7,1,8,1,8,1,8,1,8,5,
+  	8,131,8,8,10,8,12,8,134,9,8,1,8,1,8,1,8,1,8,1,8,1,8,1,8,3,8,143,8,8,1,
+  	9,1,9,1,9,3,9,148,8,9,1,9,3,9,151,8,9,1,10,1,10,1,11,1,11,1,11,1,11,3,
+  	11,159,8,11,1,11,1,11,1,11,1,12,1,12,1,12,3,12,167,8,12,3,12,169,8,12,
+  	1,13,1,13,1,13,1,13,5,13,175,8,13,10,13,12,13,178,9,13,1,13,1,13,1,14,
+  	1,14,3,14,184,8,14,1,15,1,15,1,15,1,15,5,15,190,8,15,10,15,12,15,193,
+  	9,15,3,15,195,8,15,1,16,1,16,1,16,1,17,1,17,5,17,202,8,17,10,17,12,17,
+  	205,9,17,1,17,1,17,1,18,1,18,3,18,211,8,18,1,19,1,19,1,19,1,19,1,19,3,
+  	19,218,8,19,1,19,1,19,1,19,3,19,223,8,19,1,19,1,19,3,19,227,8,19,1,19,
+  	3,19,230,8,19,1,20,1,20,1,20,1,20,1,20,1,20,1,20,3,20,239,8,20,1,21,1,
+  	21,1,21,1,21,1,21,1,21,1,21,1,21,1,21,1,22,1,22,1,22,5,22,253,8,22,10,
+  	22,12,22,256,9,22,1,23,1,23,1,23,1,23,1,23,3,23,263,8,23,1,24,1,24,1,
+  	25,1,25,1,25,1,25,1,25,1,25,3,25,273,8,25,1,26,1,26,1,26,1,26,1,26,1,
+  	26,1,26,1,26,1,26,1,26,1,26,1,26,1,26,1,26,1,26,1,26,1,26,1,26,1,26,1,
+  	26,1,26,5,26,296,8,26,10,26,12,26,299,9,26,1,27,1,27,1,27,1,27,1,27,1,
+  	27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,3,27,316,8,27,1,28,1,
+  	28,5,28,320,8,28,10,28,12,28,323,9,28,1,29,1,29,1,29,1,29,1,29,1,29,1,
+  	29,1,29,3,29,333,8,29,1,29,1,29,1,29,3,29,338,8,29,1,30,1,30,1,30,5,30,
+  	343,8,30,10,30,12,30,346,9,30,1,31,1,31,1,31,1,31,1,31,1,31,1,31,3,31,
+  	355,8,31,1,32,1,32,1,32,0,1,52,33,0,2,4,6,8,10,12,14,16,18,20,22,24,26,
+  	28,30,32,34,36,38,40,42,44,46,48,50,52,54,56,58,60,62,64,0,7,1,0,2,5,
+  	2,0,22,22,38,42,2,0,23,23,27,28,2,0,24,24,29,29,1,0,30,33,1,0,34,35,3,
+  	0,24,26,29,29,43,44,378,0,69,1,0,0,0,2,74,1,0,0,0,4,76,1,0,0,0,6,91,1,
+  	0,0,0,8,104,1,0,0,0,10,106,1,0,0,0,12,117,1,0,0,0,14,124,1,0,0,0,16,142,
+  	1,0,0,0,18,144,1,0,0,0,20,152,1,0,0,0,22,154,1,0,0,0,24,168,1,0,0,0,26,
+  	170,1,0,0,0,28,183,1,0,0,0,30,194,1,0,0,0,32,196,1,0,0,0,34,199,1,0,0,
+  	0,36,210,1,0,0,0,38,229,1,0,0,0,40,231,1,0,0,0,42,240,1,0,0,0,44,249,
+  	1,0,0,0,46,262,1,0,0,0,48,264,1,0,0,0,50,266,1,0,0,0,52,274,1,0,0,0,54,
+  	315,1,0,0,0,56,317,1,0,0,0,58,337,1,0,0,0,60,339,1,0,0,0,62,354,1,0,0,
+  	0,64,356,1,0,0,0,66,68,3,2,1,0,67,66,1,0,0,0,68,71,1,0,0,0,69,67,1,0,
+  	0,0,69,70,1,0,0,0,70,72,1,0,0,0,71,69,1,0,0,0,72,73,5,0,0,1,73,1,1,0,
+  	0,0,74,75,3,4,2,0,75,3,1,0,0,0,76,77,5,1,0,0,77,79,5,47,0,0,78,80,3,6,
+  	3,0,79,78,1,0,0,0,79,80,1,0,0,0,80,81,1,0,0,0,81,85,5,17,0,0,82,84,3,
+  	8,4,0,83,82,1,0,0,0,84,87,1,0,0,0,85,83,1,0,0,0,85,86,1,0,0,0,86,88,1,
+  	0,0,0,87,85,1,0,0,0,88,89,5,18,0,0,89,90,5,19,0,0,90,5,1,0,0,0,91,92,
+  	5,32,0,0,92,97,5,47,0,0,93,94,5,20,0,0,94,96,5,47,0,0,95,93,1,0,0,0,96,
+  	99,1,0,0,0,97,95,1,0,0,0,97,98,1,0,0,0,98,100,1,0,0,0,99,97,1,0,0,0,100,
+  	101,5,33,0,0,101,7,1,0,0,0,102,105,3,22,11,0,103,105,3,10,5,0,104,102,
+  	1,0,0,0,104,103,1,0,0,0,105,9,1,0,0,0,106,107,3,24,12,0,107,112,3,12,
+  	6,0,108,109,5,20,0,0,109,111,3,12,6,0,110,108,1,0,0,0,111,114,1,0,0,0,
+  	112,110,1,0,0,0,112,113,1,0,0,0,113,115,1,0,0,0,114,112,1,0,0,0,115,116,
+  	5,19,0,0,116,11,1,0,0,0,117,120,3,18,9,0,118,119,5,22,0,0,119,121,3,14,
+  	7,0,120,118,1,0,0,0,120,121,1,0,0,0,121,13,1,0,0,0,122,125,3,46,23,0,
+  	123,125,3,16,8,0,124,122,1,0,0,0,124,123,1,0,0,0,125,15,1,0,0,0,126,127,
+  	5,15,0,0,127,132,3,46,23,0,128,129,5,20,0,0,129,131,3,46,23,0,130,128,
+  	1,0,0,0,131,134,1,0,0,0,132,130,1,0,0,0,132,133,1,0,0,0,133,135,1,0,0,
+  	0,134,132,1,0,0,0,135,136,5,16,0,0,136,143,1,0,0,0,137,138,5,15,0,0,138,
+  	139,3,46,23,0,139,140,5,23,0,0,140,141,5,16,0,0,141,143,1,0,0,0,142,126,
+  	1,0,0,0,142,137,1,0,0,0,143,17,1,0,0,0,144,150,5,47,0,0,145,147,5,15,
+  	0,0,146,148,5,48,0,0,147,146,1,0,0,0,147,148,1,0,0,0,148,149,1,0,0,0,
+  	149,151,5,16,0,0,150,145,1,0,0,0,150,151,1,0,0,0,151,19,1,0,0,0,152,153,
+  	7,0,0,0,153,21,1,0,0,0,154,155,3,28,14,0,155,156,5,47,0,0,156,158,5,13,
+  	0,0,157,159,3,30,15,0,158,157,1,0,0,0,158,159,1,0,0,0,159,160,1,0,0,0,
+  	160,161,5,14,0,0,161,162,3,34,17,0,162,23,1,0,0,0,163,169,3,20,10,0,164,
+  	166,5,47,0,0,165,167,3,26,13,0,166,165,1,0,0,0,166,167,1,0,0,0,167,169,
+  	1,0,0,0,168,163,1,0,0,0,168,164,1,0,0,0,169,25,1,0,0,0,170,171,5,32,0,
+  	0,171,176,3,24,12,0,172,173,5,20,0,0,173,175,3,24,12,0,174,172,1,0,0,
+  	0,175,178,1,0,0,0,176,174,1,0,0,0,176,177,1,0,0,0,177,179,1,0,0,0,178,
+  	176,1,0,0,0,179,180,5,33,0,0,180,27,1,0,0,0,181,184,3,24,12,0,182,184,
+  	5,6,0,0,183,181,1,0,0,0,183,182,1,0,0,0,184,29,1,0,0,0,185,195,5,6,0,
+  	0,186,191,3,32,16,0,187,188,5,20,0,0,188,190,3,32,16,0,189,187,1,0,0,
+  	0,190,193,1,0,0,0,191,189,1,0,0,0,191,192,1,0,0,0,192,195,1,0,0,0,193,
+  	191,1,0,0,0,194,185,1,0,0,0,194,186,1,0,0,0,195,31,1,0,0,0,196,197,3,
+  	24,12,0,197,198,3,18,9,0,198,33,1,0,0,0,199,203,5,17,0,0,200,202,3,36,
+  	18,0,201,200,1,0,0,0,202,205,1,0,0,0,203,201,1,0,0,0,203,204,1,0,0,0,
+  	204,206,1,0,0,0,205,203,1,0,0,0,206,207,5,18,0,0,207,35,1,0,0,0,208,211,
+  	3,10,5,0,209,211,3,38,19,0,210,208,1,0,0,0,210,209,1,0,0,0,211,37,1,0,
+  	0,0,212,230,3,34,17,0,213,230,3,40,20,0,214,230,3,42,21,0,215,217,5,10,
+  	0,0,216,218,3,44,22,0,217,216,1,0,0,0,217,218,1,0,0,0,218,219,1,0,0,0,
+  	219,230,5,19,0,0,220,222,5,52,0,0,221,223,5,53,0,0,222,221,1,0,0,0,222,
+  	223,1,0,0,0,223,224,1,0,0,0,224,230,5,54,0,0,225,227,3,44,22,0,226,225,
+  	1,0,0,0,226,227,1,0,0,0,227,228,1,0,0,0,228,230,5,19,0,0,229,212,1,0,
+  	0,0,229,213,1,0,0,0,229,214,1,0,0,0,229,215,1,0,0,0,229,220,1,0,0,0,229,
+  	226,1,0,0,0,230,39,1,0,0,0,231,232,5,7,0,0,232,233,5,13,0,0,233,234,3,
+  	44,22,0,234,235,5,14,0,0,235,238,3,38,19,0,236,237,5,8,0,0,237,239,3,
+  	38,19,0,238,236,1,0,0,0,238,239,1,0,0,0,239,41,1,0,0,0,240,241,5,9,0,
+  	0,241,242,5,13,0,0,242,243,3,24,12,0,243,244,5,47,0,0,244,245,5,46,0,
+  	0,245,246,5,47,0,0,246,247,5,14,0,0,247,248,3,38,19,0,248,43,1,0,0,0,
+  	249,254,3,46,23,0,250,251,5,20,0,0,251,253,3,46,23,0,252,250,1,0,0,0,
+  	253,256,1,0,0,0,254,252,1,0,0,0,254,255,1,0,0,0,255,45,1,0,0,0,256,254,
+  	1,0,0,0,257,258,3,54,27,0,258,259,3,48,24,0,259,260,3,46,23,0,260,263,
+  	1,0,0,0,261,263,3,50,25,0,262,257,1,0,0,0,262,261,1,0,0,0,263,47,1,0,
+  	0,0,264,265,7,1,0,0,265,49,1,0,0,0,266,272,3,52,26,0,267,268,5,45,0,0,
+  	268,269,3,44,22,0,269,270,5,46,0,0,270,271,3,50,25,0,271,273,1,0,0,0,
+  	272,267,1,0,0,0,272,273,1,0,0,0,273,51,1,0,0,0,274,275,6,26,-1,0,275,
+  	276,3,54,27,0,276,297,1,0,0,0,277,278,10,7,0,0,278,279,7,2,0,0,279,296,
+  	3,52,26,8,280,281,10,6,0,0,281,282,7,3,0,0,282,296,3,52,26,7,283,284,
+  	10,5,0,0,284,285,7,4,0,0,285,296,3,52,26,6,286,287,10,4,0,0,287,288,7,
+  	5,0,0,288,296,3,52,26,5,289,290,10,3,0,0,290,291,5,36,0,0,291,296,3,52,
+  	26,4,292,293,10,2,0,0,293,294,5,37,0,0,294,296,3,52,26,3,295,277,1,0,
+  	0,0,295,280,1,0,0,0,295,283,1,0,0,0,295,286,1,0,0,0,295,289,1,0,0,0,295,
+  	292,1,0,0,0,296,299,1,0,0,0,297,295,1,0,0,0,297,298,1,0,0,0,298,53,1,
+  	0,0,0,299,297,1,0,0,0,300,301,7,6,0,0,301,316,3,54,27,0,302,303,5,11,
+  	0,0,303,304,5,13,0,0,304,305,3,64,32,0,305,306,5,14,0,0,306,316,1,0,0,
+  	0,307,308,5,11,0,0,308,316,3,54,27,0,309,310,5,13,0,0,310,311,3,64,32,
+  	0,311,312,5,14,0,0,312,313,3,54,27,0,313,316,1,0,0,0,314,316,3,56,28,
+  	0,315,300,1,0,0,0,315,302,1,0,0,0,315,307,1,0,0,0,315,309,1,0,0,0,315,
+  	314,1,0,0,0,316,55,1,0,0,0,317,321,3,62,31,0,318,320,3,58,29,0,319,318,
+  	1,0,0,0,320,323,1,0,0,0,321,319,1,0,0,0,321,322,1,0,0,0,322,57,1,0,0,
+  	0,323,321,1,0,0,0,324,325,5,15,0,0,325,326,3,44,22,0,326,327,5,16,0,0,
+  	327,338,1,0,0,0,328,329,5,21,0,0,329,338,5,47,0,0,330,332,5,13,0,0,331,
+  	333,3,60,30,0,332,331,1,0,0,0,332,333,1,0,0,0,333,334,1,0,0,0,334,338,
+  	5,14,0,0,335,338,5,43,0,0,336,338,5,44,0,0,337,324,1,0,0,0,337,328,1,
+  	0,0,0,337,330,1,0,0,0,337,335,1,0,0,0,337,336,1,0,0,0,338,59,1,0,0,0,
+  	339,344,3,46,23,0,340,341,5,20,0,0,341,343,3,46,23,0,342,340,1,0,0,0,
+  	343,346,1,0,0,0,344,342,1,0,0,0,344,345,1,0,0,0,345,61,1,0,0,0,346,344,
+  	1,0,0,0,347,355,5,12,0,0,348,355,5,47,0,0,349,355,5,48,0,0,350,351,5,
+  	13,0,0,351,352,3,44,22,0,352,353,5,14,0,0,353,355,1,0,0,0,354,347,1,0,
+  	0,0,354,348,1,0,0,0,354,349,1,0,0,0,354,350,1,0,0,0,355,63,1,0,0,0,356,
+  	357,3,20,10,0,357,65,1,0,0,0,37,69,79,85,97,104,112,120,124,132,142,147,
+  	150,158,166,168,176,183,191,194,203,210,217,222,226,229,238,254,262,272,
+  	295,297,315,321,332,337,344,354
   };
   staticData->serializedATN = antlr4::atn::SerializedATNView(serializedATNSegment, sizeof(serializedATNSegment) / sizeof(serializedATNSegment[0]));
 
@@ -288,17 +292,17 @@ KParser::ProgramContext* KParser::program() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(67);
+    setState(69);
     _errHandler->sync(this);
     _la = _input->LA(1);
     while (_la == KParser::CLASS_KW) {
-      setState(64);
+      setState(66);
       externalDecl();
-      setState(69);
+      setState(71);
       _errHandler->sync(this);
       _la = _input->LA(1);
     }
-    setState(70);
+    setState(72);
     match(KParser::EOF);
    
   }
@@ -347,7 +351,7 @@ KParser::ExternalDeclContext* KParser::externalDecl() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(72);
+    setState(74);
     classDecl();
    
   }
@@ -425,34 +429,34 @@ KParser::ClassDeclContext* KParser::classDecl() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(74);
+    setState(76);
     match(KParser::CLASS_KW);
-    setState(75);
-    match(KParser::Identifier);
     setState(77);
+    match(KParser::Identifier);
+    setState(79);
     _errHandler->sync(this);
 
     _la = _input->LA(1);
     if (_la == KParser::LT) {
-      setState(76);
+      setState(78);
       typeParams();
     }
-    setState(79);
+    setState(81);
     match(KParser::LBRACE);
-    setState(83);
+    setState(85);
     _errHandler->sync(this);
     _la = _input->LA(1);
     while ((((_la & ~ 0x3fULL) == 0) &&
-      ((1ULL << _la) & 70368744177788) != 0)) {
-      setState(80);
+      ((1ULL << _la) & 140737488355452) != 0)) {
+      setState(82);
       classMember();
-      setState(85);
+      setState(87);
       _errHandler->sync(this);
       _la = _input->LA(1);
     }
-    setState(86);
+    setState(88);
     match(KParser::RBRACE);
-    setState(87);
+    setState(89);
     match(KParser::SEMI);
    
   }
@@ -522,23 +526,23 @@ KParser::TypeParamsContext* KParser::typeParams() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(89);
+    setState(91);
     match(KParser::LT);
-    setState(90);
+    setState(92);
     match(KParser::Identifier);
-    setState(95);
+    setState(97);
     _errHandler->sync(this);
     _la = _input->LA(1);
     while (_la == KParser::COMMA) {
-      setState(91);
+      setState(93);
       match(KParser::COMMA);
-      setState(92);
+      setState(94);
       match(KParser::Identifier);
-      setState(97);
+      setState(99);
       _errHandler->sync(this);
       _la = _input->LA(1);
     }
-    setState(98);
+    setState(100);
     match(KParser::GT);
    
   }
@@ -590,19 +594,19 @@ KParser::ClassMemberContext* KParser::classMember() {
     exitRule();
   });
   try {
-    setState(102);
+    setState(104);
     _errHandler->sync(this);
     switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 4, _ctx)) {
     case 1: {
       enterOuterAlt(_localctx, 1);
-      setState(100);
+      setState(102);
       functionDef();
       break;
     }
 
     case 2: {
       enterOuterAlt(_localctx, 2);
-      setState(101);
+      setState(103);
       declaration();
       break;
     }
@@ -678,23 +682,23 @@ KParser::DeclarationContext* KParser::declaration() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(104);
+    setState(106);
     type();
-    setState(105);
+    setState(107);
     initDeclarator();
-    setState(110);
+    setState(112);
     _errHandler->sync(this);
     _la = _input->LA(1);
     while (_la == KParser::COMMA) {
-      setState(106);
+      setState(108);
       match(KParser::COMMA);
-      setState(107);
+      setState(109);
       initDeclarator();
-      setState(112);
+      setState(114);
       _errHandler->sync(this);
       _la = _input->LA(1);
     }
-    setState(113);
+    setState(115);
     match(KParser::SEMI);
    
   }
@@ -752,16 +756,16 @@ KParser::InitDeclaratorContext* KParser::initDeclarator() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(115);
+    setState(117);
     declarator();
-    setState(118);
+    setState(120);
     _errHandler->sync(this);
 
     _la = _input->LA(1);
     if (_la == KParser::ASSIGN) {
-      setState(116);
+      setState(118);
       match(KParser::ASSIGN);
-      setState(117);
+      setState(119);
       initializer();
     }
    
@@ -814,7 +818,7 @@ KParser::InitializerContext* KParser::initializer() {
     exitRule();
   });
   try {
-    setState(122);
+    setState(124);
     _errHandler->sync(this);
     switch (_input->LA(1)) {
       case KParser::SIZEOF_KW:
@@ -829,14 +833,14 @@ KParser::InitializerContext* KParser::initializer() {
       case KParser::Identifier:
       case KParser::IntLiteral: {
         enterOuterAlt(_localctx, 1);
-        setState(120);
+        setState(122);
         assignExpr();
         break;
       }
 
       case KParser::LBRACK: {
         enterOuterAlt(_localctx, 2);
-        setState(121);
+        setState(123);
         arrayInit();
         break;
       }
@@ -915,41 +919,41 @@ KParser::ArrayInitContext* KParser::arrayInit() {
     exitRule();
   });
   try {
-    setState(140);
+    setState(142);
     _errHandler->sync(this);
     switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 9, _ctx)) {
     case 1: {
       enterOuterAlt(_localctx, 1);
-      setState(124);
+      setState(126);
       match(KParser::LBRACK);
-      setState(125);
+      setState(127);
       assignExpr();
-      setState(130);
+      setState(132);
       _errHandler->sync(this);
       _la = _input->LA(1);
       while (_la == KParser::COMMA) {
-        setState(126);
+        setState(128);
         match(KParser::COMMA);
-        setState(127);
+        setState(129);
         assignExpr();
-        setState(132);
+        setState(134);
         _errHandler->sync(this);
         _la = _input->LA(1);
       }
-      setState(133);
+      setState(135);
       match(KParser::RBRACK);
       break;
     }
 
     case 2: {
       enterOuterAlt(_localctx, 2);
-      setState(135);
-      match(KParser::LBRACK);
-      setState(136);
-      assignExpr();
       setState(137);
-      match(KParser::STAR);
+      match(KParser::LBRACK);
       setState(138);
+      assignExpr();
+      setState(139);
+      match(KParser::STAR);
+      setState(140);
       match(KParser::RBRACK);
       break;
     }
@@ -1017,24 +1021,24 @@ KParser::DeclaratorContext* KParser::declarator() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(142);
+    setState(144);
     match(KParser::Identifier);
-    setState(148);
+    setState(150);
     _errHandler->sync(this);
 
     _la = _input->LA(1);
     if (_la == KParser::LBRACK) {
-      setState(143);
-      match(KParser::LBRACK);
       setState(145);
+      match(KParser::LBRACK);
+      setState(147);
       _errHandler->sync(this);
 
       _la = _input->LA(1);
       if (_la == KParser::IntLiteral) {
-        setState(144);
+        setState(146);
         match(KParser::IntLiteral);
       }
-      setState(147);
+      setState(149);
       match(KParser::RBRACK);
     }
    
@@ -1097,7 +1101,7 @@ KParser::TypeSpecContext* KParser::typeSpec() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(150);
+    setState(152);
     _la = _input->LA(1);
     if (!((((_la & ~ 0x3fULL) == 0) &&
       ((1ULL << _la) & 60) != 0))) {
@@ -1175,24 +1179,24 @@ KParser::FunctionDefContext* KParser::functionDef() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(152);
-    returnType();
-    setState(153);
-    match(KParser::Identifier);
     setState(154);
-    match(KParser::LPAREN);
+    returnType();
+    setState(155);
+    match(KParser::Identifier);
     setState(156);
+    match(KParser::LPAREN);
+    setState(158);
     _errHandler->sync(this);
 
     _la = _input->LA(1);
     if ((((_la & ~ 0x3fULL) == 0) &&
-      ((1ULL << _la) & 70368744177788) != 0)) {
-      setState(155);
+      ((1ULL << _la) & 140737488355452) != 0)) {
+      setState(157);
       paramList();
     }
-    setState(158);
+    setState(160);
     match(KParser::RPAREN);
-    setState(159);
+    setState(161);
     block();
    
   }
@@ -1267,7 +1271,7 @@ KParser::TypeContext* KParser::type() {
     exitRule();
   });
   try {
-    setState(166);
+    setState(168);
     _errHandler->sync(this);
     switch (_input->LA(1)) {
       case KParser::INT8_KW:
@@ -1276,7 +1280,7 @@ KParser::TypeContext* KParser::type() {
       case KParser::INT64_KW: {
         _localctx = _tracker.createInstance<KParser::ScalarTypeContext>(_localctx);
         enterOuterAlt(_localctx, 1);
-        setState(161);
+        setState(163);
         typeSpec();
         break;
       }
@@ -1284,14 +1288,14 @@ KParser::TypeContext* KParser::type() {
       case KParser::Identifier: {
         _localctx = _tracker.createInstance<KParser::NamedTypeContext>(_localctx);
         enterOuterAlt(_localctx, 2);
-        setState(162);
-        match(KParser::Identifier);
         setState(164);
+        match(KParser::Identifier);
+        setState(166);
         _errHandler->sync(this);
 
         _la = _input->LA(1);
         if (_la == KParser::LT) {
-          setState(163);
+          setState(165);
           typeArgs();
         }
         break;
@@ -1368,23 +1372,23 @@ KParser::TypeArgsContext* KParser::typeArgs() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(168);
+    setState(170);
     match(KParser::LT);
-    setState(169);
+    setState(171);
     type();
-    setState(174);
+    setState(176);
     _errHandler->sync(this);
     _la = _input->LA(1);
     while (_la == KParser::COMMA) {
-      setState(170);
+      setState(172);
       match(KParser::COMMA);
-      setState(171);
+      setState(173);
       type();
-      setState(176);
+      setState(178);
       _errHandler->sync(this);
       _la = _input->LA(1);
     }
-    setState(177);
+    setState(179);
     match(KParser::GT);
    
   }
@@ -1436,7 +1440,7 @@ KParser::ReturnTypeContext* KParser::returnType() {
     exitRule();
   });
   try {
-    setState(181);
+    setState(183);
     _errHandler->sync(this);
     switch (_input->LA(1)) {
       case KParser::INT8_KW:
@@ -1445,14 +1449,14 @@ KParser::ReturnTypeContext* KParser::returnType() {
       case KParser::INT64_KW:
       case KParser::Identifier: {
         enterOuterAlt(_localctx, 1);
-        setState(179);
+        setState(181);
         type();
         break;
       }
 
       case KParser::VOID_KW: {
         enterOuterAlt(_localctx, 2);
-        setState(180);
+        setState(182);
         match(KParser::VOID_KW);
         break;
       }
@@ -1523,12 +1527,12 @@ KParser::ParamListContext* KParser::paramList() {
     exitRule();
   });
   try {
-    setState(192);
+    setState(194);
     _errHandler->sync(this);
     switch (_input->LA(1)) {
       case KParser::VOID_KW: {
         enterOuterAlt(_localctx, 1);
-        setState(183);
+        setState(185);
         match(KParser::VOID_KW);
         break;
       }
@@ -1539,17 +1543,17 @@ KParser::ParamListContext* KParser::paramList() {
       case KParser::INT64_KW:
       case KParser::Identifier: {
         enterOuterAlt(_localctx, 2);
-        setState(184);
+        setState(186);
         param();
-        setState(189);
+        setState(191);
         _errHandler->sync(this);
         _la = _input->LA(1);
         while (_la == KParser::COMMA) {
-          setState(185);
+          setState(187);
           match(KParser::COMMA);
-          setState(186);
+          setState(188);
           param();
-          setState(191);
+          setState(193);
           _errHandler->sync(this);
           _la = _input->LA(1);
         }
@@ -1610,9 +1614,9 @@ KParser::ParamContext* KParser::param() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(194);
+    setState(196);
     type();
-    setState(195);
+    setState(197);
     declarator();
    
   }
@@ -1674,20 +1678,20 @@ KParser::BlockContext* KParser::block() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(197);
+    setState(199);
     match(KParser::LBRACE);
-    setState(201);
+    setState(203);
     _errHandler->sync(this);
     _la = _input->LA(1);
     while ((((_la & ~ 0x3fULL) == 0) &&
-      ((1ULL << _la) & 2476100513242812) != 0)) {
-      setState(198);
+      ((1ULL << _la) & 4952201026485948) != 0)) {
+      setState(200);
       blockItem();
-      setState(203);
+      setState(205);
       _errHandler->sync(this);
       _la = _input->LA(1);
     }
-    setState(204);
+    setState(206);
     match(KParser::RBRACE);
    
   }
@@ -1739,19 +1743,19 @@ KParser::BlockItemContext* KParser::blockItem() {
     exitRule();
   });
   try {
-    setState(208);
+    setState(210);
     _errHandler->sync(this);
     switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 20, _ctx)) {
     case 1: {
       enterOuterAlt(_localctx, 1);
-      setState(206);
+      setState(208);
       declaration();
       break;
     }
 
     case 2: {
       enterOuterAlt(_localctx, 2);
-      setState(207);
+      setState(209);
       statement();
       break;
     }
@@ -1797,6 +1801,21 @@ KParser::BlockStatementContext::BlockStatementContext(StatementContext *ctx) { c
 std::any KParser::BlockStatementContext::accept(tree::ParseTreeVisitor *visitor) {
   if (auto parserVisitor = dynamic_cast<KParserVisitor*>(visitor))
     return parserVisitor->visitBlockStatement(this);
+  else
+    return visitor->visitChildren(this);
+}
+//----------------- ForeachStatementContext ------------------------------------------------------------------
+
+KParser::ForeachStmtContext* KParser::ForeachStatementContext::foreachStmt() {
+  return getRuleContext<KParser::ForeachStmtContext>(0);
+}
+
+KParser::ForeachStatementContext::ForeachStatementContext(StatementContext *ctx) { copyFrom(ctx); }
+
+
+std::any KParser::ForeachStatementContext::accept(tree::ParseTreeVisitor *visitor) {
+  if (auto parserVisitor = dynamic_cast<KParserVisitor*>(visitor))
+    return parserVisitor->visitForeachStatement(this);
   else
     return visitor->visitChildren(this);
 }
@@ -1893,13 +1912,13 @@ KParser::StatementContext* KParser::statement() {
     exitRule();
   });
   try {
-    setState(226);
+    setState(229);
     _errHandler->sync(this);
     switch (_input->LA(1)) {
       case KParser::LBRACE: {
         _localctx = _tracker.createInstance<KParser::BlockStatementContext>(_localctx);
         enterOuterAlt(_localctx, 1);
-        setState(210);
+        setState(212);
         block();
         break;
       }
@@ -1907,44 +1926,52 @@ KParser::StatementContext* KParser::statement() {
       case KParser::IF_KW: {
         _localctx = _tracker.createInstance<KParser::IfStatementContext>(_localctx);
         enterOuterAlt(_localctx, 2);
-        setState(211);
+        setState(213);
         ifStmt();
+        break;
+      }
+
+      case KParser::FOREACH_KW: {
+        _localctx = _tracker.createInstance<KParser::ForeachStatementContext>(_localctx);
+        enterOuterAlt(_localctx, 3);
+        setState(214);
+        foreachStmt();
         break;
       }
 
       case KParser::RETURN_KW: {
         _localctx = _tracker.createInstance<KParser::ReturnStatementContext>(_localctx);
-        enterOuterAlt(_localctx, 3);
-        setState(212);
+        enterOuterAlt(_localctx, 4);
+        setState(215);
         match(KParser::RETURN_KW);
-        setState(214);
+        setState(217);
         _errHandler->sync(this);
 
         _la = _input->LA(1);
         if ((((_la & ~ 0x3fULL) == 0) &&
-          ((1ULL << _la) & 224300699229184) != 0)) {
-          setState(213);
+          ((1ULL << _la) & 448601398458368) != 0)) {
+          setState(216);
           expr();
         }
-        setState(216);
+        setState(219);
         match(KParser::SEMI);
         break;
       }
 
       case KParser::ASM_BEGIN: {
         _localctx = _tracker.createInstance<KParser::AsmStatementContext>(_localctx);
-        enterOuterAlt(_localctx, 4);
-        setState(217);
+        enterOuterAlt(_localctx, 5);
+        setState(220);
         match(KParser::ASM_BEGIN);
-        setState(219);
+        setState(222);
         _errHandler->sync(this);
 
         _la = _input->LA(1);
         if (_la == KParser::ASM_TEXT) {
-          setState(218);
+          setState(221);
           antlrcpp::downCast<AsmStatementContext *>(_localctx)->text = match(KParser::ASM_TEXT);
         }
-        setState(221);
+        setState(224);
         match(KParser::ASM_END);
         break;
       }
@@ -1962,17 +1989,17 @@ KParser::StatementContext* KParser::statement() {
       case KParser::Identifier:
       case KParser::IntLiteral: {
         _localctx = _tracker.createInstance<KParser::ExprStatementContext>(_localctx);
-        enterOuterAlt(_localctx, 5);
-        setState(223);
+        enterOuterAlt(_localctx, 6);
+        setState(226);
         _errHandler->sync(this);
 
         _la = _input->LA(1);
         if ((((_la & ~ 0x3fULL) == 0) &&
-          ((1ULL << _la) & 224300699229184) != 0)) {
-          setState(222);
+          ((1ULL << _la) & 448601398458368) != 0)) {
+          setState(225);
           expr();
         }
-        setState(225);
+        setState(228);
         match(KParser::SEMI);
         break;
       }
@@ -2051,24 +2078,24 @@ KParser::IfStmtContext* KParser::ifStmt() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(228);
-    match(KParser::IF_KW);
-    setState(229);
-    match(KParser::LPAREN);
-    setState(230);
-    expr();
     setState(231);
-    match(KParser::RPAREN);
+    match(KParser::IF_KW);
     setState(232);
-    statement();
+    match(KParser::LPAREN);
+    setState(233);
+    expr();
+    setState(234);
+    match(KParser::RPAREN);
     setState(235);
+    statement();
+    setState(238);
     _errHandler->sync(this);
 
     switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 25, _ctx)) {
     case 1: {
-      setState(233);
+      setState(236);
       match(KParser::ELSE_KW);
-      setState(234);
+      setState(237);
       statement();
       break;
     }
@@ -2076,6 +2103,97 @@ KParser::IfStmtContext* KParser::ifStmt() {
     default:
       break;
     }
+   
+  }
+  catch (RecognitionException &e) {
+    _errHandler->reportError(this, e);
+    _localctx->exception = std::current_exception();
+    _errHandler->recover(this, _localctx->exception);
+  }
+
+  return _localctx;
+}
+
+//----------------- ForeachStmtContext ------------------------------------------------------------------
+
+KParser::ForeachStmtContext::ForeachStmtContext(ParserRuleContext *parent, size_t invokingState)
+  : ParserRuleContext(parent, invokingState) {
+}
+
+tree::TerminalNode* KParser::ForeachStmtContext::FOREACH_KW() {
+  return getToken(KParser::FOREACH_KW, 0);
+}
+
+tree::TerminalNode* KParser::ForeachStmtContext::LPAREN() {
+  return getToken(KParser::LPAREN, 0);
+}
+
+KParser::TypeContext* KParser::ForeachStmtContext::type() {
+  return getRuleContext<KParser::TypeContext>(0);
+}
+
+std::vector<tree::TerminalNode *> KParser::ForeachStmtContext::Identifier() {
+  return getTokens(KParser::Identifier);
+}
+
+tree::TerminalNode* KParser::ForeachStmtContext::Identifier(size_t i) {
+  return getToken(KParser::Identifier, i);
+}
+
+tree::TerminalNode* KParser::ForeachStmtContext::COLON() {
+  return getToken(KParser::COLON, 0);
+}
+
+tree::TerminalNode* KParser::ForeachStmtContext::RPAREN() {
+  return getToken(KParser::RPAREN, 0);
+}
+
+KParser::StatementContext* KParser::ForeachStmtContext::statement() {
+  return getRuleContext<KParser::StatementContext>(0);
+}
+
+
+size_t KParser::ForeachStmtContext::getRuleIndex() const {
+  return KParser::RuleForeachStmt;
+}
+
+
+std::any KParser::ForeachStmtContext::accept(tree::ParseTreeVisitor *visitor) {
+  if (auto parserVisitor = dynamic_cast<KParserVisitor*>(visitor))
+    return parserVisitor->visitForeachStmt(this);
+  else
+    return visitor->visitChildren(this);
+}
+
+KParser::ForeachStmtContext* KParser::foreachStmt() {
+  ForeachStmtContext *_localctx = _tracker.createInstance<ForeachStmtContext>(_ctx, getState());
+  enterRule(_localctx, 42, KParser::RuleForeachStmt);
+
+#if __cplusplus > 201703L
+  auto onExit = finally([=, this] {
+#else
+  auto onExit = finally([=] {
+#endif
+    exitRule();
+  });
+  try {
+    enterOuterAlt(_localctx, 1);
+    setState(240);
+    match(KParser::FOREACH_KW);
+    setState(241);
+    match(KParser::LPAREN);
+    setState(242);
+    type();
+    setState(243);
+    match(KParser::Identifier);
+    setState(244);
+    match(KParser::COLON);
+    setState(245);
+    match(KParser::Identifier);
+    setState(246);
+    match(KParser::RPAREN);
+    setState(247);
+    statement();
    
   }
   catch (RecognitionException &e) {
@@ -2124,7 +2242,7 @@ std::any KParser::ExprContext::accept(tree::ParseTreeVisitor *visitor) {
 
 KParser::ExprContext* KParser::expr() {
   ExprContext *_localctx = _tracker.createInstance<ExprContext>(_ctx, getState());
-  enterRule(_localctx, 42, KParser::RuleExpr);
+  enterRule(_localctx, 44, KParser::RuleExpr);
   size_t _la = 0;
 
 #if __cplusplus > 201703L
@@ -2136,17 +2254,17 @@ KParser::ExprContext* KParser::expr() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(237);
+    setState(249);
     assignExpr();
-    setState(242);
+    setState(254);
     _errHandler->sync(this);
     _la = _input->LA(1);
     while (_la == KParser::COMMA) {
-      setState(238);
+      setState(250);
       match(KParser::COMMA);
-      setState(239);
+      setState(251);
       assignExpr();
-      setState(244);
+      setState(256);
       _errHandler->sync(this);
       _la = _input->LA(1);
     }
@@ -2216,7 +2334,7 @@ std::any KParser::AssignContext::accept(tree::ParseTreeVisitor *visitor) {
 }
 KParser::AssignExprContext* KParser::assignExpr() {
   AssignExprContext *_localctx = _tracker.createInstance<AssignExprContext>(_ctx, getState());
-  enterRule(_localctx, 44, KParser::RuleAssignExpr);
+  enterRule(_localctx, 46, KParser::RuleAssignExpr);
 
 #if __cplusplus > 201703L
   auto onExit = finally([=, this] {
@@ -2226,17 +2344,17 @@ KParser::AssignExprContext* KParser::assignExpr() {
     exitRule();
   });
   try {
-    setState(250);
+    setState(262);
     _errHandler->sync(this);
     switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 27, _ctx)) {
     case 1: {
       _localctx = _tracker.createInstance<KParser::AssignContext>(_localctx);
       enterOuterAlt(_localctx, 1);
-      setState(245);
+      setState(257);
       unary();
-      setState(246);
+      setState(258);
       assignOp();
-      setState(247);
+      setState(259);
       assignExpr();
       break;
     }
@@ -2244,7 +2362,7 @@ KParser::AssignExprContext* KParser::assignExpr() {
     case 2: {
       _localctx = _tracker.createInstance<KParser::PlainTernaryContext>(_localctx);
       enterOuterAlt(_localctx, 2);
-      setState(249);
+      setState(261);
       ternary();
       break;
     }
@@ -2308,7 +2426,7 @@ std::any KParser::AssignOpContext::accept(tree::ParseTreeVisitor *visitor) {
 
 KParser::AssignOpContext* KParser::assignOp() {
   AssignOpContext *_localctx = _tracker.createInstance<AssignOpContext>(_ctx, getState());
-  enterRule(_localctx, 46, KParser::RuleAssignOp);
+  enterRule(_localctx, 48, KParser::RuleAssignOp);
   size_t _la = 0;
 
 #if __cplusplus > 201703L
@@ -2320,10 +2438,10 @@ KParser::AssignOpContext* KParser::assignOp() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(252);
+    setState(264);
     _la = _input->LA(1);
     if (!((((_la & ~ 0x3fULL) == 0) &&
-      ((1ULL << _la) & 4260609654784) != 0))) {
+      ((1ULL << _la) & 8521219309568) != 0))) {
     _errHandler->recoverInline(this);
     }
     else {
@@ -2382,7 +2500,7 @@ std::any KParser::TernaryContext::accept(tree::ParseTreeVisitor *visitor) {
 
 KParser::TernaryContext* KParser::ternary() {
   TernaryContext *_localctx = _tracker.createInstance<TernaryContext>(_ctx, getState());
-  enterRule(_localctx, 48, KParser::RuleTernary);
+  enterRule(_localctx, 50, KParser::RuleTernary);
   size_t _la = 0;
 
 #if __cplusplus > 201703L
@@ -2394,20 +2512,20 @@ KParser::TernaryContext* KParser::ternary() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(254);
+    setState(266);
     binary(0);
-    setState(260);
+    setState(272);
     _errHandler->sync(this);
 
     _la = _input->LA(1);
     if (_la == KParser::QUESTION) {
-      setState(255);
+      setState(267);
       match(KParser::QUESTION);
-      setState(256);
+      setState(268);
       expr();
-      setState(257);
+      setState(269);
       match(KParser::COLON);
-      setState(258);
+      setState(270);
       ternary();
     }
    
@@ -2628,8 +2746,8 @@ KParser::BinaryContext* KParser::binary(int precedence) {
   KParser::BinaryContext *_localctx = _tracker.createInstance<BinaryContext>(_ctx, parentState);
   KParser::BinaryContext *previousContext = _localctx;
   (void)previousContext; // Silence compiler, in case the context is not used by generated code.
-  size_t startState = 50;
-  enterRecursionRule(_localctx, 50, KParser::RuleBinary, precedence);
+  size_t startState = 52;
+  enterRecursionRule(_localctx, 52, KParser::RuleBinary, precedence);
 
     size_t _la = 0;
 
@@ -2647,10 +2765,10 @@ KParser::BinaryContext* KParser::binary(int precedence) {
     _ctx = _localctx;
     previousContext = _localctx;
 
-    setState(263);
+    setState(275);
     unary();
     _ctx->stop = _input->LT(-1);
-    setState(285);
+    setState(297);
     _errHandler->sync(this);
     alt = getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 30, _ctx);
     while (alt != 2 && alt != atn::ATN::INVALID_ALT_NUMBER) {
@@ -2658,28 +2776,28 @@ KParser::BinaryContext* KParser::binary(int precedence) {
         if (!_parseListeners.empty())
           triggerExitRuleEvent();
         previousContext = _localctx;
-        setState(283);
+        setState(295);
         _errHandler->sync(this);
         switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 29, _ctx)) {
         case 1: {
           auto newContext = _tracker.createInstance<MulDivModContext>(_tracker.createInstance<BinaryContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleBinary);
-          setState(265);
+          setState(277);
 
           if (!(precpred(_ctx, 7))) throw FailedPredicateException(this, "precpred(_ctx, 7)");
-          setState(266);
+          setState(278);
           antlrcpp::downCast<MulDivModContext *>(_localctx)->op = _input->LT(1);
           _la = _input->LA(1);
           if (!((((_la & ~ 0x3fULL) == 0) &&
-            ((1ULL << _la) & 205520896) != 0))) {
+            ((1ULL << _la) & 411041792) != 0))) {
             antlrcpp::downCast<MulDivModContext *>(_localctx)->op = _errHandler->recoverInline(this);
           }
           else {
             _errHandler->reportMatch(this);
             consume();
           }
-          setState(267);
+          setState(279);
           binary(8);
           break;
         }
@@ -2688,10 +2806,10 @@ KParser::BinaryContext* KParser::binary(int precedence) {
           auto newContext = _tracker.createInstance<AddSubContext>(_tracker.createInstance<BinaryContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleBinary);
-          setState(268);
+          setState(280);
 
           if (!(precpred(_ctx, 6))) throw FailedPredicateException(this, "precpred(_ctx, 6)");
-          setState(269);
+          setState(281);
           antlrcpp::downCast<AddSubContext *>(_localctx)->op = _input->LT(1);
           _la = _input->LA(1);
           if (!(_la == KParser::MINUS
@@ -2703,7 +2821,7 @@ KParser::BinaryContext* KParser::binary(int precedence) {
             _errHandler->reportMatch(this);
             consume();
           }
-          setState(270);
+          setState(282);
           binary(7);
           break;
         }
@@ -2712,21 +2830,21 @@ KParser::BinaryContext* KParser::binary(int precedence) {
           auto newContext = _tracker.createInstance<RelationalContext>(_tracker.createInstance<BinaryContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleBinary);
-          setState(271);
+          setState(283);
 
           if (!(precpred(_ctx, 5))) throw FailedPredicateException(this, "precpred(_ctx, 5)");
-          setState(272);
+          setState(284);
           antlrcpp::downCast<RelationalContext *>(_localctx)->op = _input->LT(1);
           _la = _input->LA(1);
           if (!((((_la & ~ 0x3fULL) == 0) &&
-            ((1ULL << _la) & 8053063680) != 0))) {
+            ((1ULL << _la) & 16106127360) != 0))) {
             antlrcpp::downCast<RelationalContext *>(_localctx)->op = _errHandler->recoverInline(this);
           }
           else {
             _errHandler->reportMatch(this);
             consume();
           }
-          setState(273);
+          setState(285);
           binary(6);
           break;
         }
@@ -2735,10 +2853,10 @@ KParser::BinaryContext* KParser::binary(int precedence) {
           auto newContext = _tracker.createInstance<EqualityContext>(_tracker.createInstance<BinaryContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleBinary);
-          setState(274);
+          setState(286);
 
           if (!(precpred(_ctx, 4))) throw FailedPredicateException(this, "precpred(_ctx, 4)");
-          setState(275);
+          setState(287);
           antlrcpp::downCast<EqualityContext *>(_localctx)->op = _input->LT(1);
           _la = _input->LA(1);
           if (!(_la == KParser::EQ
@@ -2750,7 +2868,7 @@ KParser::BinaryContext* KParser::binary(int precedence) {
             _errHandler->reportMatch(this);
             consume();
           }
-          setState(276);
+          setState(288);
           binary(5);
           break;
         }
@@ -2759,12 +2877,12 @@ KParser::BinaryContext* KParser::binary(int precedence) {
           auto newContext = _tracker.createInstance<LogicalAndContext>(_tracker.createInstance<BinaryContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleBinary);
-          setState(277);
+          setState(289);
 
           if (!(precpred(_ctx, 3))) throw FailedPredicateException(this, "precpred(_ctx, 3)");
-          setState(278);
+          setState(290);
           antlrcpp::downCast<LogicalAndContext *>(_localctx)->op = match(KParser::ANDAND);
-          setState(279);
+          setState(291);
           binary(4);
           break;
         }
@@ -2773,12 +2891,12 @@ KParser::BinaryContext* KParser::binary(int precedence) {
           auto newContext = _tracker.createInstance<LogicalOrContext>(_tracker.createInstance<BinaryContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleBinary);
-          setState(280);
+          setState(292);
 
           if (!(precpred(_ctx, 2))) throw FailedPredicateException(this, "precpred(_ctx, 2)");
-          setState(281);
+          setState(293);
           antlrcpp::downCast<LogicalOrContext *>(_localctx)->op = match(KParser::OROR);
-          setState(282);
+          setState(294);
           binary(3);
           break;
         }
@@ -2787,7 +2905,7 @@ KParser::BinaryContext* KParser::binary(int precedence) {
           break;
         } 
       }
-      setState(287);
+      setState(299);
       _errHandler->sync(this);
       alt = getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 30, _ctx);
     }
@@ -2944,7 +3062,7 @@ std::any KParser::UnaryOpContext::accept(tree::ParseTreeVisitor *visitor) {
 }
 KParser::UnaryContext* KParser::unary() {
   UnaryContext *_localctx = _tracker.createInstance<UnaryContext>(_ctx, getState());
-  enterRule(_localctx, 52, KParser::RuleUnary);
+  enterRule(_localctx, 54, KParser::RuleUnary);
   size_t _la = 0;
 
 #if __cplusplus > 201703L
@@ -2955,24 +3073,24 @@ KParser::UnaryContext* KParser::unary() {
     exitRule();
   });
   try {
-    setState(303);
+    setState(315);
     _errHandler->sync(this);
     switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 31, _ctx)) {
     case 1: {
       _localctx = _tracker.createInstance<KParser::UnaryOpContext>(_localctx);
       enterOuterAlt(_localctx, 1);
-      setState(288);
+      setState(300);
       antlrcpp::downCast<UnaryOpContext *>(_localctx)->op = _input->LT(1);
       _la = _input->LA(1);
       if (!((((_la & ~ 0x3fULL) == 0) &&
-        ((1ULL << _la) & 13194466689024) != 0))) {
+        ((1ULL << _la) & 26388933378048) != 0))) {
         antlrcpp::downCast<UnaryOpContext *>(_localctx)->op = _errHandler->recoverInline(this);
       }
       else {
         _errHandler->reportMatch(this);
         consume();
       }
-      setState(289);
+      setState(301);
       unary();
       break;
     }
@@ -2980,13 +3098,13 @@ KParser::UnaryContext* KParser::unary() {
     case 2: {
       _localctx = _tracker.createInstance<KParser::SizeofTypeExprContext>(_localctx);
       enterOuterAlt(_localctx, 2);
-      setState(290);
+      setState(302);
       match(KParser::SIZEOF_KW);
-      setState(291);
+      setState(303);
       match(KParser::LPAREN);
-      setState(292);
+      setState(304);
       typeName();
-      setState(293);
+      setState(305);
       match(KParser::RPAREN);
       break;
     }
@@ -2994,9 +3112,9 @@ KParser::UnaryContext* KParser::unary() {
     case 3: {
       _localctx = _tracker.createInstance<KParser::SizeofExprExprContext>(_localctx);
       enterOuterAlt(_localctx, 3);
-      setState(295);
+      setState(307);
       match(KParser::SIZEOF_KW);
-      setState(296);
+      setState(308);
       unary();
       break;
     }
@@ -3004,13 +3122,13 @@ KParser::UnaryContext* KParser::unary() {
     case 4: {
       _localctx = _tracker.createInstance<KParser::CastExprContext>(_localctx);
       enterOuterAlt(_localctx, 4);
-      setState(297);
+      setState(309);
       match(KParser::LPAREN);
-      setState(298);
+      setState(310);
       typeName();
-      setState(299);
+      setState(311);
       match(KParser::RPAREN);
-      setState(300);
+      setState(312);
       unary();
       break;
     }
@@ -3018,7 +3136,7 @@ KParser::UnaryContext* KParser::unary() {
     case 5: {
       _localctx = _tracker.createInstance<KParser::PostfixUnaryContext>(_localctx);
       enterOuterAlt(_localctx, 5);
-      setState(302);
+      setState(314);
       postfix();
       break;
     }
@@ -3070,7 +3188,7 @@ std::any KParser::PostfixContext::accept(tree::ParseTreeVisitor *visitor) {
 
 KParser::PostfixContext* KParser::postfix() {
   PostfixContext *_localctx = _tracker.createInstance<PostfixContext>(_ctx, getState());
-  enterRule(_localctx, 54, KParser::RulePostfix);
+  enterRule(_localctx, 56, KParser::RulePostfix);
 
 #if __cplusplus > 201703L
   auto onExit = finally([=, this] {
@@ -3082,17 +3200,17 @@ KParser::PostfixContext* KParser::postfix() {
   try {
     size_t alt;
     enterOuterAlt(_localctx, 1);
-    setState(305);
+    setState(317);
     primary();
-    setState(309);
+    setState(321);
     _errHandler->sync(this);
     alt = getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 32, _ctx);
     while (alt != 2 && alt != atn::ATN::INVALID_ALT_NUMBER) {
       if (alt == 1) {
-        setState(306);
+        setState(318);
         postfixOp(); 
       }
-      setState(311);
+      setState(323);
       _errHandler->sync(this);
       alt = getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 32, _ctx);
     }
@@ -3219,7 +3337,7 @@ std::any KParser::PostDecOpContext::accept(tree::ParseTreeVisitor *visitor) {
 }
 KParser::PostfixOpContext* KParser::postfixOp() {
   PostfixOpContext *_localctx = _tracker.createInstance<PostfixOpContext>(_ctx, getState());
-  enterRule(_localctx, 56, KParser::RulePostfixOp);
+  enterRule(_localctx, 58, KParser::RulePostfixOp);
   size_t _la = 0;
 
 #if __cplusplus > 201703L
@@ -3230,17 +3348,17 @@ KParser::PostfixOpContext* KParser::postfixOp() {
     exitRule();
   });
   try {
-    setState(325);
+    setState(337);
     _errHandler->sync(this);
     switch (_input->LA(1)) {
       case KParser::LBRACK: {
         _localctx = _tracker.createInstance<KParser::IndexOpContext>(_localctx);
         enterOuterAlt(_localctx, 1);
-        setState(312);
+        setState(324);
         match(KParser::LBRACK);
-        setState(313);
+        setState(325);
         expr();
-        setState(314);
+        setState(326);
         match(KParser::RBRACK);
         break;
       }
@@ -3248,9 +3366,9 @@ KParser::PostfixOpContext* KParser::postfixOp() {
       case KParser::DOT: {
         _localctx = _tracker.createInstance<KParser::MemberOpContext>(_localctx);
         enterOuterAlt(_localctx, 2);
-        setState(316);
+        setState(328);
         match(KParser::DOT);
-        setState(317);
+        setState(329);
         match(KParser::Identifier);
         break;
       }
@@ -3258,18 +3376,18 @@ KParser::PostfixOpContext* KParser::postfixOp() {
       case KParser::LPAREN: {
         _localctx = _tracker.createInstance<KParser::CallOpContext>(_localctx);
         enterOuterAlt(_localctx, 3);
-        setState(318);
+        setState(330);
         match(KParser::LPAREN);
-        setState(320);
+        setState(332);
         _errHandler->sync(this);
 
         _la = _input->LA(1);
         if ((((_la & ~ 0x3fULL) == 0) &&
-          ((1ULL << _la) & 224300699229184) != 0)) {
-          setState(319);
+          ((1ULL << _la) & 448601398458368) != 0)) {
+          setState(331);
           argList();
         }
-        setState(322);
+        setState(334);
         match(KParser::RPAREN);
         break;
       }
@@ -3277,7 +3395,7 @@ KParser::PostfixOpContext* KParser::postfixOp() {
       case KParser::INC: {
         _localctx = _tracker.createInstance<KParser::PostIncOpContext>(_localctx);
         enterOuterAlt(_localctx, 4);
-        setState(323);
+        setState(335);
         match(KParser::INC);
         break;
       }
@@ -3285,7 +3403,7 @@ KParser::PostfixOpContext* KParser::postfixOp() {
       case KParser::DEC: {
         _localctx = _tracker.createInstance<KParser::PostDecOpContext>(_localctx);
         enterOuterAlt(_localctx, 5);
-        setState(324);
+        setState(336);
         match(KParser::DEC);
         break;
       }
@@ -3341,7 +3459,7 @@ std::any KParser::ArgListContext::accept(tree::ParseTreeVisitor *visitor) {
 
 KParser::ArgListContext* KParser::argList() {
   ArgListContext *_localctx = _tracker.createInstance<ArgListContext>(_ctx, getState());
-  enterRule(_localctx, 58, KParser::RuleArgList);
+  enterRule(_localctx, 60, KParser::RuleArgList);
   size_t _la = 0;
 
 #if __cplusplus > 201703L
@@ -3353,17 +3471,17 @@ KParser::ArgListContext* KParser::argList() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(327);
+    setState(339);
     assignExpr();
-    setState(332);
+    setState(344);
     _errHandler->sync(this);
     _la = _input->LA(1);
     while (_la == KParser::COMMA) {
-      setState(328);
+      setState(340);
       match(KParser::COMMA);
-      setState(329);
+      setState(341);
       assignExpr();
-      setState(334);
+      setState(346);
       _errHandler->sync(this);
       _la = _input->LA(1);
     }
@@ -3463,7 +3581,7 @@ std::any KParser::ParenExprContext::accept(tree::ParseTreeVisitor *visitor) {
 }
 KParser::PrimaryContext* KParser::primary() {
   PrimaryContext *_localctx = _tracker.createInstance<PrimaryContext>(_ctx, getState());
-  enterRule(_localctx, 60, KParser::RulePrimary);
+  enterRule(_localctx, 62, KParser::RulePrimary);
 
 #if __cplusplus > 201703L
   auto onExit = finally([=, this] {
@@ -3473,13 +3591,13 @@ KParser::PrimaryContext* KParser::primary() {
     exitRule();
   });
   try {
-    setState(342);
+    setState(354);
     _errHandler->sync(this);
     switch (_input->LA(1)) {
       case KParser::THIS_KW: {
         _localctx = _tracker.createInstance<KParser::ThisExprContext>(_localctx);
         enterOuterAlt(_localctx, 1);
-        setState(335);
+        setState(347);
         match(KParser::THIS_KW);
         break;
       }
@@ -3487,7 +3605,7 @@ KParser::PrimaryContext* KParser::primary() {
       case KParser::Identifier: {
         _localctx = _tracker.createInstance<KParser::IdentExprContext>(_localctx);
         enterOuterAlt(_localctx, 2);
-        setState(336);
+        setState(348);
         match(KParser::Identifier);
         break;
       }
@@ -3495,7 +3613,7 @@ KParser::PrimaryContext* KParser::primary() {
       case KParser::IntLiteral: {
         _localctx = _tracker.createInstance<KParser::IntLitExprContext>(_localctx);
         enterOuterAlt(_localctx, 3);
-        setState(337);
+        setState(349);
         match(KParser::IntLiteral);
         break;
       }
@@ -3503,11 +3621,11 @@ KParser::PrimaryContext* KParser::primary() {
       case KParser::LPAREN: {
         _localctx = _tracker.createInstance<KParser::ParenExprContext>(_localctx);
         enterOuterAlt(_localctx, 4);
-        setState(338);
+        setState(350);
         match(KParser::LPAREN);
-        setState(339);
+        setState(351);
         expr();
-        setState(340);
+        setState(352);
         match(KParser::RPAREN);
         break;
       }
@@ -3551,7 +3669,7 @@ std::any KParser::TypeNameContext::accept(tree::ParseTreeVisitor *visitor) {
 
 KParser::TypeNameContext* KParser::typeName() {
   TypeNameContext *_localctx = _tracker.createInstance<TypeNameContext>(_ctx, getState());
-  enterRule(_localctx, 62, KParser::RuleTypeName);
+  enterRule(_localctx, 64, KParser::RuleTypeName);
 
 #if __cplusplus > 201703L
   auto onExit = finally([=, this] {
@@ -3562,7 +3680,7 @@ KParser::TypeNameContext* KParser::typeName() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(344);
+    setState(356);
     typeSpec();
    
   }
@@ -3577,7 +3695,7 @@ KParser::TypeNameContext* KParser::typeName() {
 
 bool KParser::sempred(RuleContext *context, size_t ruleIndex, size_t predicateIndex) {
   switch (ruleIndex) {
-    case 25: return binarySempred(antlrcpp::downCast<BinaryContext *>(context), predicateIndex);
+    case 26: return binarySempred(antlrcpp::downCast<BinaryContext *>(context), predicateIndex);
 
   default:
     break;

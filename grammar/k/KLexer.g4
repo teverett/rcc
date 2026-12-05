@@ -18,6 +18,7 @@ INT64_KW   : 'int64' ;
 VOID_KW    : 'void' ;
 IF_KW      : 'if' ;
 ELSE_KW    : 'else' ;
+FOREACH_KW : 'foreach' ;
 RETURN_KW  : 'return' ;
 SIZEOF_KW  : 'sizeof' ;
 THIS_KW    : 'this' ;

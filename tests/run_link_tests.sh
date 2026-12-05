@@ -639,6 +639,13 @@ is_known_unsupported() {
                                           # mcs51 and pic16 cover separate compilation in
                                           # their own tests/<cpu>_link_test.py instead.
         avr:extern_basic) return 0 ;;   # same as extern_array above.
+        *:static_asm_alias) [ "$TARGET" != "6502" ] && return 0 || return 1 ;;
+                                          # asm{} body uses 6502 mnemonics (ldai, sta) to exercise
+                                          # the static-plain-name alias equate; not portable to
+                                          # any other target's asm syntax.
+        *:static_asm_alias_function) [ "$TARGET" != "6502" ] && return 0 || return 1 ;;
+                                          # same as static_asm_alias above, for the function-alias
+                                          # case (jsr/lda).
         *) return 1 ;;
     esac
 }

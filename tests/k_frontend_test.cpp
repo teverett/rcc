@@ -440,6 +440,66 @@ void testAsmBlocks() {
         "asm { ... }: syntax error");
 }
 
+// `foreach (T x : arr) BODY` (lowerForeach) - K's only loop, over a
+// real local array; desugars to an index-counted `while` (see its own
+// header comment in KFrontend.cpp).
+void testForeachLoops() {
+    compileK(
+        "class Application {\n"
+        "    int32 main() {\n"
+        "        int32 arr[3] = [1, 2, 3];\n"
+        "        int32 sum = 0;\n"
+        "        foreach (int32 x : arr) { sum = sum + x; }\n"
+        "        return sum;\n"
+        "    }\n"
+        "};\n");
+
+    // Nested foreach - the loop variables/indices of each must not
+    // collide despite reusing the same synthetic index name.
+    compileK(
+        "class Application {\n"
+        "    int32 main() {\n"
+        "        int32 outer[2] = [1, 2];\n"
+        "        int32 inner[2] = [10, 20];\n"
+        "        int32 sum = 0;\n"
+        "        foreach (int32 x : outer) {\n"
+        "            foreach (int32 y : inner) { sum = sum + x * y; }\n"
+        "        }\n"
+        "        return sum;\n"
+        "    }\n"
+        "};\n");
+
+    requireThrows(
+        [] {
+            compileK(
+                "class Application {\n"
+                "    int32 main() {\n"
+                "        int32 n = 5;\n"
+                "        foreach (int32 x : n) { return x; }\n"
+                "        return 0;\n"
+                "    }\n"
+                "};\n");
+        },
+        "isn't an array");
+
+    // An array parameter has no compile-time length - rejected rather
+    // than iterating garbage.
+    requireThrows(
+        [] {
+            compileK(
+                "class Application {\n"
+                "    int32 sum(int32 arr[]) {\n"
+                "        int32 total = 0;\n"
+                "        foreach (int32 x : arr) { total = total + x; }\n"
+                "        return total;\n"
+                "    }\n"
+                "    int32 main() { return this.sum(this.buf); }\n"
+                "    int32 buf[2] = [1, 2];\n"
+                "};\n");
+        },
+        "no compile-time-known length");
+}
+
 }  // namespace
 
 int main() {
@@ -453,6 +513,7 @@ int main() {
         testStaticArrayInitializers();
         testClassFieldDefaults();
         testAsmBlocks();
+        testForeachLoops();
     } catch (const std::exception &e) {
         std::cerr << "FAIL: " << e.what() << "\n";
         return 1;

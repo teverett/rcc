@@ -4,13 +4,14 @@
 // point. This example exercises generics, a plain class with field
 // defaults (every scalar field needs an initializer, which doubles as
 // its default value whenever an instance is declared), a static array
-// initializer, an unqualified call inside a method (sugar for
-// 'this.method(...)'), recursion (K has no loop statement), and an
-// inline 'asm { }' block (i386-specific by construction, same as C's
-// own - see "Inline asm" - here just a real no-op, executed without
-// disturbing anything around it), and hands the result back as
-// 'main()'s own return value instead of printing it - see test.py for
-// how that value is actually observed.
+// initializer, 'foreach' (K's only loop - see docs/k-language.md's
+// "foreach" - everything else still has to be written as recursion),
+// an unqualified call inside a method (sugar for 'this.method(...)'),
+// recursion, and an inline 'asm { }' block (i386-specific by
+// construction, same as C's own - see "Inline asm" - here just a real
+// no-op, executed without disturbing anything around it), and hands
+// the result back as 'main()'s own return value instead of printing
+// it - see test.py for how that value is actually observed.
 
 class Box<T> {
     T value = 0;
@@ -39,9 +40,11 @@ class Application {
         v.y = 4;
 
         int32 arr[3] = [1, 2, 3];
+        int32 arrSum = 0;
+        foreach (int32 e : arr) { arrSum = arrSum + e; }
 
         asm { mov eax, eax }
 
-        return b.get() + v.sum() + arr[0] + arr[1] + arr[2] + factorial(4);
+        return b.get() + v.sum() + arrSum + factorial(4);
     }
 };

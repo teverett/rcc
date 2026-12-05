@@ -13,15 +13,15 @@ class  KLexer : public antlr4::Lexer {
 public:
   enum {
     CLASS_KW = 1, INT8_KW = 2, INT16_KW = 3, INT32_KW = 4, INT64_KW = 5, 
-    VOID_KW = 6, IF_KW = 7, ELSE_KW = 8, RETURN_KW = 9, SIZEOF_KW = 10, 
-    THIS_KW = 11, LPAREN = 12, RPAREN = 13, LBRACK = 14, RBRACK = 15, LBRACE = 16, 
-    RBRACE = 17, SEMI = 18, COMMA = 19, DOT = 20, ASSIGN = 21, STAR = 22, 
-    MINUS = 23, BANG = 24, TILDE = 25, SLASH = 26, PERCENT = 27, PLUS = 28, 
-    LE = 29, GE = 30, LT = 31, GT = 32, EQ = 33, NE = 34, ANDAND = 35, OROR = 36, 
-    PLUSEQ = 37, MINUSEQ = 38, STAREQ = 39, SLASHEQ = 40, PERCENTEQ = 41, 
-    INC = 42, DEC = 43, QUESTION = 44, COLON = 45, Identifier = 46, IntLiteral = 47, 
-    LineComment = 48, BlockComment = 49, Whitespace = 50, ASM_BEGIN = 51, 
-    ASM_TEXT = 52, ASM_END = 53
+    VOID_KW = 6, IF_KW = 7, ELSE_KW = 8, FOREACH_KW = 9, RETURN_KW = 10, 
+    SIZEOF_KW = 11, THIS_KW = 12, LPAREN = 13, RPAREN = 14, LBRACK = 15, 
+    RBRACK = 16, LBRACE = 17, RBRACE = 18, SEMI = 19, COMMA = 20, DOT = 21, 
+    ASSIGN = 22, STAR = 23, MINUS = 24, BANG = 25, TILDE = 26, SLASH = 27, 
+    PERCENT = 28, PLUS = 29, LE = 30, GE = 31, LT = 32, GT = 33, EQ = 34, 
+    NE = 35, ANDAND = 36, OROR = 37, PLUSEQ = 38, MINUSEQ = 39, STAREQ = 40, 
+    SLASHEQ = 41, PERCENTEQ = 42, INC = 43, DEC = 44, QUESTION = 45, COLON = 46, 
+    Identifier = 47, IntLiteral = 48, LineComment = 49, BlockComment = 50, 
+    Whitespace = 51, ASM_BEGIN = 52, ASM_TEXT = 53, ASM_END = 54
   };
 
   enum {

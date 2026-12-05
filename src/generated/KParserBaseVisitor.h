@@ -103,6 +103,10 @@ public:
     return visitChildren(ctx);
   }
 
+  virtual std::any visitForeachStatement(KParser::ForeachStatementContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
   virtual std::any visitReturnStatement(KParser::ReturnStatementContext *ctx) override {
     return visitChildren(ctx);
   }
@@ -116,6 +120,10 @@ public:
   }
 
   virtual std::any visitIfStmt(KParser::IfStmtContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitForeachStmt(KParser::ForeachStmtContext *ctx) override {
     return visitChildren(ctx);
   }
 

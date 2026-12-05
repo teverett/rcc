@@ -10,11 +10,13 @@ binaries - no OS, no BIOS, no boot sector.
   `buildEntryPoint` synthesizes the real free `main` every `Codegen`
   looks for around an auto-built `Application` instance.
 - `main.k` exercises a generic class (`Box<int32>`), a plain class with a
-  method, array indexing, an unqualified call inside a method (sugar
-  for `this.method(...)`), recursion (K has no loop statement), and an
-  inline `asm { mov eax, eax }` block (see `docs/k-language.md`'s
-  "Inline asm" - i386-specific by construction, same escape hatch C's
-  own `asm { }` is, here just a real no-op).
+  method, array indexing, `foreach` (K's only loop - see
+  `docs/k-language.md`'s "foreach" - everything else still has to be
+  written as recursion), an unqualified call inside a method (sugar
+  for `this.method(...)`), recursion, and an inline `asm { mov eax,
+  eax }` block (see `docs/k-language.md`'s "Inline asm" - i386-specific
+  by construction, same escape hatch C's own `asm { }` is, here just a
+  real no-op).
 - `string.k` shows how a "string" has to be built in K, which has no
   char/string literals and no built-in string type: a fixed-capacity `int8`
   array plus an explicit length, each byte set one at a time by its own
