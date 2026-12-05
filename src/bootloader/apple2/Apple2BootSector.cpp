@@ -12,16 +12,17 @@ constexpr uint32_t kMinSectors = 1;
 constexpr uint32_t kMaxSectors = 15;  // track 0 physical sectors 1..15 (v1 scope - see header)
 
 // The 64 on-disk GCR byte values the standard DOS 3.3/ProDOS 6-and-2 translate table produces,
-// in 6-bit-index order (index 0-63 -> this byte). The generated boot code below decodes a raw
-// disk byte by linearly searching this table rather than building the real, dense 256-entry
-// inverse table keyed by disk byte value: that inverse table alone is 256 bytes, which can't
-// coexist with any real code inside this format's fixed 256-byte sector budget (see this file's
-// own unpack-routine comment below).
-constexpr uint8_t kGcrValidBytes[64] = {
-    0x96, 0x97, 0x9A, 0x9B, 0x9D, 0x9E, 0x9F, 0xA6, 0xA7, 0xAB, 0xAC, 0xAD, 0xAE, 0xAF, 0xB2, 0xB3,
-    0xB4, 0xB5, 0xB6, 0xB7, 0xB9, 0xBA, 0xBB, 0xBC, 0xBD, 0xBE, 0xBF, 0xCB, 0xCD, 0xCE, 0xCF, 0xD3,
-    0xD6, 0xD7, 0xD9, 0xDA, 0xDB, 0xDC, 0xDD, 0xDE, 0xDF, 0xE5, 0xE6, 0xE7, 0xE9, 0xEA, 0xEB, 0xEC,
-    0xED, 0xEE, 0xEF, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF9, 0xFA, 0xFB, 0xFC, 0xFD, 0xFE, 0xFF,
+// in 6-bit-index order (index 0-63 -> this byte), each with bit 7 already stripped: every real
+// GCR byte on disk has bit 7 set (it's how readByte's own "wait for a ready byte" poll works), so
+// it carries no information and buildGcrRam below (this file's own header comment has the full
+// story) only ever needs each entry's low 7 bits to place it into its 128-entry RAM table -
+// stripping it here instead of in that loop costs this table's own 64 bytes nothing and saves a
+// real instruction (`and #0x7F`) paid once per table entry rather than once per entry at all.
+constexpr uint8_t kGcrValidBytesLow7[64] = {
+    0x16, 0x17, 0x1A, 0x1B, 0x1D, 0x1E, 0x1F, 0x26, 0x27, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x32, 0x33,
+    0x34, 0x35, 0x36, 0x37, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x4B, 0x4D, 0x4E, 0x4F, 0x53,
+    0x56, 0x57, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F, 0x65, 0x66, 0x67, 0x69, 0x6A, 0x6B, 0x6C,
+    0x6D, 0x6E, 0x6F, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x79, 0x7A, 0x7B, 0x7C, 0x7D, 0x7E, 0x7F,
 };
 
 std::string gcrTableAsm() {
@@ -31,7 +32,7 @@ std::string gcrTableAsm() {
         out << "    db ";
         for (int col = 0; col < 8; col++) {
             if (col) out << ", ";
-            out << "0x" << std::hex << std::uppercase << static_cast<int>(kGcrValidBytes[row * 8 + col])
+            out << "0x" << std::hex << std::uppercase << static_cast<int>(kGcrValidBytesLow7[row * 8 + col])
                 << std::dec << std::nouppercase;
         }
         out << "\n";
@@ -55,15 +56,19 @@ std::string gcrTableAsm() {
 // real code below is assembled to run from $0801, one byte short of the sector's own 256-byte
 // budget - see buildApple2BootSector()'s own prepended-byte logic at the bottom of this file.
 //
-// UNVERIFIED AGAINST REAL DISK II TIMING for everything past that: the 342-nibble -> 256-byte
-// reconstruction this generates (searchDataProlog onward, below) is this project's own best-effort
-// reconstruction of the classic Apple 6-and-2 de-interleave/dewhitening chain, from the written
-// description in the feature plan, not from running it against real Disk II hardware/timing. Two
-// deliberate departures from the textbook algorithm, both forced by this format's budget (see
-// gcrTableAsm() above for the first one):
-//   1. GCR decode is a 64-byte table + linear search ("decodeByte" below) rather than a dense
-//      256-byte inverse table keyed by disk byte value - the dense table alone wouldn't leave
-//      room for any code at all.
+// UNVERIFIED AGAINST REAL DISK II TIMING for everything past this point, though the GCR decode's
+// own timing (point 1 below) was: the 342-nibble -> 256-byte reconstruction this generates
+// (searchDataProlog onward, below) is this project's own best-effort reconstruction of the
+// classic Apple 6-and-2 de-interleave/dewhitening chain, from the written description in the
+// feature plan, not from running it against real Disk II hardware/timing. One deliberate
+// departure from the textbook algorithm remains, forced by this format's byte budget:
+//   1. [RESOLVED] GCR decode used to be a 64-byte table + linear search, taking up to ~640
+//      cycles for one nibble, confirmed against real Disk II/MAME timing to be the root cause of
+//      two symptoms (see docs/known-bugs.md's own `--format=a2boot` entry): several sectors never
+//      getting read at all, and a loss of alignment partway through a data field under MAME's
+//      real timing model. Fixed by building a dense, directly-indexed 128-entry table in zero-page
+//      RAM once at startup (buildGcrRam below) - the same trick the real Disk II boot PROM itself
+//      uses (disassembled this session) - turning every nibble decode into a single indexed load.
 //   2. The 86 "secondary" bytes (each nibble-encoding 3 data bytes' low 2 bits, per the real
 //      format) are read and folded into the running dewhitening XOR to stay in sync with the
 //      342-byte stream, but their low-2-bit payload is then DISCARDED rather than reassembled
@@ -95,8 +100,46 @@ std::vector<uint8_t> buildApple2BootSector(uint32_t entryAddress, uint32_t secto
          "xorAcc = 5\n"
          "secnumM1 = 7\n"
          "seenTable = 8\n"  // 15 bytes (zp 8..22), one flag per sector slot - see clearSeen below
+         "gcrRam = 24\n"  // 128 bytes (zp 24..151) - the dense decode table buildGcrRam below fills
+         // Same 128 physical bytes as gcrRam above, indexed from the opposite end: gcrRamRead+X
+         // for X = a raw GCR byte (always 0x80..0xFF, every real GCR byte's own bit 7) wraps mod
+         // 256 straight to 24..151 (152+128=280, mod 256 = 24; 152+255=407, mod 256 = 151) - the
+         // same 128 bytes buildGcrRam filled via gcrRam+Y for Y=0..127. This lets secLoop's/
+         // primLoop's own inlined decode (see their own comments on why they're inlined at all)
+         // index gcrRam directly by the raw byte with no `and #0x7F` stripping it first: that
+         // single instruction's 2 cycles, confirmed this session by directly counting py65 CPU
+         // cycles against a disk-clock-paced (not CPU-paced) simulated GCR stream, was the exact
+         // difference between primLoop's own per-nibble cost (34 cycles, consistent every single
+         // iteration, not an occasional spike) and the real Disk II's own ~32-cycle/nibble budget
+         // - the last 2 cycles standing between this boot sector and actually keeping up with a
+         // real spinning disk, not just looking fast on an idealized/CPU-paced test stream.
+         "gcrRamRead = 152\n"
          "_start:\n"
          "    sei\n"
+         // Builds a dense, directly-indexed 128-entry decode table in zero-page RAM from
+         // gcrTable's own 64 known-valid-byte entries (each already stored with bit 7 stripped -
+         // see gcrTableAsm()'s own comment), the same one-time-setup-cost trick the real Disk II
+         // boot PROM uses (disassembled this session, src/bootloader/... git history has the raw
+         // listing): decodeByte's old 64-entry linear search cost up to ~640 cycles for one
+         // nibble, confirmed via directly counting py65 CPU cycles against a realistic GCR stream
+         // (~514 cycles/nibble average) - against the real Disk II hardware's own fixed budget of
+         // ~32 cycles/nibble (4us/bit * 8 bits at ~1MHz), making this boot sector's own read loop
+         // roughly 16x too slow to keep up with a real spinning disk. That explains both this
+         // format's own already-fixed "several sectors never get read" symptom (the search
+         // restarts land wherever the disk has *actually* rotated to by then, not where this
+         // sector's own bookkeeping thinks it is) and the still-open MAME-timing entry in
+         // docs/known-bugs.md (stray D5/AA sync bytes appearing mid-"342 nibble" window - the
+         // real disk has already rotated into the next field's own prolog before this sector's
+         // slow decode loop catches up). Paid once, before any nibble is ever read, so its own
+         // O(64) cost here doesn't matter: every nibble read afterward becomes a single indexed
+         // load (~6 cycles) instead of a worst-case 64-entry scan.
+         "    ldxi 63\n"
+         "buildGcrRam:\n"
+         "    lda gcrTable, x\n"
+         "    tay\n"
+         "    stxzp gcrRam, y\n"
+         "    dex\n"
+         "    bpl buildGcrRam\n"
          "    ldai "
       << sectorCount
       << "\n"
@@ -117,18 +160,21 @@ std::vector<uint8_t> buildApple2BootSector(uint32_t entryAddress, uint32_t secto
          "    dex\n"
          "    stazp seenTable, x\n"
          "    bne clearSeen\n"
-         // Matches the incoming byte stream against addrProlog (D5 AA 96), 3 bytes at a time via
-         // X; any mismatch restarts the whole 3-byte match from X=0 rather than rescanning for
-         // an overlapping D5 mid-pattern (see this file's own header comment on simplifications).
+         // Matches the incoming byte stream against addrProlog, 3 bytes at a time via X counting
+         // down from 2 (addrProlog is stored reversed - see its own definition below - so X=2
+         // checks the prolog's logically-first byte against the chronologically-first byte read,
+         // same as X counting up through a forward-stored table would, but one instruction
+         // cheaper: dex/bpl needs no separate upper-bound compare the way inx/cpxi 3 did). Any
+         // mismatch restarts the whole 3-byte match from X=2 rather than rescanning for an
+         // overlapping D5 mid-pattern (see this file's own header comment on simplifications).
          "searchAddrProlog:\n"
-         "    ldxi 0\n"
+         "    ldxi 2\n"
          "saLoop:\n"
          "    jsr readByte\n"
          "    cmp addrProlog, x\n"
          "    bne searchAddrProlog\n"
-         "    inx\n"
-         "    cpxi 3\n"
-         "    bne saLoop\n"
+         "    dex\n"
+         "    bpl saLoop\n"
          // The real GCR address field is 4 fields, each 4-and-4 encoded as 2 bytes, in this
          // order: volume, track, sector, checksum (confirmed against MAME's own encoder,
          // src/lib/formats/ap2_dsk.cpp's a2_16sect_format::load(), fetched and read verbatim
@@ -183,28 +229,34 @@ std::vector<uint8_t> buildApple2BootSector(uint32_t entryAddress, uint32_t secto
          "backToSearch:\n"
          "    jmp searchAddrProlog\n"
          "notSeenYet:\n"
-         "    ldai 1\n"
-         "    stazp seenTable, x\n"
-         // Same table-driven match as searchAddrProlog, against dataProlog (D5 AA AD).
+         // Marks this sector slot seen by incrementing it directly (0 -> 1) rather than loading
+         // and storing a literal 1 - one instruction instead of two, since A doesn't need to hold
+         // the new value afterward.
+         "    inczp seenTable, x\n"
+         // Same table-driven match as searchAddrProlog (including its own reversed-table/
+         // counting-down trick), against dataProlog.
          "searchDataProlog:\n"
-         "    ldxi 0\n"
+         "    ldxi 2\n"
          "sdLoop:\n"
          "    jsr readByte\n"
          "    cmp dataProlog, x\n"
          "    bne searchDataProlog\n"
-         "    inx\n"
-         "    cpxi 3\n"
-         "    bne sdLoop\n"
+         "    dex\n"
+         "    bpl sdLoop\n"
          "    ldai 0\n"
          "    stazp xorAcc\n"
          // Secondary phase: read+dewhiten the first 86 of the 342 nibbles to stay in sync with
          // the stream (see this file's own header comment on why their low-2-bit payload is
-         // discarded rather than folded into the final bytes).
+         // discarded rather than folded into the final bytes). readByte/decodeByte are inlined
+         // here rather than called (see this file's own header comment on why) - "bpl secLoop"
+         // re-polling Q6L works out to the same re-poll readByte's own "bpl readByte" would have
+         // done, since secLoop's own first instruction, like readByte's, is the Q6L poll itself.
          "    ldyi 86\n"
          "secLoop:\n"
-         "    jsr readByte\n"
-         "    jsr decodeByte\n"
-         "    txa\n"
+         "    lda Q6L\n"
+         "    bpl secLoop\n"
+         "    tax\n"
+         "    ldazp gcrRamRead, x\n"
          "    eorzp xorAcc\n"
          "    stazp xorAcc\n"
          "    dey\n"
@@ -222,11 +274,17 @@ std::vector<uint8_t> buildApple2BootSector(uint32_t entryAddress, uint32_t secto
          // file previously decoded in reverse, which doesn't fail any GCR/checksum check (so the
          // boot sector still "succeeded" procedurally) but silently wrote every decoded sector's
          // bytes to memory in reverse order, corrupting whatever program it loaded.
+         // readByte/decodeByte are inlined here too, same reasoning as secLoop above - this is
+         // the hot loop (256 of the 342 nibbles/sector) where it matters most: confirmed via
+         // directly counting py65 CPU cycles that the old jsr-based readByte+decodeByte pair cost
+         // roughly 24 cycles of pure call/return overhead per nibble on top of everything else,
+         // real money against the real Disk II's own ~32-cycles/nibble budget.
          "    ldyi 0\n"
          "primLoop:\n"
-         "    jsr readByte\n"
-         "    jsr decodeByte\n"
-         "    txa\n"
+         "    lda Q6L\n"
+         "    bpl primLoop\n"
+         "    tax\n"
+         "    ldazp gcrRamRead, x\n"
          "    eorzp xorAcc\n"
          "    stazp xorAcc\n"
          "    asla\n"
@@ -263,27 +321,26 @@ std::vector<uint8_t> buildApple2BootSector(uint32_t entryAddress, uint32_t secto
       << entryAddress
       << "\n"
          // Polls Q6L (the data latch) until a byte with bit 7 set arrives, then returns it in A.
+         // Still a real shared subroutine for searchAddrProlog/searchDataProlog/skipVolTrack/the
+         // sector-number decode above - only secLoop/primLoop (the two hot, high-iteration-count
+         // loops, 342 calls/sector between them) inline their own copies of this and of the GCR
+         // decode below, trading a few bytes here for removing JSR/RTS's own ~24-cycle/nibble
+         // round-trip from the loops where it was costing the most (see secLoop's/primLoop's own
+         // comment).
          "readByte:\n"
          "    lda Q6L\n"
          "    bpl readByte\n"
          "    rts\n"
-         // Linear-search GCR decode: returns the 6-bit index of A within gcrTable in X, or 0 if
-         // A isn't one of the 64 valid GCR byte values (best-effort - see this file's own header
-         // comment).
-         "decodeByte:\n"
-         "    ldxi 63\n"
-         "decodeLoop:\n"
-         "    cmp gcrTable, x\n"
-         "    beq decodeFound\n"
-         "    dex\n"
-         "    bpl decodeLoop\n"
-         "    ldxi 0\n"
-         "decodeFound:\n"
-         "    rts\n"
+         // gcrRam (see buildGcrRam above) gives O(1) GCR decode wherever it's used, inlined into
+         // secLoop/primLoop or not: strip the raw byte's always-set bit 7 (every real GCR byte
+         // has it, and it carries no information once stripped - see buildGcrRam's own comment)
+         // down to the 7-bit index buildGcrRam filled gcrRam with, then look that index up.
+         // Both stored reversed (index 0 = the real prolog's last byte) to match
+         // searchAddrProlog's/searchDataProlog's own X-counts-down-from-2 scan.
          "addrProlog:\n"
-         "    db 0xD5, 0xAA, 0x96\n"
+         "    db 0x96, 0xAA, 0xD5\n"
          "dataProlog:\n"
-         "    db 0xD5, 0xAA, 0xAD\n"
+         "    db 0xAD, 0xAA, 0xD5\n"
       << gcrTableAsm()
       <<
          // Pads out to exactly 255 bytes (not 256 - see this file's own header comment on byte 0)

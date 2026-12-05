@@ -12,12 +12,22 @@ namespace rcc {
 // has to load), this image runs itself from a cold boot/`PR#6` - there is no file, catalogue or
 // directory of any kind on it.
 //
-// Container convention ("DOS-order" .dsk, the same one every Apple II emulator mounts as a plain
-// disk, no interleave applied at the container level): `tracks(35) * sectors(16) * 256` =
-// 143,360 bytes total. Byte offset `track*4096 + sector*256` is exactly `obj.textBytes`' own
-// physical sector `sector` on track `track` - this is also the number the address field the
-// boot-sector code reads back off the disk itself reports, so the boot sector never needs an
-// interleave/skew table (DOS 3.3's own RWTS does, for read speed; this format doesn't care).
+// Container convention: `tracks(35) * sectors(16) * 256` = 143,360 bytes total. The boot sector's
+// own 6502 code (Apple2BootSector.cpp) never applies an interleave/skew table itself - it always
+// stores a sector at `obj.base + (addressField'sOwnSectorNumber - 1) * 256`, treating the
+// physical sector number the disk hardware reports as already being the right destination index.
+// That's only correct if whatever encodes this file onto a real or emulated track also places
+// physical sector N's data at this file's own byte offset N*256 - true of real DOS 3.3/ProDOS
+// hardware-RWTS-free raw writes, but NOT of MAME's own `a2_16sect_format::load()` (confirmed this
+// session, reading its source directly): it applies the real, historical DOS 3.3 "skew" table
+// (`dos_skewing[]` in that same file) when turning this flat file into GCR, writing physical
+// sector N's data field from this file's own sector `dos_skewing[N]`, not sector N - for read
+// *speed* on real 5.25" hardware (letting software catch up between logically-adjacent sectors
+// without waiting a full revolution), nothing to do with correctness, but still something this
+// writer has to counteract since nothing on the boot-sector side does. kSkewTable below is that
+// same table; write()/read() each apply it once, in opposite directions, so that physical sector
+// N - wherever it actually lands once a GCR-aware reader like MAME encodes this file - ends up
+// holding file sector N's own bytes, keeping the boot sector's own skew-free assumption true.
 //
 // v1 scope: the program loads from track 0 only - physical sectors 1-15 (track 0's sector 0 is
 // the boot sector itself), i.e. at most 15*256 = 3,840 bytes. `write()` rejects a bigger program

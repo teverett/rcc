@@ -1100,7 +1100,7 @@ compiler doesn't target); `src/rt/snes/snes.h` documents the four raw APU commun
 provided instead of a real audio driver. Not fixed; each would need real new work this backend
 doesn't have.
 
-## `--format=a2boot`'s GCR nibble decode is unverified against real Disk II timing
+## `--format=a2boot`'s GCR nibble decode low-2-bits limitation (previously several more serious bugs, all now fixed)
 
 `--platform=6502-a2boot` is a self-booting Apple ][ disk image
 with no DOS 3.3/ProDOS filesystem (see `docs/platforms.md`'s own `a2boot` entry). The boot
@@ -1113,7 +1113,10 @@ description of the classic Apple 6-and-2 algorithm, not from running it against 
 hardware/timing or a byte-level trace of a known-good ROM, and this repo's own Apple II
 simulator (`tests/apple2_sim.py`) explicitly doesn't model the Disk II controller's
 `$C0E0`-`$C0EF` soft switches, so nothing here can execute or verify the real nibble protocol on
-its own (MAME can, and was used this session - see below).
+its own (MAME can, and was used across several sessions - see below). As of the fixes below,
+confirmed end-to-end correct under MAME (`apple2e`) for a real multi-sector `kunix` boot image:
+every sector lands at the right destination with the right content, down to the one remaining,
+deliberate limitation (low 2 bits of every byte - see this entry's own last paragraph).
 
 Two bugs in this were found and fixed this session, both confirmed directly against a real
 341-0027-a Disk II boot PROM dump running in MAME (`apple2e`), using `py65` for an authoritative
@@ -1161,25 +1164,80 @@ that code got stuck:
   received real data, the rest staying at their power-on RAM pattern. Fixed by adding a 15-slot
   "seen" table (zero page) that's checked, and set, before a sector is accepted a second time.
 
-With both fixes, this boot sector now reads all of its sectors exactly once and jumps to the
-loaded program - but under MAME, the data copied to memory still isn't right, even accounting
-for the already-known low-2-bits limitation below: comparing against the real GCR nibble stream
-(captured with the same Q6L tap) shows occasional raw bytes equal to 0xD5/0xAA appearing where
-only valid 6-and-2-encoded data nibbles should be possible by the protocol's own design (those two
-values are specifically excluded from the 64-entry valid-byte set to make prologs unambiguous) -
-meaning this boot sector's own 342-nibble read loop loses alignment with the real nibble stream
-partway through somehow. `tests/apple2_a2boot_sector_decode_test.py`, added the same session (a
-behavioral test of this boot sector's own machine code on py65, fed a synthetic but
-protocol-accurate GCR stream built from this project's own from-scratch 4-and-4/6-and-2 encoder),
-passes cleanly - the decode *logic* reconstructs every sector correctly, including deliberately
-repeated sector reads that exercise the dedup fix above, when the nibble stream is idealized (no
-timing variance, no extra self-sync insertion beyond this test's own fixed gaps). That narrows the
-open question to something specific to MAME's real Disk II timing/track emulation - a stray sync
-byte the real hardware model inserts that this boot sector's simple "342 nibbles, no error
-recovery" read loop can't tell apart from real data - rather than a logic bug in the decode itself,
-though the exact mechanism isn't found yet. Reproducing the MAME-specific symptom only takes
-rebuilding `kunix` for `apple2e` (see `kunix`'s own `mk/apple2.mk`) and tracing with the same kind
-of Q6L read tap.
+With both fixes, this boot sector reads all of its sectors exactly once and jumps to the loaded
+program - but under MAME, the data copied to memory still wasn't right, even accounting for the
+already-known low-2-bits limitation below: comparing against the real GCR nibble stream (captured
+with the same Q6L tap) showed occasional raw bytes equal to 0xD5/0xAA appearing where only valid
+6-and-2-encoded data nibbles should be possible by the protocol's own design (those two values are
+specifically excluded from the 64-entry valid-byte set to make prologs unambiguous) - meaning this
+boot sector's own 342-nibble read loop was losing alignment with the real nibble stream partway
+through. `tests/apple2_a2boot_sector_decode_test.py` (added the same session as the two fixes
+above - a behavioral test of this boot sector's own machine code on py65, fed a synthetic but
+protocol-accurate GCR stream built from this project's own from-scratch 4-and-4/6-and-2 encoder)
+passed cleanly even then - the decode *logic* reconstructed every sector correctly, including
+deliberately repeated sector reads that exercise the dedup fix above, whenever the nibble stream's
+own *timing* was CPU-paced (each byte served the instant it's read, with no independent clock of
+its own) rather than disk-paced. That mismatch - passing under CPU-paced timing, failing under
+MAME's own disk-paced timing - pointed straight at a real speed problem, not a logic bug, and was
+confirmed by directly counting py65 CPU cycles per nibble read against the real Disk II's own
+fixed data rate (4us/bit * 8 bits at ~1.023MHz Apple II clock, roughly 32 cycles/nibble): this
+boot sector's original GCR decode (`decodeByte`, linear-searching a 64-byte table) cost up to
+~640 cycles for one nibble, averaging ~514 - roughly 16x too slow to keep up with a real spinning
+disk, so by the time it thought it was a few dozen nibbles into one sector's data field, the real
+disk had already rotated into a completely different part of the track.
+
+Fixed across several rounds of optimization, each re-measured the same way (counting py65 cycles
+per nibble against a protocol-accurate stream, then re-verifying in MAME):
+- Replaced the 64-entry linear search with a dense, directly-indexed 128-entry lookup table
+  built once in zero-page RAM at startup (`buildGcrRam`) - the same trick the real Disk II boot
+  PROM itself uses (disassembled this session via `py65`): O(64) paid once instead of per nibble,
+  turning every decode into a single indexed load.
+- Inlined `readByte`/decodeByte directly into `secLoop`/`primLoop` (the two hot, 342-nibble/sector
+  loops) rather than calling them, removing their own ~24-cycle/nibble JSR/RTS round-trip - kept
+  as real shared subroutines everywhere else (searchAddrProlog/searchDataProlog/skipVolTrack/the
+  sector-number decode), where the call overhead matters far less.
+- Removed the GCR table's own `and #0x7F` bit-7 strip from the hot loops' inlined decode by
+  indexing the same 128 physical bytes from the opposite end (`gcrRamRead = 152`, vs
+  `gcrRam = 24` for the one-time build): `gcrRamRead + X` for a raw byte `X` (always 0x80-0xFF)
+  wraps mod 256 straight to the same bytes `gcrRam + Y` filled for `Y` = 0-127, with no masking
+  instruction needed at all. This dropped `primLoop`'s own per-nibble cost from 34 cycles,
+  *consistently*, every iteration, to exactly 32 - the last 2 cycles standing between this boot
+  sector and the real budget.
+
+None of this touched this boot sector's own byte budget in the wrong direction - the dense-table
+rebuild is a net few bytes smaller than the linear search once gcrTable's own 64 entries are
+pre-stripped of bit 7 (never needed in full once nothing searches them linearly anymore), and the
+inlining is close to break-even once JSR/RTS are counted. A few other instructions were
+restructured to recover the handful of bytes the dense table's own build loop still needed
+(counting loops down via `dex`/`bpl` instead of up via `inx`/`cpxi`/`bne`, `inc` instead of
+`lda #1`/`sta` for the already-seen flag, `stx zp,Y` instead of `txa`/`sta abs,Y` to fill the
+dense table without a spare register hop) - see the file's own comments at each site.
+
+Even after all of that, MAME still produced wrong data - but now byte-for-byte *consistent* with
+one specific program sector's own real bytes, just at the wrong destination. That was the second,
+independent bug, not a timing one at all: `Apple2BootDisk.h`'s own header comment claimed this
+format's `.dsk` container has "no interleave applied at the container level", so physical sector
+N's data always comes from this file's own byte offset N*256 - true of a literal/raw write to a
+real floppy, but **not** of MAME's own `a2_16sect_format::load()` (`src/lib/formats/ap2_dsk.cpp`,
+read directly this session), which applies the real, historical DOS 3.3 sector-skew table
+(`dos_skewing[]`) when turning this flat file into a GCR track, for real hardware's own read-speed
+reasons - meaning physical sector N's data field actually comes from this file's sector
+`dos_skewing[N]`, not sector N. Confirmed directly: with the speed fixes above in place but before
+this one, a MAME run showed physical sector 13's own destination holding byte-for-byte exactly
+correct data for the program's own logical sector 1 - and `dos_skewing[13] == 1`, confirming the
+mechanism precisely. Fixed in `Apple2BootDiskWriter::write()`/`Apple2BootDiskReader::read()`
+(`src/fileformat/apple2boot/Apple2BootDisk.cpp`), not the boot sector itself: the writer now
+places program sector k at file sector `dos_skewing[k]` rather than sector k directly, so that
+whatever MAME's own skew-on-encode does to it lands physical sector N's data back at file sector
+N - keeping the boot sector's own long-standing assumption (no skew table of its own, ever) true
+in practice as well as in theory. `tests/apple2_boot_format_test.cpp`'s
+`testWriterAcceptsMaxSizeProgram`/`testWriterReaderRoundTripsThroughSkew` cover this directly.
+
+Confirmed end to end in MAME after all of the above: every one of 15 data sectors of a real
+`kunix` stage-1 program landed at the right destination holding the right bytes (masked for the
+low-2-bits limitation below), `remaining` reached 0, and the boot sector jumped to the loaded
+program. (What happens after that jump - stage 1's own further disk access to load stage 2 from
+another track - is `kunix`'s own, separately-tracked concern, not this format's.)
 
 Also still true, unaffected by any fix above: the 86 secondary bytes' low-2-bit payload is read
 and folded into the running XOR to stay in sync with the 342-byte stream, then discarded rather
