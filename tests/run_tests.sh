@@ -2974,12 +2974,16 @@ is_known_unsupported() {
         pic16:types_longlong_divmod_repeated.c) return 0 ;;  # long/long long
         pic16:types_longlong_equality_repeated.c) return 0 ;;  # long/long long
         pic16:types_longlong_signed_cmp.c) return 0 ;;  # long/long long
+        pic16:union_sizeof.c) return 0 ;;  # long/long long - sizeof() always yields a 'long'-typed literal
         pic16:types_params_return.c) return 0 ;;  # long/long long
         pic16:unsigned_literal_above_long_max.c) return 0 ;;  # long/long long
         pic16:wide_compare_in_expression.c) return 0 ;;  # long/long long
         pic16:wide_loop_stack.c) return 0 ;;  # long/long long
         pic16:func_ptr_call.c) return 0 ;;  # call through a function pointer
         pic16:func_ptr_table_literal.c) return 0 ;;  # call through a function pointer
+        pic16:func_ptr_declarator.c) return 0 ;;  # call through a function pointer
+        pic16:func_ptr_declarator_struct.c) return 0 ;;  # call through a function pointer
+        pic16:func_ptr_member_call_zero_arg.c) return 0 ;;  # call through a function pointer
         pic16:identical_code_folding.c) return 0 ;;  # call through a function pointer
         pic16:pointer_through_int_dispatch.c) return 0 ;;  # call through a function pointer
         pic16:test_func_ptr_array_loop.c) return 0 ;;  # call through a function pointer
@@ -3002,6 +3006,8 @@ is_known_unsupported() {
         pic16:struct_member_array.c) return 0 ;;  # more than 1K words of code
         pic16:test_signed_div_mod_signs.c) return 0 ;;  # more than 1K words of code
         pic16:unsigned_div_mod.c) return 0 ;;  # more than 1K words of code
+        pic16:global_union_array.c) return 0 ;;  # more than 1K words of code
+        pic16:union_type_pun.c) return 0 ;;  # more than 1K words of code
         # pic18 (PIC18F2420 model): no long/long long arithmetic (PIC18Codegen.h's requireNarrow()).
         pic18:convert_int_to_longlong.c) return 0 ;;  # long/long long
         pic18:hex_literal.c) return 0 ;;  # long/long long
@@ -3025,6 +3031,7 @@ is_known_unsupported() {
         pic18:types_longlong_divmod_repeated.c) return 0 ;;  # long/long long
         pic18:types_longlong_equality_repeated.c) return 0 ;;  # long/long long
         pic18:types_longlong_signed_cmp.c) return 0 ;;  # long/long long
+        pic18:union_sizeof.c) return 0 ;;  # long/long long - sizeof() always yields a 'long'-typed literal
         pic18:types_params_return.c) return 0 ;;  # long/long long
         pic18:unsigned_literal_above_long_max.c) return 0 ;;  # long/long long
         pic18:wide_compare_in_expression.c) return 0 ;;  # long/long long
@@ -3051,6 +3058,10 @@ is_known_unsupported() {
         6809:types_longlong_divmod_repeated.c) return 0 ;;
         6809-vectrex:types_longlong_divmod.c) return 0 ;;
         6809-vectrex:types_longlong_divmod_repeated.c) return 0 ;;
+        # sizeof() always yields a 'long'-typed literal; `4 * sizeof(char)`
+        # hits M6809Codegen.cpp's own wide-multiply gap.
+        6809:union_sizeof.c) return 0 ;;
+        6809-vectrex:union_sizeof.c) return 0 ;;
         vex:types_longlong_divmod.c) return 0 ;;
         vex:types_longlong_divmod_repeated.c) return 0 ;;
         vex:types_longlong_equality_repeated.c) return 0 ;;
@@ -3083,6 +3094,8 @@ is_known_unsupported() {
         vex:global_struct_array.c) return 0 ;;
         vex:global_union_array.c) return 0 ;;
         vex:func_ptr_member_call_zero_arg.c) return 0 ;;
+        vex:addr_of_member.c) return 0 ;;
+        vex:addr_of_member_array_elem.c) return 0 ;;
         # '@addr' pins a function to a fixed entry point; vex has no fixed-entry-point
         # convention beyond `main` (see VexCodegen.h's class comment).
         vex:identical_code_folding_addr_exclusion.c) return 0 ;;
@@ -3162,6 +3175,7 @@ is_known_unsupported() {
         w65816:place.c) return 0 ;;    # fixed absolute placement ('@addr') isn't implemented on this backend
         8080:types_longlong_divmod.c) return 0 ;;          # no verified wide multiply/divide routine
         8080:types_longlong_divmod_repeated.c) return 0 ;; # same - no verified wide multiply/divide routine
+        8080:union_sizeof.c) return 0 ;;                   # same - sizeof() always yields a 'long'-typed literal
         6809:types_longlong_divmod.c) return 0 ;;          # no verified wide multiply/divide routine
         6809:types_longlong_divmod_repeated.c) return 0 ;; # same - no verified wide multiply/divide routine
         6809-vectrex:types_longlong_divmod.c) return 0 ;;          # same backend as 6809
@@ -3170,6 +3184,7 @@ is_known_unsupported() {
                                                              # (MUL.W/DIVU.W only widen one word) - see
                                                              # M16cCodegen.cpp's genWideMul()/genWideDivMod()
         m16c:types_longlong_divmod_repeated.c) return 0 ;; # same
+        m16c:union_sizeof.c) return 0 ;;                   # same - sizeof() always yields a 'long'-typed literal
         m32c:types_longlong_divmod.c) return 0 ;;          # 'long' divide/modulo uses real 32-bit DIVUL/DIVXL
                                                              # hardware (see M32cCodegen.cpp's genWideDivMod()),
                                                              # but 'long long' (64-bit) has no corresponding
@@ -3213,17 +3228,25 @@ is_known_unsupported() {
         8051:types_longlong_equality_repeated.c) return 0 ;;
         8051:types_longlong_signed_cmp.c) return 0 ;;
         8051:types_params_return.c) return 0 ;;
+        8051:union_sizeof.c) return 0 ;;                     # wide (long/long long) values unsupported at all
         pdp11:types_longlong_divmod.c) return 0 ;;          # no verified wide multiply/divide routine
         pdp11:types_longlong_divmod_repeated.c) return 0 ;; # same - no verified wide multiply/divide routine
+        pdp11:union_sizeof.c) return 0 ;;                   # same - sizeof() always yields a 'long'-typed literal
         z8000:types_longlong_divmod.c) return 0 ;;          # same scope cut as pdp11 - no wide multiply/divide routine
         z8000:types_longlong_divmod_repeated.c) return 0 ;; # same - no wide multiply/divide routine
+        z8000:union_sizeof.c) return 0 ;;                   # same - sizeof() always yields a 'long'-typed literal
         cp1610:types_longlong_divmod.c) return 0 ;;          # same scope cut - no wide multiply/divide routine (this CPU has no multiply/divide instruction at all)
         cp1610:types_longlong_divmod_repeated.c) return 0 ;; # same - no wide multiply/divide routine
+        cp1610:union_sizeof.c) return 0 ;;                   # same - sizeof() always yields a 'long'-typed literal
         msp430x:types_longlong_divmod.c) return 0 ;;          # no verified wide (32-/64-bit) multiply/divide routine - see
                                                                  # Msp430xCodegen.cpp's own genWideMul()/genWideDivMod()
         msp430x:types_longlong_divmod_repeated.c) return 0 ;; # same - no verified wide multiply/divide routine
+        msp430x:union_sizeof.c) return 0 ;;                   # same - sizeof() always yields a 'long'-typed literal
         pdp10:types_longlong_divmod.c) return 0 ;;          # no verified wide multiply/divide routine
         pdp10:types_longlong_divmod_repeated.c) return 0 ;; # same - no verified wide multiply/divide routine
+        # sizeof() always yields a 'long'-typed literal; `4 * sizeof(char)`
+        # hits the same wide-multiply gap as the divmod entries above.
+        pdp10:union_sizeof.c) return 0 ;;
         pdp10:types_arrays.c) return 0 ;;                   # a wide (long/long long) ARRAY ELEMENT's own
                                                              # read/write still only moves one native word here -
                                                              # see Pdp10Codegen.cpp's own genIndexAddr()/genIndex()

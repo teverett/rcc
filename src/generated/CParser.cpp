@@ -356,7 +356,7 @@ void cparserParserInitialize() {
   	726,3,54,27,24,726,759,1,0,0,0,727,728,5,10,0,0,728,729,5,30,0,0,729,
   	730,3,2,1,0,730,731,5,31,0,0,731,759,1,0,0,0,732,733,5,10,0,0,733,734,
   	5,30,0,0,734,735,3,52,26,0,735,736,5,31,0,0,736,759,1,0,0,0,737,738,5,
-  	40,0,0,738,759,3,54,27,21,739,740,5,41,0,0,740,759,3,54,27,20,741,742,
+  	40,0,0,738,759,3,54,27,17,739,740,5,41,0,0,740,759,3,54,27,16,741,742,
   	7,4,0,0,742,759,3,54,27,15,743,744,7,3,0,0,744,759,5,76,0,0,745,746,7,
   	3,0,0,746,751,5,76,0,0,747,748,5,32,0,0,748,749,3,52,26,0,749,750,5,33,
   	0,0,750,752,1,0,0,0,751,747,1,0,0,0,752,753,1,0,0,0,753,751,1,0,0,0,753,
@@ -375,14 +375,14 @@ void cparserParserInitialize() {
   	3,54,27,5,784,785,10,3,0,0,785,786,5,58,0,0,786,831,3,54,27,4,787,788,
   	10,2,0,0,788,789,5,59,0,0,789,831,3,54,27,3,790,791,10,1,0,0,791,792,
   	5,72,0,0,792,793,3,52,26,0,793,794,5,73,0,0,794,795,3,54,27,1,795,831,
-  	1,0,0,0,796,797,10,19,0,0,797,798,5,74,0,0,798,803,5,76,0,0,799,800,5,
+  	1,0,0,0,796,797,10,21,0,0,797,798,5,74,0,0,798,803,5,76,0,0,799,800,5,
   	32,0,0,800,801,3,52,26,0,801,802,5,33,0,0,802,804,1,0,0,0,803,799,1,0,
-  	0,0,803,804,1,0,0,0,804,831,1,0,0,0,805,806,10,18,0,0,806,807,5,75,0,
+  	0,0,803,804,1,0,0,0,804,831,1,0,0,0,805,806,10,20,0,0,806,807,5,75,0,
   	0,807,812,5,76,0,0,808,809,5,32,0,0,809,810,3,52,26,0,810,811,5,33,0,
   	0,811,813,1,0,0,0,812,808,1,0,0,0,812,813,1,0,0,0,813,831,1,0,0,0,814,
-  	815,10,17,0,0,815,816,5,74,0,0,816,817,5,76,0,0,817,819,5,30,0,0,818,
+  	815,10,19,0,0,815,816,5,74,0,0,816,817,5,76,0,0,817,819,5,30,0,0,818,
   	820,3,56,28,0,819,818,1,0,0,0,819,820,1,0,0,0,820,821,1,0,0,0,821,831,
-  	5,31,0,0,822,823,10,16,0,0,823,824,5,75,0,0,824,825,5,76,0,0,825,827,
+  	5,31,0,0,822,823,10,18,0,0,823,824,5,75,0,0,824,825,5,76,0,0,825,827,
   	5,30,0,0,826,828,3,56,28,0,827,826,1,0,0,0,827,828,1,0,0,0,828,829,1,
   	0,0,0,829,831,5,31,0,0,830,760,1,0,0,0,830,763,1,0,0,0,830,766,1,0,0,
   	0,830,769,1,0,0,0,830,772,1,0,0,0,830,775,1,0,0,0,830,778,1,0,0,0,830,
@@ -6727,7 +6727,7 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
       setState(737);
       match(CParser::STAR);
       setState(738);
-      condExpr(21);
+      condExpr(17);
       break;
     }
 
@@ -6738,7 +6738,7 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
       setState(739);
       match(CParser::AMP);
       setState(740);
-      condExpr(20);
+      condExpr(16);
       break;
     }
 
@@ -7079,7 +7079,7 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
           setState(796);
 
-          if (!(precpred(_ctx, 19))) throw FailedPredicateException(this, "precpred(_ctx, 19)");
+          if (!(precpred(_ctx, 21))) throw FailedPredicateException(this, "precpred(_ctx, 21)");
           setState(797);
           match(CParser::DOT);
           setState(798);
@@ -7111,7 +7111,7 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
           setState(805);
 
-          if (!(precpred(_ctx, 18))) throw FailedPredicateException(this, "precpred(_ctx, 18)");
+          if (!(precpred(_ctx, 20))) throw FailedPredicateException(this, "precpred(_ctx, 20)");
           setState(806);
           match(CParser::ARROW);
           setState(807);
@@ -7143,7 +7143,7 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
           setState(814);
 
-          if (!(precpred(_ctx, 17))) throw FailedPredicateException(this, "precpred(_ctx, 17)");
+          if (!(precpred(_ctx, 19))) throw FailedPredicateException(this, "precpred(_ctx, 19)");
           setState(815);
           match(CParser::DOT);
           setState(816);
@@ -7172,7 +7172,7 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
           setState(822);
 
-          if (!(precpred(_ctx, 16))) throw FailedPredicateException(this, "precpred(_ctx, 16)");
+          if (!(precpred(_ctx, 18))) throw FailedPredicateException(this, "precpred(_ctx, 18)");
           setState(823);
           match(CParser::ARROW);
           setState(824);
@@ -7308,10 +7308,10 @@ bool CParser::condExprSempred(CondExprContext *_localctx, size_t predicateIndex)
     case 8: return precpred(_ctx, 3);
     case 9: return precpred(_ctx, 2);
     case 10: return precpred(_ctx, 1);
-    case 11: return precpred(_ctx, 19);
-    case 12: return precpred(_ctx, 18);
-    case 13: return precpred(_ctx, 17);
-    case 14: return precpred(_ctx, 16);
+    case 11: return precpred(_ctx, 21);
+    case 12: return precpred(_ctx, 20);
+    case 13: return precpred(_ctx, 19);
+    case 14: return precpred(_ctx, 18);
 
   default:
     break;

@@ -9,10 +9,12 @@ options { tokenVocab = KLexer; }
 // object-oriented language with generics - global/local variables,
 // one-dimensional arrays, generic classes (member data and methods,
 // 'this' inside methods), functions, if/else, return, and the usual
-// expression operators with C precedence. No preprocessor, typedef,
-// struct/union/enum, char/string literals, inheritance, constructors,
-// access specifiers, floats, function pointers, switch, goto, or
-// initializer lists - see KFrontend.cpp (src/frontend/k/) for how
+// expression operators with C precedence, plus a static array
+// initializer (`T name[N] = [v0, v1, ...];`, exactly N compile-time-
+// constant elements). No preprocessor, typedef, struct/union/enum,
+// char/string literals, inheritance, constructors, access specifiers,
+// floats, function pointers, switch, or goto - see KFrontend.cpp
+// (src/frontend/k/) for how
 // classes/generics (which have no analog anywhere else in rcc) lower
 // onto rcc::AST's structs/functions by monomorphizing every distinct
 // instantiation the program actually uses.
@@ -51,7 +53,23 @@ declaration
     ;
 
 initDeclarator
-    : declarator ('=' assignExpr)?
+    : declarator ('=' initializer)?
+    ;
+
+// A scalar/class-typed declarator's initializer is a plain expression;
+// an array declarator's is a literal element list (`[0, 1, 2]`) - see
+// ../../docs/k-language.md's own "Static arrays" - every array's
+// element count is already a compile-time constant (declarator's own
+// IntLiteral size), so the element list is one too: KFrontend.cpp
+// evaluates each element the same compile-time-constant way a plain
+// scalar global's own initializer already is.
+initializer
+    : assignExpr
+    | arrayInit
+    ;
+
+arrayInit
+    : '[' assignExpr (',' assignExpr)* ']'
     ;
 
 declarator

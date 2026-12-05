@@ -43,6 +43,14 @@ public:
     return visitChildren(ctx);
   }
 
+  virtual std::any visitInitializer(KParser::InitializerContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitArrayInit(KParser::ArrayInitContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
   virtual std::any visitDeclarator(KParser::DeclaratorContext *ctx) override {
     return visitChildren(ctx);
   }

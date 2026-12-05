@@ -1,18 +1,21 @@
 // K has no preprocessor/extern and no I/O of any kind (see
 // docs/k-language.md) - this example exercises generics, a plain
-// class, array indexing, and recursion (K has no loop statement), and
-// hands the result back as main()'s own return value instead of
-// printing it - see test.py for how that value is actually observed.
+// class with field defaults (every scalar field needs an initializer,
+// which doubles as its default value whenever an instance is
+// declared), a static array initializer, and recursion (K has no loop
+// statement), and hands the result back as main()'s own return value
+// instead of printing it - see test.py for how that value is actually
+// observed.
 
 class Box<T> {
-    T value;
+    T value = 0;
     T get() { return this.value; }
     void set(T v) { this.value = v; }
 };
 
 class Vec2 {
-    int32 x;
-    int32 y;
+    int32 x = 0;
+    int32 y = 0;
     int32 sum() { return this.x + this.y; }
 };
 
@@ -29,10 +32,7 @@ int32 main() {
     v.x = 3;
     v.y = 4;
 
-    int32 arr[3];
-    arr[0] = 1;
-    arr[1] = 2;
-    arr[2] = 3;
+    int32 arr[3] = [1, 2, 3];
 
     return b.get() + v.sum() + arr[0] + arr[1] + arr[2] + factorial(4);
 }

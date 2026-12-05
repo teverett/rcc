@@ -82,9 +82,8 @@ void testPlainFunctionsAndArrays() {
         "    else { return x * 2; }\n"
         "}\n"
         "int32 main() {\n"
-        "    int32 arr[4];\n"
-        "    int32 i;\n"
-        "    i = 0;\n"
+        "    int32 arr[4] = [0, 0, 0, 0];\n"
+        "    int32 i = 0;\n"
         "    arr[i] = clampOrDouble(3);\n"
         "    arr[1] = (int8)sizeof(int32) + (arr[0] >= 2 && 1 || 0);\n"
         "    int32 total = arr[0] + arr[1];\n"
@@ -100,8 +99,8 @@ void testPlainFunctionsAndArrays() {
 void testNonGenericClassAndMethodCall() {
     compileK(
         "class Point {\n"
-        "    int32 x;\n"
-        "    int32 y;\n"
+        "    int32 x = 0;\n"
+        "    int32 y = 0;\n"
         "    int32 sum() {\n"
         "        return this.x + this.y;\n"
         "    }\n"
@@ -126,7 +125,7 @@ void testNonGenericClassAndMethodCall() {
 void testGenericClassTwoInstantiations() {
     compileK(
         "class Box<T> {\n"
-        "    T value;\n"
+        "    T value = 0;\n"
         "    T get() { return this.value; }\n"
         "    void set(T v) { this.value = v; }\n"
         "};\n"
@@ -145,7 +144,7 @@ void testGenericClassTwoInstantiations() {
 void testMethodCallOnArrayElement() {
     compileK(
         "class Counter {\n"
-        "    int32 n;\n"
+        "    int32 n = 0;\n"
         "    void bump() { this.n = this.n + 1; }\n"
         "};\n"
         "int32 main() {\n"
@@ -164,7 +163,7 @@ void testFrontendLevelErrors() {
     requireThrows(
         [] {
             compileK(
-                "class Point { int32 x; };\n"
+                "class Point { int32 x = 0; };\n"
                 "int32 main() { Point p; p.missing(); return 0; }\n");
         },
         "has no method");
@@ -172,14 +171,14 @@ void testFrontendLevelErrors() {
     requireThrows(
         [] {
             compileK(
-                "class Point { int32 x; };\n"
+                "class Point { int32 x = 0; };\n"
                 "int32 main() { Point a; Point b; a = b; return 0; }\n");
         },
         "can't assign to a class value as a whole");
 
     requireThrows(
         [] {
-            compileK("class Point { int32 x; };\n"
+            compileK("class Point { int32 x = 0; };\n"
                      "Point make() { Point p; return p; }\n"
                      "int32 main() { return 0; }\n");
         },
@@ -193,6 +192,131 @@ void testFrontendLevelErrors() {
         "needs 1 type argument(s), got 2");
 }
 
+// Every scalar variable declaration needs an initializer (K requires
+// one, unlike C) - 'int8 x = 0;' is valid, 'int8 x;' is a compile
+// error, for both a local and a global; a class-typed declaration is
+// unaffected (it still can't have an initializer at all - see
+// testFrontendLevelErrors' own "can't assign to a class value" case
+// for why one couldn't be given meaning anyway).
+void testMandatoryInitializers() {
+    compileK(
+        "int8 g = 0;\n"
+        "int32 main() {\n"
+        "    int8 x = 0;\n"
+        "    return (int32)x + (int32)g;\n"
+        "}\n");
+
+    requireThrows(
+        [] {
+            compileK("int32 main() { int8 x; return (int32)x; }\n");
+        },
+        "needs an initializer");
+
+    requireThrows(
+        [] {
+            compileK("int8 g;\n"
+                     "int32 main() { return (int32)g; }\n");
+        },
+        "needs an initializer");
+}
+
+// Static array initializers (`T name[N] = [v0, v1, ...];`, every
+// element a compile-time constant) - a global and a local, plus the
+// same "every array needs one" rule the mandatory-initializer tests
+// above cover for scalars, and the element-count mismatch check. An
+// array of a class type is exempt (no literal syntax for a class
+// value to put in the list), same as a bare class-typed scalar is
+// exempt from needing one at all.
+void testStaticArrayInitializers() {
+    compileK(
+        "int32 g[3] = [10, 20, 30];\n"
+        "int32 main() {\n"
+        "    int32 a[4] = [1, 2, 3, 4];\n"
+        "    return a[0] + a[1] + a[2] + a[3] + g[0] + g[1] + g[2];\n"
+        "}\n");
+
+    compileK(
+        "class Counter { int32 n = 0; };\n"
+        "int32 main() { Counter cs[3]; return 0; }\n");
+
+    requireThrows(
+        [] {
+            compileK("int32 main() { int32 a[3]; return a[0]; }\n");
+        },
+        "needs an initializer");
+
+    requireThrows(
+        [] {
+            compileK("int32 main() { int32 a[3] = [1, 2]; return a[0]; }\n");
+        },
+        "is declared with size 3 but its initializer has 2 element(s)");
+
+    requireThrows(
+        [] {
+            compileK("class Counter { int32 n = 0; };\n"
+                     "int32 main() { Counter cs[3] = [1, 2, 3]; return 0; }\n");
+        },
+        "an array of a class type can't have an initializer");
+}
+
+// Every scalar class field needs an initializer too (buildClassField),
+// which doubles as its default value whenever a local of that class -
+// or an element of a local array of one - is declared (defaultInitStmtsForVar/
+// defaultInitStmtsForArrayElem), the only stand-in K has for a
+// constructor. An array field or a nested class-typed field is exempt
+// from needing one, in exchange for never being allowed one (no
+// literal syntax for either), and a global's own defaults have to all
+// be 0 (K has no way to run initialization code before main, and an
+// uninitialized global is zero-filled regardless).
+void testClassFieldDefaults() {
+    compileK(
+        "class Counter {\n"
+        "    int32 n = 5;\n"
+        "    int32 get() { return this.n; }\n"
+        "};\n"
+        "int32 main() {\n"
+        "    Counter c;\n"
+        "    Counter cs[3];\n"
+        "    return c.get() + cs[0].n + cs[1].n + cs[2].n;\n"
+        "}\n");
+
+    // A global of a class type whose every default is 0 is fine - BSS
+    // zero-fill already matches it, with nothing to apply.
+    compileK("class Counter { int32 n = 0; };\n"
+             "Counter g;\n"
+             "int32 main() { return g.n; }\n");
+
+    requireThrows(
+        [] {
+            compileK("class Counter { int32 n; };\n"
+                     "int32 main() { Counter c; return c.n; }\n");
+        },
+        "needs an initializer");
+
+    requireThrows(
+        [] {
+            compileK("class Bad { int32 arr[4] = [1, 2, 3, 4]; };\n"
+                     "int32 main() { Bad b; return 0; }\n");
+        },
+        "a class field array can't have an initializer");
+
+    requireThrows(
+        [] {
+            compileK("class Inner { int32 n = 0; };\n"
+                     "class Outer { Inner inner = 0; };\n"
+                     "int32 main() { Outer o; return 0; }\n");
+        },
+        "a class-typed field can't have an initializer");
+
+    requireThrows(
+        [] {
+            compileK("class Counter { int32 n = 5; };\n"
+                     "Counter g;\n"
+                     "int32 main() { return g.n; }\n");
+        },
+        "is a global of a class type with a non-zero default");
+}
+
 }  // namespace
 
 int main() {
@@ -202,6 +326,9 @@ int main() {
         testGenericClassTwoInstantiations();
         testMethodCallOnArrayElement();
         testFrontendLevelErrors();
+        testMandatoryInitializers();
+        testStaticArrayInitializers();
+        testClassFieldDefaults();
     } catch (const std::exception &e) {
         std::cerr << "FAIL: " << e.what() << "\n";
         return 1;

@@ -230,7 +230,11 @@ an array member in the same step, e.g. `buf.data[2]`, is allowed too),
 chainable (`a.b.c`), and works as both a read and an assignment target
 (`=` and the compound-assignment operators). `.` requires a struct
 value on its left (a variable, an array element, a dereferenced
-pointer, or another member); `->` requires a pointer to one.
+pointer, or another member); `->` requires a pointer to one. `.`/`->`
+bind tighter than prefix `&`/`*`, same as real C's own postfix-vs-
+prefix precedence, so `&base.name`/`&base->name` (at any chaining
+depth, e.g. `&from->ctx.a`) take the member's own address correctly —
+see `IRBuilder.cpp`'s own `ExprKind::Unary` `"&"` case.
 
 An optional `@packed` after the tag (`struct Tag @packed { ... };`)
 disables inter-member padding: every member is laid out back-to-back

@@ -1491,6 +1491,20 @@ class Builder {
                             return buildPointerIndexAddr(slot, *e.rhs->lhs, e.line);
                         }
                     }
+                    // `&base.name`/`&base->name` (any depth of chaining,
+                    // e.g. `&from->ctx.a` - buildMemberAddr recurses into
+                    // its own base via addressableStructValue, same as a
+                    // plain '.'/'->' read does) is the member's own byte
+                    // address, already computed by buildMemberAddr as a
+                    // char*-typed expression - exactly like &p[i] above,
+                    // this is already an address, not a value to take the
+                    // address of, so it's returned directly rather than
+                    // wrapped in another Unary "&".
+                    if (e.rhs->kind == ExprKind::MemberAccess) {
+                        Type memberType;
+                        ir::ExprPtr addr = buildMemberAddr(*e.rhs, memberType);
+                        return wrapConvert(std::move(addr), pointerTo(memberType), e.line);
+                    }
                     out->rhs = buildAddressableOperand(*e.rhs);
                     out->type = pointerTo(out->rhs->type);
                     return out;

@@ -25,13 +25,13 @@ public:
 
   enum {
     RuleProgram = 0, RuleExternalDecl = 1, RuleClassDecl = 2, RuleTypeParams = 3, 
-    RuleClassMember = 4, RuleDeclaration = 5, RuleInitDeclarator = 6, RuleDeclarator = 7, 
-    RuleTypeSpec = 8, RuleFunctionDef = 9, RuleType = 10, RuleTypeArgs = 11, 
-    RuleReturnType = 12, RuleParamList = 13, RuleParam = 14, RuleBlock = 15, 
-    RuleBlockItem = 16, RuleStatement = 17, RuleIfStmt = 18, RuleExpr = 19, 
-    RuleAssignExpr = 20, RuleAssignOp = 21, RuleTernary = 22, RuleBinary = 23, 
-    RuleUnary = 24, RulePostfix = 25, RulePostfixOp = 26, RuleArgList = 27, 
-    RulePrimary = 28, RuleTypeName = 29
+    RuleClassMember = 4, RuleDeclaration = 5, RuleInitDeclarator = 6, RuleInitializer = 7, 
+    RuleArrayInit = 8, RuleDeclarator = 9, RuleTypeSpec = 10, RuleFunctionDef = 11, 
+    RuleType = 12, RuleTypeArgs = 13, RuleReturnType = 14, RuleParamList = 15, 
+    RuleParam = 16, RuleBlock = 17, RuleBlockItem = 18, RuleStatement = 19, 
+    RuleIfStmt = 20, RuleExpr = 21, RuleAssignExpr = 22, RuleAssignOp = 23, 
+    RuleTernary = 24, RuleBinary = 25, RuleUnary = 26, RulePostfix = 27, 
+    RulePostfixOp = 28, RuleArgList = 29, RulePrimary = 30, RuleTypeName = 31
   };
 
   explicit KParser(antlr4::TokenStream *input);
@@ -58,6 +58,8 @@ public:
   class ClassMemberContext;
   class DeclarationContext;
   class InitDeclaratorContext;
+  class InitializerContext;
+  class ArrayInitContext;
   class DeclaratorContext;
   class TypeSpecContext;
   class FunctionDefContext;
@@ -188,7 +190,7 @@ public:
     virtual size_t getRuleIndex() const override;
     DeclaratorContext *declarator();
     antlr4::tree::TerminalNode *ASSIGN();
-    AssignExprContext *assignExpr();
+    InitializerContext *initializer();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
@@ -196,6 +198,38 @@ public:
   };
 
   InitDeclaratorContext* initDeclarator();
+
+  class  InitializerContext : public antlr4::ParserRuleContext {
+  public:
+    InitializerContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    AssignExprContext *assignExpr();
+    ArrayInitContext *arrayInit();
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  InitializerContext* initializer();
+
+  class  ArrayInitContext : public antlr4::ParserRuleContext {
+  public:
+    ArrayInitContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *LBRACK();
+    std::vector<AssignExprContext *> assignExpr();
+    AssignExprContext* assignExpr(size_t i);
+    antlr4::tree::TerminalNode *RBRACK();
+    std::vector<antlr4::tree::TerminalNode *> COMMA();
+    antlr4::tree::TerminalNode* COMMA(size_t i);
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  ArrayInitContext* arrayInit();
 
   class  DeclaratorContext : public antlr4::ParserRuleContext {
   public:

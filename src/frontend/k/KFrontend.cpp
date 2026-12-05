@@ -246,6 +246,13 @@ class Lowerer {
     std::set<std::string> instantiatedTags_;
     std::map<std::string, StructDecl> structDefs_;                      // tag -> fields, for lookups
     std::map<std::string, std::map<std::string, FuncSig>> classMethodSigs_;  // tag -> methodName -> sig
+    // tag -> (fieldName, defaultValue) for every scalar field, in
+    // declaration order - the only stand-in K has for a constructor
+    // (see buildClassField's own comment); applied via
+    // defaultInitStmtsForVar/defaultInitStmtsForArrayElem whenever a
+    // local of this class (or an element of a local array of one) is
+    // declared.
+    std::map<std::string, std::vector<std::pair<std::string, long>>> classFieldDefaults_;
     std::vector<PendingMethodWork> pendingMethodWork_;
     std::map<std::string, Type> typeParamEnv_;  // active while resolving one instantiation
     std::string currentClassTag_;               // non-empty while lowering a method body
@@ -400,21 +407,48 @@ class Lowerer {
         funcSigs_[name] = buildFunctionSigCommon(fd);
     }
 
-    void buildClassField(KParser::DeclarationContext *d, StructDecl &decl) {
+    // `defaults` collects every scalar field's own default value (see
+    // classFieldDefaults_'s own comment) - AST.h's StructMemberDecl has
+    // no slot for one (it's pure layout, same as a C struct's own
+    // field), so this frontend tracks it itself, separately, keyed by
+    // the instantiation's own mangled tag once this field list is
+    // complete (see ensureStructInstantiated).
+    void buildClassField(KParser::DeclarationContext *d, StructDecl &decl, std::vector<std::pair<std::string, long>> &defaults) {
         Type base = resolveType(d->type());
         for (auto *initD : d->initDeclarator()) {
-            if (initD->assignExpr()) err(lineOf(initD), srcPath_, "a class field can't have an initializer");
             auto *decr = initD->declarator();
             StructMemberDecl m;
             m.name = decr->Identifier()->getText();
             m.line = lineOf(decr);
             if (decr->LBRACK()) {
+                // An array field - whether of a scalar or a class type -
+                // has no default-value syntax (no array-of-struct literal,
+                // and StructMemberDecl couldn't hold a whole element list
+                // anyway), so it's exempt from needing one, the same way a
+                // top-level array of a class type is.
+                if (initD->initializer()) err(m.line, srcPath_, "a class field array can't have an initializer");
                 if (!decr->IntLiteral()) err(m.line, srcPath_, "a class field array needs an explicit size");
                 long size = parseIntLiteral(decr->IntLiteral()->getText());
                 if (size <= 0) err(m.line, srcPath_, "an array size must be a positive integer");
                 m.type = base;
                 m.arraySize = static_cast<int>(size);
+            } else if (base.base == BaseType::Struct) {
+                // A nested class-typed field (ordinary composition) - no
+                // literal syntax for a class value either, same exemption
+                // as a bare class-typed local/global.
+                if (initD->initializer()) err(m.line, srcPath_, "a class-typed field can't have an initializer");
+                m.type = base;
+                m.arraySize = 0;
             } else {
+                if (!initD->initializer()) {
+                    err(m.line, srcPath_,
+                        "'" + m.name + "' needs an initializer - every scalar class field in K needs one (e.g. '" +
+                            mangleType(base) + " " + m.name + " = 0;'), which doubles as its default value whenever a "
+                            "local of this class (or an element of a local array of it) is declared");
+                }
+                auto *scalarExpr = initD->initializer()->assignExpr();
+                if (!scalarExpr) err(m.line, srcPath_, "'" + m.name + "' isn't an array - it can't have an array initializer");
+                defaults.push_back({m.name, evalConstInt(scalarExpr)});
                 m.type = base;
                 m.arraySize = 0;
             }
@@ -454,6 +488,7 @@ class Lowerer {
         decl.sourceFile = srcPath_;
         std::map<std::string, FuncSig> methodSigs;
         std::vector<KParser::FunctionDefContext *> methodCtxs;
+        std::vector<std::pair<std::string, long>> fieldDefaults;
         for (auto *member : tpl.ctx->classMember()) {
             if (auto *fdctx = member->functionDef()) {
                 std::string mname = fdctx->Identifier()->getText();
@@ -463,7 +498,7 @@ class Lowerer {
                 methodSigs[mname] = buildFunctionSigCommon(fdctx);
                 methodCtxs.push_back(fdctx);
             } else if (auto *d = member->declaration()) {
-                buildClassField(d, decl);
+                buildClassField(d, decl, fieldDefaults);
             }
         }
         typeParamEnv_ = savedEnv;
@@ -471,6 +506,7 @@ class Lowerer {
         structDefs_[tag] = decl;
         combined_.structs.push_back(decl);
         classMethodSigs_[tag] = std::move(methodSigs);
+        classFieldDefaults_[tag] = std::move(fieldDefaults);
         pendingMethodWork_.push_back(PendingMethodWork{tag, std::move(env), std::move(methodCtxs)});
         return result;
     }
@@ -578,6 +614,101 @@ class Lowerer {
 
     // --- Global/local declarations ------------------------------------------
 
+    // Every element of a `[v0, v1, ...]` array initializer has to be a
+    // compile-time constant - see evalConstInt's own comment - same as
+    // a plain scalar global's initializer already is; `declaredSize`
+    // (the declarator's own IntLiteral) and the element count must
+    // match exactly, there's no partial-initializer padding.
+    std::vector<ArrayInitElem> evalArrayInit(KParser::ArrayInitContext *ai, int declaredSize, const std::string &name,
+                                              int line) {
+        auto elems = ai->assignExpr();
+        if (static_cast<int>(elems.size()) != declaredSize) {
+            err(line, srcPath_,
+                "'" + name + "' is declared with size " + std::to_string(declaredSize) + " but its initializer has " +
+                    std::to_string(elems.size()) + " element(s)");
+        }
+        std::vector<ArrayInitElem> out;
+        out.reserve(elems.size());
+        for (auto *e : elems) {
+            ArrayInitElem el;
+            el.value = evalConstInt(e);
+            out.push_back(el);
+        }
+        return out;
+    }
+
+    // K has no way to run initialization code before main() (no
+    // constructors, no crt0-style init-array hook - see
+    // docs/using.md's own "TLS, static constructors, ... are
+    // rejected"), so a class's own field defaults (see
+    // buildClassField) can only ever be *applied* to a local - an
+    // uninitialized global is zero-filled regardless (the usual BSS
+    // convention), which already matches a default of 0, so only a
+    // non-zero default is actually unreachable for a global of this
+    // type (scalar or array) and rejected here.
+    void checkGlobalClassDefaultsAreZero(const Type &t, const std::string &name, int line) {
+        auto it = classFieldDefaults_.find(t.structTag);
+        if (it == classFieldDefaults_.end()) return;
+        for (auto &fv : it->second) {
+            if (fv.second != 0) {
+                err(line, srcPath_,
+                    "'" + name + "' is a global of a class type with a non-zero default for field '" + fv.first +
+                        "' - K has no way to run initialization code before main, so a global can't apply it "
+                        "(an uninitialized global is zero-filled, which only matches a default of 0); declare it "
+                        "as a local instead");
+            }
+        }
+    }
+
+    // Field defaults are the only thing standing in for a constructor
+    // (see buildClassField's own comment) - applied right after a
+    // local's own LocalDecl, as an ordinary 'name.field = value;' per
+    // scalar field with one.
+    std::vector<StmtPtr> defaultInitStmtsForVar(const std::string &varName, const std::string &tag, int line) {
+        std::vector<StmtPtr> out;
+        auto it = classFieldDefaults_.find(tag);
+        if (it == classFieldDefaults_.end()) return out;
+        for (auto &fv : it->second) {
+            auto e = std::make_unique<Expr>();
+            e->kind = ExprKind::MemberAssign;
+            e->line = line;
+            e->lhs = makeVar(varName, line);
+            e->viaPointer = false;
+            e->name = fv.first;
+            e->rhs = makeIntLit(fv.second, line);
+            out.push_back(makeExprStmt(std::move(e), line));
+        }
+        return out;
+    }
+
+    // Same, for one element of a local array of a class type -
+    // 'name[index].field = value;' - the array's own size is always a
+    // compile-time constant, so a caller unrolls this once per index
+    // rather than needing a real loop (K has none).
+    std::vector<StmtPtr> defaultInitStmtsForArrayElem(const std::string &varName, long index, const std::string &tag,
+                                                       int line) {
+        std::vector<StmtPtr> out;
+        auto it = classFieldDefaults_.find(tag);
+        if (it == classFieldDefaults_.end()) return out;
+        for (auto &fv : it->second) {
+            auto idx = std::make_unique<Expr>();
+            idx->kind = ExprKind::Index;
+            idx->line = line;
+            idx->name = varName;
+            idx->lhs = makeIntLit(index, line);
+
+            auto e = std::make_unique<Expr>();
+            e->kind = ExprKind::MemberAssign;
+            e->line = line;
+            e->lhs = std::move(idx);
+            e->viaPointer = false;
+            e->name = fv.first;
+            e->rhs = makeIntLit(fv.second, line);
+            out.push_back(makeExprStmt(std::move(e), line));
+        }
+        return out;
+    }
+
     void lowerGlobalDeclaration(KParser::DeclarationContext *d) {
         Type base = resolveType(d->type());
         for (auto *initD : d->initDeclarator()) {
@@ -591,20 +722,48 @@ class Lowerer {
             g.line = line;
             g.sourceFile = srcPath_;
             if (decr->LBRACK()) {
-                if (initD->assignExpr()) err(line, srcPath_, "an array declaration can't have an initializer");
                 if (!decr->IntLiteral()) err(line, srcPath_, "a global array needs an explicit size");
                 long size = parseIntLiteral(decr->IntLiteral()->getText());
                 if (size <= 0) err(line, srcPath_, "an array size must be a positive integer");
                 g.type = base;
                 g.arraySize = static_cast<int>(size);
-                g.arrayInit.resize(size);
+                // An array of a class type has no literal to initialize an
+                // element with (same reason a bare class-typed scalar can't
+                // have one either - see the scalar branch below), so it's
+                // exempt from the "every array needs one" rule rather than
+                // being impossible to ever declare.
+                if (base.base == BaseType::Struct) {
+                    if (initD->initializer()) err(line, srcPath_, "an array of a class type can't have an initializer");
+                    checkGlobalClassDefaultsAreZero(base, name, line);
+                    g.arrayInit.resize(size);
+                } else {
+                    if (!initD->initializer()) {
+                        err(line, srcPath_,
+                            "'" + name + "' needs an initializer - every array declaration in K needs one (e.g. '= [" +
+                                std::string(size > 1 ? "0, ..." : "0") + "];')");
+                    }
+                    auto *ai = initD->initializer()->arrayInit();
+                    if (!ai) {
+                        err(line, srcPath_, "'" + name + "' needs an array initializer ('[v0, v1, ...]'), not a plain expression");
+                    }
+                    g.arrayInit = evalArrayInit(ai, static_cast<int>(size), name, line);
+                }
                 globalVars_[name] = VarInfo{base, true, base};
             } else {
                 g.type = base;
-                if (initD->assignExpr()) {
-                    if (base.base == BaseType::Struct) err(line, srcPath_, "a class-typed global can't have an initializer");
+                if (base.base == BaseType::Struct) {
+                    if (initD->initializer()) err(line, srcPath_, "a class-typed global can't have an initializer");
+                    checkGlobalClassDefaultsAreZero(base, name, line);
+                } else {
+                    if (!initD->initializer()) {
+                        err(line, srcPath_,
+                            "'" + name + "' needs an initializer - every scalar variable declaration in K needs one (e.g. '" +
+                                mangleType(base) + " " + name + " = 0;')");
+                    }
+                    auto *scalarExpr = initD->initializer()->assignExpr();
+                    if (!scalarExpr) err(line, srcPath_, "'" + name + "' isn't an array - it can't have an array initializer");
                     g.hasInit = true;
-                    g.initValue = evalConstInt(initD->assignExpr());
+                    g.initValue = evalConstInt(scalarExpr);
                 }
                 globalVars_[name] = VarInfo{base, false, {}};
             }
@@ -624,46 +783,83 @@ class Lowerer {
             s->kind = StmtKind::LocalDecl;
             s->declName = name;
             s->line = line;
+            // Field defaults (see buildClassField/classFieldDefaults_)
+            // apply to a local of a class type - unrolled once per index
+            // for a local array of one, since K has no loop to apply them
+            // with a real one - but only once the LocalDecl itself has
+            // been pushed below; collected here, appended after.
+            std::vector<StmtPtr> fieldDefaultStmts;
             if (decr->LBRACK()) {
-                if (initD->assignExpr()) err(line, srcPath_, "an array declaration can't have an initializer");
                 if (!decr->IntLiteral()) err(line, srcPath_, "a local array needs an explicit size");
                 long size = parseIntLiteral(decr->IntLiteral()->getText());
                 if (size <= 0) err(line, srcPath_, "an array size must be a positive integer");
                 s->type = base;
                 s->arraySize = static_cast<int>(size);
+                // Same exemption as the global array case above - an array
+                // of a class type has no literal to initialize an element
+                // with.
+                if (base.base == BaseType::Struct) {
+                    if (initD->initializer()) err(line, srcPath_, "an array of a class type can't have an initializer");
+                    for (long i = 0; i < size; i++) {
+                        for (auto &st : defaultInitStmtsForArrayElem(name, i, base.structTag, line)) {
+                            fieldDefaultStmts.push_back(std::move(st));
+                        }
+                    }
+                } else {
+                    if (!initD->initializer()) {
+                        err(line, srcPath_,
+                            "'" + name + "' needs an initializer - every array declaration in K needs one (e.g. '= [" +
+                                std::string(size > 1 ? "0, ..." : "0") + "];')");
+                    }
+                    auto *ai = initD->initializer()->arrayInit();
+                    if (!ai) {
+                        err(line, srcPath_, "'" + name + "' needs an array initializer ('[v0, v1, ...]'), not a plain expression");
+                    }
+                    s->arrayInit = evalArrayInit(ai, static_cast<int>(size), name, line);
+                }
                 declareLocal(name, VarInfo{base, true, base}, line);
             } else {
                 s->type = base;
-                if (initD->assignExpr()) {
-                    if (base.base == BaseType::Struct) err(line, srcPath_, "a class-typed local can't have an initializer");
-                    s->initOrReturnOrExpr = lowerAssignExpr(initD->assignExpr());
+                if (base.base == BaseType::Struct) {
+                    if (initD->initializer()) err(line, srcPath_, "a class-typed local can't have an initializer");
+                    fieldDefaultStmts = defaultInitStmtsForVar(name, base.structTag, line);
+                } else {
+                    if (!initD->initializer()) {
+                        err(line, srcPath_,
+                            "'" + name + "' needs an initializer - every scalar variable declaration in K needs one (e.g. '" +
+                                mangleType(base) + " " + name + " = 0;')");
+                    }
+                    auto *scalarExpr = initD->initializer()->assignExpr();
+                    if (!scalarExpr) err(line, srcPath_, "'" + name + "' isn't an array - it can't have an array initializer");
+                    s->initOrReturnOrExpr = lowerAssignExpr(scalarExpr);
                 }
                 declareLocal(name, VarInfo{base, false, {}}, line);
             }
             out.push_back(std::move(s));
+            for (auto &st : fieldDefaultStmts) out.push_back(std::move(st));
         }
         return out;
     }
 
-    // --- Compile-time constants (global initializers only) ------------------
+    // --- Compile-time constants (array/global initializers, class field defaults) ---
 
     long evalConstInt(KParser::AssignExprContext *ctx) {
         int line = lineOf(ctx);
         auto *pt = dynamic_cast<KParser::PlainTernaryContext *>(ctx);
-        if (!pt) err(line, srcPath_, "a global initializer must be a compile-time constant, not an assignment");
+        if (!pt) err(line, srcPath_, "an initializer here must be a compile-time constant, not an assignment");
         return evalConstIntTernary(pt->ternary());
     }
 
     long evalConstIntTernary(KParser::TernaryContext *t) {
         int line = lineOf(t);
-        if (t->QUESTION()) err(line, srcPath_, "a global initializer must be a compile-time constant, not a conditional expression");
+        if (t->QUESTION()) err(line, srcPath_, "an initializer here must be a compile-time constant, not a conditional expression");
         return evalConstIntBinary(t->binary());
     }
 
     long evalConstIntBinary(KParser::BinaryContext *b) {
         int line = lineOf(b);
         auto *ub = dynamic_cast<KParser::UnaryBinaryContext *>(b);
-        if (!ub) err(line, srcPath_, "a global initializer must be a compile-time constant, not an expression");
+        if (!ub) err(line, srcPath_, "an initializer here must be a compile-time constant, not an expression");
         return evalConstIntUnary(ub->unary());
     }
 
@@ -679,11 +875,11 @@ class Lowerer {
             return ~v;  // '~'
         }
         auto *pu = dynamic_cast<KParser::PostfixUnaryContext *>(u);
-        if (!pu) err(line, srcPath_, "a global initializer must be a compile-time constant");
+        if (!pu) err(line, srcPath_, "an initializer here must be a compile-time constant");
         auto *post = pu->postfix();
-        if (!post->postfixOp().empty()) err(line, srcPath_, "a global initializer must be a plain integer constant");
+        if (!post->postfixOp().empty()) err(line, srcPath_, "an initializer here must be a plain integer constant");
         auto *il = dynamic_cast<KParser::IntLitExprContext *>(post->primary());
-        if (!il) err(line, srcPath_, "a global initializer must be a plain integer constant");
+        if (!il) err(line, srcPath_, "an initializer here must be a plain integer constant");
         return parseIntLiteral(il->IntLiteral()->getText());
     }
 

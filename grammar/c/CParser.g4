@@ -456,18 +456,22 @@ condExpr
     | '(' typeSpec ')' condExpr                       # castExpr
     | 'sizeof' '(' typeSpec ')'                       # sizeofTypeExpr
     | 'sizeof' '(' expr ')'                           # sizeofExprExpr
-    | '*' condExpr                                    # derefExpr
-    | '&' condExpr                                    # addrOfExpr
     // base.name / base.name[idx] (and '->' likewise); '[idx]' only
     // applies when the member itself is an array, indexed in the same
     // step (`buf.data[2]`), not a general "index anything" form - plain
     // array indexing stays IDENT-only (indexExpr above), so there's no
-    // overlap/ambiguity between the two. Placed at this tier (same as
-    // derefExpr/addrOfExpr) rather than alongside the postfix-tier
-    // primaries above: `base` being a full condExpr (not just IDENT)
-    // means this alternative is naturally left-recursive, which ANTLR4
-    // only allows for a rule referencing itself - condExpr, not the
-    // flatter primaries.
+    // overlap/ambiguity between the two. `base` being a full condExpr
+    // (not just IDENT) means this alternative is naturally left-
+    // recursive, which ANTLR4 only allows for a rule referencing itself
+    // - condExpr, not the flatter primaries above - but it still has to
+    // sit BEFORE derefExpr/addrOfExpr below, not after: '.'/'->' are
+    // postfix operators in real C, binding tighter than prefix '*'/'&',
+    // so `&from->ctx` has to parse as `&(from->ctx)`, not `(&from)->ctx`
+    // - listing member access after deref/addrOf (as an earlier version
+    // of this grammar did) parsed it the wrong way, rejecting
+    // `&from->ctx`/`&p.field` outright once IRBuilder's own '&' handling
+    // was taught about a MemberAccess operand at all (see
+    // IRBuilder.cpp's own Unary "&" case).
     | base=condExpr '.' name=IDENT ('[' idx=expr ']')?   # memberAccessExpr
     | base=condExpr '->' name=IDENT ('[' idx=expr ']')?  # memberAccessPtrExpr
     // Calling a function-pointer member directly (`o.fn(1, 2)`,
@@ -482,6 +486,8 @@ condExpr
     // (whose own optional suffix is '[idx]', never '(...)').
     | base=condExpr '.' name=IDENT '(' argList? ')'      # memberCallExpr
     | base=condExpr '->' name=IDENT '(' argList? ')'     # memberCallPtrExpr
+    | '*' condExpr                                    # derefExpr
+    | '&' condExpr                                    # addrOfExpr
     | op=('-'|'!'|'~') condExpr                        # unaryExpr
     // Prefix '++'/'--' - same three assignable-target shapes as the
     // postfix form above, operator first; sits at this same tier as

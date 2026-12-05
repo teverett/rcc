@@ -33,6 +33,10 @@ public:
 
     virtual std::any visitInitDeclarator(KParser::InitDeclaratorContext *context) = 0;
 
+    virtual std::any visitInitializer(KParser::InitializerContext *context) = 0;
+
+    virtual std::any visitArrayInit(KParser::ArrayInitContext *context) = 0;
+
     virtual std::any visitDeclarator(KParser::DeclaratorContext *context) = 0;
 
     virtual std::any visitTypeSpec(KParser::TypeSpecContext *context) = 0;
