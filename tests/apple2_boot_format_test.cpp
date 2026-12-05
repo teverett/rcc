@@ -23,15 +23,23 @@ rcc::ObjectFile makeObject(uint32_t base, size_t textSize) {
 
 constexpr size_t kImageSize = 35 * 16 * 256;
 
-// A small program's image is the full 35-track size, starts with the boot sector's own SEI
-// opcode, and holds the program bytes exactly at track 0 sector 1 with the rest zero-filled.
+// A small program's image is the full 35-track size; byte 0 is the real Disk II boot ROM's own
+// sector-count prefix (confirmed this session via py65 disassembly of a real 341-0027-a dump -
+// see this format's own header comment and docs/known-bugs.md), the boot sector's own code (SEI
+// first) starts one byte later at $0801, and the program bytes land at track 0 sector 1 with the
+// rest zero-filled.
 void testWriterLayoutForSmallProgram() {
     rcc::ObjectFile obj = makeObject(0x2000, 10);
     rcc::Apple2BootDiskWriter writer;
     std::string bytes = writer.write(obj);
 
     require(bytes.size() == kImageSize, "image size should be exactly 35*16*256 bytes");
-    require(static_cast<uint8_t>(bytes[0]) == 0x78, "byte 0 should be SEI's opcode (0x78)");
+    // 10 bytes is 1 data sector; the real ROM's own sector count is that plus this boot sector
+    // itself.
+    require(static_cast<uint8_t>(bytes[0]) == 2,
+            "byte 0 should be the real ROM's own sector-count prefix (1 data sector + 1 for the "
+            "boot sector itself)");
+    require(static_cast<uint8_t>(bytes[1]) == 0x78, "byte 1 (not byte 0) should be SEI's opcode (0x78)");
 
     require(bytes.substr(256, 10) == std::string(reinterpret_cast<const char *>(obj.textBytes.data()), 10),
             "track 0 sector 1 should hold the 10 program bytes exactly");
@@ -79,6 +87,22 @@ void testBuildApple2BootSectorRejectsZeroSectors() {
     throw std::runtime_error("should have rejected sectorCount 0");
 }
 
+// The real ROM's own multi-sector-read loop (see this format's own header comment) decides how
+// many sectors to read by comparing its own counter against the byte at $0800 - which is this
+// sector's own byte 0. It must be sectorCount + 1 (the +1 counting this boot sector itself,
+// since the real ROM reads it too, before ever reaching the code this function assembles) for
+// every sectorCount in the format's own supported range - get this wrong in either direction and
+// the real ROM either stops one data sector short, or hangs forever looking for a sector number
+// that was never written (confirmed this session: 0x78, SEI's own opcode landing at byte 0
+// before this fix, told the real ROM to read 120 sectors off a 16-sector track).
+void testBuildApple2BootSectorByte0IsSectorCountPlusOne() {
+    for (uint32_t sectorCount = 1; sectorCount <= 15; sectorCount++) {
+        std::vector<uint8_t> sector = rcc::buildApple2BootSector(0x2000, sectorCount);
+        require(sector[0] == sectorCount + 1,
+                "byte 0 should be sectorCount + 1 for every supported sectorCount");
+    }
+}
+
 void testBuildApple2BootSectorRejectsTooManySectors() {
     try {
         rcc::buildApple2BootSector(0x2000, 16);
@@ -109,6 +133,7 @@ int main() {
         testWriterAcceptsMaxSizeProgram();
         testWriterRejectsOversizedProgram();
         testBuildApple2BootSectorSize();
+        testBuildApple2BootSectorByte0IsSectorCountPlusOne();
         testBuildApple2BootSectorRejectsZeroSectors();
         testBuildApple2BootSectorRejectsTooManySectors();
         testBootSectorContainsProlog();

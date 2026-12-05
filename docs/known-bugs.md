@@ -1108,20 +1108,83 @@ sector `buildApple2BootSector()` generates (`src/bootloader/apple2/Apple2BootSec
 342 raw GCR nibbles per sector and has to reconstruct them into 256 real bytes: a 6-and-2 GCR
 decode of each nibble, a running XOR to undo the on-disk dewhitening, and a de-interleave of 86
 "secondary" bytes (each nibble-encoding 3 data bytes' low 2 bits) against 256 "primary" bytes
-(each nibble-encoding one data byte's high 6 bits, in reverse order). This was written from the
-textbook description of the classic Apple 6-and-2 algorithm, not from running it against real
-Disk II hardware/timing or a byte-level trace of a known-good ROM, and this repo's own Apple II
+(each nibble-encoding one data byte's high 6 bits). This was written from the textbook
+description of the classic Apple 6-and-2 algorithm, not from running it against real Disk II
+hardware/timing or a byte-level trace of a known-good ROM, and this repo's own Apple II
 simulator (`tests/apple2_sim.py`) explicitly doesn't model the Disk II controller's
-`$C0E0`-`$C0EF` soft switches, so nothing here can execute or verify the real nibble protocol.
-Two known, deliberate departures from the textbook algorithm, both forced by the boot sector's
-fixed 256-byte budget: the GCR decode is a 64-byte table plus a linear search rather than a
-dense 256-byte inverse table (the dense table alone would leave no room for any code), and the
-86 secondary bytes' low-2-bit payload is read and folded into the running XOR to stay in sync
-with the 342-byte stream, then discarded rather than reassembled into the final bytes - every
-byte this boot sector loads has its low 2 bits wrong (always 0) even if everything else about
-the decode is bit-exact. Affects every program linked with `--format=a2boot`; not fixed, and not
-fixable without either a real Disk II (hardware or an accurately-timed emulator) to verify
-against, or a verified reference disassembly/trace to compare byte-for-byte.
+`$C0E0`-`$C0EF` soft switches, so nothing here can execute or verify the real nibble protocol on
+its own (MAME can, and was used this session - see below).
+
+Two bugs in this were found and fixed this session, both confirmed directly against a real
+341-0027-a Disk II boot PROM dump running in MAME (`apple2e`), using `py65` for an authoritative
+disassembly of the ROM's own bytes:
+
+- The 256 primary nibbles were decoded in reverse order (byte 255 first, byte 0 last).
+  MAME's own encoder (`src/lib/formats/ap2_dsk.cpp`'s `a2_16sect_format::load()`, fetched and
+  read verbatim this session) processes them forward (byte 0 first), the real DOS 3.3/ProDOS
+  standard - confirmed by encoding a known program through MAME's exact algorithm and observing
+  it then decode correctly, byte-for-byte, through this fixed boot sector. Didn't fail any
+  GCR/checksum check (so the boot sector "succeeded" procedurally either way) - just silently
+  wrote every loaded sector's bytes to memory in reverse order.
+- Byte 0 of the generated sector was real code (the `sei` that starts `_start`), but the real
+  ROM's own boot routine (traced directly via `py65`) reads *that exact byte* as a sector count
+  for its own built-in multi-sector read loop before ever jumping to `$0801` (not `$0800`) to run
+  what's there. `sei`'s opcode, 0x78 (120 decimal), told the real ROM to load 120 sectors off a
+  16-sector track, which it can never do, hanging the ROM forever before this boot sector's own
+  code ran even once - confirmed via MAME CPU-PC tracing, frozen inside the ROM itself for 90+
+  real seconds. Fixed by reserving byte 0 for a real `sectorCount + 1` prefix (the ROM's own
+  sector-count byte) and shifting the actual code to assemble from `$0801`, one byte short of the
+  sector's 256-byte budget.
+
+Two more bugs were found and fixed in a later session, both confirmed via a MAME Lua memory-read
+tap installed directly on the real Q6L data latch (`$C0EC`), which records every byte the CPU
+actually reads off the emulated disk controller, in order - a strictly stronger diagnostic than
+tracing PC alone, since it shows what the hardware handed the running code rather than just where
+that code got stuck:
+
+- The real GCR address field is 4 fields, each 4-and-4 encoded as 2 bytes, in this order: volume,
+  track, sector, checksum (confirmed against MAME's own encoder, `src/lib/formats/ap2_dsk.cpp`'s
+  `a2_16sect_format::load()`) - not just a bare 2-byte sector number immediately after the D5 AA
+  96 prolog. This boot sector's own address-field decode read the first 2 bytes (the volume
+  field, always 0xFE on a real disk) as if it were the sector number, which never passed the
+  in-range check, so the search restarted forever without this boot sector ever reaching a data
+  field at all - this *was* the "still hangs in MAME" issue the previous session's own note above
+  described, now root-caused rather than just observed. Fixed by skipping the volume and track
+  fields (4 bytes) before decoding the sector number.
+- With that fix alone, the boot sector could read sectors, but "remaining" (its own
+  sectors-left countdown) is a bare counter, not a record of *which* sector numbers have been
+  seen: it's satisfied just as well by re-accepting an already-read sector as by reading a new
+  one. Confirmed via the same tap. If one physical sector's own search+decode+copy pass takes
+  longer than the gap to the next *new* sector passing under the head, the boot sector finishes
+  processing just in time to see an already-read sector come back around, re-accepts it, and
+  never reaches the sectors it skipped - empirically, only 2 of 15 sector destinations ever
+  received real data, the rest staying at their power-on RAM pattern. Fixed by adding a 15-slot
+  "seen" table (zero page) that's checked, and set, before a sector is accepted a second time.
+
+With both fixes, this boot sector now reads all of its sectors exactly once and jumps to the
+loaded program - but under MAME, the data copied to memory still isn't right, even accounting
+for the already-known low-2-bits limitation below: comparing against the real GCR nibble stream
+(captured with the same Q6L tap) shows occasional raw bytes equal to 0xD5/0xAA appearing where
+only valid 6-and-2-encoded data nibbles should be possible by the protocol's own design (those two
+values are specifically excluded from the 64-entry valid-byte set to make prologs unambiguous) -
+meaning this boot sector's own 342-nibble read loop loses alignment with the real nibble stream
+partway through somehow. `tests/apple2_a2boot_sector_decode_test.py`, added the same session (a
+behavioral test of this boot sector's own machine code on py65, fed a synthetic but
+protocol-accurate GCR stream built from this project's own from-scratch 4-and-4/6-and-2 encoder),
+passes cleanly - the decode *logic* reconstructs every sector correctly, including deliberately
+repeated sector reads that exercise the dedup fix above, when the nibble stream is idealized (no
+timing variance, no extra self-sync insertion beyond this test's own fixed gaps). That narrows the
+open question to something specific to MAME's real Disk II timing/track emulation - a stray sync
+byte the real hardware model inserts that this boot sector's simple "342 nibbles, no error
+recovery" read loop can't tell apart from real data - rather than a logic bug in the decode itself,
+though the exact mechanism isn't found yet. Reproducing the MAME-specific symptom only takes
+rebuilding `kunix` for `apple2e` (see `kunix`'s own `mk/apple2.mk`) and tracing with the same kind
+of Q6L read tap.
+
+Also still true, unaffected by any fix above: the 86 secondary bytes' low-2-bit payload is read
+and folded into the running XOR to stay in sync with the 342-byte stream, then discarded rather
+than reassembled into the final bytes - every byte this boot sector loads still has its low 2 bits
+wrong (always 0) even where everything else about the decode is bit-exact.
 
 ## No verified Sun-2 emulator is available for the `68010-sun2` target
 
