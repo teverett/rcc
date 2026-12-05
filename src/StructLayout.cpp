@@ -14,12 +14,12 @@ int alignUp(int value, int align) {
 // A member's own alignment: an array member aligns like one element, a
 // struct member (nested or array-of-struct) aligns to its own structAlign.
 int memberAlign(const StructMember &member, const TypeWidths &widths) {
-    if (isStructValue(member.type)) return member.type.structAlign;
+    if (isAggregateValue(member.type)) return member.type.structAlign;
     return widthOf(member.type, widths);
 }
 
 int memberElemSize(const StructMember &member, const TypeWidths &widths) {
-    if (isStructValue(member.type)) return member.type.structSize;
+    if (isAggregateValue(member.type)) return member.type.structSize;
     return widthOf(member.type, widths);
 }
 
@@ -44,6 +44,25 @@ StructLayout computeStructLayout(const std::string &tag, const std::vector<Struc
     }
     layout.align = packed ? 1 : maxAlign;
     layout.size = packed ? offset : alignUp(offset, maxAlign);
+    return layout;
+}
+
+StructLayout computeUnionLayout(const std::string &tag, const std::vector<StructMember> &members,
+                                 const TypeWidths &widths, bool packed) {
+    StructLayout layout;
+    layout.tag = tag;
+    layout.members = members;
+    layout.isUnion = true;
+    int maxSize = 0;
+    int maxAlign = 1;
+    for (auto &member : layout.members) {
+        member.byteOffset = 0;  // every member overlaps the same storage
+        int count = member.arraySize > 0 ? member.arraySize : 1;
+        maxSize = std::max(maxSize, memberElemSize(member, widths) * count);
+        if (!packed) maxAlign = std::max(maxAlign, memberAlign(member, widths));
+    }
+    layout.align = packed ? 1 : maxAlign;
+    layout.size = maxSize;
     return layout;
 }
 

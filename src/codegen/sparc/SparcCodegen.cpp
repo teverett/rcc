@@ -205,11 +205,11 @@ std::string SparcCodegen::generate(const ir::Program &prog, bool objectMode) {
         const std::string lbl = label(slot.get());
         // SPARC traps a misaligned halfword/word access, so every global starts on its own
         // natural boundary (a struct's or a long long's on a word one).
-        int elemW = isStructValue(slot->type) ? 4 : widthOfType(slot->type);
+        int elemW = isAggregateValue(slot->type) ? 4 : widthOfType(slot->type);
         trailer_.push_back(cat("align ", elemW >= 4 ? 4 : elemW));
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (isStructValue(slot->type)) {
+        } else if (isAggregateValue(slot->type)) {
             // No struct initializer exists in this subset, so this is
             // always zero-filled; reuses declareArray's own element-list
             // emission rather than a new directive, since this

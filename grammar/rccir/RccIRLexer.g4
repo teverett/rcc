@@ -43,6 +43,7 @@ DOUBLE_KW : 'double' ;
 UNSIGNED_KW : 'unsigned' ;
 VOID_KW   : 'void' ;
 STRUCT_KW : 'struct' ;
+UNION_KW  : 'union' ;
 LOCAL_KW  : 'local' ;
 IF_KW     : 'if' ;
 ELSE_KW   : 'else' ;

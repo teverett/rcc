@@ -486,7 +486,7 @@ void W65816Codegen::emitGlobalData(const ir::Slot *slot, const std::string &lbl)
         declareArray(lbl, slot->arrayInit, slot->type);
         return;
     }
-    if (isStructValue(slot->type)) {
+    if (isAggregateValue(slot->type)) {
         declareArray(lbl, std::vector<ir::ArrayInitElem>(slot->type.structSize), Type{BaseType::Char, false});
         return;
     }
@@ -508,7 +508,7 @@ void W65816Codegen::declareGlobal(const ir::Slot *slot) {
     bool initialized = slot->arraySize > 0
                             ? std::any_of(slot->arrayInit.begin(), slot->arrayInit.end(),
                                           [](const ir::ArrayInitElem &e) { return e.isSymbol || e.value != 0; })
-                            : !isStructValue(slot->type) && slot->hasInit && slot->initValue != 0;
+                            : !isAggregateValue(slot->type) && slot->hasInit && slot->initValue != 0;
     if (initialized) {
         emitGlobalData(slot, lbl + "__rom");
         ramInits_.emplace_back(lbl, lbl + "__rom", bytes);

@@ -30,7 +30,7 @@ constexpr int kOpCoerceIU = 717, kOpCoerceUI = 718;
 // The value `v` has once stored in a `t`: wrapped to t's width and sign- or zero-extended back
 // to int64, the same thing narrow() does at run time.
 long MoarVmCodegen::normalizeConst(long v, Type t) const {
-    if (isPointer(t) || t.base == BaseType::Struct) return v;
+    if (isPointer(t) || t.base == BaseType::Struct || t.base == BaseType::Union) return v;
     int w = widthOfType(t);
     if (w >= 8) return v;
     uint64_t mask = (uint64_t{1} << (8 * w)) - 1;
@@ -40,7 +40,7 @@ long MoarVmCodegen::normalizeConst(long v, Type t) const {
 }
 
 bool MoarVmCodegen::isWideUnsigned(Type t) const {
-    return !isPointer(t) && t.base != BaseType::Struct && t.isUnsigned && widthOfType(t) >= 8;
+    return !isPointer(t) && t.base != BaseType::Struct && t.base != BaseType::Union && t.isUnsigned && widthOfType(t) >= 8;
 }
 
 // Runs a uint64 op (div_u/mod_u, or a *_u comparison when `intResult`) on two int64
@@ -89,7 +89,7 @@ int MoarVmCodegen::frameIndexOf(const ir::Function *fn) {
 // zero- or sign-extends it back: unsigned is `x & mask`, signed is `((x & mask) ^ sign) - sign`.
 // An 8-byte type is already exactly the register.
 int MoarVmCodegen::narrow(int reg, Type to) {
-    if (isPointer(to) || to.base == BaseType::Struct) return reg;
+    if (isPointer(to) || to.base == BaseType::Struct || to.base == BaseType::Union) return reg;
     int w = widthOfType(to);
     if (w >= 8) return reg;
     long mask = static_cast<long>((uint64_t{1} << (8 * w)) - 1);

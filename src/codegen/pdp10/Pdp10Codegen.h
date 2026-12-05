@@ -210,7 +210,7 @@ class Pdp10Codegen : public Backend, protected TextCodegenBase {
         // is `frameOffset` directly on this upward-growing frame - never
         // ir::localOffsetDescendingWide()'s downward-growing-frame formula,
         // which would only coincidentally match for a same-width scalar.
-        if (isStructValue(slot->type)) return "[14+" + std::to_string(slot->frameOffset) + "]";
+        if (isAggregateValue(slot->type)) return "[14+" + std::to_string(slot->frameOffset) + "]";
         return "[14+" + std::to_string(ir::localOffsetDescendingWide(*slot, typeWidths())) + "]";
     }
 

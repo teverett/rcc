@@ -52,7 +52,7 @@ bool stmtRulesOutLeaf(const ir::Stmt *s) {
     // one word anyway).
     if (s->kind == ir::StmtKind::LocalDecl && s->declSlot &&
         (s->declSlot->arraySize > 0 || slotIsWide(s->declSlot) ||
-         isStructValue(s->declSlot->type))) {
+         isAggregateValue(s->declSlot->type))) {
         return true;
     }
     if (exprMakesCall(s->cond.get())) return true;
@@ -70,7 +70,7 @@ bool stmtRulesOutLeaf(const ir::Stmt *s) {
 
 bool Pdp1Codegen::computeIsLeaf(const ir::Function *fn, const ir::Stmt *body) {
     for (const ir::Slot *p : fn->params) {
-        if (p->arraySize > 0 || slotIsWide(p) || isStructValue(p->type)) return false;
+        if (p->arraySize > 0 || slotIsWide(p) || isAggregateValue(p->type)) return false;
     }
     return !stmtRulesOutLeaf(body);
 }

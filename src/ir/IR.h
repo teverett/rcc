@@ -151,7 +151,7 @@ inline int localOffsetDescendingWide(const Slot &slot, const TypeWidths &widths)
     // ascending from its lowest byte like an array (see
     // assignFrameOffsets()'s own Struct case), never via this
     // descending-from-frameOffset convention.
-    if (!isStructValue(slot.type) && slot.arraySize == 0 && widthOf(slot.type, widths) > widths.intUnits) {
+    if (!isAggregateValue(slot.type) && slot.arraySize == 0 && widthOf(slot.type, widths) > widths.intUnits) {
         return slot.frameOffset;
     }
     return localLowOffset(slot, widths);

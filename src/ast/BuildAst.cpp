@@ -347,6 +347,14 @@ Type buildBaseType(CParser::BaseTypeSpecContext *ctx) {
         t.structTag = c->IDENT()->getText();
         return t;
     }
+    if (auto *c = dynamic_cast<CParser::UnionTypeContext *>(ctx)) {
+        // Same deferred resolution as StructTypeContext above - and the
+        // same structTag field, since a struct and a union share one tag
+        // namespace (see grammar/c/CParser.g4's own structDecl comment).
+        Type t(BaseType::Union);
+        t.structTag = c->IDENT()->getText();
+        return t;
+    }
     if (auto *c = dynamic_cast<CParser::EnumTypeContext *>(ctx)) {
         const std::string &tag = c->IDENT()->getText();
         if (!g_enumTags.count(tag)) {
@@ -1069,14 +1077,22 @@ StmtPtr buildStmt(CParser::StatementContext *ctx) {
     err(ctx, "internal: unhandled statement alternative");
 }
 
-StructDecl buildStructDecl(CParser::StructDeclContext *ctx) {
+// Shared by buildStructDecl/buildUnionDecl below: structDeclContext and
+// unionDeclContext (StructDeclContext/UnionDeclContext) are distinct
+// generated ANTLR types but carry the exact same accessors (IDENT(0),
+// packedTag, structMember() - unionDecl reuses structMember itself, see
+// grammar/c/CParser.g4's own comment on it), so one templated body covers
+// both rather than duplicating this member-list loop.
+template <typename StructOrUnionDeclContext>
+StructDecl buildAggregateDecl(StructOrUnionDeclContext *ctx, bool isUnion) {
     StructDecl decl;
     decl.tag = ctx->IDENT(0)->getText();
     decl.line = ctx->getStart()->getLine();
+    decl.isUnion = isUnion;
     if (ctx->packedTag) {
         if (ctx->packedTag->getText() != "packed") {
-            err(ctx, "unknown struct attribute '@" + ctx->packedTag->getText() +
-                          "' - only '@packed' is supported");
+            err(ctx, "unknown " + std::string(isUnion ? "union" : "struct") + " attribute '@" +
+                          ctx->packedTag->getText() + "' - only '@packed' is supported");
         }
         decl.packed = true;
     }
@@ -1097,6 +1113,10 @@ StructDecl buildStructDecl(CParser::StructDeclContext *ctx) {
     }
     return decl;
 }
+
+StructDecl buildStructDecl(CParser::StructDeclContext *ctx) { return buildAggregateDecl(ctx, false); }
+
+StructDecl buildUnionDecl(CParser::UnionDeclContext *ctx) { return buildAggregateDecl(ctx, true); }
 
 // Registers an enum's tag and every member's value into g_enumTags/
 // g_enumConstants (see their own comment above) - it has no AST node of
@@ -1131,6 +1151,8 @@ Program buildProgram(CParser::ProgramContext *ctx) {
     for (auto *top : ctx->topLevelDecl()) {
         if (auto *sd = top->structDecl()) {
             prog.structs.push_back(buildStructDecl(sd));
+        } else if (auto *ud = top->unionDecl()) {
+            prog.structs.push_back(buildUnionDecl(ud));
         } else if (auto *ed = top->enumDecl()) {
             buildEnumDecl(ed);
         } else if (auto *fd = top->functionDecl()) {

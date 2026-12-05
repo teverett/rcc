@@ -96,7 +96,8 @@ std::optional<long> evalBinary(const std::string &op, long a, long b) {
 // (char 8, short/int 16, long 32, long long 64 bits). Outside that range the value would wrap
 // differently per target, so the expression is left for the backend to compute at run time.
 bool fitsEveryTarget(long v, Type t) {
-    if (isPointer(t) || t.base == BaseType::Struct || t.base == BaseType::Float || t.base == BaseType::Double) {
+    if (isPointer(t) || t.base == BaseType::Struct || t.base == BaseType::Union || t.base == BaseType::Float ||
+        t.base == BaseType::Double) {
         return true;
     }
     int bits = t.base == BaseType::Char ? 8 : t.base == BaseType::Long ? 32 : t.base == BaseType::LongLong ? 64 : 16;

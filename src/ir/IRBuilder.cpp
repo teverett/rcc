@@ -251,6 +251,12 @@ void autoMarkNonRecursive(ir::Program &prog, bool verbose) {
     }
 }
 
+// The right keyword for an error message naming an aggregate type/tag -
+// every message that used to hardcode "struct" (back when a union
+// couldn't exist) picks this instead, so it says the right thing for
+// either.
+const char *aggregateKeyword(BaseType base) { return base == BaseType::Union ? "union" : "struct"; }
+
 std::string typeText(Type t) {
     std::string prefix = t.isUnsigned ? "unsigned " : "";
     std::string base;
@@ -280,6 +286,9 @@ std::string typeText(Type t) {
             break;
         case BaseType::Struct:
             base = "struct " + t.structTag;
+            break;
+        case BaseType::Union:
+            base = "union " + t.structTag;
             break;
         case BaseType::Void:
             prefix.clear();
@@ -335,7 +344,7 @@ int assignFrameOffsets(ir::Stmt *s, int nextOffset, const TypeWidths &widths) {
             // byte like an array - see ir::localOffsetDescendingWide()'s
             // own Struct exclusion - so it never takes the wide-scalar
             // branch below, even though its size is usually > an int's.
-            if (isStructValue(s->declSlot->type)) {
+            if (isAggregateValue(s->declSlot->type)) {
                 int align = s->declSlot->type.structAlign;
                 int size = s->declSlot->type.structSize;
                 nextOffset = alignUp(nextOffset, align);
@@ -437,7 +446,9 @@ class Builder {
     // structDecl comment).
     void registerStructs(const Program &prog) {
         for (const auto &sd : prog.structs) {
-            if (structsByTag_.count(sd.tag)) err(sd.line, "redefinition of 'struct " + sd.tag + "'");
+            if (structsByTag_.count(sd.tag)) {
+                err(sd.line, "redefinition of '" + std::string(sd.isUnion ? "union" : "struct") + " " + sd.tag + "'");
+            }
             std::vector<StructMember> members;
             members.reserve(sd.members.size());
             for (const auto &m : sd.members) {
@@ -447,7 +458,8 @@ class Builder {
                 sm.arraySize = m.arraySize;
                 members.push_back(std::move(sm));
             }
-            StructLayout layout = computeStructLayout(sd.tag, members, widths_, sd.packed);
+            StructLayout layout = sd.isUnion ? computeUnionLayout(sd.tag, members, widths_, sd.packed)
+                                              : computeStructLayout(sd.tag, members, widths_, sd.packed);
             if (sd.packed) checkPackedAlignmentSafety(layout, sd.line);
             structsByTag_[sd.tag] = std::move(layout);
         }
@@ -463,14 +475,14 @@ class Builder {
     // this only ever fires for a multi-byte scalar/array/nested-struct member.
     void checkPackedAlignmentSafety(const StructLayout &layout, int line) {
         for (const auto &m : layout.members) {
-            int align = isStructValue(m.type) ? m.type.structAlign : widthOf(m.type, widths_);
+            int align = isAggregateValue(m.type) ? m.type.structAlign : widthOf(m.type, widths_);
             if (align > 1 && m.byteOffset % align != 0) {
-                err(line, "'struct " + layout.tag + "' member '" + m.name + "' would sit at byte offset " +
-                              std::to_string(m.byteOffset) + " under '@packed', which isn't a multiple of its " +
-                              "own " + std::to_string(align) +
+                err(line, "'" + std::string(layout.isUnion ? "union" : "struct") + " " + layout.tag +
+                              "' member '" + m.name + "' would sit at byte offset " + std::to_string(m.byteOffset) +
+                              " under '@packed', which isn't a multiple of its own " + std::to_string(align) +
                               "-byte alignment - some backends can't access a misaligned multi-byte value; "
-                              "reorder this struct's members so every multi-byte member lands on its own "
-                              "alignment boundary");
+                              "reorder this " + std::string(layout.isUnion ? "union" : "struct") +
+                              "'s members so every multi-byte member lands on its own alignment boundary");
             }
         }
     }
@@ -494,11 +506,11 @@ class Builder {
         if (t.base == BaseType::Double && widths_.doubleUnits == 0) {
             err(line, "'double' is not supported on this target");
         }
-        if (t.base != BaseType::Struct) return t;
+        if (t.base != BaseType::Struct && t.base != BaseType::Union) return t;
         auto it = structsByTag_.find(t.structTag);
         if (it == structsByTag_.end()) {
-            err(line, "'struct " + t.structTag +
-                          "' is used before it's defined (or never defined) - this subset requires a struct's "
+            err(line, "'" + std::string(aggregateKeyword(t.base)) + " " + t.structTag +
+                          "' is used before it's defined (or never defined) - this subset requires its "
                           "full definition, textually earlier, before any use of its tag");
         }
         t.structSize = it->second.size;
@@ -508,19 +520,19 @@ class Builder {
 
     // By-value struct parameters/returns need their own calling-convention
     // support, which this subset doesn't implement - only a pointer to a
-    // struct is allowed in either position. `void` (base == Void, ptrDepth
-    // == 0 - the bare, incomplete type, never `void*`) is likewise never a
-    // real value anywhere this is called, including every pointer
+    // struct/union is allowed in either position. `void` (base == Void,
+    // ptrDepth == 0 - the bare, incomplete type, never `void*`) is likewise
+    // never a real value anywhere this is called, including every pointer
     // dereference (whose pointee Type this is also checked against).
     void rejectIncompleteByValue(Type t, int line, const char *what) {
         if (t.base == BaseType::Void && t.ptrDepth == 0) {
             err(line, std::string(what) + " can't have type 'void' - dereferencing a 'void *' needs a cast "
                                             "to a concrete pointer type first");
         }
-        if (t.base == BaseType::Struct && t.ptrDepth == 0) {
-            err(line, std::string(what) + " can't be a struct by value - use a pointer to it instead (e.g. "
-                                            "'struct " +
-                          t.structTag + " *')");
+        if (isAggregateValue(t)) {
+            err(line, std::string(what) + " can't be a " + aggregateKeyword(t.base) + " by value - use a pointer "
+                                            "to it instead (e.g. '" +
+                          aggregateKeyword(t.base) + " " + t.structTag + " *')");
         }
     }
 
@@ -549,14 +561,16 @@ class Builder {
                 globalByName_[g.name] = slot;
                 continue;
             }
-            if (isStructValue(slot->type) && g.arraySize > 0) {
-                err(g.line, "an array of 'struct " + slot->type.structTag +
-                                 "' isn't supported yet as a global (only a single struct variable, or a "
-                                 "local array of struct, is) - see docs/language.md's \"Structs\" section");
+            if (isAggregateValue(slot->type) && g.arraySize > 0) {
+                err(g.line, "an array of '" + std::string(aggregateKeyword(slot->type.base)) + " " +
+                                 slot->type.structTag + "' isn't supported yet as a global (only a single " +
+                                 aggregateKeyword(slot->type.base) + " variable, or a local array of one, is) - "
+                                 "see docs/language.md's \"Structs\"/\"Unions\" sections");
             }
-            if (isStructValue(slot->type) && g.hasInit) {
-                err(g.line, "a struct global can't have an initializer yet - set its fields after "
-                             "declaration instead");
+            if (isAggregateValue(slot->type) && g.hasInit) {
+                err(g.line, "a " + std::string(aggregateKeyword(slot->type.base)) +
+                                 " global can't have an initializer yet - set its fields after "
+                                 "declaration instead");
             }
             slot->hasInit = g.hasInit;
             bool slotIsFloat = slot->type.base == BaseType::Float || slot->type.base == BaseType::Double;
@@ -1000,22 +1014,24 @@ class Builder {
         Type charPtr(BaseType::Char, false, 1);
         if (e.viaPointer) {
             ir::ExprPtr base = buildExpr(*e.lhs);
-            if (!isPointer(base->type) || base->type.ptrDepth != 1 || base->type.base != BaseType::Struct) {
-                err(e.line, "'->' requires a pointer to a struct");
+            if (!isPointer(base->type) || base->type.ptrDepth != 1 ||
+                (base->type.base != BaseType::Struct && base->type.base != BaseType::Union)) {
+                err(e.line, "'->' requires a pointer to a struct or union");
             }
             structTag = base->type.structTag;
             basePtr = wrapConvert(std::move(base), charPtr, e.line);
         } else {
             auto [addr, valueType] = addressableStructValue(*e.lhs);
-            if (valueType.base != BaseType::Struct || valueType.ptrDepth != 0) {
-                err(e.line, "'.' requires a struct value - use '->' on a pointer instead");
+            if ((valueType.base != BaseType::Struct && valueType.base != BaseType::Union) ||
+                valueType.ptrDepth != 0) {
+                err(e.line, "'.' requires a struct or union value - use '->' on a pointer instead");
             }
             structTag = valueType.structTag;
             basePtr = std::move(addr);
         }
 
         auto tagIt = structsByTag_.find(structTag);
-        if (tagIt == structsByTag_.end()) err(e.line, "internal: unresolved struct tag '" + structTag + "'");
+        if (tagIt == structsByTag_.end()) err(e.line, "internal: unresolved struct/union tag '" + structTag + "'");
         const StructMember *member = nullptr;
         for (auto &m : tagIt->second.members) {
             if (m.name == e.name) {
@@ -1023,7 +1039,10 @@ class Builder {
                 break;
             }
         }
-        if (!member) err(e.line, "'struct " + structTag + "' has no member named '" + e.name + "'");
+        if (!member) {
+            err(e.line, "'" + std::string(tagIt->second.isUnion ? "union" : "struct") + " " + structTag +
+                             "' has no member named '" + e.name + "'");
+        }
 
         Type nativeInt(BaseType::Int, false);
         ir::ExprPtr offset = makeIntLit(member->byteOffset, nativeInt, e.line);
@@ -1246,6 +1265,42 @@ class Builder {
         return out;
     }
 
+    // sizeof(expr)'s own operand: measures `e`'s static type without going
+    // through buildExpr()'s ordinary by-value rejection of a bare struct/
+    // union read (rejectIncompleteByValue's own aggregate check) - sizeof
+    // never actually reads the value, just needs its type/width, so a
+    // plain variable, array element, member access, or pointer
+    // dereference naming a struct/union is fine here even though a real
+    // (non-sizeof) read of the same expression would be rejected. Every
+    // other expression kind can never statically be aggregate-typed in
+    // the first place (arithmetic/call/cast/... results are never struct/
+    // union), so it falls back to the ordinary buildExpr() path unchanged.
+    Type measureExprType(const Expr &e) {
+        if (e.kind == ExprKind::Var) {
+            return resolveVar(e.name, e.line)->type;
+        }
+        if (e.kind == ExprKind::Index) {
+            ir::Slot *slot = resolveVar(e.name, e.line);
+            // Same `p[i]` vs real-array distinction buildExprImpl's own
+            // Index case makes - see its comment there.
+            if (slot->arraySize == 0 && isPointer(slot->type)) return pointeeOf(slot->type);
+            return slot->type;
+        }
+        if (e.kind == ExprKind::Unary && e.op == "*") {
+            // The operand itself is always a plain pointer value - never an
+            // aggregate by construction (it has to be a pointer to be
+            // dereferenced at all) - so it's always safe to read normally.
+            Type operandType = buildExpr(*e.rhs)->type;
+            return isPointer(operandType) ? pointeeOf(operandType) : Type{BaseType::Int, false};
+        }
+        if (e.kind == ExprKind::MemberAccess) {
+            Type memberType;
+            buildMemberAddr(e, memberType);
+            return memberType;
+        }
+        return buildExpr(e)->type;
+    }
+
     ir::ExprPtr buildExprImpl(const Expr &e) {
         auto out = std::make_unique<ir::Expr>();
         out->line = e.line;
@@ -1391,9 +1446,9 @@ class Builder {
             case ExprKind::MemberAccess: {
                 Type memberType;
                 ir::ExprPtr addr = buildMemberAddr(e, memberType);
-                if (memberType.base == BaseType::Struct && memberType.ptrDepth == 0) {
-                    err(e.line, "can't read '" + e.name +
-                                     "' by value - it's a struct; access its own fields instead");
+                if (isAggregateValue(memberType)) {
+                    err(e.line, "can't read '" + e.name + "' by value - it's a " +
+                                     aggregateKeyword(memberType.base) + "; access its own fields instead");
                 }
                 out->kind = ir::ExprKind::Unary;
                 out->op = "*";
@@ -1404,9 +1459,9 @@ class Builder {
             case ExprKind::MemberAssign: {
                 Type memberType;
                 ir::ExprPtr addr = buildMemberAddr(e, memberType);
-                if (memberType.base == BaseType::Struct && memberType.ptrDepth == 0) {
-                    err(e.line, "can't assign to '" + e.name +
-                                     "' as a whole - it's a struct; set its own fields instead");
+                if (isAggregateValue(memberType)) {
+                    err(e.line, "can't assign to '" + e.name + "' as a whole - it's a " +
+                                     aggregateKeyword(memberType.base) + "; set its own fields instead");
                 }
                 out->kind = ir::ExprKind::DerefAssign;
                 out->type = memberType;
@@ -1417,9 +1472,9 @@ class Builder {
             case ExprKind::CompoundMemberAssign: {
                 Type memberType;
                 ir::ExprPtr addr = buildMemberAddr(e, memberType);
-                if (memberType.base == BaseType::Struct && memberType.ptrDepth == 0) {
-                    err(e.line, "can't compound-assign to '" + e.name +
-                                     "' as a whole - it's a struct; operate on its own fields instead");
+                if (isAggregateValue(memberType)) {
+                    err(e.line, "can't compound-assign to '" + e.name + "' as a whole - it's a " +
+                                     aggregateKeyword(memberType.base) + "; operate on its own fields instead");
                 }
                 out->kind = ir::ExprKind::CompoundDerefAssign;
                 out->type = memberType;
@@ -1625,8 +1680,9 @@ class Builder {
             case ExprKind::Sizeof: {
                 // sizeof(expr) builds expr only to learn its static type
                 // (still raising any unrelated semantic error) and discards
-                // it; only `.type` is kept.
-                Type measured = e.sizeofIsType ? resolveStructType(e.type, e.line) : buildExpr(*e.rhs)->type;
+                // it; only `.type` is kept - see measureExprType()'s own
+                // comment for why that's not simply buildExpr(*e.rhs).
+                Type measured = e.sizeofIsType ? resolveStructType(e.type, e.line) : measureExprType(*e.rhs);
                 out->kind = ir::ExprKind::IntLit;
                 out->type = Type{BaseType::Long, true};
                 out->intValue = widthOf(measured, widths_);
@@ -1799,10 +1855,11 @@ class Builder {
                     slot->isConst = s.isConst;
                     slot->isVolatile = s.isVolatile;
                     slot->sourceFile = currentSourceFile_;
-                    if (isStructValue(slot->type) && s.arraySize > 0) {
-                        err(s.line, "an array of 'struct " + slot->type.structTag +
-                                         "' isn't supported yet as a 'static' local (only a single struct "
-                                         "variable is) - see docs/language.md's \"Structs\" section");
+                    if (isAggregateValue(slot->type) && s.arraySize > 0) {
+                        err(s.line, "an array of '" + std::string(aggregateKeyword(slot->type.base)) + " " +
+                                         slot->type.structTag + "' isn't supported yet as a 'static' local (only "
+                                         "a single " + aggregateKeyword(slot->type.base) +
+                                         " variable is) - see docs/language.md's \"Structs\"/\"Unions\" sections");
                     }
                     if (s.arraySize > 0) {
                         slot->arrayInit = resolveArrayInit(s.arrayInit, slot->type, s.line);
@@ -1836,7 +1893,7 @@ class Builder {
                 slot->isConst = s.isConst;
                 slot->isRegister = s.isRegister;
                 slot->isVolatile = s.isVolatile;
-                if (isStructValue(slot->type)) {
+                if (isAggregateValue(slot->type)) {
                     // A struct local (scalar or array) starts uninitialized,
                     // same as any other local with no initializer - skip
                     // resolveArrayInit's generic literal-list handling
@@ -1845,8 +1902,9 @@ class Builder {
                     // apply to a struct element). Fields are set via '.'/
                     // '->' assignment after declaration instead.
                     if (s.initOrReturnOrExpr) {
-                        err(s.line, "a struct local can't have an initializer yet - set its fields after "
-                                     "declaration instead");
+                        err(s.line, "a " + std::string(aggregateKeyword(slot->type.base)) +
+                                         " local can't have an initializer yet - set its fields after "
+                                         "declaration instead");
                     }
                 } else {
                     slot->arrayInit = resolveArrayInit(s.arrayInit, slot->type, s.line);

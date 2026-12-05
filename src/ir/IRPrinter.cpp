@@ -57,6 +57,9 @@ std::string typeSpecText(Type t) {
         case BaseType::Struct:
             base = "struct " + t.structTag;
             break;
+        case BaseType::Union:
+            base = "union " + t.structTag;
+            break;
         case BaseType::Void:
             prefix.clear();
             base = "void";

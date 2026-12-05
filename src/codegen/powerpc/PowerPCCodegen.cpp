@@ -134,11 +134,11 @@ std::string PowerPCCodegen::generate(const ir::Program &prog, bool objectMode) {
         size_t gTrailerStart = trailer_.size();
         const std::string lbl = label(slot.get());
         int elemW = widthOfType(slot->type);
-        size_t totalBytes = isStructValue(slot->type) && slot->arraySize == 0
+        size_t totalBytes = isAggregateValue(slot->type) && slot->arraySize == 0
                                 ? static_cast<size_t>(slot->type.structSize)
                                 : (slot->arraySize > 0 ? static_cast<size_t>(slot->arraySize) : 1u) *
                                       static_cast<size_t>(elemW);
-        size_t align = isStructValue(slot->type) ? 4 : (elemW >= 4 ? 4 : static_cast<size_t>(elemW));
+        size_t align = isAggregateValue(slot->type) ? 4 : (elemW >= 4 ? 4 : static_cast<size_t>(elemW));
         while (align > 1 && (globalByteOffset % align) != 0) {
             trailer_.push_back("db 0  ; alignment padding");
             globalByteOffset += 1;
@@ -146,7 +146,7 @@ std::string PowerPCCodegen::generate(const ir::Program &prog, bool objectMode) {
         globalByteOffset += totalBytes;
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
-        } else if (isStructValue(slot->type)) {
+        } else if (isAggregateValue(slot->type)) {
             // No struct initializer exists in this subset, so this is
             // always zero-filled; reuses declareArray's own element-list
             // emission (one zero "db" per byte) rather than a new

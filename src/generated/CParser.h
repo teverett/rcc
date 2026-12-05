@@ -17,27 +17,28 @@ public:
     ELSE_KW = 12, WHILE_KW = 13, FOR_KW = 14, SWITCH_KW = 15, CASE_KW = 16, 
     DEFAULT_KW = 17, RETURN_KW = 18, BREAK_KW = 19, CONTINUE_KW = 20, GOTO_KW = 21, 
     EXTERN_KW = 22, STATIC_KW = 23, CONST_KW = 24, REGISTER_KW = 25, VOLATILE_KW = 26, 
-    STRUCT_KW = 27, ENUM_KW = 28, LPAREN = 29, RPAREN = 30, LBRACK = 31, 
-    RBRACK = 32, LBRACE = 33, RBRACE = 34, AT = 35, SEMI = 36, COMMA = 37, 
-    ASSIGN = 38, STAR = 39, AMP = 40, MINUS = 41, BANG = 42, TILDE = 43, 
-    SLASH = 44, PERCENT = 45, PLUS = 46, SHL = 47, SHR = 48, LE = 49, GE = 50, 
-    LT = 51, GT = 52, EQ = 53, NE = 54, CARET = 55, PIPE = 56, ANDAND = 57, 
-    OROR = 58, PLUSEQ = 59, MINUSEQ = 60, STAREQ = 61, SLASHEQ = 62, PERCENTEQ = 63, 
-    AMPEQ = 64, CARETEQ = 65, PIPEEQ = 66, SHLEQ = 67, SHREQ = 68, INC = 69, 
-    DEC = 70, QUESTION = 71, COLON = 72, DOT = 73, ARROW = 74, IDENT = 75, 
-    NUMBER = 76, FLOAT_NUMBER = 77, CHARLIT = 78, STRINGLIT = 79, LINE_COMMENT = 80, 
-    BLOCK_COMMENT = 81, WS = 82, ASM_BEGIN = 83, ASM_TEXT = 84, ASM_END = 85
+    STRUCT_KW = 27, UNION_KW = 28, ENUM_KW = 29, LPAREN = 30, RPAREN = 31, 
+    LBRACK = 32, RBRACK = 33, LBRACE = 34, RBRACE = 35, AT = 36, SEMI = 37, 
+    COMMA = 38, ASSIGN = 39, STAR = 40, AMP = 41, MINUS = 42, BANG = 43, 
+    TILDE = 44, SLASH = 45, PERCENT = 46, PLUS = 47, SHL = 48, SHR = 49, 
+    LE = 50, GE = 51, LT = 52, GT = 53, EQ = 54, NE = 55, CARET = 56, PIPE = 57, 
+    ANDAND = 58, OROR = 59, PLUSEQ = 60, MINUSEQ = 61, STAREQ = 62, SLASHEQ = 63, 
+    PERCENTEQ = 64, AMPEQ = 65, CARETEQ = 66, PIPEEQ = 67, SHLEQ = 68, SHREQ = 69, 
+    INC = 70, DEC = 71, QUESTION = 72, COLON = 73, DOT = 74, ARROW = 75, 
+    IDENT = 76, NUMBER = 77, FLOAT_NUMBER = 78, CHARLIT = 79, STRINGLIT = 80, 
+    LINE_COMMENT = 81, BLOCK_COMMENT = 82, WS = 83, ASM_BEGIN = 84, ASM_TEXT = 85, 
+    ASM_END = 86
   };
 
   enum {
     RuleProgram = 0, RuleTypeSpec = 1, RuleBaseTypeSpec = 2, RuleTopLevelDecl = 3, 
-    RuleStructDecl = 4, RuleStructMember = 5, RuleFuncPtrParamTypeList = 6, 
-    RuleEnumDecl = 7, RuleEnumMember = 8, RuleFunctionDecl = 9, RuleReturnTypeSpec = 10, 
-    RuleParamList = 11, RuleParam = 12, RuleGlobalDecl = 13, RuleExternDeclarator = 14, 
-    RuleGlobalDeclarator = 15, RuleArrayInit = 16, RuleArrayInitElem = 17, 
-    RuleBlock = 18, RuleStatement = 19, RuleSimpleStmt = 20, RuleLocalDeclarator = 21, 
-    RuleStaticLocalDeclarator = 22, RuleSwitchCase = 23, RuleAssignOp = 24, 
-    RuleExpr = 25, RuleCondExpr = 26, RuleArgList = 27
+    RuleStructDecl = 4, RuleUnionDecl = 5, RuleStructMember = 6, RuleFuncPtrParamTypeList = 7, 
+    RuleEnumDecl = 8, RuleEnumMember = 9, RuleFunctionDecl = 10, RuleReturnTypeSpec = 11, 
+    RuleParamList = 12, RuleParam = 13, RuleGlobalDecl = 14, RuleExternDeclarator = 15, 
+    RuleGlobalDeclarator = 16, RuleArrayInit = 17, RuleArrayInitElem = 18, 
+    RuleBlock = 19, RuleStatement = 20, RuleSimpleStmt = 21, RuleLocalDeclarator = 22, 
+    RuleStaticLocalDeclarator = 23, RuleSwitchCase = 24, RuleAssignOp = 25, 
+    RuleExpr = 26, RuleCondExpr = 27, RuleArgList = 28
   };
 
   explicit CParser(antlr4::TokenStream *input);
@@ -62,6 +63,7 @@ public:
   class BaseTypeSpecContext;
   class TopLevelDeclContext;
   class StructDeclContext;
+  class UnionDeclContext;
   class StructMemberContext;
   class FuncPtrParamTypeListContext;
   class EnumDeclContext;
@@ -237,6 +239,16 @@ public:
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
   };
 
+  class  UnionTypeContext : public BaseTypeSpecContext {
+  public:
+    UnionTypeContext(BaseTypeSpecContext *ctx);
+
+    antlr4::tree::TerminalNode *UNION_KW();
+    antlr4::tree::TerminalNode *IDENT();
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+  };
+
   BaseTypeSpecContext* baseTypeSpec();
 
   class  TopLevelDeclContext : public antlr4::ParserRuleContext {
@@ -246,6 +258,7 @@ public:
     FunctionDeclContext *functionDecl();
     GlobalDeclContext *globalDecl();
     StructDeclContext *structDecl();
+    UnionDeclContext *unionDecl();
     EnumDeclContext *enumDecl();
 
 
@@ -276,6 +289,28 @@ public:
   };
 
   StructDeclContext* structDecl();
+
+  class  UnionDeclContext : public antlr4::ParserRuleContext {
+  public:
+    antlr4::Token *packedTag = nullptr;
+    UnionDeclContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *UNION_KW();
+    std::vector<antlr4::tree::TerminalNode *> IDENT();
+    antlr4::tree::TerminalNode* IDENT(size_t i);
+    antlr4::tree::TerminalNode *LBRACE();
+    antlr4::tree::TerminalNode *RBRACE();
+    antlr4::tree::TerminalNode *SEMI();
+    antlr4::tree::TerminalNode *AT();
+    std::vector<StructMemberContext *> structMember();
+    StructMemberContext* structMember(size_t i);
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  UnionDeclContext* unionDecl();
 
   class  StructMemberContext : public antlr4::ParserRuleContext {
   public:

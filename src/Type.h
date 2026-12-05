@@ -5,17 +5,17 @@
 namespace rcc {
 
 // Fixed ISO C conversion-rank order (char .. long long .. double), used by
-// commonType(), independent of any target's actual storage widths. Struct
-// and Void are never an arithmetic operand (buildExpr rejects that before
-// rank() or commonType() would see it), so their placement in the rank
-// order is otherwise unused. Float/Double outrank every integer type per
-// the usual arithmetic conversions, with Double outranking Float.
+// commonType(), independent of any target's actual storage widths. Struct,
+// Union, and Void are never an arithmetic operand (buildExpr rejects that
+// before rank() or commonType() would see it), so their placement in the
+// rank order is otherwise unused. Float/Double outrank every integer type
+// per the usual arithmetic conversions, with Double outranking Float.
 //
 // Void is only ever a pointee (ptrDepth >= 1, i.e. `void*`) - a Type with
 // base == Void and ptrDepth == 0 is the incomplete `void` itself, which
 // buildExpr/IRBuilder reject anywhere a value (not just a pointer target)
-// is needed, the same way they already reject a by-value Struct.
-enum class BaseType { Char, Short, Int, Long, LongLong, Float, Double, Struct, Void };
+// is needed, the same way they already reject a by-value Struct/Union.
+enum class BaseType { Char, Short, Int, Long, LongLong, Float, Double, Struct, Void, Union };
 
 // A pointer is the same Type as its ultimate pointee, with `ptrDepth`
 // counting levels of pointer-to (char* = {Char, false, 1}, int** =
@@ -23,11 +23,14 @@ enum class BaseType { Char, Short, Int, Long, LongLong, Float, Double, Struct, V
 // pointer itself (whose own storage is always one native int's width).
 // ptrDepth == 0 means an ordinary, non-pointer value.
 //
-// base == Struct: structTag names the struct; structSize/structAlign are
-// the resolved, target-specific storage size and required alignment (in
-// this target's storage units). BuildAst.cpp sets only structTag, since it
-// runs with no TypeWidths in scope; IRBuilder fills structSize/structAlign
-// in via resolveStructType() once the target's widths are known.
+// base == Struct or Union: structTag names the tag; structSize/structAlign
+// are the resolved, target-specific storage size and required alignment
+// (in this target's storage units) - a struct's own size is the sum of its
+// members' (plus padding); a union's is the widest member's, every member
+// starting at byte offset 0 (see StructLayout.cpp's computeStructLayout()/
+// computeUnionLayout()). BuildAst.cpp sets only structTag, since it runs
+// with no TypeWidths in scope; IRBuilder fills structSize/structAlign in
+// via resolveStructType() once the target's widths are known.
 struct Type {
     BaseType base = BaseType::Int;
     bool isUnsigned = false;
@@ -69,7 +72,7 @@ struct TypeWidths {
     int doubleUnits = 0;   // 0 = double unsupported on this backend
 };
 
-// Char=0 .. Double=6 (Struct is never ranked - see BaseType's own comment).
+// Char=0 .. Double=6 (Struct/Union/Void are never ranked - see BaseType's own comment).
 int rank(BaseType base);
 
 // Storage units of type `t` on this target. A pointer always occupies one
@@ -77,9 +80,13 @@ int rank(BaseType base);
 // the pointee type.
 int widthOf(Type t, const TypeWidths &widths);
 
-// A struct object itself, as opposed to a pointer to one (whose base/structTag describe the
-// pointee but which is laid out like any other pointer).
-inline bool isStructValue(const Type &t) { return t.base == BaseType::Struct && t.ptrDepth == 0; }
+// A struct or union object itself, as opposed to a pointer to one (whose
+// base/structTag describe the pointee but which is laid out like any other
+// pointer). Named for struct, the more common case - every call site means
+// "either", not "struct specifically".
+inline bool isAggregateValue(const Type &t) {
+    return (t.base == BaseType::Struct || t.base == BaseType::Union) && t.ptrDepth == 0;
+}
 
 // Usual arithmetic conversions for a binary operator's two operands:
 // greater rank wins, equal rank unsigned wins. Does not promote either

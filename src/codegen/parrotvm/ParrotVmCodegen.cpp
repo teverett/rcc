@@ -27,7 +27,7 @@ int ParrotVmCodegen::funcIndex(const ir::Function *fn) {
 }
 
 long ParrotVmCodegen::normalizeConst(long v, Type t) const {
-    if (isPointer(t) || t.base == BaseType::Struct) return v;
+    if (isPointer(t) || t.base == BaseType::Struct || t.base == BaseType::Union) return v;
     int w = widthOfType(t);
     if (w >= 8) return v;
     uint64_t mask = (uint64_t{1} << (8 * w)) - 1;
@@ -37,7 +37,7 @@ long ParrotVmCodegen::normalizeConst(long v, Type t) const {
 }
 
 bool ParrotVmCodegen::isWideUnsigned(Type t) const {
-    return !isPointer(t) && t.base != BaseType::Struct && t.isUnsigned && widthOfType(t) >= 8;
+    return !isPointer(t) && t.base != BaseType::Struct && t.base != BaseType::Union && t.isUnsigned && widthOfType(t) >= 8;
 }
 
 // IMCC reads an integer literal as a signed 64-bit value, so LLONG_MIN (whose magnitude does
@@ -55,7 +55,7 @@ std::string ParrotVmCodegen::loadConst(long v) {
 
 // Unsigned keeps `x & mask`; signed is `((x & mask) ^ sign) - sign`.
 std::string ParrotVmCodegen::narrow(const std::string &reg, Type to) {
-    if (isPointer(to) || to.base == BaseType::Struct) return reg;
+    if (isPointer(to) || to.base == BaseType::Struct || to.base == BaseType::Union) return reg;
     int w = widthOfType(to);
     if (w >= 8) return reg;
     long mask = static_cast<long>((uint64_t{1} << (8 * w)) - 1);

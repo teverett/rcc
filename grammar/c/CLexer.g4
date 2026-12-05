@@ -39,6 +39,7 @@ CONST_KW: 'const' ;
 REGISTER_KW: 'register' ;
 VOLATILE_KW: 'volatile' ;
 STRUCT_KW: 'struct' ;
+UNION_KW : 'union' ;
 ENUM_KW  : 'enum' ;
 LPAREN   : '(' ;
 RPAREN   : ')' ;

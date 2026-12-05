@@ -189,7 +189,10 @@ void VexCodegen::declareGlobal(const ir::Slot &slot) {
 }
 
 void VexCodegen::rejectStruct(Type t, int line, const std::string &what) {
-    if (t.base == BaseType::Struct) fail(line, "struct isn't supported on this backend yet (" + what + ")");
+    if (t.base == BaseType::Struct || t.base == BaseType::Union) {
+        fail(line, std::string(t.base == BaseType::Union ? "union" : "struct") +
+                        " isn't supported on this backend yet (" + what + ")");
+    }
 }
 
 void VexCodegen::genWideUnsupported(int line, const std::string &what) {
@@ -450,7 +453,7 @@ void VexCodegen::genExpr(const ir::Expr &e) {
 void VexCodegen::genConvert(const ir::Expr &e) {
     genExpr(*e.lhs);
     if (isWide(e.type) || isWide(e.lhs->type)) genWideUnsupported(e.line, "a 'long long' conversion");
-    if (isPointer(e.type) || e.type.base == BaseType::Struct) return;
+    if (isPointer(e.type) || e.type.base == BaseType::Struct || e.type.base == BaseType::Union) return;
     if (e.type.base == BaseType::Char) {
         ldiNum(2, 0xFF);
         alu3("and", 0, 0, 2);

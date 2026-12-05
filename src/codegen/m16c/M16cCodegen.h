@@ -102,7 +102,7 @@ class M16cCodegen : public Backend, protected TextCodegenBase {
     bool isWide(Type t) const { return widthOfType(t) > widthOfType(Type{BaseType::Int, false}); }
     int wordCountOf(Type t) const { return widthOfType(t) / 2; }
     // A `long`/`long long` (multi-word integer) value, as opposed to a struct.
-    bool isWideScalar(Type t) const { return isWide(t) && !isStructValue(t); }
+    bool isWideScalar(Type t) const { return isWide(t) && !isAggregateValue(t); }
     // log2 of the element width (1/2/4/8 bytes -> 0/1/2/3).
     int elemShift(Type t) const {
         switch (widthOfType(t)) {

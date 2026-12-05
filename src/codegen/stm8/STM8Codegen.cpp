@@ -503,7 +503,7 @@ void STM8Codegen::genConvert(const ir::Expr &e) {
 }
 
 namespace {
-int elemBytesOf(Type t, int width) { return isStructValue(t) ? static_cast<int>(t.structSize) : width; }
+int elemBytesOf(Type t, int width) { return isAggregateValue(t) ? static_cast<int>(t.structSize) : width; }
 }  // namespace
 
 // Startup code storing `slot`'s initial value; RAM is already zeroed, so zero values are skipped.
@@ -519,7 +519,7 @@ void STM8Codegen::genGlobalInit(const ir::Slot *slot) {
         }
     };
     if (slot->arraySize > 0) {
-        if (isStructValue(slot->type)) return;
+        if (isAggregateValue(slot->type)) return;
         int w = widthOfType(slot->type);
         for (size_t i = 0; i < slot->arrayInit.size(); i++) {
             const ir::ArrayInitElem &el = slot->arrayInit[i];
@@ -535,7 +535,7 @@ void STM8Codegen::genGlobalInit(const ir::Slot *slot) {
         }
         return;
     }
-    if (isStructValue(slot->type) || !slot->hasInit || slot->initValue == 0) return;
+    if (isAggregateValue(slot->type) || !slot->hasInit || slot->initValue == 0) return;
     int w = widthOfType(slot->type);
     if (w == 1) {
         emit("mov", lbl + "," + imm(static_cast<uint8_t>(slot->initValue)));
@@ -1054,7 +1054,7 @@ void STM8Codegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr) {
     genExpr(idxExpr);
     emit("ldw", "x,ac");
     int elem = elemBytesOf(slot->type, widthOfType(slot->type));
-    if (isStructValue(slot->type)) {
+    if (isAggregateValue(slot->type)) {
         emit("ldw", "y," + imm(elem));
         emit("ldw", "bc,y");
         copy16("dx", "ac");

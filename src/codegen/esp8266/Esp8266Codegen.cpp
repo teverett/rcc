@@ -156,7 +156,7 @@ std::string Esp8266Codegen::generate(const ir::Program &prog, bool objectMode) {
         for (const ir::Slot *slot : globals) {
             int elemW = widthOfType(slot->type);
             size_t totalBytes = slot->arraySize > 0 ? static_cast<size_t>(slot->arraySize) * elemW
-                                 : isStructValue(slot->type) ? static_cast<size_t>(slot->type.structSize)
+                                 : isAggregateValue(slot->type) ? static_cast<size_t>(slot->type.structSize)
                                                               : static_cast<size_t>(elemW);
             const std::string lbl = label(slot);
 
@@ -174,7 +174,7 @@ std::string Esp8266Codegen::generate(const ir::Program &prog, bool objectMode) {
             emitLabel(Lzd);
 
             bool hasNonZeroInit = (slot->arraySize > 0 && !slot->arrayInit.empty()) ||
-                                   (slot->arraySize == 0 && slot->hasInit && !isStructValue(slot->type));
+                                   (slot->arraySize == 0 && slot->hasInit && !isAggregateValue(slot->type));
             if (!hasNonZeroInit) continue;
 
             std::string templateLbl = lbl + "__init";
@@ -218,7 +218,7 @@ std::string Esp8266Codegen::generate(const ir::Program &prog, bool objectMode) {
         if (debugMapEnabled_) debugSymbols_.push_back({label(slot), /*isFunc=*/false});
         int elemW = widthOfType(slot->type);
         size_t totalBytes = slot->arraySize > 0 ? static_cast<size_t>(slot->arraySize) * elemW
-                             : isStructValue(slot->type) ? static_cast<size_t>(slot->type.structSize)
+                             : isAggregateValue(slot->type) ? static_cast<size_t>(slot->type.structSize)
                                                           : static_cast<size_t>(elemW);
         size_t tStart = trailer_.size();
         trailer_.push_back(label(slot) + ": ram " + std::to_string(totalBytes) + "  ; " + slot->sourceName);

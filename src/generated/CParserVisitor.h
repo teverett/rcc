@@ -41,11 +41,15 @@ public:
 
     virtual std::any visitStructType(CParser::StructTypeContext *context) = 0;
 
+    virtual std::any visitUnionType(CParser::UnionTypeContext *context) = 0;
+
     virtual std::any visitEnumType(CParser::EnumTypeContext *context) = 0;
 
     virtual std::any visitTopLevelDecl(CParser::TopLevelDeclContext *context) = 0;
 
     virtual std::any visitStructDecl(CParser::StructDeclContext *context) = 0;
+
+    virtual std::any visitUnionDecl(CParser::UnionDeclContext *context) = 0;
 
     virtual std::any visitStructMember(CParser::StructMemberContext *context) = 0;
 

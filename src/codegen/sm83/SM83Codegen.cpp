@@ -31,7 +31,7 @@ void SM83Codegen::declareGlobal(const ir::Slot *slot) {
                                                          [](const ir::ArrayInitElem &e) {
                                                              return e.isSymbol || e.value != 0;
                                                          })
-                                           : !isStructValue(slot->type) && slot->hasInit && slot->initValue != 0;
+                                           : !isAggregateValue(slot->type) && slot->hasInit && slot->initValue != 0;
     if (initialized) {
         emitGlobalData(slot, lbl + "__rom");
         ramInits_.emplace_back(lbl, lbl + "__rom", bytes);
@@ -42,7 +42,7 @@ void SM83Codegen::declareGlobal(const ir::Slot *slot) {
 void SM83Codegen::emitGlobalData(const ir::Slot *slot, const std::string &lbl) {
     if (slot->arraySize > 0) {
         declareArray(lbl, slot->arrayInit, slot->type);
-    } else if (isStructValue(slot->type)) {
+    } else if (isAggregateValue(slot->type)) {
         declareArray(lbl, std::vector<ir::ArrayInitElem>(slot->type.structSize), Type{BaseType::Char, false});
     } else {
         long v = slot->hasInit ? slot->initValue : 0;

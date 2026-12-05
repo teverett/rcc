@@ -39,6 +39,7 @@ typeSpec
       | FLOAT_KW
       | DOUBLE_KW
       | STRUCT_KW IDENT
+      | UNION_KW IDENT
       ) STAR*
     | VOID_KW STAR+
     ;

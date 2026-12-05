@@ -130,7 +130,7 @@ std::string I8086Codegen::generate(const ir::Program &prog, bool objectMode) {
             }
             line << "  ; " << slot->sourceName;
             trailer_.push_back(line.str());
-        } else if (isStructValue(slot->type)) {
+        } else if (isAggregateValue(slot->type)) {
             // No struct initializer exists in this subset, so this is
             // always zero-filled; reuses declareArray's own element-list
             // emission (byte-exact for any size) rather than the
@@ -734,7 +734,7 @@ void I8086Codegen::genIndex(const ir::Expr &e) {
 // genWideSlotAddr() finds.
 void I8086Codegen::genAddrOf(const ir::Expr &operand) {
     if (operand.kind == ir::ExprKind::Var) {
-        if (operand.slot->arraySize == 0 && isWide(operand.slot->type) && !isStructValue(operand.slot->type)) {
+        if (operand.slot->arraySize == 0 && isWide(operand.slot->type) && !isAggregateValue(operand.slot->type)) {
             genWideSlotAddr(operand.slot);
         } else if (operand.slot->kind == ir::SlotKind::Global) {
             emit("mov", cat("ax, ", label(operand.slot)));

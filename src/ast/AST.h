@@ -246,6 +246,13 @@ struct StructDecl {
     bool packed = false;  // '@packed': no inter-member padding, align = 1
     int line = 0;
     std::string sourceFile;
+    // 'union' rather than 'struct': every member overlaps byte offset 0,
+    // sized to the widest one - see StructLayout.cpp's computeUnionLayout()
+    // and BuildAst.cpp's buildAggregateDecl(). Shares this same struct (and
+    // Program::structs, and the struct/union tag namespace) rather than
+    // its own AST node and Program vector, since every other field here
+    // means the exact same thing either way.
+    bool isUnion = false;
 };
 
 struct Program {

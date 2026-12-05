@@ -10,9 +10,9 @@ options { tokenVocab = CLexer; }
 // ../src/Type.h's Type::ptrDepth), plus void* (pointer-typed only - a
 // bare 'void' stays return-type-only, via returnTypeSpec), a
 // function-pointer declarator (see structMember's own comment below),
-// and a narrower form of `struct`
-// and `enum` (see ../docs/language.md's own "Structs"/"Enums" sections)
-// - no unions/typedefs; float/double are supported (neither signed nor
+// and a narrower form of `struct`/`union`
+// and `enum` (see ../docs/language.md's own "Structs"/"Unions"/"Enums"
+// sections) - no typedefs; float/double are supported (neither signed nor
 // unsigned). An array's initializer is
 // always a literal list, never a general expression). This is a
 // from-scratch grammar sized for that
@@ -65,6 +65,11 @@ baseTypeSpec
     // "is this identifier a type name" ambiguity - same disambiguation
     // invariant the other alternatives above already rely on.
     | 'struct' IDENT                                          # structType
+    // 'union' is likewise a fixed keyword, and likewise introduces no
+    // ambiguity - see unionDecl below for its own definition, which
+    // shares structMember for its own member list (nothing in that rule
+    // is struct-specific).
+    | 'union' IDENT                                           # unionType
     // 'enum' is likewise a fixed keyword. Unlike struct, an enum has no
     // runtime type of its own at all once resolved - BuildAst.cpp's
     // buildBaseType turns this straight into plain 'int' (after checking
@@ -77,23 +82,38 @@ topLevelDecl
     : functionDecl
     | globalDecl
     | structDecl
+    | unionDecl
     | enumDecl
     ;
 
 // A struct must be fully defined (tag + member list) before any use of
 // its tag - no forward declaration, matching this subset's general
 // define-before-use approach elsewhere (e.g. functionDecl's own
-// same-file forward declaration is explicit, not implicit).
+// same-file forward declaration is explicit, not implicit). A struct and
+// a union share one tag namespace, same as real C (`struct Foo {...};
+// union Foo {...};` is a redefinition, not two independent tags - see
+// BuildAst.cpp's buildAggregateDecl).
 // An optional '@packed' disables inter-member padding and forces
 // alignment to 1 - see StructLayout.cpp's own packed branch for what
 // this changes and docs/language.md's "Structs" section for the
 // exact surface (all-or-nothing byte packing, no per-member control).
 // The word after '@' is a plain IDENT, not a reserved keyword, so
 // 'packed' stays usable as an ordinary identifier everywhere else
-// (e.g. a variable named `packed`) - BuildAst.cpp's buildStructDecl
+// (e.g. a variable named `packed`) - BuildAst.cpp's buildAggregateDecl
 // checks its text is exactly "packed" and rejects anything else.
 structDecl
     : 'struct' IDENT ('@' packedTag=IDENT)? LBRACE structMember+ RBRACE ';'
+    ;
+
+// Every member overlaps the same storage (byte offset 0), sized to the
+// widest one - see StructLayout.cpp's own computeUnionLayout() - rather
+// than structDecl's own sequential layout; otherwise the exact same
+// shape (and the exact same structMember rule, unchanged, for its own
+// member list - see docs/language.md's "Unions" section for what's
+// deliberately not supported yet: anonymous unions, and a union as a
+// function parameter/return type by value).
+unionDecl
+    : 'union' IDENT ('@' packedTag=IDENT)? LBRACE structMember+ RBRACE ';'
     ;
 
 // The second alternative is a function-pointer member (`int (*cb)(int);`)

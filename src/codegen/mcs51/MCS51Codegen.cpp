@@ -294,7 +294,7 @@ std::string MCS51Codegen::generate(const ir::Program &prog, bool objectMode) {
         const std::string lbl = label(slot.get());
         if (slot->arraySize > 0) {
             declareGlobalArray(lbl, slot->arraySize, widthOfType(slot->type), slot->arrayInit);
-        } else if (isStructValue(slot->type)) {
+        } else if (isAggregateValue(slot->type)) {
             declareGlobalStruct(lbl, slot->type.structSize);
         } else {
             declareGlobalTemp(lbl, slot->hasInit ? slot->initValue : 0, widthOfType(slot->type));

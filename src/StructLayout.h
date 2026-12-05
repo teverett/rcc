@@ -24,6 +24,12 @@ struct StructLayout {
     std::vector<StructMember> members;
     int size = 0;
     int align = 0;
+    // True when this layout came from computeUnionLayout() rather than
+    // computeStructLayout() - kept here (rather than left for the caller to
+    // track separately) so error messages naming this layout's own tag can
+    // say "union"/"struct" correctly without threading a second flag
+    // alongside it everywhere a StructLayout is already passed around.
+    bool isUnion = false;
 };
 
 // Computes byte offsets, overall size, and overall alignment for a
@@ -32,9 +38,9 @@ struct StructLayout {
 // anything up by name/tag.
 //
 // When `packed` is false: each member is aligned to its own width (an
-// array member to its element width, a nested struct member to its own
-// structAlign), overall alignment is the widest member's alignment, and
-// overall size is padded up to that alignment (so an array of this
+// array member to its element width, a nested struct/union member to its
+// own structAlign), overall alignment is the widest member's alignment,
+// and overall size is padded up to that alignment (so an array of this
 // struct stays aligned).
 //
 // When `packed` is true ('@packed' on the struct's own definition):
@@ -43,5 +49,18 @@ struct StructLayout {
 // trailing padding either.
 StructLayout computeStructLayout(const std::string &tag, const std::vector<StructMember> &members,
                                   const TypeWidths &widths, bool packed = false);
+
+// Same inputs/shape of result as computeStructLayout(), but every member
+// starts at byte offset 0 (a union's members all overlap the same
+// storage) and the overall size is the single widest member's own size,
+// not their sum. Overall alignment is still the widest member's
+// alignment; `packed` still forces alignment 1, which can only ever
+// shrink the result (a union's own size, being just the widest member's,
+// is already its own alignment's multiple whenever every member's own
+// size is itself a multiple of its own alignment - true for every type
+// this subset has - so `packed` has no effect on `size` here the way it
+// does for computeStructLayout()'s own trailing padding).
+StructLayout computeUnionLayout(const std::string &tag, const std::vector<StructMember> &members,
+                                 const TypeWidths &widths, bool packed = false);
 
 }  // namespace rcc

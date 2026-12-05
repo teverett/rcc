@@ -71,7 +71,7 @@ bool stmtRulesOutLeaf(const ir::Stmt *s, bool allowCalls) {
     // one word anyway).
     if (s->kind == ir::StmtKind::LocalDecl && s->declSlot &&
         (s->declSlot->arraySize > 0 || slotIsWide(s->declSlot) ||
-         isStructValue(s->declSlot->type))) {
+         isAggregateValue(s->declSlot->type))) {
         return true;
     }
     // An `asm{...}` block references Param/Local only via ordinary
@@ -138,7 +138,7 @@ bool stmtAlwaysReturns(const ir::Stmt *s) {
 
 bool Pdp7Codegen::computeIsLeaf(const ir::Function *fn, const ir::Stmt *body) {
     for (const ir::Slot *p : fn->params) {
-        if (p->arraySize > 0 || slotIsWide(p) || isStructValue(p->type)) return false;
+        if (p->arraySize > 0 || slotIsWide(p) || isAggregateValue(p->type)) return false;
     }
     return !stmtRulesOutLeaf(body, fn->isNonRecursive);
 }
@@ -149,7 +149,7 @@ bool Pdp7Codegen::computeIsLeaf(const ir::Function *fn, const ir::Stmt *body) {
 bool Pdp7Codegen::usesStaticCell(const ir::Slot *slot) const {
     return !currentFunctionIsLeaf_ && currentFunctionCallsSafe_ && (slot->isRegister || slot->isConst) &&
            (slot->kind == ir::SlotKind::Local || slot->kind == ir::SlotKind::Param) &&
-           slot->arraySize == 0 && !slotIsWide(slot) && !isStructValue(slot->type);
+           slot->arraySize == 0 && !slotIsWide(slot) && !isAggregateValue(slot->type);
 }
 
 bool Pdp7Codegen::isLocalReadExpensive(const ir::Slot *slot, const ir::Function *fn, const ir::Stmt *body) const {
@@ -175,7 +175,7 @@ bool Pdp7Codegen::isLocalReadExpensive(const ir::Slot *slot, const ir::Function 
     // full frame reload - caching here would only add the new temp's
     // own write, strictly worse, never better.
     if (!callsSafe) return false;
-    bool shapeEligible = slot->arraySize == 0 && !slotIsWide(slot) && !isStructValue(slot->type);
+    bool shapeEligible = slot->arraySize == 0 && !slotIsWide(slot) && !isAggregateValue(slot->type);
     if (!shapeEligible) return false;
     bool alreadyStatic = slot->isRegister || slot->isConst;
     return !alreadyStatic;  // already cheap on its own; nothing to gain from caching it again

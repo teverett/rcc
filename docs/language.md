@@ -217,6 +217,44 @@ structs works; see `IRBuilder.cpp`'s own comment on why only the global
 case is excluded). Each of these is a compile error, not a silent
 miscompile.
 
+## Unions
+
+`union Tag { member; ... };` — same declaration shape as `struct` (file
+scope only, no nested/local/anonymous definitions, no forward
+declaration, a struct and a union share one tag namespace so `struct
+Foo {...}; union Foo {...};` is a redefinition), and the exact same
+member grammar (a union may have a function-pointer member too), but
+every member starts at byte offset 0 and overlaps the same storage,
+instead of each getting its own: `sizeof(union Tag)` is its widest
+member's own size, never the sum (see `src/StructLayout.cpp`'s own
+`computeUnionLayout()`, alongside `struct`'s `computeStructLayout()`).
+Writing through one member and reading back through another ("type
+punning") sees whatever bytes the write actually left there:
+
+```c
+union pun {
+    int i;
+    char bytes[4];
+};
+
+int lowByte(union pun *p) {
+    p->i = 0x01020304;
+    return p->bytes[0];  // target-endianness-dependent, not 0x04 or 0x01 universally
+}
+```
+
+`.`/`->`, `@packed` (forcing alignment to 1 - meaningless for the
+members' own offsets, which are already all 0, but still affects the
+union's own overall alignment), and every one of struct's own "Not
+supported" restrictions (no by-value parameter/return, no whole-union
+assignment, no initializer, no array of unions at file scope) all work
+and apply exactly the way they do for `struct` — see "Structs" above
+for the details each shares. Also not yet supported: `volatile`/
+`const`/`register` on a union member (the same gap `struct` has — see
+"Const declarations"/"Volatile declarations" above) and anonymous
+unions (a union member must still be named and accessed through its
+own name, unlike real C11's anonymous-union members).
+
 ## Enums
 
 `enum Tag { Member, ... };` at file scope only, same as `struct` — no

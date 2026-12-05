@@ -46,7 +46,7 @@ void Z80Codegen::declareGlobal(const ir::Slot *slot) {
                                                          [](const ir::ArrayInitElem &e) {
                                                              return e.isSymbol || e.value != 0;
                                                          })
-                                           : !isStructValue(slot->type) && slot->hasInit && slot->initValue != 0;
+                                           : !isAggregateValue(slot->type) && slot->hasInit && slot->initValue != 0;
     if (initialized) {
         emitGlobalData(slot, lbl + "__rom");
         ramInits_.emplace_back(lbl, lbl + "__rom", bytes);
@@ -57,7 +57,7 @@ void Z80Codegen::declareGlobal(const ir::Slot *slot) {
 void Z80Codegen::emitGlobalData(const ir::Slot *slot, const std::string &lbl) {
     if (slot->arraySize > 0) {
         declareArray(lbl, slot->arrayInit, slot->type);
-    } else if (isStructValue(slot->type)) {
+    } else if (isAggregateValue(slot->type)) {
         // No struct initializer exists in this subset, so this is
         // always zero-filled; reuses declareArray's own element-list
         // emission (one zero "db" per byte) rather than the width-

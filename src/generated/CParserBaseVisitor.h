@@ -59,6 +59,10 @@ public:
     return visitChildren(ctx);
   }
 
+  virtual std::any visitUnionType(CParser::UnionTypeContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
   virtual std::any visitEnumType(CParser::EnumTypeContext *ctx) override {
     return visitChildren(ctx);
   }
@@ -68,6 +72,10 @@ public:
   }
 
   virtual std::any visitStructDecl(CParser::StructDeclContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitUnionDecl(CParser::UnionDeclContext *ctx) override {
     return visitChildren(ctx);
   }
 
