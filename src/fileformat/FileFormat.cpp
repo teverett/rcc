@@ -38,6 +38,7 @@
 #include "fileformat/pcbiosboot/PcBiosBootDisk.h"
 #include "fileformat/trs80boot/Trs80BootDisk.h"
 #include "fileformat/esp8266image/Esp8266ImageFormat.h"
+#include "fileformat/amigahunk/AmigaHunkFormat.h"
 
 namespace rcc {
 
@@ -117,6 +118,8 @@ std::unique_ptr<FileFormatWriter> makeFileFormatWriter(FileFormatKind kind) {
             return std::make_unique<Trs80BootDiskWriter>(/*isModel3=*/true);
         case FileFormatKind::Esp8266Img:
             return std::make_unique<Esp8266ImageFormatWriter>();
+        case FileFormatKind::AmigaHunk:
+            return std::make_unique<AmigaHunkFormatWriter>();
     }
     return nullptr;
 }
@@ -196,6 +199,8 @@ std::unique_ptr<FileFormatReader> makeFileFormatReader(FileFormatKind kind) {
             return std::make_unique<Trs80BootDiskReader>(/*isModel3=*/true);
         case FileFormatKind::Esp8266Img:
             return std::make_unique<Esp8266ImageFormatReader>();
+        case FileFormatKind::AmigaHunk:
+            return std::make_unique<AmigaHunkFormatReader>();
     }
     return nullptr;
 }
@@ -239,6 +244,7 @@ std::optional<FileFormatKind> fileFormatKindFromName(const std::string &name) {
     if (name == "trs80m1boot") return FileFormatKind::Trs80M1Boot;
     if (name == "trs80m3boot") return FileFormatKind::Trs80M3Boot;
     if (name == "esp8266img") return FileFormatKind::Esp8266Img;
+    if (name == "hunk") return FileFormatKind::AmigaHunk;
     return std::nullopt;
 }
 
@@ -318,6 +324,8 @@ std::string fileFormatName(FileFormatKind kind) {
             return "trs80m3boot";
         case FileFormatKind::Esp8266Img:
             return "esp8266img";
+        case FileFormatKind::AmigaHunk:
+            return "hunk";
     }
     return "";
 }

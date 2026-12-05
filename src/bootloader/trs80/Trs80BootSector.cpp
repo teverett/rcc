@@ -15,8 +15,9 @@ constexpr uint32_t kModel3MaxSectors = kSectorsPerTrack - 2;  // sectors 2..9 (1
 constexpr uint32_t kMaxEntryAddress = 0xFFFF;
 
 // Both models' FDC is a WD179x-family chip (WD1771 on a Model I, WD1793 on a Model III),
-// software-compatible for the three commands this uses: Restore (0x0B), Read Sector (0x88) and
-// Force Interrupt (0xD0) - confirmed identical across a real Model I NEWDOS/80 and a real Model
+// software-compatible for the three commands this uses: Restore (0x0B), Read Sector (0x8C, the
+// settling-delay-enabled form - see that write site's own comment for why) and Force Interrupt
+// (0xD0) - confirmed identical across a real Model I NEWDOS/80 and a real Model
 // III NEWDOS/80 boot-sector disassembly, both using these same byte values against their own
 // model's FDC (those two real boot sectors also use Seek, 0x1B, to reach a track other than 0;
 // this generator never does, since it only ever reads track 0 - v1 scope, no track-stepping - so
@@ -120,20 +121,39 @@ std::vector<uint8_t> buildTrs80BootSector(Trs80Model model, uint32_t entryAddres
          "    bit 0, a\n"
          "    jp nz, wait_restore\n"
       << write(isModel3, regs.sector, "[sector]")
-      << write(isModel3, regs.cmdStatus, "0x88")  // Read Sector, side 0, single sector, no settling delay
-      << "wait_drq:\n"
+      // Read Sector (0x80 base) with bit 2 (E, settling delay) set: 0x8C, not the settle-free
+      // 0x88 this generator used before. Confirmed this session, directly in MAME: without E set,
+      // the WD1771 never raises DRQ and BUSY never clears at all (not even an error, no matter
+      // how long the drive spins) - a MAME memory-read tap on the status register showed it stuck
+      // at 0x01 (BUSY only) indefinitely. With E set, the command actually completes - a MAME
+      // memory-write poke test (forcing the controller to reissue the same read with 0x8C instead)
+      // got a real status response (no longer hung) immediately. The real WD1771 needs this delay
+      // to let the head settle/drive spin up to speed before it starts hunting for a sector ID;
+      // this generator previously assumed the motor-on write alone was enough, which it isn't.
+      << write(isModel3, regs.cmdStatus, "0x8C")
+      // HL holds `dest` for the whole byte-transfer loop below, not reloaded from memory on every
+      // byte the way it used to be - confirmed this session, directly in MAME: the WD1771's own
+      // FM/single-density data rate gives this loop roughly 64us per byte (~117 Z80 cycles at a
+      // Model I's 1.774MHz), and the old per-byte `ld hl,[dest]`/`ld [dest],hl` round trip alone
+      // cost 32 of those cycles - enough, on top of everything else the loop already does, to push
+      // it over budget and lose data on every single read (confirmed via a MAME memory-read tap on
+      // the status register: Lost Data on every attempt, all 10 retries, every single boot). `jr`,
+      // not `jp`, on both conditional branches below saves 3 more cycles on the (far more common)
+      // not-taken path of each. `dest` itself is written back to memory only once, after this
+      // sector's own transfer ends (read_done below) - nothing else touches it mid-sector.
+      << "    ld hl, [dest]\n"
+         "wait_drq:\n"
       << read(isModel3, regs.cmdStatus) <<
          "    bit 0, a\n"
-         "    jp z, read_done\n"
+         "    jr z, read_done\n"
          "    bit 1, a\n"
-         "    jp z, wait_drq\n"
+         "    jr z, wait_drq\n"
       << read(isModel3, regs.data) <<
-         "    ld hl, [dest]\n"
          "    ld [hl], a\n"
          "    inc hl\n"
-         "    ld [dest], hl\n"
-         "    jp wait_drq\n"
+         "    jr wait_drq\n"
          "read_done:\n"
+         "    ld [dest], hl\n"
       << read(isModel3, regs.cmdStatus) <<
          "    and 0x1C\n"  // Lost Data / CRC Error / Record Not Found
          "    jp z, sector_ok\n"

@@ -26,6 +26,7 @@
 65c02-prg    WDC 65C02 - Commodore PRG byte stream (load address plus bytes)
 65c02-prodos    WDC 65C02 - ProDOS binary file with directory metadata footer
 65c02-raw    WDC 65C02 - flat binary image, no container
+68000-amiga-hunk    Motorola 68000 (Amiga)
 68000-aout    Motorola 68000 - a.out relocatable object
 68000-coff    Motorola 68000 - COFF relocatable object
 68000-elf    Motorola 68000 - ELF relocatable object

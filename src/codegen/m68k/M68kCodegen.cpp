@@ -80,6 +80,14 @@ std::string M68kCodegen::generate(const ir::Program &prog, bool objectMode) {
         emit("jsr", label(mainFn));
         emit("rts");
         emitRaw("");
+    } else if (!objectMode && platform_ == Platform::Amiga) {
+        // No reset vector table and no stack setup: AmigaDOS's own RunCommand allocates this
+        // process its stack and enters the program's first hunk with a JSR, so A7 is already
+        // valid on entry. `main`'s result in D0 becomes this program's DOS return code on RTS.
+        emitLabel("_start");
+        emit("jsr", label(mainFn));
+        emit("rts");
+        emitRaw("");
     } else if (!objectMode) {
         // Reset vector table: vector 0 (initial SSP), vector 1 (initial PC); the CPU's reset
         // exception loads A7 and PC from these directly.

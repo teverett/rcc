@@ -841,6 +841,37 @@ pair - see `docs/using.md`.
   `tests/run_tests.sh --target=68010-sun2` and `tests/run_sun2_rt_tests.sh` only check that
   compiling, assembling and linking succeed and produce the expected bytes - never real
   execution.
+- **68000-amiga** — the Commodore Amiga (plain MC68000). Unlike every other 68000-family target
+  on this page, the linker output is never a flat image loaded at a fixed address: AmigaOS's
+  `LoadSeg()` places the program's single hunk wherever free memory allows (`--format=hunk`,
+  `src/fileformat/amigahunk/AmigaHunkFormat.h`), so every absolute reference the codegen emits
+  (`jsr <label>`, `dc.l <label>`, `move.l #<label>,...`) needs a real runtime relocation record.
+  `GenericLinkerConfig::positionIndependentRelocTypes` (opt-in, empty for every other target)
+  makes `GenericLinker::merge()` record each one it patches into the linked `ObjectFile`'s own
+  `relocatedOffsets`, and `AmigaHunkFormat`'s writer turns those into a `HUNK_RELOC32` block
+  pointing at hunk 0 (the only hunk) - `LoadSeg()` adds the hunk's real address to each one once
+  it knows it. `M68kCodegen.cpp`'s Amiga entry sequence has no reset-vector table and sets no
+  stack pointer (unlike Plain or Sun2): AmigaDOS's own `RunCommand` already allocates this
+  process a valid stack and enters the hunk's first byte with a JSR, so `_start` just `jsr
+  fn_main` and `rts`, leaving `main`'s D0 result as this program's own DOS return code. `hunk` is
+  link-output-only, the same group as `decb`/`cmd`/`prg` (`FileFormat.h`): there's no single-step
+  whole-program compile the way `--format=raw` gives `68000`/`68010-sun2` - a program always
+  compiles to `--format=coff` first and links separately (see `examples/68000-amiga/Makefile`).
+  `src/rt/amiga/amiga.c` provides console output (`amiga_open_dos`/`amiga_close_dos`/
+  `amiga_putchar`/`amiga_puts`) through `exec.library`'s and `dos.library`'s own fixed LVO
+  (library vector offset) jump tables - `ExecBase` from the fixed absolute address `4` (set up
+  by Kickstart before any program runs), then `OpenLibrary`/`CloseLibrary` (LVO `-552`/`-414`)
+  and `dos.library`'s `Output`/`Write` (LVO `-60`/`-48`), each call following AmigaOS's own
+  per-function register convention (never a stack-based C one) rather than the Zilog-style
+  direct-hardware or PROM-jump-table approach other targets on this page use. This is
+  deliberately not a full AmigaOS binding: unlike a single ROM/BIOS call table on an 8-bit
+  machine, AmigaOS's API spans dozens of libraries and hundreds of version-dependent functions,
+  with no single bounded "whole" to implement completely the way e.g. the C64's KERNAL has - see
+  `docs/known-bugs.md` for what a wider runtime would need. No usable Amiga emulator exists for
+  this project either (`docs/known-bugs.md`): QEMU has no Amiga machine model, and a real one
+  (FS-UAE/WinUAE) needs a Kickstart ROM image this project can neither distribute nor install in
+  CI, so `tests/run_tests.sh --target=68000-amiga` only checks that compiling, assembling and
+  linking succeed and produce a well-formed executable - never real execution.
 - **mc68328** — the Motorola/Freescale MC68328 "DragonBall" SoC (the chip
   in the original Palm Pilot). Its CPU core is an MC68EC000, whose
   instruction set is exactly the MC68000's; the chip's differences from a

@@ -16,6 +16,9 @@ directory with a `Makefile` and a `README.md` of its own:
 - `68010-sun2` — Sun-2 workstation "hello world" for `68010-sun2`, printing through the
   PROM monitor's `sunromvec` console calls; no verified emulator yet, so `test` only checks
   the link succeeds
+- `68000-amiga` — Amiga "hello world" for `68000-amiga`, printing through `dos.library`'s
+  `Write()` call; no usable emulator (no Amiga QEMU model, and a real one needs a
+  non-distributable Kickstart ROM), so `test` only checks the link succeeds
 - `ns32k-freestanding` — freestanding binary for the `ns32k` (NS32016/NS32032/NS32332/NS32532)
   target; no verified emulator, so `test` only checks the link and the image's entry sequence
 - `pdp7-freestanding` — freestanding RIM-tape binary for the `pdp7` target

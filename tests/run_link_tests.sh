@@ -11,7 +11,7 @@
 # declarations": extern only means anything under real separate
 # compilation).
 #
-# Usage: tests/run_link_tests.sh [path/to/rcc] [--target=pdp7|8086|8088|8086-dos|i286|i286-dos|i386|i486|vax-KA780|ns32k|avr|alpha|saturn|68000|68010|6502]
+# Usage: tests/run_link_tests.sh [path/to/rcc] [--target=pdp7|8086|8088|8086-dos|i286|i286-dos|i386|i486|vax-KA780|ns32k|avr|alpha|saturn|68000|68010|68000-amiga|6502]
 
 set -u
 
@@ -80,6 +80,11 @@ case "$TARGET" in
             exit 1
         fi
         ;;
+    68000-amiga)
+        # No external tool needed - see check_68000_amiga()'s own comment: no usable Amiga
+        # emulator exists for this project (docs/known-bugs.md), so this is compile-and-link
+        # only, the same situation as check_ns32k() above.
+        ;;
     6502)
         # Same py65-via-MPU-class approach as run_tests.sh's own check_6502() - see
         # check_6502()'s own comment below. 65c02's own separate-compilation codegen has
@@ -92,7 +97,7 @@ case "$TARGET" in
         fi
         ;;
     *)
-        echo "unknown --target '$TARGET' for run_link_tests.sh (known: pdp7, 8086, 8088, 8086-dos, i286, i286-dos, i386, i486, vax-KA780, ns32k, avr, alpha, saturn, 68000, 68010, 6502 - the targets this harness's own link flow is wired up for so far)" >&2
+        echo "unknown --target '$TARGET' for run_link_tests.sh (known: pdp7, 8086, 8088, 8086-dos, i286, i286-dos, i386, i486, vax-KA780, ns32k, avr, alpha, saturn, 68000, 68010, 68000-amiga, 6502 - the targets this harness's own link flow is wired up for so far)" >&2
         exit 1
         ;;
 esac
@@ -356,6 +361,22 @@ check_68010() {
     fi
     echo "FAIL $name: expected $expect, got $got"
     return 1
+}
+
+# No usable Amiga emulator exists for this project (docs/known-bugs.md), so this is
+# compile-and-link only, the same situation as check_ns32k() above: it confirms two files
+# compile, link against `--format=hunk`, and produce a well-formed (non-empty) executable, but
+# can't check the case's own "EXPECT: N" value.
+check_68000_amiga() {
+    local a="$1" b="$2" name="$3"
+    local binfile="$tmpdir/$name.hunk"
+    link_case "$a" "$b" "$name" coff hunk "$binfile" || return 1
+    if [ ! -s "$binfile" ]; then
+        echo "FAIL $name: the link wrote no image"
+        return 1
+    fi
+    echo "PASS $name (compiled and linked only - no usable Amiga emulator, see docs/known-bugs.md; execution unchecked)"
+    return 0
 }
 
 # Same py65 simulator and $0600 load address/halt-detection convention as run_tests.sh's own
@@ -681,6 +702,7 @@ for a in "$LINK_DIR"/*_a.c; do
         saturn) check_saturn "$a" "$b" "$base" || fail=1 ;;
         68000) check_68000 "$a" "$b" "$base" || fail=1 ;;
         68010) check_68010 "$a" "$b" "$base" || fail=1 ;;
+        68000-amiga) check_68000_amiga "$a" "$b" "$base" || fail=1 ;;
         6502) check_6502 "$a" "$b" "$base" || fail=1 ;;
     esac
 done

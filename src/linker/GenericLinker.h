@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "Linker.h"
 
@@ -69,6 +70,12 @@ struct GenericLinkerConfig {
     // Start of this target's Harvard data address space in real hardware addressing; nonzero
     // only for a target that actually uses ObjectFile::dataSize/ObjSymbol::isData.
     uint32_t dataBaseAddress = 0;
+
+    // Relocation types whose patched site merge() should also record in the linked
+    // ObjectFile's own relocatedOffsets (see ObjectFile.h's own comment) - only a
+    // position-independent output format (e.g. Amiga's hunk writer) needs this; every other
+    // target leaves this empty and the field stays unused.
+    std::unordered_set<uint16_t> positionIndependentRelocTypes;
 };
 
 // Single TargetLinker implementation shared by every target: validate -> lay out sequentially ->

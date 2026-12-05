@@ -135,6 +135,7 @@
 #include "linker/factory/Msp430xLinkerFactory.h"
 #include "linker/factory/M68kLinkerFactory.h"
 #include "linker/factory/Sun2LinkerFactory.h"
+#include "linker/factory/AmigaLinkerFactory.h"
 #include "linker/factory/Tms9900LinkerFactory.h"
 #include "linker/factory/Pdp11LinkerFactory.h"
 #include "linker/factory/Z8000LinkerFactory.h"
@@ -359,7 +360,7 @@ std::string formatLinkedDebugMap(const rcc::ObjectFile &linked) {
 // independently valid on the command line). Used both for "unknown
 // --target" error messages and for --list-platforms.
 const std::vector<std::string> kTargetNames = {
-    "pdp1", "pdp7", "8086", "8088", "8086-dos", "i286", "i286-dos", "6502", "65c02", "atari2600", "2a03", "5200", "68000", "68010", "68010-sun2", "mc68328", "msp430x", "pdp11", "pdp10", "8080", "z80", "z80-coleco", "z80-gamegear", "z80-sms", "z80-msx", "z80-msx2", "z80-kaypro", "z80-sordm5", "z80-mtx", "z80-lynx", "z80-einstein", "z80-zx81", "z180", "6809", "6809-vectrex", "8008",
+    "pdp1", "pdp7", "8086", "8088", "8086-dos", "i286", "i286-dos", "6502", "65c02", "atari2600", "2a03", "5200", "68000", "68010", "68010-sun2", "68000-amiga", "mc68328", "msp430x", "pdp11", "pdp10", "8080", "z80", "z80-coleco", "z80-gamegear", "z80-sms", "z80-msx", "z80-msx2", "z80-kaypro", "z80-sordm5", "z80-mtx", "z80-lynx", "z80-einstein", "z80-zx81", "z180", "6809", "6809-vectrex", "8008",
     "stm8", "stm32", "i386", "i386-pcbios", "i486", "i586", "m16c", "m30626fjpfp", "m32c", "r32c", "pic16", "pic18", "r10000", "r4000", "cortex-m3",
     "cortex-m4", "cortex-m7", "cortex-m33", "8051", "8052", "8031", "8032", "armv7a", "armv8a", "powerpc", "sparc",
     "vax-KA780", "vax750", "vax730", "vax725", "vax782", "vax784", "vax785",
@@ -460,6 +461,9 @@ std::unique_ptr<rcc::Backend> makeBackend(const std::string &target) {
     if (target == "68010") return std::make_unique<rcc::M68kCodegen>(rcc::M68kCpu::M68010);
     if (target == "68010-sun2") {
         return std::make_unique<rcc::M68kCodegen>(rcc::M68kCpu::M68010, rcc::M68kCodegen::Platform::Sun2);
+    }
+    if (target == "68000-amiga") {
+        return std::make_unique<rcc::M68kCodegen>(rcc::M68kCpu::M68000, rcc::M68kCodegen::Platform::Amiga);
     }
     if (target == "tms9900") return std::make_unique<rcc::TMS9900Codegen>();
     if (target == "mc68328") return std::make_unique<rcc::MC68328Codegen>();
@@ -571,6 +575,7 @@ std::unique_ptr<rcc::TargetLinker> makeLinker(const std::string &target,
     if (target == "msp430x") return rcc::makeMsp430xLinker();
     if (target == "68000" || target == "68010") return rcc::makeM68kLinker();
     if (target == "68010-sun2") return rcc::makeSun2Linker();
+    if (target == "68000-amiga") return rcc::makeAmigaLinker();
     if (target == "tms9900") return rcc::makeTMS9900Linker();
     if (target == "pdp11") return rcc::makePdp11Linker();
     if (target == "z8000") return rcc::makeZ8000Linker();
@@ -1330,6 +1335,9 @@ int main(int argc, char **argv) {
         predefinedMacros["__68000__"] = "1";
         predefinedMacros["__68010__"] = "1";
         predefinedMacros["__SUN2__"] = "1";
+    } else if (target == "68000-amiga") {
+        predefinedMacros["__68000__"] = "1";
+        predefinedMacros["__AMIGA__"] = "1";
     } else if (target == "tms9900") {
         predefinedMacros["__TMS9900__"] = "1";
     } else if (target == "mc68328") {

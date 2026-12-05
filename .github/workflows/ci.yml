@@ -285,6 +285,21 @@ jobs:
           ./tests/run_link_tests.sh build/bin/rcc --target=ns32k
           python3 tests/ns32k_link_test.py build/bin/rcc
 
+      # No usable Amiga emulator exists (QEMU has no Amiga machine model, and a real one needs
+      # a non-distributable Kickstart ROM - see docs/known-bugs.md), so the amiga suite and link
+      # checks are compile-and-link only; the hunk-format test checks bytes directly, and
+      # m68k_assembler_test (already run via the simulator-backed `68000` target above) covers
+      # the shared M68kAssembler this target's own codegen reuses unchanged.
+      - name: Run amiga hunk-format test and compile-only suite
+        shell: bash -el {0}
+        run: |
+          make build/bin/amigahunk_format_test ANTLR4_RUNTIME_PREFIX="$CONDA_PREFIX" && build/bin/amigahunk_format_test
+          make -C src/rt/amiga RCC=../../../build/bin/rcc
+          ./tests/run_tests.sh build/bin/rcc --target=68000-amiga
+          ./tests/run_tests.sh build/bin/rcc --target=68000-amiga --optimize
+          ./tests/run_link_tests.sh build/bin/rcc --target=68000-amiga
+          make -C examples/68000-amiga test RCC=$PWD/build/bin/rcc
+
       # No usable Xtensa-LX106 emulator exists (QEMU's own `xtensa` target only ships the
       # windowed dc232b/de212 configs - see docs/known-bugs.md), so the esp8266 suite is
       # compile-only; the assembler and image-format tests check bytes directly.

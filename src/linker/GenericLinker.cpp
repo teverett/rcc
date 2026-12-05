@@ -292,6 +292,7 @@ ObjectFile GenericLinker::merge(const std::vector<ObjectFile> &userObjects, bool
 
     // value/siteFinalAddr stay in packed-byte scale until the final division into the patch
     // function (a no-op when addressUnitBytes == 1).
+    std::vector<uint32_t> relocatedOffsets;
     for (size_t i = 0; i < objects.size(); i++) {
         for (const auto &r : objects[i].relocations) {
             size_t sec = sectionContaining(sections[i], r.offset);
@@ -339,6 +340,7 @@ ObjectFile GenericLinker::merge(const std::vector<ObjectFile> &userObjects, bool
             // symbol and "..d" value, and most "..") divides identically either way.
             int32_t signedValue = static_cast<int32_t>(value) / static_cast<int32_t>(config_.addressUnitBytes);
             patchIt->second(image, idx, static_cast<uint32_t>(signedValue), siteFinalAddr / config_.addressUnitBytes);
+            if (config_.positionIndependentRelocTypes.count(r.type)) relocatedOffsets.push_back(idx);
         }
     }
 
@@ -373,6 +375,7 @@ ObjectFile GenericLinker::merge(const std::vector<ObjectFile> &userObjects, bool
     linked.base = config_.baseAddress / config_.addressUnitBytes;
     linked.machineType = config_.machineType;
     linked.textBytes = std::move(image);
+    linked.relocatedOffsets = std::move(relocatedOffsets);
     linked.symbols.reserve(globalSymbols.size());
     for (auto &kv : globalSymbols) {
         bool isData = globalSymbolIsData[kv.first];

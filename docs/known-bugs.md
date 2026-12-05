@@ -1511,3 +1511,34 @@ result - it never executes the output or checks a test's own `// EXPECT: N` valu
 program correctness (beyond "the compiler and assembler accept it") is unverified by this
 project's own test suite; `tests/z180_assembler_test.cpp` still checks every encoded instruction's
 exact bytes, since that doesn't need execution.
+
+## No usable Amiga emulator is available for the `68000-amiga` target
+
+No usable emulator exists for a Commodore Amiga machine, so `tests/run_tests.sh`'s
+`check_68000_amiga()` compiles and links only, the way `check_m32c()`/`check_68010_sun2()` do -
+`68000-amiga` program correctness beyond "the compiler, assembler and linker accept it and
+produce a well-formed executable" is unverified. QEMU has no Amiga machine model at all (only a
+bare `m68k`/`-M none` board, which is what `68000`/`68010-sun2` already use for their own,
+unrelated reasons). A real Amiga emulator (FS-UAE, WinUAE) can run headlessly, but every one
+needs a Kickstart ROM image to boot - copyrighted Commodore/Amiga firmware this project can
+neither distribute nor legally install in CI, unlike the open hardware `-cpu m68000` core QEMU
+already ships. This entry stays until a legally installable Kickstart replacement (e.g. AROS) is
+confirmed to boot one of these emulators headlessly in CI.
+
+## `src/rt/amiga/amiga.c` only covers console output, not AmigaOS's wider API
+
+`amiga_open_dos()`/`amiga_close_dos()`/`amiga_putchar()`/`amiga_puts()` are console I/O through
+`exec.library`'s `OpenLibrary`/`CloseLibrary` and `dos.library`'s `Output`/`Write` LVOs, and
+nothing else - no graphics (`graphics.library`/`intuition.library`), no input beyond what the
+console stream itself carries, no file I/O beyond `Write()` to the process's own output, no
+sound (`audio.device`), no exec task/memory services beyond what `OpenLibrary`/`CloseLibrary`
+already need. This is a deliberate scope boundary, not an oversight: unlike a single ROM/BIOS
+call table on an 8-bit machine (where "the entire runtime library" is a bounded, enumerable
+list - see e.g. `src/rt/coco/coco.h`), AmigaOS's own API spans dozens of libraries and hundreds
+of version-dependent functions, with no single bounded "whole" to implement completely. The LVO
+offsets used (`OpenLibrary`=`-552`, `CloseLibrary`=`-414`, `Output`=`-60`, `Write`=`-48`) are
+this project's own best-effort reading of the public, well-documented AmigaOS jump-table
+convention, not checked against a real `exec.library`/`dos.library` (which needs the same
+Kickstart ROM this file's own Amiga-emulator entry above can't get into CI) - unverified beyond
+the byte-exact encoding `tests/amigahunk_format_test.cpp` and `check_68000_amiga()`'s own
+compile-and-link check confirm.

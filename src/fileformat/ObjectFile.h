@@ -76,6 +76,14 @@ struct ObjectFile {
     uint32_t base = 0;
     uint32_t textAlignment = 1;
 
+    // Byte offsets into a linked `textBytes` where an absolute address was patched in during
+    // linking, populated only when the target linker's own config opted in
+    // (GenericLinkerConfig::positionIndependentRelocTypes) - a position-independent output
+    // format (e.g. Amiga's hunk writer) needs these to emit real runtime relocation records,
+    // since the OS picks the actual load address and these fields must be adjusted once it
+    // does. Empty, and ignored, for every other format.
+    std::vector<uint32_t> relocatedOffsets;
+
     // `--debug-map` side data, loaded from this object's `.dbgpre` sidecar file (never from the
     // object format itself - see main.cpp's own --link handling), not populated by any
     // FileFormatReader. Empty (debugSourceFile.empty()) when this object has none, which is the

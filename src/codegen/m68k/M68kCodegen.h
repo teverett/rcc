@@ -42,7 +42,10 @@ class M68kCodegen : public Backend, protected TextCodegenBase {
    public:
     // Sun2: no reset-vector table at address 0 (see generate()'s own comment) and a
     // JSR/RTS entry/exit instead of a reset exception and a self-looping halt.
-    enum class Platform { Plain, Sun2 };
+    // Amiga: same JSR/RTS shape as Sun2 (AmigaDOS already hands a running process a valid
+    // stack and enters the program's first hunk with a JSR of its own), but with no stack
+    // pointer set up here - see generate()'s own comment.
+    enum class Platform { Plain, Sun2, Amiga };
 
     explicit M68kCodegen(M68kCpu cpu = M68kCpu::M68000, Platform platform = Platform::Plain)
         : cpu_(cpu), platform_(platform) {}
@@ -50,10 +53,12 @@ class M68kCodegen : public Backend, protected TextCodegenBase {
     std::string generate(const ir::Program &prog, bool objectMode = false) override;
     std::string name() const override {
         if (platform_ == Platform::Sun2) return "68010-sun2";
+        if (platform_ == Platform::Amiga) return "68000-amiga";
         return cpu_ == M68kCpu::M68010 ? "68010" : "68000";
     }
     std::string description() const override {
         if (platform_ == Platform::Sun2) return "Motorola 68010 (Sun-2)";
+        if (platform_ == Platform::Amiga) return "Motorola 68000 (Amiga)";
         return cpu_ == M68kCpu::M68010 ? "Motorola 68010" : "Motorola 68000";
     }
     TypeWidths typeWidths() const override { return {1, 2, 4, 4, 8, 8, 0, 0, 0, true}; }

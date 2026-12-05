@@ -6,7 +6,7 @@
 # on every target (see ../src/Backend.h: a .c file means the same
 # thing regardless of --target).
 #
-# Usage: tests/run_tests.sh [path/to/rcc] [--target=pdp1|pdp7|pdp11|pdp10|msp430x|vax-KA780|avr|alpha|saturn|tms320c6713|r10000|sparc|riscv32|riscv64|powerpc|cortex-m3|8086|8088|8086-dos|i286|i286-dos|6502|65c02|w65816|68000|68010|68010-sun2|ns32k|mc68328|8080|z80|z180|sm83|6809|6809-vectrex|tms9900|z8000|cp1610|cp1610-intv|8008|8051|stm32|stm8|i386|i486|i586|armv7a|armv8a|m16c|m32c|r32c|vex|moarvm|parrotvm|pic16|pic18|esp8266] [--optimize]
+# Usage: tests/run_tests.sh [path/to/rcc] [--target=pdp1|pdp7|pdp11|pdp10|msp430x|vax-KA780|avr|alpha|saturn|tms320c6713|r10000|sparc|riscv32|riscv64|powerpc|cortex-m3|8086|8088|8086-dos|i286|i286-dos|6502|65c02|w65816|68000|68010|68010-sun2|68000-amiga|ns32k|mc68328|8080|z80|z180|sm83|6809|6809-vectrex|tms9900|z8000|cp1610|cp1610-intv|8008|8051|stm32|stm8|i386|i486|i586|armv7a|armv8a|m16c|m32c|r32c|vex|moarvm|parrotvm|pic16|pic18|esp8266] [--optimize]
 #
 # --optimize passes rcc's own --optimize straight through to every
 # compile below, so the exact same checks also confirm the IR
@@ -492,6 +492,12 @@ case "$TARGET" in
         # blocked on a sibling dependency - see docs/known-bugs.md). check_68010_sun2() below is
         # genuinely compile-only for the same reason as check_m32c()/check_r32c() above.
         ;;
+    68000-amiga)
+        # No usable Amiga emulator exists for this project: QEMU has no Amiga machine model, and
+        # a real one (FS-UAE/WinUAE) needs a Kickstart ROM image this project can't distribute or
+        # install in CI - see docs/known-bugs.md. check_68000_amiga() below is genuinely
+        # compile-and-link-only for the same reason as check_m32c()/check_r32c() above.
+        ;;
     msp430x)
         # Same situation as m32c/r32c above: no verified MSP430/MSP430X simulator/emulator of
         # any kind (Python package, qemu, a vendor tool) was found for this project - see
@@ -505,7 +511,7 @@ case "$TARGET" in
         # the same reason as check_m32c()/check_r32c() above.
         ;;
     *)
-        echo "unknown --target '$TARGET' (known: pdp7, pdp11, pdp10, msp430x, vax-KA780, avr, alpha, saturn, tms320c6713, r10000, sparc, riscv32, riscv64, powerpc, cortex-m3, 8086, 8088, 8086-dos, i286, i286-dos, 6502, 65c02, w65816, 68000, 68010, 68010-sun2, ns32k, mc68328, 8080, z80, z180, sm83, 6809, 6809-vectrex, tms9900, z8000, cp1610, cp1610-intv, 8008, 8051, stm32, stm8, i386, i486, i586, armv7a, armv8a, m16c, m32c, r32c, vex, moarvm, parrotvm, esp8266)" >&2
+        echo "unknown --target '$TARGET' (known: pdp7, pdp11, pdp10, msp430x, vax-KA780, avr, alpha, saturn, tms320c6713, r10000, sparc, riscv32, riscv64, powerpc, cortex-m3, 8086, 8088, 8086-dos, i286, i286-dos, 6502, 65c02, w65816, 68000, 68010, 68010-sun2, 68000-amiga, ns32k, mc68328, 8080, z80, z180, sm83, 6809, 6809-vectrex, tms9900, z8000, cp1610, cp1610-intv, 8008, 8051, stm32, stm8, i386, i486, i586, armv7a, armv8a, m16c, m32c, r32c, vex, moarvm, parrotvm, esp8266)" >&2
         exit 1
         ;;
 esac
@@ -1810,6 +1816,36 @@ PY
     fi
     echo "FAIL $name: expected $expect, got $r0_dec (R0 hex: $r0_hex)"
     return 1
+}
+
+# Genuinely compile-and-link-only, same reason as check_m32c()/check_r32c() above: no usable
+# Amiga emulator exists for this project (see docs/known-bugs.md). Unlike check_68000()/
+# check_68010_sun2() (a single `--format=raw` whole-program compile), `hunk` is a link-output-only
+# format (see AmigaHunkFormat.h's own header comment), so this always compiles to a relocatable
+# object first and links that separately, exactly like a real two-file Amiga build would.
+check_68000_amiga() {
+    local src="$1" name="$2"
+    local objfile="$tmpdir/$name.o"
+    local binfile="$tmpdir/$name.hunk"
+
+    if ! "$RCC" --target=68000-amiga --format=coff \
+            $OPTFLAGS --dump-ir --out="$objfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+    if ! "$RCC" --link --target=68000-amiga --format=hunk \
+            --out="$binfile" "$objfile" >>"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: link error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+    if [ ! -s "$binfile" ]; then
+        echo "FAIL $name: the link wrote no image"
+        return 1
+    fi
+    echo "PASS $name (compiled and linked only - no usable Amiga emulator, see docs/known-bugs.md; execution unchecked)"
+    return 0
 }
 
 check_68000() {
@@ -3352,6 +3388,7 @@ target_dir="$TARGET"
 [ "$TARGET" = "6809-vectrex" ] && target_dir="6809"
 [ "$TARGET" = "68010" ] && target_dir="68000"
 [ "$TARGET" = "68010-sun2" ] && target_dir="68000"
+[ "$TARGET" = "68000-amiga" ] && target_dir="68000"
 if [ -d "$SCRIPT_DIR/$target_dir" ]; then
     all_sources+=("$SCRIPT_DIR/$target_dir"/*.c)
 fi
@@ -3394,6 +3431,7 @@ for src in "${all_sources[@]}"; do
         68000) check_68000 "$src" "$name" || fail=1 ;;
         68010) check_68010 "$src" "$name" || fail=1 ;;
         68010-sun2) check_68010_sun2 "$src" "$name" || fail=1 ;;
+        68000-amiga) check_68000_amiga "$src" "$name" || fail=1 ;;
         ns32k) check_ns32k "$src" "$name" || fail=1 ;;
         esp8266) check_esp8266 "$src" "$name" || fail=1 ;;
         mc68328) check_mc68328 "$src" "$name" || fail=1 ;;
