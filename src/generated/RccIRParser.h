@@ -1,5 +1,5 @@
 
-// Generated from /Users/tom/projects/pcc/grammar/rccir/RccIRParser.g4 by ANTLR 4.13.2
+// Generated from /Users/tom/projects/rcc/grammar/rccir/RccIRParser.g4 by ANTLR 4.13.2
 
 #pragma once
 
@@ -103,6 +103,7 @@ public:
     std::vector<antlr4::tree::TerminalNode *> STAR();
     antlr4::tree::TerminalNode* STAR(size_t i);
     antlr4::tree::TerminalNode *UNSIGNED_KW();
+    antlr4::tree::TerminalNode *VOID_KW();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;

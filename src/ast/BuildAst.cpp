@@ -359,6 +359,13 @@ Type buildBaseType(CParser::BaseTypeSpecContext *ctx) {
 }
 
 Type buildType(CParser::TypeSpecContext *ctx) {
+    // typeSpec's second alternative ('void' '*'+) has no baseTypeSpec of its
+    // own - see grammar/c/CParser.g4's own comment on it.
+    if (ctx->baseTypeSpec() == nullptr) {
+        Type t(BaseType::Void);
+        t.ptrDepth = static_cast<int>(ctx->STAR().size());
+        return t;
+    }
     Type t = buildBaseType(ctx->baseTypeSpec());
     t.ptrDepth = static_cast<int>(ctx->STAR().size());
     return t;
@@ -373,6 +380,34 @@ void buildReturnType(CParser::ReturnTypeSpecContext *ctx, Type &type, bool &isVo
     } else {
         isVoid = true;
     }
+}
+
+// A function-pointer declarator's (local/param/struct-member) own Type:
+// the declared return type (BaseType::Void for a 'void'-returning one),
+// one pointer level further up - a plain, untyped pointer value same as
+// every other function address already is in this subset (see IR.h's
+// ExprKind::CallPtr). `paramCtx`'s types are each built only to validate
+// they parse to a real type (e.g. an enum tag check) - like CallPtr's own
+// callee, the pointer's declared parameter signature isn't retained or
+// enforced anywhere past this point.
+Type buildFuncPtrType(CParser::ReturnTypeSpecContext *retCtx, CParser::FuncPtrParamTypeListContext *paramCtx) {
+    Type t;
+    bool isVoidRet = false;
+    buildReturnType(retCtx, t, isVoidRet);
+    if (isVoidRet) t = Type(BaseType::Void);
+    t.ptrDepth += 1;
+    if (paramCtx) {
+        for (auto *ts : paramCtx->typeSpec()) buildType(ts);
+    }
+    return t;
+}
+
+Param buildParam(CParser::ParamContext *ctx) {
+    if (ctx->returnTypeSpec()) {
+        return Param{ctx->IDENT()->getText(), buildFuncPtrType(ctx->returnTypeSpec(), ctx->funcPtrParamTypeList()),
+                     ctx->cst != nullptr, ctx->reg != nullptr};
+    }
+    return Param{ctx->IDENT()->getText(), buildType(ctx->typeSpec()), ctx->cst != nullptr, ctx->reg != nullptr};
 }
 
 std::vector<ArrayInitElem> buildArrayInit(CParser::ArrayInitContext *ctx) {
@@ -849,6 +884,20 @@ StmtPtr buildSimpleStmt(CParser::SimpleStmtContext *ctx) {
         }
         return wrapDeclGroup(std::move(stmts), c->getStart()->getLine());
     }
+    if (auto *c = dynamic_cast<CParser::FuncPtrLocalDeclStmtContext *>(ctx)) {
+        auto s = std::make_unique<Stmt>();
+        s->kind = StmtKind::LocalDecl;
+        s->line = c->getStart()->getLine();
+        s->declName = c->IDENT()->getText();
+        s->type = buildFuncPtrType(c->returnTypeSpec(), c->funcPtrParamTypeList());
+        if (auto *e = c->expr()) s->initOrReturnOrExpr = buildExpr(e);
+        s->isConst = c->cst != nullptr;
+        s->isRegister = c->reg != nullptr;
+        if (s->isConst && !s->initOrReturnOrExpr) {
+            err(c, "a 'const' local must have an initializer");
+        }
+        return s;
+    }
     if (auto *c = dynamic_cast<CParser::ExprStmtContext *>(ctx)) {
         auto s = std::make_unique<Stmt>();
         s->kind = StmtKind::ExprStmt;
@@ -1027,10 +1076,14 @@ StructDecl buildStructDecl(CParser::StructDeclContext *ctx) {
         StructMemberDecl member;
         member.name = m->IDENT()->getText();
         member.line = m->getStart()->getLine();
-        member.type = buildType(m->typeSpec());
-        if (m->size) {
-            member.arraySize = static_cast<int>(parsePlainNumber(m->size, m, "a struct member's array size"));
-            if (member.arraySize <= 0) err(m, "array size must be a positive integer");
+        if (m->returnTypeSpec()) {
+            member.type = buildFuncPtrType(m->returnTypeSpec(), m->funcPtrParamTypeList());
+        } else {
+            member.type = buildType(m->typeSpec());
+            if (m->size) {
+                member.arraySize = static_cast<int>(parsePlainNumber(m->size, m, "a struct member's array size"));
+                if (member.arraySize <= 0) err(m, "array size must be a positive integer");
+            }
         }
         decl.members.push_back(std::move(member));
     }
@@ -1080,7 +1133,7 @@ Program buildProgram(CParser::ProgramContext *ctx) {
                 buildReturnType(ext->returnTypeSpec(), fn.returnType, fn.isVoid);
                 if (auto *pl = ext->paramList()) {
                     for (auto *p : pl->param()) {
-                        fn.params.push_back(Param{p->IDENT()->getText(), buildType(p->typeSpec()), p->cst != nullptr, p->reg != nullptr});
+                        fn.params.push_back(buildParam(p));
                     }
                 }
                 if (ext->tag) {
@@ -1105,7 +1158,7 @@ Program buildProgram(CParser::ProgramContext *ctx) {
             buildReturnType(local->returnTypeSpec(), fn.returnType, fn.isVoid);
             if (auto *pl = local->paramList()) {
                 for (auto *p : pl->param()) {
-                    fn.params.push_back(Param{p->IDENT()->getText(), buildType(p->typeSpec()), p->cst != nullptr, p->reg != nullptr});
+                    fn.params.push_back(buildParam(p));
                 }
             }
             if (local->tag) {

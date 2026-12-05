@@ -393,14 +393,9 @@ class Pdp7Codegen : public Backend, protected TextCodegenBase {
     // GenericLinker::merge's own duplicate check never fires for it,
     // and its "last definition wins" global symbol table silently
     // aliases both functions' own "unrelated" cells onto one shared
-    // word - a real, previously-undiscovered miscompile this prefix
-    // closes, not merely a theoretical one: see
-    // ../../../../UnixV0-C/docs/known-bugs.md's entry for the real
-    // kernel bug this was first isolated from (`alloc()`/`write()`
-    // corrupting an on-disk inode, five `@nonrecursive` frames deep -
-    // `sys/s6.c`'s own `iput()` and `sys/alloc.c`'s own `alloc()`
-    // turned out to share a numerically-colliding "LF3"/"LF0" label
-    // across their own separately-compiled objects).
+    // word - a real miscompile, not merely a theoretical risk, since
+    // two unrelated `@nonrecursive` functions in separately-compiled
+    // files can easily land the same local `id` by coincidence.
     // A Param's own cell is named by POSITION (`paramIndex`), not `id`:
     // the fast-call convention below needs a caller in a DIFFERENT
     // translation unit - which never sees this function's own Slot

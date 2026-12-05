@@ -20,6 +20,6 @@ comment), so `--format=raw` already produces exactly what a real cartridge's ROM
 
 ## Why no real hardware to test against
 
-Same situation as `../z80-sms/README.md` describes: no Sord M5 ROM/BIOS dump is bundled with
-this project to run against, so CI instead loads `build/main.raw` into an independent Z80 core
-(`z80-python`) with a small synthetic VDP/sound model standing in for the real chips.
+No Sord M5 ROM/BIOS dump is bundled with this project to run against, so CI instead loads
+`build/main.raw` into an independent Z80 core (`z80-python`) with a small synthetic VDP/sound
+model standing in for the real chips.

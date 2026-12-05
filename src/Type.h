@@ -6,11 +6,16 @@ namespace rcc {
 
 // Fixed ISO C conversion-rank order (char .. long long .. double), used by
 // commonType(), independent of any target's actual storage widths. Struct
-// is never an arithmetic operand (buildExpr rejects that before rank() or
-// commonType() would see it), so its placement in the rank order is
-// otherwise unused. Float/Double outrank every integer type per the usual
-// arithmetic conversions, with Double outranking Float.
-enum class BaseType { Char, Short, Int, Long, LongLong, Float, Double, Struct };
+// and Void are never an arithmetic operand (buildExpr rejects that before
+// rank() or commonType() would see it), so their placement in the rank
+// order is otherwise unused. Float/Double outrank every integer type per
+// the usual arithmetic conversions, with Double outranking Float.
+//
+// Void is only ever a pointee (ptrDepth >= 1, i.e. `void*`) - a Type with
+// base == Void and ptrDepth == 0 is the incomplete `void` itself, which
+// buildExpr/IRBuilder reject anywhere a value (not just a pointer target)
+// is needed, the same way they already reject a by-value Struct.
+enum class BaseType { Char, Short, Int, Long, LongLong, Float, Double, Struct, Void };
 
 // A pointer is the same Type as its ultimate pointee, with `ptrDepth`
 // counting levels of pointer-to (char* = {Char, false, 1}, int** =

@@ -372,15 +372,12 @@ class Lowerer {
 
     // --- GOSUB/RETURN dispatch ---------------------------------------------
 
-    // A chain of `if`/`goto` rather than a `switch` on the popped id. This
-    // avoided a 6502/65c02 backend bug (root-caused and fixed 2026-11-27 -
-    // see M6502Assembler.cpp's own `emitImmLow()` comment): a locally-
-    // defined global's address, split across separate low/high-byte
-    // immediate instructions and relocated under separate compilation,
-    // could come out exactly 0x100 low, corrupting `IRBuilder`'s own
-    // switch-desugaring hidden local on some builds. Kept as `if`/`goto`
-    // anyway rather than reverting now that the bug is fixed - it works,
-    // and switching back isn't worth the churn/regression risk on its own.
+    // A chain of `if`/`goto` rather than a `switch` on the popped id: on the
+    // 6502/65c02 backend, a locally-defined global's address split across
+    // separate low/high-byte immediate instructions and relocated under
+    // separate compilation can come out exactly 0x100 low (see
+    // M6502Assembler.cpp's `emitImmLow()` comment), which would corrupt
+    // `IRBuilder`'s switch-desugaring hidden local on some builds.
     void appendGosubDispatch(std::vector<StmtPtr> &body) {
         auto popSp = makeExprStmt(makeCompoundAssign("__basic_gosub_sp", "-", makeIntLit(1, 0), 0), 0);
 

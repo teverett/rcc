@@ -14,8 +14,8 @@ and runs directly.
 
 ## Why no real hardware/emulator to test against
 
-No QEMU, Renode, or other emulator with verified RP2350 support exists at the time this was
-written (see `docs/known-bugs.md`). `make test` here only checks that `build/main.raw` and
+No QEMU, Renode, or other emulator with verified RP2350 support exists (see
+`docs/known-bugs.md`). `make test` here only checks that `build/main.raw` and
 `build/main.uf2` exist, the same convention `../tms9900-ti994a/` uses for a target with no
 simulator wired into this project at all.
 

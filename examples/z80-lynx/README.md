@@ -20,8 +20,8 @@ already provides.
 
 ## Why no real hardware to test against
 
-Same situation `../z80-mtx/README.md` describes: no Camputers ROM dump or primary hardware
-manual is bundled with this project to run against, so CI instead loads `build/main.raw` into an
-independent Z80 core (`z80-python`) with a small synthetic CRTC/sound model standing in for the
-real chips, using the port numbers `src/rt/lynx/lynx.h`'s own header comment documents (taken
-from MAME's own machine driver, `src/mame/camputers/camplynx.cpp`).
+No Camputers ROM dump or primary hardware manual is bundled with this project to run against, so
+CI instead loads `build/main.raw` into an independent Z80 core (`z80-python`) with a small
+synthetic CRTC/sound model standing in for the real chips, using the port numbers
+`src/rt/lynx/lynx.h`'s own header comment documents (taken from MAME's own machine driver,
+`src/mame/camputers/camplynx.cpp`).

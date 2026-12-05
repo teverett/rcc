@@ -5,7 +5,7 @@ affected code, the trigger, and the wrong behavior.
 
 ## A compound assignment converts its right-hand side to the left-hand side's type before the operation
 
-Discovered 2026-11-29 while auditing the `8051` backend. `IRBuilder.cpp`'s `buildCompoundRhs()`
+`IRBuilder.cpp`'s `buildCompoundRhs()`
 wraps `x op= y`'s `y` in a Convert to `x`'s type, instead of computing `x op y` in the usual
 arithmetic conversion type and converting only the result. When `y` doesn't fit `x`'s type the
 value itself changes before the operation: `unsigned char uc = 200; uc /= -2;` divides 200 by
@@ -19,14 +19,13 @@ can't recover a value the conversion already truncated. Affects every target.
 
 ## `~` on a `long` complements only its high word on `pdp11`
 
-Logged 2026-11-30 while auditing the `8086` backend. On `--target=pdp11`, `long a = 5; long c =
+On `--target=pdp11`, `long a = 5; long c =
 ~a;` leaves `c` as `-65531` (0xFFFF0005) instead of `-6`: the low word of the operand is not
-complemented. Found by running `tests/8086/long_unary_no_mutation.c`'s checks on other targets;
-not root-caused in `Pdp11Codegen.cpp` and not fixed.
+complemented. Not root-caused in `Pdp11Codegen.cpp`.
 
 ## A packed struct can land at a misaligned address on `sparc`
 
-Logged 2026-11-30 while auditing the `sparc` backend. The same layout gap as the `mips`/`r10000`
+The same layout gap as the `mips`/`r10000`
 entry below: nothing pads a `@packed` struct's frame offset or array stride up to the alignment
 of its widest member, and `SparcCodegen.cpp` accesses each member with one plain `ld`/`st`/
 `lduh`/`sth`, so an `int` member at a non-multiple-of-4 address raises SPARC's
@@ -37,7 +36,7 @@ that trap under `qemu-system-sparc`; both are skip-listed for `sparc` in `tests/
 
 ## A packed struct can land at a misaligned address on `tms320c6713`
 
-Logged 2026-11-30 while auditing the `tms320c6713` backend. The same layout gap as the `sparc`
+The same layout gap as the `sparc`
 entry above: nothing pads a `@packed` struct's frame offset or array stride up to the alignment
 of its widest member, and `Tms320C6713Codegen.cpp` accesses an `int` member with one `LDW`/`STW`,
 whose address SPRU733A requires to be word-aligned. `tests/struct_packed_basic.c` and
@@ -48,7 +47,7 @@ returns. Both are skip-listed for `tms320c6713` in `tests/run_tests.sh`'s
 
 ## `pic16` calls that overflow the 32-byte software stack silently corrupt globals
 
-Logged 2026-11-30 while auditing the `pic16` backend. Every Local/Param frame lives on `SSTACK`,
+Every Local/Param frame lives on `SSTACK`,
 a fixed 32-byte block (`kPIC16SStackSize` in `PIC16Assembler.h`) right below the globals, and
 neither `emitPrologue()` nor `pushCell2()` in `PIC16Codegen.cpp` checks `SP` against its end. A
 call chain well within the 8-level hardware stack can still outgrow it: `int g = 5; int f(int n)
@@ -60,7 +59,7 @@ reaches its halt loop); that one is a hardware limit, but nothing reports it eit
 
 ## `pic18` calls that overflow the 48-byte frame stack silently corrupt globals
 
-Logged 2026-11-30 while auditing the `pic18` backend. Every Local/Param frame lives on `FSTACK`,
+Every Local/Param frame lives on `FSTACK`,
 a fixed 48-byte block (`kFrameStackBytes` in `PIC18Codegen.cpp`) right below the globals, and
 neither `emitPrologue()` nor the call sequence in `PIC18Codegen.cpp` checks the new frame against
 its end. `int g = 5; int f(int n) { int a = n; int b = n; int c = n; if (n == 0) return g; return
@@ -72,7 +71,7 @@ the right 505. A call chain deeper than the 31-level hardware return stack inste
 
 ## `pdp1` `unsigned int` values from 2^17 to 2^18-1 divide and convert as negative numbers
 
-Logged 2026-11-30 while auditing the `pdp1` backend. `Pdp1Codegen.cpp` keeps every value in the
+`Pdp1Codegen.cpp` keeps every value in the
 machine's one's-complement form, so an `unsigned int` whose bit 17 is set is treated as a negative
 magnitude by the divide routine: `u = 0377777; u = u + 1; u / 2u` doesn't give 0200000. Converting
 a negative `int` to `unsigned` keeps its one's-complement bits instead of adding 2^18
@@ -84,8 +83,7 @@ conversion. `tests/types_shift_signedness.c`, `tests/unsigned_compound_div.c`,
 
 ## `6502`'s assembler silently mis-relocates some hand-written asm under separate compilation
 
-Discovered 2026-11-29 while auditing the `65c02` backend, whose assembler had the same defects
-(fixed there). In object mode (`--format=coff`/`elf`/...), `src/codegen/m6502/M6502Assembler.cpp`
+Affects `6502` only - `65c02`'s assembler has the same defects fixed. In object mode (`--format=coff`/`elf`/...), `src/codegen/m6502/M6502Assembler.cpp`
 emits no relocation and no error for: a branch (`beq`/`bne`/...) to an external symbol (the
 displacement is computed against 0); a label of the same object, or an external symbol, used as
 a zero-page operand (`ldaind`/`staind`); a label difference such as `ldai L2-L1` (it gets a
@@ -97,7 +95,7 @@ never uses these forms; only an `asm { }` block can.
 
 ## Most in-process assemblers crash on an operand shape that belongs to another target
 
-Logged 2026-11-30 while auditing the `z80` backend. The shared grammar (`grammar/rccasm/RccAsm.g4`)
+The shared grammar (`grammar/rccasm/RccAsm.g4`)
 accepts TMS320C6713's `*reg` memory operands and the 8086's `a:b` pair/far-address operands for
 every target, so an `asm { }` block containing one passes the C-level syntax check, but each
 assembler's operand builder then reads the operand's plain expression, which is null for those
@@ -110,8 +108,7 @@ these shapes with an error naming the operand; the others need the same check.
 
 ## `--target=8080` divides signed values unsigned in `/=`/`%=`, and mis-evaluates some `long` shifts
 
-Logged 2026-11-30 while auditing the `z80` backend, whose code generator had the same three
-defects (fixed there). In `src/codegen/i8080/I8080Codegen.cpp`:
+Affects `8080` only - `z80`'s code generator has the same three defects fixed. In `src/codegen/i8080/I8080Codegen.cpp`:
 `genCompoundOp()` implements `/=` and `%=` with an unsigned repeated-subtraction loop whatever
 the operand types, so `int i = -7; i /= 2;` leaves 32764 instead of -3. `genWideShift()` pops the
 value being shifted into the `wa*` cells before evaluating the shift count, so a count whose own
@@ -125,17 +122,15 @@ results.
 
 ## `tests/arm/asm_errors/comma_inside_brackets.c` and `tests/arm64/asm_errors/comma_inside_brackets.c` expect an ANTLR message the parser no longer gives
 
-Logged 2026-11-30 while auditing the `z80` backend. Both files expect `syntax error at column 20:
+Both files expect `syntax error at column 20:
 missing ']' at ','`, but the shared asm parser reports `no viable alternative at input 'r1,'`
 (`'x1,'` on arm64) for the same line and column, so `tests/run_arm_asm_tests.sh` and
 `tests/run_arm64_asm_tests.sh` fail and `make test` stops there. The block is still rejected with
-the right line number; only ANTLR's wording differs, and it is the same with the lexer generated
-before the `z80` audit's grammar change, so the grammar's operand alternatives as they stand in the
-working tree produce it.
+the right line number; only ANTLR's wording differs.
 
 ## `tests/optimize_local_array_init_chain.c` and `tests/optimize_local_array_init_global_ref.c` return 0 on `m16c`; `tests/run_parrotvm_tests.sh`'s `dump_asm` case can't compile
 
-Logged 2026-11-30 while running the full `make test` for the `z80` audit. `tests/run_tests.sh
+`tests/run_tests.sh
 --target=m16c` reports `expected 7, got 0` and `expected 9, got 0` for those two files (both pass
 on `z80`). `tests/run_parrotvm_tests.sh`'s `dump_asm` case fails with `--out=build/prog.pir is
 the file --dump-asm writes; choose another output path`, the collision check
@@ -144,7 +139,7 @@ the file --dump-asm writes; choose another output path`, the collision check
 
 ## `--target=8008 --link --format=raw` skips the 0x3C00 fixed-RAM image-size check that single-file `--format=raw` applies
 
-Discovered 2026-11-29 while auditing the `i8008` backend for instruction completeness. A
+A
 single-file `--format=raw` build on the `8008` target now rejects an image that reaches the
 0x3C00 boundary where the chip's fixed RAM cells (stack/frame bookkeping) start, but the same
 check isn't applied when the image comes from `--link`'ing multiple object files: a multi-object
@@ -153,57 +148,42 @@ time instead of getting a build-time error.
 
 ## `tests/run_link_tests.sh --target=avr`'s `static_linkage` case links a global's initializer wrong when the global is defined in a different object file than `main`
 
-Discovered 2026-11-29 while auditing the `avr` backend for instruction completeness. A global
+A global
 variable declared with an initializer in an object file other than the one containing `main`
 never actually receives that initial value in the linked image: `static_linkage` expects `112`
-and gets `111`. `AVRCodegen.h`'s own header comment already documents the underlying limitation
-(the per-object data-initialization code AVR codegen emits only runs for globals defined in the
-same translation unit it also emits `main`'s startup code into), but the bug was never logged
-here. This is pre-existing - not introduced by the instruction-completeness work - and reproduces
-identically before and after that work (byte-identical linked images either way).
+and gets `111`. `AVRCodegen.h`'s own header comment already documents the underlying limitation:
+the per-object data-initialization code AVR codegen emits only runs for globals defined in the
+same translation unit it also emits `main`'s startup code into.
 
 ## `tests/run_pcbios_tests.sh` fails every test under CI's Linux `dosbox-x`, but all pass locally under a current Homebrew `dosbox-x` on macOS
 
-Discovered 2026-11-27 from a GitHub Actions `platformtests.yml` run on `1cb55b8` (the
-"upgrade PC bios" commit): every one of `tests/run_pcbios_tests.sh`'s 17 checks FAILed with
+Under CI's Linux `dosbox-x` (Ubuntu `noble`'s only packaged build, `2024.03.01+dfsg-1build2`,
+unpinned by `platformtests.yml`), every one of `tests/run_pcbios_tests.sh`'s 17 checks FAILs with
 `(missing - program crashed or never reached the write)` (the script's own `read_byte()`
 placeholder for "the test program's `.com` never wrote the file it was supposed to"), while
 `examples/8086-pcxt`'s own `test.py`-based check - built from the exact same `pcbios.c`/`msdos.c`,
-run immediately before it in the same job, via the same `dosbox-x -c ... -fastlaunch -nogui
--nomenu` invocation shape - PASSed. Running `tests/run_pcbios_tests.sh build/bin/rcc` locally on
-macOS (Homebrew `dosbox-x` 2026.10.01) passes all 17 checks cleanly against the identical
-committed `pcbios.c`/`msdos.c`/`run_pcbios_tests.sh` sources, so this isn't reproduced locally.
+run immediately before it in the same job via the same `dosbox-x` invocation shape - passes. All
+17 checks pass locally on macOS under Homebrew `dosbox-x` against the identical committed
+sources, so this doesn't reproduce outside CI.
 
 Not root-caused. The one concrete difference between the passing `test.py` program and every
 failing `run_pcbios_tests.sh` program is that every `run_pcbios_tests.sh` test's own
 `write_byte_helper_c` round-trips through `dos_create()`+`dos_buf_set()`+`dos_write()`+
 `dos_close()`, while `test.py`'s `main.c` only calls `dos_create()` (no `dos_write()`) - so
 `msdos.c`'s `dos_write()` (or something specific to the combination of a BIOS call from
-`pcbios.c` immediately followed by an `INT 21h/40h` write) failing silently under whichever
-`dosbox-x` build/version `platformtests.yml`'s `apt-get install dosbox-x` resolves to on that
-runner, without reproducing under a newer/different `dosbox-x` build, is the leading theory - not
-confirmed. `platformtests.yml` pins no `dosbox-x` version, so which exact build CI exercises
-isn't nailed down yet either. Fixing this for real needs either the exact CI `dosbox-x` version
-reproduced locally (or its stderr captured instead of discarded, in `tests/run_pcbios_tests.sh`'s
-own `run_com()`) to see what actually happens on that build, or confirmation this is a
-`dosbox-x`-version-specific defect worth pinning around.
-
-Ubuntu's `noble` (24.04, what `ubuntu-latest` resolves to) carries exactly one `dosbox-x` build,
-`2024.03.01+dfsg-1build2` - there's no older version left in the live archive to pin `apt-get
-install dosbox-x=...` to for comparison (`jammy`/22.04 never packaged `dosbox-x` at all), and no
-newer one without adding a mismatched later release's repo or a PPA.
+`pcbios.c` immediately followed by an `INT 21h/40h` write) failing silently under CI's specific
+`dosbox-x` build is the leading theory, not confirmed. Root-causing this needs either that exact
+`dosbox-x` build reproduced locally (or its stderr captured instead of discarded, in
+`tests/run_pcbios_tests.sh`'s own `run_com()`) to see what actually happens on that build, or
+confirmation this is a `dosbox-x`-version-specific defect worth pinning around.
 
 `./tests/run_pcbios_tests.sh build/bin/rcc` is commented out of `platformtests.yml`'s own Linux
-"Run example tests needing a target simulator" step in the meantime, so CI stays green rather
-than reporting this as a `pcbios.c`/`msdos.c` regression - re-add it once this is root-caused.
+"Run example tests needing a target simulator" step so CI stays green rather than reporting this
+as a `pcbios.c`/`msdos.c` regression - re-add it once this is root-caused.
 
 ## `tests/compound_assign_inc_dec_ternary.c` fails on `i8008`
 
-Discovered 2026-11-26 while verifying `--debug-map`'s own regression
-suite was clean after porting it to `i8008` - confirmed pre-existing and
-unrelated to that work (`git show HEAD:...` on both `I8008Codegen.cpp`
-and `I8008Assembler.cpp`, i.e. the original, unmodified files, reproduces
-the identical failure). `// EXPECT: 1`; `tests/run_tests.sh
+`// EXPECT: 1`; `tests/run_tests.sh
 --target=8008`'s own `check_i8008()` reports `expected 1, got` with no
 value at all (not a wrong-but-defined result the way the `avr`/`struct_nonpow2_array_stride.c`
 entry below is) - consistent with the from-scratch 8008 simulator core
@@ -373,7 +353,7 @@ provably-safe margin instead of an empirically-chosen one.
 
 ## `--format=amsdos` doesn't reject a program too large to load under AMSDOS
 
-Logged 2026-12-01 while auditing `src/rt/cpc/`. A `--target=z80` program links at `$8000` and
+A `--target=z80` program links at `$8000` and
 AMSDOS loads it there, but on a disc CPC everything from `$A67C` up is AMSDOS's and the
 firmware's own RAM (buffers, jumpblocks, the firmware stack, and the interrupt handler's
 workspace). An image longer than about 9.8KB (`$267C` bytes) overwrites that RAM while it loads
@@ -542,13 +522,8 @@ signed/unsigned loads and stores (`ldb`/`extsb`), pointers, arrays,
 structs (including pointer-to-struct member access), global/local
 `long` arithmetic, function pointers and computed calls, and
 recursion with a deep local-variable frame - all producing correct
-results (`ctests/test1`/`test2`/`test3` and `tests/z8000/*.c`). Several
-real register-allocation/operand-order bugs were found and fixed this
-way during development (the Z8000's own `op dst,src` convention,
-backwards from the PDP-11 dialect's `op src,dst` this backend's design
-was initially copied from; and `MULT`/`DIV`'s source operand needing a
-register outside the destination pair, unlike this backend's first
-draft). `long`/`long long` multiply/divide isn't implemented at all (a
+results (`ctests/test1`/`test2`/`test3` and `tests/z8000/*.c`).
+`long`/`long long` multiply/divide isn't implemented at all (a
 deliberate scope cut, not a bug - see `Z8000Codegen.cpp`'s own
 `genWideMul()`/`genWideDivMod()` comment, matching the PDP-11 backend's
 own identical cut for the same reason); every code path that would need
@@ -883,14 +858,9 @@ Affects `src/generated/CParser.cpp`'s `condExprSempred(CondExprContext
 helper (one of the generated semantic-predicate dispatchers for
 `condExpr`'s operator-precedence alternatives) with a `_localctx`
 parameter the generated body never reads, so `-Wall -Wextra` flags it.
-Pre-existing in the checked-in `src/generated/CParser.cpp` (reproduces
-identically from the parser grammar as it stood before the `const`
-qualifier was added - confirmed by compiling that earlier commit's own
-checked-in copy standalone), not something any grammar change
-introduced; it simply went unnoticed because nothing had forced
-`CParser.cpp` to recompile in a while, and `make`'s incremental
-object-file caching meant the warning wasn't actually re-surfacing
-each build. Not fixed here: `src/generated/` is machine output from
+Pre-existing in the checked-in `src/generated/CParser.cpp`, independent of the grammar's current
+`const`-qualifier handling, masked day to day by `make`'s incremental object-file caching, which
+means the warning doesn't resurface on every build. Not fixed here: `src/generated/` is machine output from
 `scripts/generate-grammars.sh` (see the root `Makefile`'s own header
 comment), never hand-edited, so the real fix has to be either an
 upstream ANTLR C++-target template change or a build-level
@@ -924,8 +894,7 @@ Add each once decoded/transcribed from that same MAME source.
 
 ## The C grammar rejects an assignment target wrapped in redundant parens
 
-Affects the C grammar/parser (`grammar/c/CParser.g4`/`src/generated/CParser.cpp`), discovered
-while writing `src/rt/atari5200/atari5200.c`. An assignment whose left-hand side is a
+Affects the C grammar/parser (`grammar/c/CParser.g4`/`src/generated/CParser.cpp`). An assignment whose left-hand side is a
 dereference wrapped in one redundant, otherwise no-op pair of parens -
 `(*(unsigned char *)addr) = value;` - fails with "syntax errors, not compiling";
 `*(unsigned char *)addr = value;` (no outer parens) parses fine. Reproducible with a two-line
@@ -944,10 +913,7 @@ hardware-register macros by never emitting the parenthesized shape.
 
 ## `tests/struct_nonpow2_array_stride.c` fails on `avr`
 
-Discovered 2026-11-20 while verifying the `emit()`-API conversion of `AVRCodegen.cpp` - confirmed
-pre-existing and unrelated to that refactor (the generated assembly is byte-for-byte identical
-before and after the conversion; `tests/run_tests.sh --target=avr` fails it the same way on the
-unconverted original). `// EXPECT: 33`, gets 33 via `r16=58 r17=00` misread (wrong value entirely,
+`tests/run_tests.sh --target=avr` fails this test: `// EXPECT: 33`, gets 33 via `r16=58 r17=00` misread (wrong value entirely,
 not just a wrong address read back consistently - see the test's own header comment on why it
 checks the real pointer stride directly for exactly this reason). Likely the same family of
 non-power-of-two (`sizeof(struct Three) == 3`) element-stride index-scaling issue other targets
@@ -956,7 +922,7 @@ specifically. Not in `tests/run_tests.sh`'s `is_known_unsupported()` skip-list y
 
 ## A C variable literally named `local` fails to compile on every target
 
-Discovered 2026-11-27 while writing `tests/i286/pointers_structs.c`. Any program
+Any program
 with a variable, parameter, array or function named `local` (e.g. `int local = 5;` or
 `int local() { return 3; }`, confirmed for a function on `8080` and `pic18`) fails
 on every target with `internal error: rcc's own generated IR does not parse
@@ -966,8 +932,7 @@ its own generated IR text through that grammar as an internal consistency check.
 `local` is a reserved keyword in `grammar/rccir/RccIRParser.g4` (a `Local` slot's
 own textual IR form), so `IRPrinter.cpp` prints an identifier named `local`
 indistinguishably from that keyword, and the grammar then refuses to parse it
-back as a plain `IDENT`. Not root-caused further or fixed (out of scope for the
-i286 work that found it); `tests/i286/pointers_structs.c` avoids it by naming its
+back as a plain `IDENT`. `tests/i286/pointers_structs.c` avoids it by naming its
 array `localArr` instead.
 
 ## `i286`'s protected-mode-only instructions have no CPU-execution test, only encoding tests
@@ -984,7 +949,7 @@ emulator on `PATH` (`qemu-system-i386`, `dosbox-x`, `bochs`) models a true 80286
 
 ## A `long`/`long long` assignment used as a value gives a wrong result on `pdp10`
 
-Logged 2026-11-30 while auditing the `pdp11` backend. `Pdp10Codegen.cpp`'s wide `Assign` pops
+`Pdp10Codegen.cpp`'s wide `Assign` pops
 the stored words off its stack and leaves nothing as the expression's value, so
 `long a; long t; t = (a = 70000) + 1;` computes `t` from whatever the stack held instead of
 70001 (`--target=pdp10` returns the wrong branch of `if (t != 70001)`). The same happens when
@@ -995,7 +960,7 @@ expression statement's value in `ExprStmt` (`tests/pdp11/wide_assign_value*.c`).
 
 ## `z80-msx2`'s VRAM primitives can't reach the V9938's full 128KB range
 
-Logged 2026-12-01 while adding `--target=z80-msx2`. The V9938/9958 VDP has up to 128KB of VRAM
+The V9938/9958 VDP has up to 128KB of VRAM
 (17 bits of address), but the Konamiman MSX2 Technical Handbook's own Appendix 1 (BIOS Listing -
 cross-checked against the openMSX project's `mcp-openmsx` mirror of the same appendix) never
 states how its MSX2-new VRAM entries (NSETRD/NSTWRT/NRDVRM/NWRVRM) would carry address bits past
@@ -1009,7 +974,7 @@ documentation plus confirmation of how the BIOS itself exposes it, if at all) to
 
 ## `ctests/test*/run_on_target.sh` runs the whole `tests/` suite instead of its own test
 
-Logged 2026-11-30 while auditing the `pdp11` backend. The script sources `tests/run_tests.sh`
+The script sources `tests/run_tests.sh`
 only up to a `^target_sources=()` line (an `awk` cut) to get the `check_<target>()` functions,
 but `tests/run_tests.sh` has no such line, so the whole script is sourced: it runs every
 `tests/*.c` and `tests/<target>/*.c` file for the target and exits before the
@@ -1018,8 +983,8 @@ target.
 
 ## No verified Jupiter Ace emulator to run `z80-ace` examples/tests against
 
-Logged 2026-12-01 while adding `z80-ace` (the Jupiter Ace). MAME's `ace` driver and the
-standalone Ace emulators found while researching this platform (xAce, SpudACE, EightyOne) have
+MAME's `ace` driver and the
+standalone Ace emulators for this platform (xAce, SpudACE, EightyOne) have
 no confirmed scriptable/headless mode this project could drive from a test script the way
 `z80-python` drives every other `z80` example - none advertise a documented command-line batch
 mode or scripting API, unlike MAME's own `-listxml`/general automation support for drivers that
@@ -1032,21 +997,19 @@ close.
 
 ## No verified RP2350 emulator to run `cortex-m33`/`examples/cortex-m33-rp2350` against
 
-Logged 2026-12-01 while adding `cortex-m33`/`cortex-m33-rp2350` (the RP2350, as on a Raspberry
-Pi Pico 2). Neither QEMU nor Renode has a machine/platform definition for the RP2350 at the time
-this was written (QEMU's `qemu-system-arm` has no `rp2040`/`rp2350`-class board; Renode isn't
-installed and no RP2350 `.repl` ships with it upstream). `tests/run_tests.sh` has no
-`check_cortex_m33()` as a result - `cortex-m3`/`cortex-m4`/`cortex-m7`/`cortex-m33` are therefore
-each only ever compiled, never executed, by anything in this project (not a regression
-specific to `cortex-m33`: `cortex-m4`/`cortex-m7` already had the same gap before it was added -
-only `cortex-m3` itself has a `check_cortex_m3()`, and that one compiles a vector table and
-just confirms it assembles, never runs it on real or emulated hardware either). `examples/
+Neither QEMU nor Renode has a machine/platform definition for the RP2350 (as on a Raspberry
+Pi Pico 2): QEMU's `qemu-system-arm` has no `rp2040`/`rp2350`-class board, and Renode isn't
+installed and no RP2350 `.repl` ships with it upstream. `tests/run_tests.sh` has no
+`check_cortex_m33()` as a result - `cortex-m3`/`cortex-m4`/`cortex-m7`/`cortex-m33` are
+each only ever compiled, never executed, by anything in this project (only `cortex-m3` itself has
+a `check_cortex_m3()`, and that one compiles a vector table and just confirms it assembles, never
+runs it on real or emulated hardware either). `examples/
 cortex-m33-rp2350`'s own `test` target only confirms its build output (`main.raw`/`main.uf2`)
-exists. Not fixed; would need a verified RP2350 (or at least ARMv8-M Mainline) emulator to close.
+exists. Would need a verified RP2350 (or at least ARMv8-M Mainline) emulator to close.
 
 ## `cortex-m33`'s UART0 baud rate is only as accurate as the caller's `clkHz`
 
-Logged 2026-12-01 while adding `src/rt/rp2350/rp2350.c`. `rp2350_uart_init()` computes PL011's
+`rp2350_uart_init()` computes PL011's
 IBRD/FBRD divisor from a `clkHz` the caller supplies, because this runtime library never
 configures RP2350's clock generator (XOSC/PLL) - deliberately out of scope, see
 `rp2350.c`'s own header comment. On real hardware fresh out of reset, clk_peri (UART0's clock
@@ -1059,7 +1022,7 @@ above).
 
 ## `--target=cp1610-intv` cartridge images have no EXEC header
 
-Logged 2026-12-02 while auditing `src/rt/intv`. A real Intellivision runs the EXEC ROM first,
+A real Intellivision runs the EXEC ROM first,
 which reads a cartridge header at `$5000` (pointers to the MOB/GRAM picture tables, the program
 start address, the title and a flags word - see the Intellivision wiki's Hello World Tutorial).
 `CP1610IntvLinkerFactory.cpp`'s entry sequence instead puts code (`mvii 752,r6` / `jsr r5,main`
@@ -1070,7 +1033,7 @@ header and gives its start address as the entry point.
 
 ## `--target=cp1610-intv` places global variables in cartridge ROM
 
-Logged 2026-12-02 while auditing `src/rt/intv`. The linker lays every global (and the
+The linker lays every global (and the
 `__w0`-`__w3`/`__v0`-`__v3`/`__dsign`/`__ssign` scratch cells `CP1610Codegen.cpp` uses for
 `long` arithmetic and signed division) out after the code, inside the `$5000` cartridge ROM
 window, so a store to a global is lost on real hardware. Constant data that is only read
@@ -1082,7 +1045,7 @@ and initialized by the entry code.
 
 ## `--link` reads z8000, riscv32 and riscv64 COFF objects as raw images
 
-Logged 2026-12-02 while fixing the same problem for cp1610. `detectFileFormat()` in
+`detectFileFormat()` in
 `src/fileformat/FileFormat.cpp` recognizes a COFF object only by a machine ID listed in its
 `kKnownCoffMachines`; `kZ8000CoffMachine` (0x8000), `kRiscv32CoffMachine` (0x5256) and
 `kRiscv64CoffMachine` (0x5236) are missing, so `--link` treats their `--format=coff` objects as
@@ -1129,8 +1092,8 @@ doesn't have.
 
 ## `--format=a2boot`'s GCR nibble decode is unverified against real Disk II timing
 
-Logged 2026-12-02 while building `--platform=6502-a2boot` (a self-booting Apple ][ disk image
-with no DOS 3.3/ProDOS filesystem - see `docs/platforms.md`'s own `a2boot` entry). The boot
+`--platform=6502-a2boot` is a self-booting Apple ][ disk image
+with no DOS 3.3/ProDOS filesystem (see `docs/platforms.md`'s own `a2boot` entry). The boot
 sector `buildApple2BootSector()` generates (`src/bootloader/apple2/Apple2BootSector.cpp`) reads
 342 raw GCR nibbles per sector and has to reconstruct them into 256 real bytes: a 6-and-2 GCR
 decode of each nibble, a running XOR to undo the on-disk dewhitening, and a de-interleave of 86
@@ -1150,10 +1113,12 @@ the decode is bit-exact. Affects every program linked with `--format=a2boot`; no
 fixable without either a real Disk II (hardware or an accurately-timed emulator) to verify
 against, or a verified reference disassembly/trace to compare byte-for-byte.
 
-## No verified Sun-2 emulator is available for a planned `68010-sun2` target
+## No verified Sun-2 emulator is available for the `68010-sun2` target
 
-Logged 2026-12-03 while scoping a Sun-2 (MC68010, Multibus) port, before any `68010`/`sun2` code
-exists. Two emulator candidates were checked:
+No verified emulator exists for a Sun-2 (MC68010, Multibus) machine, so `tests/run_tests.sh`'s
+`check_68010_sun2()` compiles only, the way `check_m32c()`/`check_r32c()` do - `68010-sun2`
+program correctness beyond "the compiler and assembler accept it" is unverified. Two emulator
+candidates were checked:
 
 The original TME (`tme-0.8`, MIT) configures but fails to build: `configure.in`'s host-specific
 code (`misc_hosts`) is keyed to `i386`/`x86_64` only, so any other host (including arm64 macOS,
@@ -1163,19 +1128,14 @@ found`. This would reproduce in this project's own macOS CI runner, not just loc
 
 The maintained fork (`phabrics/nme`, actively committed as of Oct 2026) explicitly supports
 Darwin and Sun-2/Sun-3/SPARC/UltraSPARC, and `autoreconf -fi` runs clean with this project's CI
-toolchain. It could not be verified further: its `configure` unconditionally requires building a
-sibling `libopenvpn` package first (even with no networking/tun/openvpn feature selected), and
-building that dependency was blocked by this session's own tool-use permissions.
+toolchain. It is not verified further: its `configure` unconditionally requires building a
+sibling `libopenvpn` package first, even with no networking/tun/openvpn feature selected.
 
-If the Sun-2 port goes ahead before this is resolved, `tests/run_tests.sh`'s `check_sun2()` (not
-yet written) should compile-only, the way `check_m32c()`/`check_r32c()` do, and this entry should
-stay until `phabrics/nme` (or another emulator) is confirmed to build and run a Sun-2 machine
-description headlessly in CI.
+This entry stays until `phabrics/nme` (or another emulator) is confirmed to build and run a
+Sun-2 machine description headlessly in CI.
 
 ## `tests/dump_output_collision_test.py`'s `test_out_is_dump_asm_file` fails: the refused `--out` still leaves the dump file on disk
 
-Found 2026-12-03 while verifying `make test` was clean after adding the `68010` target (confirmed
-pre-existing and unrelated: reproduces identically on `3239c41`, before any `68010` change).
 `src/main.cpp`'s `compileOneFile()` writes `build/<name>.s10` (or the backend's own
 `sourceExtension()`) as a side effect of compiling with `--dump-asm`, before the collision check
 a few lines later (`"--out=" + outPath + " is the file --dump-asm writes"`) runs and returns 1.
@@ -1188,11 +1148,10 @@ wrote (or move the check before `compileOneFile()` actually writes it) before re
 
 ## `68010-sun2`'s load address, stack top, and romvec calling convention are unverified guesses
 
-Logged 2026-12-03 while adding the `68010-sun2` platform layer. Three numbers/assumptions in
+Three numbers/assumptions in
 `src/codegen/m68k/M68kAssembler.h` and `src/rt/sun2/sun2.c` are this project's own best guess,
 not a confirmed fact from the Sun-2 Architecture Manual, the Firmware Design Document, or the
-PROM User's Manual (all read while scoping this target - see this file's own Sun-2 emulator
-entry above) or from real hardware:
+PROM User's Manual (see this file's own Sun-2 emulator entry above) or from real hardware:
 
 - `kSun2BaseAddress` (`$2000`): where a `--format=raw` image is linked to load. The documents
   read say address 0 upward is the PROM monitor's own `sunromvec` table and workspace and must
@@ -1386,15 +1345,15 @@ backends were never checked) - writes this header straight into `code_`/`trailer
 but isn't a complete program: reassembling it with `--format=asm`/`--format=raw` either fails to
 resolve the fixed-register names at all, or (worse, for a backend whose assembler falls back to
 auto-numbering an undeclared name) assembles without error into a binary with the wrong addresses
-for every one of those registers - confirmed on `m6502` before its own fix (see
-`M6502Codegen.cpp`'s own `homeFile`/header-codeRanges code, now matching `Pdp7Codegen.cpp`'s
-pattern) by comparing a dump-then-reassemble object against a direct compile's object byte for
-byte. Affects `--dump-asm` on every backend above; `--target=6502`/`pdp7`/`avr` are unaffected.
+for every one of those registers - confirmed by comparing a dump-then-reassemble object against
+a direct compile's object byte for byte. Affects `--dump-asm` on every backend above;
+`--target=6502`/`pdp7`/`avr` are unaffected: `M6502Codegen.cpp` implements the same `homeFile`/
+header-codeRanges pattern as `Pdp7Codegen.cpp`/`AVRCodegen.cpp`.
 
 ## `--format=trs80m1boot`/`trs80m3boot`'s floppy-controller protocol is unverified against real hardware or timing
 
-Logged while building `src/bootloader/trs80/Trs80BootSector.cpp` (self-booting TRS-80 Model I/III
-disk images, no TRSDOS/LDOS/NEWDOS - see `docs/platforms.md`'s own `trs80m1boot`/`trs80m3boot`
+`src/bootloader/trs80/Trs80BootSector.cpp` generates self-booting TRS-80 Model I/III
+disk images, with no TRSDOS/LDOS/NEWDOS (see `docs/platforms.md`'s own `trs80m1boot`/`trs80m3boot`
 entry). Unlike `--format=a2boot` (whose core 6-and-2 GCR algorithm is solid, with one specific,
 narrow, named gap - see that entry above), nothing here has been checked at all: there is no
 TRS-80 emulator anywhere in this project, not even one modeling the floppy disk controller the
@@ -1416,3 +1375,17 @@ register as a side effect) but not something either real boot sector's own code 
 since both of them do step across tracks. Affects every program linked with `--format=trs80m1boot`
 or `trs80m3boot`; not fixed, and not fixable without a TRS-80 Model I or Model III (hardware or an
 accurately-timed emulator) to actually boot this against.
+
+## A cast whose operand is a non-struct `.`/`->` member access is rejected
+
+`(int *)b.data` (where `b.data` is itself a plain pointer/scalar member, not a struct-by-value
+one) fails with `'.' requires an addressable struct value (a variable, array element, pointer
+dereference, or another member)` even though `b.data` alone, with no cast around it, compiles
+and reads correctly. `BuildAst.cpp`'s `CastExprContext` branch builds its operand through the
+same path a struct-by-value `.`/`->` read uses, which only accepts the shapes
+`addressableStructValue()` recognizes (a plain variable/array element, a pointer dereference, or
+another member) - a `MemberAccess` whose own value is a scalar or pointer isn't one of those,
+so the cast rejects it instead of falling back to the ordinary (non-addressable) member-read
+path `ip = b.data;` already takes. Affects every target; worked around in
+`tests/void_pointer_struct_member.c` by reading the member into a plain local first and casting
+that instead of the member access directly.

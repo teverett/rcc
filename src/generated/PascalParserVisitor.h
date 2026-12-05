@@ -1,5 +1,5 @@
 
-// Generated from /Users/tom/projects/pcc/grammar/pascal/PascalParser.g4 by ANTLR 4.13.2
+// Generated from /Users/tom/projects/rcc/grammar/pascal/PascalParser.g4 by ANTLR 4.13.2
 
 #pragma once
 

@@ -828,8 +828,8 @@ pair - see `docs/using.md`.
   `sun2_fb_present`/`sun2_cursor_x`/`sun2_cursor_y` are pointers *to* those values and need one
   more dereference each - see `sun2.h`'s own comment on telling the two field shapes apart.
   Video Control Register access (interrupt/audio/copy-mode/display-enable) is deliberately not
-  implemented: unlike the console and framebuffer, nothing read while scoping this target
-  confirms the monitor maps it into a loaded program's address space at all. Keyboard input
+  implemented: unlike the console and framebuffer, nothing in the sources consulted for this
+  target confirms the monitor maps it into a loaded program's address space at all. Keyboard input
   (`sun2_initkey`/`sun2_getkey`=`$34`/`$30`, and the up/down translation-table selector and
   keyboard-ID byte via `sun2_keyboard_translation`/`sun2_keyboard_id`=`$38`/`$3c`) goes through
   the same `sunromvec` table; mouse input is deliberately not implemented, since the Firmware

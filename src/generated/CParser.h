@@ -31,13 +31,13 @@ public:
 
   enum {
     RuleProgram = 0, RuleTypeSpec = 1, RuleBaseTypeSpec = 2, RuleTopLevelDecl = 3, 
-    RuleStructDecl = 4, RuleStructMember = 5, RuleEnumDecl = 6, RuleEnumMember = 7, 
-    RuleFunctionDecl = 8, RuleReturnTypeSpec = 9, RuleParamList = 10, RuleParam = 11, 
-    RuleGlobalDecl = 12, RuleExternDeclarator = 13, RuleGlobalDeclarator = 14, 
-    RuleArrayInit = 15, RuleArrayInitElem = 16, RuleBlock = 17, RuleStatement = 18, 
-    RuleSimpleStmt = 19, RuleLocalDeclarator = 20, RuleStaticLocalDeclarator = 21, 
-    RuleSwitchCase = 22, RuleAssignOp = 23, RuleExpr = 24, RuleCondExpr = 25, 
-    RuleArgList = 26
+    RuleStructDecl = 4, RuleStructMember = 5, RuleFuncPtrParamTypeList = 6, 
+    RuleEnumDecl = 7, RuleEnumMember = 8, RuleFunctionDecl = 9, RuleReturnTypeSpec = 10, 
+    RuleParamList = 11, RuleParam = 12, RuleGlobalDecl = 13, RuleExternDeclarator = 14, 
+    RuleGlobalDeclarator = 15, RuleArrayInit = 16, RuleArrayInitElem = 17, 
+    RuleBlock = 18, RuleStatement = 19, RuleSimpleStmt = 20, RuleLocalDeclarator = 21, 
+    RuleStaticLocalDeclarator = 22, RuleSwitchCase = 23, RuleAssignOp = 24, 
+    RuleExpr = 25, RuleCondExpr = 26, RuleArgList = 27
   };
 
   explicit CParser(antlr4::TokenStream *input);
@@ -63,6 +63,7 @@ public:
   class TopLevelDeclContext;
   class StructDeclContext;
   class StructMemberContext;
+  class FuncPtrParamTypeListContext;
   class EnumDeclContext;
   class EnumMemberContext;
   class FunctionDeclContext;
@@ -107,6 +108,7 @@ public:
     BaseTypeSpecContext *baseTypeSpec();
     std::vector<antlr4::tree::TerminalNode *> STAR();
     antlr4::tree::TerminalNode* STAR(size_t i);
+    antlr4::tree::TerminalNode *VOID_KW();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
@@ -286,6 +288,13 @@ public:
     antlr4::tree::TerminalNode *LBRACK();
     antlr4::tree::TerminalNode *RBRACK();
     antlr4::tree::TerminalNode *NUMBER();
+    ReturnTypeSpecContext *returnTypeSpec();
+    std::vector<antlr4::tree::TerminalNode *> LPAREN();
+    antlr4::tree::TerminalNode* LPAREN(size_t i);
+    antlr4::tree::TerminalNode *STAR();
+    std::vector<antlr4::tree::TerminalNode *> RPAREN();
+    antlr4::tree::TerminalNode* RPAREN(size_t i);
+    FuncPtrParamTypeListContext *funcPtrParamTypeList();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
@@ -293,6 +302,23 @@ public:
   };
 
   StructMemberContext* structMember();
+
+  class  FuncPtrParamTypeListContext : public antlr4::ParserRuleContext {
+  public:
+    FuncPtrParamTypeListContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    std::vector<TypeSpecContext *> typeSpec();
+    TypeSpecContext* typeSpec(size_t i);
+    std::vector<antlr4::tree::TerminalNode *> COMMA();
+    antlr4::tree::TerminalNode* COMMA(size_t i);
+    antlr4::tree::TerminalNode *VOID_KW();
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  FuncPtrParamTypeListContext* funcPtrParamTypeList();
 
   class  EnumDeclContext : public antlr4::ParserRuleContext {
   public:
@@ -430,6 +456,13 @@ public:
     antlr4::tree::TerminalNode *IDENT();
     antlr4::tree::TerminalNode *REGISTER_KW();
     antlr4::tree::TerminalNode *CONST_KW();
+    ReturnTypeSpecContext *returnTypeSpec();
+    std::vector<antlr4::tree::TerminalNode *> LPAREN();
+    antlr4::tree::TerminalNode* LPAREN(size_t i);
+    antlr4::tree::TerminalNode *STAR();
+    std::vector<antlr4::tree::TerminalNode *> RPAREN();
+    antlr4::tree::TerminalNode* RPAREN(size_t i);
+    FuncPtrParamTypeListContext *funcPtrParamTypeList();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
@@ -888,6 +921,28 @@ public:
     LocalDeclaratorContext* localDeclarator(size_t i);
     std::vector<antlr4::tree::TerminalNode *> COMMA();
     antlr4::tree::TerminalNode* COMMA(size_t i);
+    antlr4::tree::TerminalNode *REGISTER_KW();
+    antlr4::tree::TerminalNode *CONST_KW();
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+  };
+
+  class  FuncPtrLocalDeclStmtContext : public SimpleStmtContext {
+  public:
+    FuncPtrLocalDeclStmtContext(SimpleStmtContext *ctx);
+
+    antlr4::Token *reg = nullptr;
+    antlr4::Token *cst = nullptr;
+    ReturnTypeSpecContext *returnTypeSpec();
+    std::vector<antlr4::tree::TerminalNode *> LPAREN();
+    antlr4::tree::TerminalNode* LPAREN(size_t i);
+    antlr4::tree::TerminalNode *STAR();
+    antlr4::tree::TerminalNode *IDENT();
+    std::vector<antlr4::tree::TerminalNode *> RPAREN();
+    antlr4::tree::TerminalNode* RPAREN(size_t i);
+    FuncPtrParamTypeListContext *funcPtrParamTypeList();
+    antlr4::tree::TerminalNode *ASSIGN();
+    ExprContext *expr();
     antlr4::tree::TerminalNode *REGISTER_KW();
     antlr4::tree::TerminalNode *CONST_KW();
 

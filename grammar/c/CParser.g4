@@ -7,7 +7,10 @@ options { tokenVocab = CLexer; }
 // the lexer half, and ../README.md for exactly what's in and out of
 // scope: char/short/int/long/long long, each signed or unsigned, each
 // optionally pointer-typed (typeSpec's own trailing '*'s - see
-// ../src/Type.h's Type::ptrDepth), plus a narrower form of `struct`
+// ../src/Type.h's Type::ptrDepth), plus void* (pointer-typed only - a
+// bare 'void' stays return-type-only, via returnTypeSpec), a
+// function-pointer declarator (see structMember's own comment below),
+// and a narrower form of `struct`
 // and `enum` (see ../docs/language.md's own "Structs"/"Enums" sections)
 // - no unions/typedefs; float/double are supported (neither signed nor
 // unsigned). An array's initializer is
@@ -35,8 +38,15 @@ program
 // start an expr, so ANTLR tells a cast/sizeof's parenthesized type apart from a
 // parenthesized expression by that first token alone, same as before
 // this rule grew its own trailing '*'s.
+// 'void' is only ever a pointer base here (`void*`, `void**`, ...), never
+// bare - a bare 'void' type is still only reachable through
+// returnTypeSpec below, so this alternative's trailing '*'+ (at least
+// one, unlike baseTypeSpec's own '*'*) is what keeps the two from
+// overlapping; BuildAst.cpp's buildType tells the two typeSpec
+// alternatives apart by whether baseTypeSpec() is null.
 typeSpec
     : baseTypeSpec '*'*
+    | 'void' '*'+
     ;
 
 // BuildAst turns this into a rcc::Type (see ../src/Type.h); a bare
@@ -86,8 +96,24 @@ structDecl
     : 'struct' IDENT ('@' packedTag=IDENT)? LBRACE structMember+ RBRACE ';'
     ;
 
+// The second alternative is a function-pointer member (`int (*cb)(int);`)
+// - its declared type is the pointee returnTypeSpec one level further
+// pointered (see buildFuncPtrType), with funcPtrParamTypeList accepted and
+// checked but, like a plain computed function pointer's own call site
+// (`IR.h`'s `ExprKind::CallPtr`), not otherwise retained.
 structMember
     : typeSpec IDENT ('[' size=NUMBER ']')? ';'
+    | returnTypeSpec '(' '*' IDENT ')' '(' funcPtrParamTypeList? ')' ';'
+    ;
+
+// The parameter TYPE list inside a function-pointer declarator's own
+// parens - just types, no names (nothing ever names them individually,
+// since the pointer's own declared signature isn't retained - see
+// structMember's comment above). A lone 'void' spells "no parameters",
+// same meaning as paramList's own 'void' alternative.
+funcPtrParamTypeList
+    : typeSpec (',' typeSpec)*
+    | 'void'
     ;
 
 // Like struct, no forward declaration - a tag must be fully defined,
@@ -181,8 +207,12 @@ paramList
 // distinction) protect. 'register' is an optional hint accepted for real
 // C's sake - see ../docs/language.md's "Register declarations" section;
 // this subset doesn't act on it, same as real C compilers are free not to.
+// The second alternative is a function-pointer parameter (`int (*cb)(int)`)
+// - see structMember's own comment above for what its declared type ends
+// up being and why its param-type list isn't retained.
 param
     : reg='register'? cst='const'? typeSpec IDENT
+    | reg='register'? cst='const'? returnTypeSpec '(' '*' IDENT ')' '(' funcPtrParamTypeList? ')'
     ;
 
 // The optional '@' addr on each local alternative is the same fixed-
@@ -277,9 +307,14 @@ statement
 // every declarator still picks its own array-vs-scalar shape and
 // initializer independently (see localDeclarator/staticLocalDeclarator
 // below).
+// A function-pointer local (`int (*cb)(int) = &f;`) - see structMember's
+// own comment above for what its declared type ends up being; unlike
+// localDeclGroup/staticLocalDeclGroup it's always a single declarator,
+// never a comma-shared-type list.
 simpleStmt
     : reg='register'? cst='const'? typeSpec decl+=localDeclarator (',' decl+=localDeclarator)*                 # localDeclGroup
     | 'static' cst='const'? typeSpec decl+=staticLocalDeclarator (',' decl+=staticLocalDeclarator)*             # staticLocalDeclGroup
+    | reg='register'? cst='const'? returnTypeSpec '(' '*' IDENT ')' '(' funcPtrParamTypeList? ')' ('=' expr)?   # funcPtrLocalDeclStmt
     | expr                                                                  # exprStmt
     ;
 

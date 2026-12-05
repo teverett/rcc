@@ -19,7 +19,5 @@ that directory's own Makefile, then all three link together with `--link --platf
 printed exactly the expected banner/sum/doubled-sum sequence to standard output.
 
 See `../basic-6502-dos33/README.md`'s own paragraph on how GOSUB/RETURN is synthesized (no
-existing AST/IR primitive for it) - this example's passing on a completely different
-architecture is what confirms that synthesis itself is portable, not an accident of the 6502
-backend's own quirks (see `docs/known-bugs.md`'s 6502-specific entry, discovered building the
-Apple ][ example, that the `if`/`goto` dispatch chain was written specifically to avoid).
+existing AST/IR primitive for it) - this example passing on a completely different
+architecture confirms that synthesis itself is portable, not specific to the 6502 backend.

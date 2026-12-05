@@ -20,6 +20,4 @@ header comment), checking it printed exactly the expected banner/sum/doubled-sum
 
 GOSUB/RETURN has no existing AST/IR primitive of its own; see `BasicFrontend.cpp`'s own header
 comment for how it's synthesized from a small return-address stack and an `if`/`goto` dispatch
-chain, entirely within the frontend, with no codegen changes. See `docs/known-bugs.md`'s own "The
-6502 backend corrupts a call made right after a `goto`-skipped local reads a global array" entry
-for why that dispatch specifically avoids `switch` and any local variable of its own.
+chain, entirely within the frontend, with no codegen changes.

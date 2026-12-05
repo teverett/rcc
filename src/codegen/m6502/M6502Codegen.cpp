@@ -1186,7 +1186,7 @@ void M6502Codegen::genAddrOf(const ir::Expr &operand) {
     err(operand.line, "internal: unhandled addressable-operand kind");
 }
 
-// An implicit or explicit type conversion (see IR.h's own ExprKind::
+// An implicit or explicit type conversion (see IR.h's own ExprKind::Convert).
 // Every arithmetic/comparison operand narrower than `int` is already
 // promoted by IRBuilder, so the real work here is narrowing/widening a
 // `char` and crossing the native-word/wide boundary (padding `wac` with

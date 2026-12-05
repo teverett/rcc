@@ -281,6 +281,10 @@ std::string typeText(Type t) {
         case BaseType::Struct:
             base = "struct " + t.structTag;
             break;
+        case BaseType::Void:
+            prefix.clear();
+            base = "void";
+            break;
     }
     return prefix + base + std::string(t.ptrDepth, '*');
 }
@@ -504,8 +508,15 @@ class Builder {
 
     // By-value struct parameters/returns need their own calling-convention
     // support, which this subset doesn't implement - only a pointer to a
-    // struct is allowed in either position.
-    void rejectStructByValue(Type t, int line, const char *what) {
+    // struct is allowed in either position. `void` (base == Void, ptrDepth
+    // == 0 - the bare, incomplete type, never `void*`) is likewise never a
+    // real value anywhere this is called, including every pointer
+    // dereference (whose pointee Type this is also checked against).
+    void rejectIncompleteByValue(Type t, int line, const char *what) {
+        if (t.base == BaseType::Void && t.ptrDepth == 0) {
+            err(line, std::string(what) + " can't have type 'void' - dereferencing a 'void *' needs a cast "
+                                            "to a concrete pointer type first");
+        }
         if (t.base == BaseType::Struct && t.ptrDepth == 0) {
             err(line, std::string(what) + " can't be a struct by value - use a pointer to it instead (e.g. "
                                             "'struct " +
@@ -586,7 +597,7 @@ class Builder {
             irFn->returnType = resolveStructType(fn.returnType, fn.line);
             irFn->isVoid = fn.isVoid;
             irFn->sourceFile = fn.sourceFile;
-            if (!fn.isVoid) rejectStructByValue(irFn->returnType, fn.line, "a function's return type");
+            if (!fn.isVoid) rejectIncompleteByValue(irFn->returnType, fn.line, "a function's return type");
             // Registers an 'extern' function's name before any '&name'/
             // array-init element referring to it is resolved.
             if (fn.isExternDecl || fn.isPrototype) {
@@ -604,7 +615,7 @@ class Builder {
                 irFn->isInlineArgsEligible = fn.isInlineArgsEligible;
                 for (const auto &p : fn.params) {
                     Type pt = resolveStructType(p.type, fn.line);
-                    rejectStructByValue(pt, fn.line, "a function parameter");
+                    rejectIncompleteByValue(pt, fn.line, "a function parameter");
                     irFn->prototypeParams.push_back(pt);
                 }
                 funcByName_[fn.name] = irFn.get();
@@ -626,7 +637,7 @@ class Builder {
             for (size_t i = 0; i < fn.params.size(); i++) {
                 ir::Slot *p = allocSlot(ir::SlotKind::Param, fn.params[i].name);
                 p->type = resolveStructType(fn.params[i].type, fn.line);
-                rejectStructByValue(p->type, fn.line, "a function parameter");
+                rejectIncompleteByValue(p->type, fn.line, "a function parameter");
                 p->isConst = fn.params[i].isConst;
                 p->isRegister = fn.params[i].isRegister;
                 p->ownerFunctionName = fn.name;
@@ -1077,6 +1088,7 @@ class Builder {
         if (lhsPtr && rhsPtr) {
             if (op != "-") err(line, "'+' between two pointers is invalid - did you mean '-'?");
             if (lhs->type != rhs->type) err(line, "'-' between pointers to different types");
+            rejectVoidPointerArith(lhs->type, line);
             // Stays at native int width, not a wider result type: tagging
             // this node wider than its actual operands would wrongly route
             // it through a backend's wide (long/long long) codegen.
@@ -1150,9 +1162,18 @@ class Builder {
         }
     }
 
+    // 'void *' has no pointee width, so none of ptr+int/ptr-ptr/p++/p--/
+    // p+=n is defined on one - the same restriction real C imposes.
+    void rejectVoidPointerArith(Type t, int line) {
+        if (isPointer(t) && pointeeOf(t).base == BaseType::Void) {
+            err(line, "pointer arithmetic on 'void *' is not allowed - cast to a concrete pointer type first");
+        }
+    }
+
     // Scales a promoted int-typed step by ptrType's pointee width; shared
     // by ptr+int and CompoundAssign's p+=n/p++/p--.
     ir::ExprPtr scaleStepForPointer(Type ptrType, ir::ExprPtr step, int line) {
+        rejectVoidPointerArith(ptrType, line);
         int elemWidth = widthOf(pointeeOf(ptrType), widths_);
         if (elemWidth == 1) return step;
         auto factor = std::make_unique<ir::Expr>();
@@ -1249,7 +1270,7 @@ class Builder {
                     err(e.line, "array '" + e.name + "' used without a subscript - use " + e.name +
                                     "[i], or &" + e.name + " for its address");
                 }
-                rejectStructByValue(slot->type, e.line, "a struct variable read as a value (not through '.'/'->')");
+                rejectIncompleteByValue(slot->type, e.line, "a struct variable read as a value (not through '.'/'->')");
                 out->kind = ir::ExprKind::Var;
                 out->slot = slot;
                 out->type = slot->type;
@@ -1263,11 +1284,11 @@ class Builder {
                     out->kind = ir::ExprKind::Unary;
                     out->op = "*";
                     out->type = pointeeOf(sum->type);
-                    rejectStructByValue(out->type, e.line, "a pointer dereference read as a value");
+                    rejectIncompleteByValue(out->type, e.line, "a pointer dereference read as a value");
                     out->rhs = std::move(sum);
                     return out;
                 }
-                rejectStructByValue(slot->type, e.line, "a struct array element read as a value (not through '.')");
+                rejectIncompleteByValue(slot->type, e.line, "a struct array element read as a value (not through '.')");
                 out->kind = ir::ExprKind::Index;
                 out->slot = slot;
                 out->type = slot->type;
@@ -1284,7 +1305,7 @@ class Builder {
                     ir::ExprPtr sum = buildPointerIndexAddr(slot, *e.lhs, e.line);
                     out->kind = ir::ExprKind::DerefAssign;
                     Type pointee = pointeeOf(sum->type);
-                    rejectStructByValue(pointee, e.line, "a whole-struct assignment through a pointer");
+                    rejectIncompleteByValue(pointee, e.line, "a whole-struct assignment through a pointer");
                     out->type = pointee;
                     out->lhs = std::move(sum);
                     out->rhs = wrapConvert(buildExpr(*e.rhs), pointee, e.line);
@@ -1298,7 +1319,7 @@ class Builder {
                     out->lhs = buildArrayIndexOffset(slot, e, e.line);
                 }
                 out->type = out->slot->type;
-                rejectStructByValue(out->type, e.line, "a whole-struct assignment ('a = b;')");
+                rejectIncompleteByValue(out->type, e.line, "a whole-struct assignment ('a = b;')");
                 out->rhs = wrapConvert(buildExpr(*e.rhs), out->type, e.line);
                 return out;
             }
@@ -1311,7 +1332,7 @@ class Builder {
                     ir::ExprPtr sum = buildPointerIndexAddr(slot, *e.lhs, e.line);
                     out->kind = ir::ExprKind::CompoundDerefAssign;
                     Type pointee = pointeeOf(sum->type);
-                    rejectStructByValue(pointee, e.line, "a compound assignment through a pointer to struct");
+                    rejectIncompleteByValue(pointee, e.line, "a compound assignment through a pointer to struct");
                     out->type = pointee;
                     out->op = e.op;
                     out->yieldOld = e.yieldOld;
@@ -1330,7 +1351,7 @@ class Builder {
                     out->lhs = buildArrayIndexOffset(slot, e, e.line);
                 }
                 out->type = out->slot->type;
-                rejectStructByValue(out->type, e.line, "a compound assignment on a struct");
+                rejectIncompleteByValue(out->type, e.line, "a compound assignment on a struct");
                 rejectIfWide(out->type, e.line, "compound assignment/'++'/'--'");
                 out->rhs = buildCompoundRhs(out->type, e.op, *e.rhs, e.line);
                 return out;
@@ -1342,7 +1363,7 @@ class Builder {
                 out->lhs = buildExpr(*e.lhs);
                 Type pointee =
                     isPointer(out->lhs->type) ? pointeeOf(out->lhs->type) : Type{BaseType::Int, false};
-                rejectStructByValue(pointee, e.line, "a compound assignment through a pointer to struct");
+                rejectIncompleteByValue(pointee, e.line, "a compound assignment through a pointer to struct");
                 out->type = pointee;
                 rejectIfWide(out->type, e.line, "compound assignment/'++'/'--'");
                 out->rhs = buildCompoundRhs(pointee, e.op, *e.rhs, e.line);
@@ -1353,7 +1374,7 @@ class Builder {
                 out->lhs = buildExpr(*e.lhs);
                 if (isPointer(out->lhs->type)) {
                     Type pointee = pointeeOf(out->lhs->type);
-                    rejectStructByValue(pointee, e.line, "a whole-struct assignment through a pointer");
+                    rejectIncompleteByValue(pointee, e.line, "a whole-struct assignment through a pointer");
                     out->type = pointee;
                     out->rhs = wrapConvert(buildExpr(*e.rhs), pointee, e.line);
                 } else {
@@ -1448,7 +1469,7 @@ class Builder {
                     // native word.
                     out->type =
                         isPointer(operand->type) ? pointeeOf(operand->type) : Type{BaseType::Int, false};
-                    rejectStructByValue(out->type, e.line, "a plain pointer dereference ('*p') read as a value");
+                    rejectIncompleteByValue(out->type, e.line, "a plain pointer dereference ('*p') read as a value");
                     out->rhs = std::move(operand);
                     return out;
                 }
@@ -1594,7 +1615,7 @@ class Builder {
             case ExprKind::Cast: {
                 ir::ExprPtr inner = buildExpr(*e.rhs);
                 Type target = resolveStructType(e.type, e.line);
-                rejectStructByValue(target, e.line, "a cast target type");
+                rejectIncompleteByValue(target, e.line, "a cast target type");
                 warnRiskyCast(inner->type, target, e.line, widths_);
                 return wrapConvert(std::move(inner), target, e.line);
             }

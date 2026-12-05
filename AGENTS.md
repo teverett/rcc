@@ -13,15 +13,12 @@ tree and let the user review and commit them themselves.
 
 ## Documentation
 
-* Do not write historical documentation explaining changes or bug fixes. Only write documentation that explains how code works.
-* Remove any history or bug-fix comments from code. Only leave comments that explain how the code works.
-* Do not write docstrings, JSDoc, or inline comments unless logic is non-obvious.
-* Documentation in code should be limited to explaining what a method or function does and should only be written if
-  it is non-obvious
-* Do not write documentation that explains bug fixes or changes
-* Do not write documentation that explains how to use a method or function
-* Do not write documentation that explains how to use a class or module
-* Existing documentation that explains how to use a method or function or explains a bug fix should be removed
+* **Conciseness & High Signal:** Write brief, scannable documentation. Eliminate conversational filler, obvious descriptions, and redundant phrasing.
+* **Document "Why," Not "What":** Never restate what the code already makes clear. Focus on architecture, intent, edge cases, non-obvious behavior, and setup requirements.
+* **Formatting:** Prefer short bullet points, tables, and minimal working code snippets over dense walls of prose.
+* **Scope:** Only create or update documentation files when explicitly requested or when changes alter public APIs, setup steps, or system architecture. Do not generate unsolicited READMEs or summaries.
+  Do not write historical documentation explaining changes or bug fixes. Only write documentation that explains how code works.
+* **Repair:** rewrite any documentation that does not meet these standards, even if it was written by a human.
 
 ## CI
 

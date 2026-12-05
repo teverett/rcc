@@ -25,6 +25,11 @@ program
 // "float"/"double"), never the source grammar's fuller combinatorial typeSpec (e.g.
 // "short int"/"signed short"), plus a trailing run of '*'s for a
 // pointer (see ../src/Type.h's Type::ptrDepth).
+// VOID_KW needs its own alternative, not a plain member of the
+// parenthesized group above, because it takes STAR+ (at least one) where
+// every other base type takes STAR* (zero or more) - see
+// typeSpecOrVoid below for the other place VOID_KW appears, with no
+// stars at all.
 typeSpec
     : (UNSIGNED_KW? CHAR_KW
       | UNSIGNED_KW? SHORT_KW
@@ -35,6 +40,7 @@ typeSpec
       | DOUBLE_KW
       | STRUCT_KW IDENT
       ) STAR*
+    | VOID_KW STAR+
     ;
 
 // "int name#id;" / "int name#id = 5;" / "int name#id[3];" /

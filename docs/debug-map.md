@@ -95,9 +95,7 @@ program with and without `--debug-map` produces byte-identical
 ## Implementation (pdp1, 6502, z80)
 
 Same pattern as pdp7, with differences dictated by each target's own
-assembler shape (none of these needed a new design decision - just
-following `docs/debug-map.md`'s own "Extending to another target"
-section below, each one on the first try):
+assembler shape:
 
 - **pdp1**: no `__root`-style pseudo-op precedent existed (this target has
   no object/`--link` support at all, so nothing marks a `--gc-sections`
@@ -123,11 +121,9 @@ section below, each one on the first try):
   SYM/LINE address is checked to fall inside the compiled image's own
   address range instead). `6502`'s label-naming convention
   (`"fn_"+name`/`"g_"+name` for Function/Global, with Params/Locals never
-  sharing that prefix) means the exact prefix-collision bug pdp7 hit
-  doesn't reproduce there - `debugSymbols_` collects the exact list
-  anyway, per this file's own "Extending to another target" rule below,
-  not because a prefix guess happened to be unsafe on these two
-  specifically.
+  sharing that prefix) would let a prefix guess distinguish them safely,
+  but `debugSymbols_` still collects the exact list explicitly, per this
+  file's own "Extending to another target" rule below.
 - **2a03**/**atari2600**/**5200**: no extra work - all three share
   `M6502Codegen` with plain `6502` via `M6502Codegen::Variant`, so the
   6502 implementation above covers them; their own `raw`-equivalent base
@@ -136,13 +132,10 @@ section below, each one on the first try):
 
 ## Implementation (the other 24: pdp10/pdp11/65c02/i386/arm family/m68k family/z8000/mips/riscv32/riscv64/powerpc/sparc/stm8/mcs51/tms9900/cp1610/i8008/i8080/alpha/vax-KA780/ns32k/avr/m16c/m32c/r32c)
 
-Every one of these turned out to share the 6502/z80 `Line::Kind`/
-`orgBase_+offset_` assembler shape - confirmed by grep across all of them
-for the exact literal text each anchor below needed, not assumed -
-letting the whole port (both the assembler-side pseudo-op/side-table/
+Every one of these shares the 6502/z80 `Line::Kind`/`orgBase_+offset_`
+assembler shape, so the assembler-side pseudo-op/side-table/
 `writeDebugMap()` plumbing and the codegen-side `debugSymbols_`/
-`emitSourceLine()` plumbing) run as two small scripted transformations
-instead of 23 one-off ports:
+`emitSourceLine()` plumbing are identical in shape across all 23:
 
 - The `"__line"` interception goes right before each assembler's own
   `line.kind = Line::Instr;` fallback.
@@ -155,10 +148,9 @@ instead of 23 one-off ports:
   Line::DebugLine:` is spliced in by matching any single statement
   between `case Line::Instr:` and its own `return;`, not a literal
   string.
-- `i386` has no `offset_` member at all (it tracks `bytes_.size()`
-  directly via its own `currentAddr()` helper) - the one target out of
-  26 that needed a one-line manual fix after the scripted pass, instead
-  of `orgBase_ + offset_`.
+- `i386` has no `offset_` member at all - it tracks `bytes_.size()`
+  directly via its own `currentAddr()` helper, instead of
+  `orgBase_ + offset_`.
 - `mcs51`/`avr` both route a Global's own `"xdata N"`/`"ram N"`
   reservation through a *second* symbol table (`dataLabels()`) distinct
   from the ordinary code-address `labels()` every `FUNC` symbol (and
@@ -208,48 +200,33 @@ per target:
 
 ## Implementation (pic16/pic18/stm32/vex/i8086/saturn/tms320c6713/m6809)
 
-All eight share the `Line::Kind`/running-address assembler shape, so the
-port followed this file's own "Extending to another target" section
-above directly - no new design needed, just targets that happened to be
-scripted-batch outliers (`pic16`/`pic18`/`stm32`, blocked on their own
-`--dump-asm`/`perFileAsm_` fix landing first) or individual-treatment
-cases (`i8086`/`saturn`/`tms320c6713`, each flagged with a divergent
-assembler signature) or simply not yet attempted (`vex`, `m6809` - the
-latter missed entirely in the first round through this file, caught only
-once every other "standard-shape" backend had already been covered).
+All eight share the `Line::Kind`/running-address assembler shape, so this
+follows this file's own "Extending to another target" section above
+directly, with these target-specific notes:
 
-- **pic16**/**pic18**/**stm32**: each already had its own hand-rolled
-  `--dump-asm`/`perFileAsm_` fix (see `docs/known-bugs.md`'s own former
-  entry, now removed) built around a `globalInit`/`ramDecls_`-style side
-  stream distinct from `code_` - the debug-map port reused that same
-  split: `debugSymbols_` collection sits in the same places the
-  `perFileAsm_` fix's own `codeRanges`/`initRanges` tracking does, and
-  `pic18`'s inlined object-mode `fn_main` branch (bypassing the shared
-  `genFunction(fb, extraPrologue)` helper, for the same reason the
-  `perFileAsm_` fix inlined it - to bracket `extraPrologue`'s own splice
-  precisely) gets its own `debugSymbols_` push rather than relying on
-  `genFunction()`'s.
-- **i8086**'s own multi-format `assembleI8086()` turned out not to be a
-  real obstacle once read closely - `debugMap()`'s format check is a
-  denylist (`coff` is i8086's one real relocatable object; `raw`/`elf`
-  are both whole-program-final already, per `assembleInProcess()`'s own
+- **pic16**/**pic18**/**stm32**: each generates code through a
+  `globalInit`/`ramDecls_`-style side stream distinct from `code_`.
+  `debugSymbols_` collection sits in the same places that split's own
+  `codeRanges`/`initRanges` tracking does, and `pic18`'s inlined
+  object-mode `fn_main` branch (which bypasses the shared
+  `genFunction(fb, extraPrologue)` helper to bracket `extraPrologue`'s
+  own splice precisely) gets its own `debugSymbols_` push rather than
+  relying on `genFunction()`'s.
+- **i8086**: `debugMap()`'s format check is a denylist (`coff` is
+  i8086's one real relocatable object; `raw`/`elf` are both
+  whole-program-final already, per `assembleInProcess()`'s own
   comment), not the allowlist most multi-format targets use.
-- **saturn**'s own `assembleSaturn(asmText, allowExternal)` signature
-  likewise wasn't an obstacle: `assembleSaturnDebugMap()` just always
-  passes `allowExternal=false`, since a debug map is whole-program-only
-  by definition.
-- **tms320c6713**'s suspected missing `labels()`/`relocations()`
-  accessors turned out to be half right: `labels_` existed as a private
-  member with no public accessor (one was added); `relocations()`
-  genuinely doesn't apply, since this target has no relocatable object
-  format at all (`assembledFormats()` returns only `raw`) - so
-  `debugMap()` needs no format check beyond what `main.cpp`'s own
-  `isObjectFormat()` gate already provides.
+- **saturn**: `assembleSaturnDebugMap()` always passes
+  `allowExternal=false` to `assembleSaturn()`, since a debug map is
+  whole-program-only by definition.
+- **tms320c6713**: `relocations()` doesn't apply, since this target has
+  no relocatable object format at all (`assembledFormats()` returns
+  only `raw`) - so `debugMap()` needs no format check beyond what
+  `main.cpp`'s own `isObjectFormat()` gate already provides.
 - **saturn**/**m6809** both use the uppercase `"G_"`/`"FN_"` label-prefix
   convention (not every target's lowercase `"g_"`/`"fn_"`) - `writeDebugMap()`'s
   own `substr(isFunc?3:2)` strip works unchanged either way, since the
   prefix *lengths* (not case) are what it depends on.
-- **vex** matched the standard shape on the first attempt, no surprises.
 
 Tests: one dedicated script per target (`tests/run_vex_debug_map_tests.sh`,
 `tests/run_i8086_debug_map_tests.sh`, `tests/run_saturn_debug_map_tests.sh`,
@@ -257,7 +234,7 @@ Tests: one dedicated script per target (`tests/run_vex_debug_map_tests.sh`,
 plus a shared one for the three Harvard-style targets
 (`tests/run_debugmap_harvard_tests.sh`, covering `pic16`/`pic18`/`stm32`
 with the same 4-check pattern `tests/run_debugmap_allbackends_tests.sh`
-uses). Full regression: zero real failures anywhere in this round.
+uses).
 
 ## `--debug-map` under real separate compilation (`--format=coff` + `--link`)
 
@@ -267,12 +244,9 @@ resolution (`src/main.cpp`) forces that compile step to the `coff` object
 format whenever the target has one - needed so the later `--link` step can
 merge it with the runtime library's own `.o` files. `Backend::debugMap()`
 only ever produces a file for a whole-program, non-object compile, since a
-relocatable object's addresses aren't final until `--link` runs - so
-simply appending `--debug-map` to that existing compile line used to be a
-silent no-op in every example that links against a runtime library, which
-is nearly all of them.
-
-This is now a real, working path instead of a limitation:
+relocatable object's addresses aren't final until `--link` runs, so a
+debug map for the final linked program needs a separate mechanism from
+`Backend::debugMap()`:
 
 - **Compile** (`--format=coff` + `--debug-map`): `Backend::debugMapPreLink()`
   (`Codegen.h`) produces the exact same FILE/SYM/LINE text
@@ -322,9 +296,6 @@ the linked program and the `--format=coff` object itself) with and
 without `--debug-map`.
 
 ## Why not parrotvm/moarvm
-
-Both were actually investigated this round, not just deferred by
-assumption:
 
 - **parrotvm**: `ParrotVmCodegen::assembleInProcess()` for its one format
   (`raw`) is a pure passthrough of the generated PIR text - there is no

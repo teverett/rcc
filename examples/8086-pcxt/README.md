@@ -9,8 +9,8 @@ printer, and `INT 1Ah` time/date, none of which this particular example touches 
 marker behind, proving the program ran to completion).
 
 Still compiled for `--target=8086-dos` (the same backend/ABI `examples/8086-msdos/` uses):
-rcc never builds a boot sector (out of scope for this project - see
-`docs/known-bugs.md`'s `8086`/`8088` entry), so a BIOS-calling program still needs DOS (or
+rcc has no boot-sector output for `8086`/`8086-dos` (only for `--target=i386`, see
+`docs/platforms.md`'s `i386-pcbios` entry), so a BIOS-calling program still needs DOS (or
 an emulator standing in for it) to get the CPU into real mode with the BIOS resident and
 the program loaded at all. It just never calls back into DOS (`INT 21h`) for video or
 keyboard I/O once running.

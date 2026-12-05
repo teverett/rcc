@@ -8,6 +8,10 @@ directory with a `Makefile` and a `README.md` of its own:
 - `6502-freestanding` — freestanding binary for the `6502` target
 - `6502-asm-input` — the same kind of freestanding binary, but built by compiling a checked-in
   `.s` file directly (no C source, no frontend) instead of `main.c`
+- `basic-6502-dos33` — BASIC "hello world" for the Apple ][, linked as
+  `--platform=6502-prodos` against `src/rt/apple2/`'s runtime
+- `basic-vex` — the same BASIC program as `basic-6502-dos33`, running on `vex` instead
+- `pascal-vex` — the Pascal-frontend analog of `basic-vex`, running on `vex`
 - `68000-freestanding` — freestanding binary for the `68000` target
 - `68010-sun2` — Sun-2 workstation "hello world" for `68010-sun2`, printing through the
   PROM monitor's `sunromvec` console calls; no verified emulator yet, so `test` only checks
@@ -18,11 +22,16 @@ directory with a `Makefile` and a `README.md` of its own:
 - `msp430x-freestanding` — freestanding flat binary for the `msp430x` target
 - `6502-2a03` — NES "hello world" for `2a03`, linked as
   `--platform=2a03-nes --base='$8000'` into an iNES ROM image
+- `6502-5200` — Atari 5200 "hello world" for `6502`, linked as
+  `--link --target=5200 --format=a5200 --base='$8000'` against `src/rt/atari5200/`'s runtime
+  library into a cartridge image
 - `6502-atari2600` — Atari 2600 "hello world" for `atari2600`, linked as
   `--platform=atari2600-a26 --base='$F000'` into a cartridge image
 - `6502-atari400` — Atari 400/800 "hello world" for `6502`, linked as
   `--platform=6502-atari` against `src/rt/atari400/`'s CIO-call runtime
   library
+- `6502-oric` — Tangerine Oric-1/Oric Atmos "hello world" for `6502`, linked as
+  `--platform=6502-raw` against `src/rt/oric/`'s memory-mapped text-screen runtime library
 - `6502-bbc` — BBC Micro "hello world" for `6502`, linked as
   `--platform=6502-ssd` (a real Acorn DFS disc image) against
   `src/rt/bbc/`'s MOS-call runtime library
@@ -63,6 +72,12 @@ directory with a `Makefile` and a `README.md` of its own:
 - `z80-trs80m3boot` — the same self-booting "hello world", linked as `--format=trs80m3boot`
   for the TRS-80 Model III instead, whose boot sector talks to its own port-mapped WD1793
   controller
+- `z80-cpc` — Amstrad CPC "hello world" for `z80`, linked as `--platform=z80-raw`
+  against `src/rt/cpc/`'s Gate-Array/screen-memory runtime library
+- `z80-gamegear` — Sega Game Gear demo for `z80-gamegear`, linked as
+  `--platform=z80-gamegear-gg` against `src/rt/gamegear/`'s Mode-4 VDP/sound runtime library
+- `z80-sms` — Sega Master System demo for `z80-sms`, linked as
+  `--platform=z80-sms-sms` against `src/rt/sms/`'s Mode-4 VDP/sound runtime library
 - `z80-coleco` — ColecoVision "hello world" for `z80-coleco`, linked as
   `--platform=z80-coleco-colecorom` against `src/rt/coleco/`'s
   port-mapped VDP/controller/sound runtime library
@@ -117,9 +132,17 @@ directory with a `Makefile` and a `README.md` of its own:
 - `6809-coco` — TRS-80 Color Computer "hello world" for `6809`, linked as
   `--platform=6809-raw` against `src/rt/coco/`'s video-RAM runtime
   library
+- `6809-dragon32` — Dragon 32 "hello world" for `6809`, linked as
+  `--platform=6809-raw` against `src/rt/dragon32/`'s video-RAM runtime library
+- `6809-dragon64` — Dragon 64 "hello world" for `6809`, linked as
+  `--platform=6809-raw` against `src/rt/dragon64/`'s video-RAM runtime library
 - `6809-vectrex` — GCE Vectrex cartridge for `6809-vectrex`, linked as
   `--platform=6809-vectrex-vectrex` against `src/rt/vectrex/`'s BIOS-call
   runtime library
+- `cp1610-intv` — Mattel Intellivision "hello world" for `cp1610-intv`, linked as
+  `--platform=cp1610-intv-intvbin` against `src/rt/intv/`'s STIC/PSG runtime library
+- `tms9900-ti994a` — TI-99/4A "hello world" for `tms9900`, linked as `--format=raw`
+  against `src/rt/ti994a/`'s TMS9918A VDP runtime library
 - `z80-zxspectrum` — ZX Spectrum "hello world" for `z80`, linked as
   `--platform=z80-sna` against `src/rt/zxspectrum/`'s memory-mapped
   runtime library

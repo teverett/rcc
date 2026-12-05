@@ -49,6 +49,8 @@ public:
 
     virtual std::any visitStructMember(CParser::StructMemberContext *context) = 0;
 
+    virtual std::any visitFuncPtrParamTypeList(CParser::FuncPtrParamTypeListContext *context) = 0;
+
     virtual std::any visitEnumDecl(CParser::EnumDeclContext *context) = 0;
 
     virtual std::any visitEnumMember(CParser::EnumMemberContext *context) = 0;
@@ -112,6 +114,8 @@ public:
     virtual std::any visitLocalDeclGroup(CParser::LocalDeclGroupContext *context) = 0;
 
     virtual std::any visitStaticLocalDeclGroup(CParser::StaticLocalDeclGroupContext *context) = 0;
+
+    virtual std::any visitFuncPtrLocalDeclStmt(CParser::FuncPtrLocalDeclStmtContext *context) = 0;
 
     virtual std::any visitExprStmt(CParser::ExprStmtContext *context) = 0;
 

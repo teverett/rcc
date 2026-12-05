@@ -20,6 +20,8 @@ int rank(BaseType base) {
             return 6;
         case BaseType::Struct:
             return 7;
+        case BaseType::Void:
+            return 8;
     }
     return 2;
 }
@@ -43,6 +45,8 @@ int widthOf(Type t, const TypeWidths &widths) {
             return widths.doubleUnits;
         case BaseType::Struct:
             return t.structSize;
+        case BaseType::Void:
+            return 0;  // unreachable: ptrDepth > 0 already returned above, and a bare `void` never parses
     }
     return widths.intUnits;
 }

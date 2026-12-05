@@ -75,6 +75,10 @@ public:
     return visitChildren(ctx);
   }
 
+  virtual std::any visitFuncPtrParamTypeList(CParser::FuncPtrParamTypeListContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
   virtual std::any visitEnumDecl(CParser::EnumDeclContext *ctx) override {
     return visitChildren(ctx);
   }
@@ -200,6 +204,10 @@ public:
   }
 
   virtual std::any visitStaticLocalDeclGroup(CParser::StaticLocalDeclGroupContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitFuncPtrLocalDeclStmt(CParser::FuncPtrLocalDeclStmtContext *ctx) override {
     return visitChildren(ctx);
   }
 

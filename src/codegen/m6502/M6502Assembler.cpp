@@ -357,20 +357,17 @@ class Assembler {
     // assembler's `#<label` low-byte operator, spelled as a plain mnemonic.
     //
     // A locally-defined symbol (`needsBaseShift`) is relocated by NAME here,
-    // not via the generic ".." same-object shift `emitAbsOperand()` uses -
-    // deliberately, not an oversight: GenericLinker.cpp's ".." patch applies
-    // the object's own base-shift to this low byte and the matching
-    // `emitImmHigh()` call's high byte as two independent 8-bit additions,
-    // with no way to carry the low byte's overflow into the high byte (they
-    // aren't even adjacent bytes of one field - `adci`/`adci_hi` are two
-    // separate instructions). Once (local pre-link low byte + shift's own
-    // low byte) >= 256, the resulting address comes out exactly 0x100 low -
-    // confirmed by direct reproduction (src/rt/apple2/'s ProDOS wrappers hit
-    // this; see docs/known-bugs.md). Relocating by name instead reuses
-    // GenericLinker's `globalSymbols` lookup, which holds each symbol's
-    // already-fully-resolved final address (a single correct integer
-    // addition, not a byte-split one) - the same reason an actually-
-    // external reference was never affected by this bug.
+    // not via the generic ".." same-object shift `emitAbsOperand()` uses:
+    // GenericLinker.cpp's ".." patch applies the object's own base-shift to
+    // this low byte and the matching `emitImmHigh()` call's high byte as two
+    // independent 8-bit additions, with no way to carry the low byte's
+    // overflow into the high byte (they aren't even adjacent bytes of one
+    // field - `adci`/`adci_hi` are two separate instructions), so a carry out
+    // of the low byte would leave the resulting address exactly 0x100 low.
+    // Relocating by name instead reuses GenericLinker's `globalSymbols`
+    // lookup, which holds each symbol's already-fully-resolved final address
+    // (a single correct integer addition, not a byte-split one) - the same
+    // reason an actually-external reference is never affected by this.
     void emitImmLow(const std::vector<Syllable> &e) {
         std::string externalName, localName;
         bool needsBaseShift = false;

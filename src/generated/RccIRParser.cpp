@@ -1,5 +1,5 @@
 
-// Generated from /Users/tom/projects/pcc/grammar/rccir/RccIRParser.g4 by ANTLR 4.13.2
+// Generated from /Users/tom/projects/rcc/grammar/rccir/RccIRParser.g4 by ANTLR 4.13.2
 
 
 #include "RccIRParserVisitor.h"
@@ -82,117 +82,120 @@ void rccirparserParserInitialize() {
     }
   );
   static const int32_t serializedATNSegment[] = {
-  	4,1,70,320,2,0,7,0,2,1,7,1,2,2,7,2,2,3,7,3,2,4,7,4,2,5,7,5,2,6,7,6,2,
+  	4,1,70,328,2,0,7,0,2,1,7,1,2,2,7,2,2,3,7,3,2,4,7,4,2,5,7,5,2,6,7,6,2,
   	7,7,7,2,8,7,8,2,9,7,9,2,10,7,10,2,11,7,11,2,12,7,12,2,13,7,13,2,14,7,
   	14,2,15,7,15,1,0,1,0,5,0,35,8,0,10,0,12,0,38,9,0,1,0,1,0,5,0,42,8,0,10,
   	0,12,0,45,9,0,1,0,1,0,1,1,3,1,50,8,1,1,1,1,1,3,1,54,8,1,1,1,1,1,3,1,58,
   	8,1,1,1,1,1,3,1,62,8,1,1,1,1,1,1,1,3,1,67,8,1,1,1,1,1,1,1,1,1,1,1,3,1,
-  	74,8,1,1,1,5,1,77,8,1,10,1,12,1,80,9,1,1,2,1,2,1,2,1,2,1,2,1,2,1,2,3,
-  	2,89,8,2,1,2,1,2,3,2,93,8,2,3,2,95,8,2,1,2,1,2,1,3,1,3,1,3,1,3,5,3,103,
-  	8,3,10,3,12,3,106,9,3,3,3,108,8,3,1,3,1,3,1,4,1,4,1,4,3,4,115,8,4,1,5,
-  	1,5,1,5,1,5,3,5,121,8,5,1,5,1,5,1,5,1,6,1,6,3,6,128,8,6,1,7,1,7,1,7,5,
-  	7,133,8,7,10,7,12,7,136,9,7,1,8,1,8,1,8,1,9,1,9,5,9,143,8,9,10,9,12,9,
-  	146,9,9,1,9,1,9,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,3,10,158,8,10,
-  	1,10,1,10,1,10,1,10,1,10,1,10,1,10,3,10,167,8,10,1,10,1,10,3,10,171,8,
-  	10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,3,
-  	10,186,8,10,1,10,1,10,3,10,190,8,10,3,10,192,8,10,1,10,1,10,1,10,1,10,
-  	1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,3,10,208,8,10,1,11,
-  	1,11,1,11,1,11,1,12,1,12,1,13,1,13,1,13,3,13,219,8,13,1,13,1,13,1,13,
-  	1,13,1,13,1,13,1,13,1,13,3,13,229,8,13,1,13,1,13,1,13,1,13,1,13,3,13,
-  	236,8,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,
-  	1,13,3,13,251,8,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,
-  	3,13,263,8,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,
-  	1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,
-  	1,13,1,13,1,13,1,13,3,13,294,8,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,
-  	1,13,1,13,1,13,1,13,1,13,3,13,308,8,13,1,14,1,14,1,14,5,14,313,8,14,10,
-  	14,12,14,316,9,14,1,15,1,15,1,15,0,0,16,0,2,4,6,8,10,12,14,16,18,20,22,
-  	24,26,28,30,0,4,1,0,65,66,1,0,52,61,1,0,33,36,2,0,32,34,37,51,368,0,32,
-  	1,0,0,0,2,73,1,0,0,0,4,81,1,0,0,0,6,98,1,0,0,0,8,114,1,0,0,0,10,116,1,
-  	0,0,0,12,127,1,0,0,0,14,129,1,0,0,0,16,137,1,0,0,0,18,140,1,0,0,0,20,
-  	207,1,0,0,0,22,209,1,0,0,0,24,213,1,0,0,0,26,307,1,0,0,0,28,309,1,0,0,
-  	0,30,317,1,0,0,0,32,36,5,1,0,0,33,35,3,4,2,0,34,33,1,0,0,0,35,38,1,0,
-  	0,0,36,34,1,0,0,0,36,37,1,0,0,0,37,39,1,0,0,0,38,36,1,0,0,0,39,43,5,2,
-  	0,0,40,42,3,10,5,0,41,40,1,0,0,0,42,45,1,0,0,0,43,41,1,0,0,0,43,44,1,
-  	0,0,0,44,46,1,0,0,0,45,43,1,0,0,0,46,47,5,0,0,1,47,1,1,0,0,0,48,50,5,
-  	9,0,0,49,48,1,0,0,0,49,50,1,0,0,0,50,51,1,0,0,0,51,74,5,4,0,0,52,54,5,
-  	9,0,0,53,52,1,0,0,0,53,54,1,0,0,0,54,55,1,0,0,0,55,74,5,5,0,0,56,58,5,
-  	9,0,0,57,56,1,0,0,0,57,58,1,0,0,0,58,59,1,0,0,0,59,74,5,3,0,0,60,62,5,
-  	9,0,0,61,60,1,0,0,0,61,62,1,0,0,0,62,63,1,0,0,0,63,64,5,6,0,0,64,74,5,
-  	6,0,0,65,67,5,9,0,0,66,65,1,0,0,0,66,67,1,0,0,0,67,68,1,0,0,0,68,74,5,
-  	6,0,0,69,74,5,7,0,0,70,74,5,8,0,0,71,72,5,11,0,0,72,74,5,64,0,0,73,49,
-  	1,0,0,0,73,53,1,0,0,0,73,57,1,0,0,0,73,61,1,0,0,0,73,66,1,0,0,0,73,69,
-  	1,0,0,0,73,70,1,0,0,0,73,71,1,0,0,0,74,78,1,0,0,0,75,77,5,32,0,0,76,75,
-  	1,0,0,0,77,80,1,0,0,0,78,76,1,0,0,0,78,79,1,0,0,0,79,3,1,0,0,0,80,78,
-  	1,0,0,0,81,82,3,2,1,0,82,94,3,22,11,0,83,84,5,24,0,0,84,85,5,65,0,0,85,
-  	88,5,25,0,0,86,87,5,30,0,0,87,89,3,6,3,0,88,86,1,0,0,0,88,89,1,0,0,0,
-  	89,95,1,0,0,0,90,91,5,30,0,0,91,93,7,0,0,0,92,90,1,0,0,0,92,93,1,0,0,
-  	0,93,95,1,0,0,0,94,83,1,0,0,0,94,92,1,0,0,0,95,96,1,0,0,0,96,97,5,28,
-  	0,0,97,5,1,0,0,0,98,107,5,26,0,0,99,104,3,8,4,0,100,101,5,29,0,0,101,
-  	103,3,8,4,0,102,100,1,0,0,0,103,106,1,0,0,0,104,102,1,0,0,0,104,105,1,
-  	0,0,0,105,108,1,0,0,0,106,104,1,0,0,0,107,99,1,0,0,0,107,108,1,0,0,0,
-  	108,109,1,0,0,0,109,110,5,27,0,0,110,7,1,0,0,0,111,115,5,65,0,0,112,115,
-  	5,66,0,0,113,115,3,22,11,0,114,111,1,0,0,0,114,112,1,0,0,0,114,113,1,
-  	0,0,0,115,9,1,0,0,0,116,117,3,12,6,0,117,118,3,22,11,0,118,120,5,22,0,
-  	0,119,121,3,14,7,0,120,119,1,0,0,0,120,121,1,0,0,0,121,122,1,0,0,0,122,
-  	123,5,23,0,0,123,124,3,18,9,0,124,11,1,0,0,0,125,128,3,2,1,0,126,128,
-  	5,10,0,0,127,125,1,0,0,0,127,126,1,0,0,0,128,13,1,0,0,0,129,134,3,16,
-  	8,0,130,131,5,29,0,0,131,133,3,16,8,0,132,130,1,0,0,0,133,136,1,0,0,0,
-  	134,132,1,0,0,0,134,135,1,0,0,0,135,15,1,0,0,0,136,134,1,0,0,0,137,138,
-  	3,2,1,0,138,139,3,22,11,0,139,17,1,0,0,0,140,144,5,26,0,0,141,143,3,20,
-  	10,0,142,141,1,0,0,0,143,146,1,0,0,0,144,142,1,0,0,0,144,145,1,0,0,0,
-  	145,147,1,0,0,0,146,144,1,0,0,0,147,148,5,27,0,0,148,19,1,0,0,0,149,208,
-  	3,18,9,0,150,151,5,13,0,0,151,152,5,22,0,0,152,153,3,26,13,0,153,154,
-  	5,23,0,0,154,157,3,20,10,0,155,156,5,14,0,0,156,158,3,20,10,0,157,155,
-  	1,0,0,0,157,158,1,0,0,0,158,208,1,0,0,0,159,160,5,15,0,0,160,161,5,22,
-  	0,0,161,162,3,26,13,0,162,163,5,23,0,0,163,166,3,20,10,0,164,165,5,20,
-  	0,0,165,167,3,20,10,0,166,164,1,0,0,0,166,167,1,0,0,0,167,208,1,0,0,0,
-  	168,170,5,16,0,0,169,171,3,26,13,0,170,169,1,0,0,0,170,171,1,0,0,0,171,
-  	172,1,0,0,0,172,208,5,28,0,0,173,174,5,17,0,0,174,208,5,28,0,0,175,176,
-  	5,18,0,0,176,208,5,28,0,0,177,178,5,12,0,0,178,179,3,2,1,0,179,191,3,
-  	22,11,0,180,181,5,24,0,0,181,182,5,65,0,0,182,185,5,25,0,0,183,184,5,
-  	30,0,0,184,186,3,6,3,0,185,183,1,0,0,0,185,186,1,0,0,0,186,192,1,0,0,
-  	0,187,188,5,30,0,0,188,190,3,26,13,0,189,187,1,0,0,0,189,190,1,0,0,0,
-  	190,192,1,0,0,0,191,180,1,0,0,0,191,189,1,0,0,0,192,193,1,0,0,0,193,194,
-  	5,28,0,0,194,208,1,0,0,0,195,196,5,68,0,0,196,197,5,69,0,0,197,208,5,
-  	70,0,0,198,208,5,28,0,0,199,200,5,64,0,0,200,208,5,63,0,0,201,202,5,19,
-  	0,0,202,203,5,64,0,0,203,208,5,28,0,0,204,205,3,26,13,0,205,206,5,28,
-  	0,0,206,208,1,0,0,0,207,149,1,0,0,0,207,150,1,0,0,0,207,159,1,0,0,0,207,
-  	168,1,0,0,0,207,173,1,0,0,0,207,175,1,0,0,0,207,177,1,0,0,0,207,195,1,
-  	0,0,0,207,198,1,0,0,0,207,199,1,0,0,0,207,201,1,0,0,0,207,204,1,0,0,0,
-  	208,21,1,0,0,0,209,210,5,64,0,0,210,211,5,31,0,0,211,212,5,65,0,0,212,
-  	23,1,0,0,0,213,214,7,1,0,0,214,25,1,0,0,0,215,308,5,65,0,0,216,308,5,
-  	66,0,0,217,219,5,21,0,0,218,217,1,0,0,0,218,219,1,0,0,0,219,220,1,0,0,
-  	0,220,221,3,22,11,0,221,222,5,24,0,0,222,223,3,26,13,0,223,224,5,25,0,
-  	0,224,225,3,24,12,0,225,226,3,26,13,0,226,308,1,0,0,0,227,229,5,21,0,
-  	0,228,227,1,0,0,0,228,229,1,0,0,0,229,230,1,0,0,0,230,231,3,22,11,0,231,
-  	232,3,24,12,0,232,233,3,26,13,0,233,308,1,0,0,0,234,236,5,21,0,0,235,
-  	234,1,0,0,0,235,236,1,0,0,0,236,237,1,0,0,0,237,238,5,32,0,0,238,239,
-  	5,22,0,0,239,240,3,26,13,0,240,241,5,23,0,0,241,242,3,24,12,0,242,243,
-  	3,26,13,0,243,308,1,0,0,0,244,245,3,22,11,0,245,246,5,24,0,0,246,247,
-  	3,26,13,0,247,250,5,25,0,0,248,249,5,30,0,0,249,251,3,26,13,0,250,248,
-  	1,0,0,0,250,251,1,0,0,0,251,308,1,0,0,0,252,253,3,22,11,0,253,254,5,30,
-  	0,0,254,255,3,26,13,0,255,308,1,0,0,0,256,257,5,32,0,0,257,258,5,22,0,
-  	0,258,259,3,26,13,0,259,262,5,23,0,0,260,261,5,30,0,0,261,263,3,26,13,
-  	0,262,260,1,0,0,0,262,263,1,0,0,0,263,308,1,0,0,0,264,265,7,2,0,0,265,
-  	266,5,22,0,0,266,267,3,26,13,0,267,268,5,23,0,0,268,308,1,0,0,0,269,270,
-  	5,22,0,0,270,271,3,26,13,0,271,272,3,30,15,0,272,273,3,26,13,0,273,274,
-  	5,23,0,0,274,308,1,0,0,0,275,276,5,22,0,0,276,277,3,26,13,0,277,278,5,
-  	62,0,0,278,279,3,26,13,0,279,280,5,63,0,0,280,281,3,26,13,0,281,282,5,
-  	23,0,0,282,308,1,0,0,0,283,284,5,22,0,0,284,285,3,2,1,0,285,286,5,23,
-  	0,0,286,287,5,22,0,0,287,288,3,26,13,0,288,289,5,23,0,0,289,308,1,0,0,
-  	0,290,291,3,22,11,0,291,293,5,22,0,0,292,294,3,28,14,0,293,292,1,0,0,
-  	0,293,294,1,0,0,0,294,295,1,0,0,0,295,296,5,23,0,0,296,308,1,0,0,0,297,
-  	298,5,22,0,0,298,299,3,26,13,0,299,300,5,23,0,0,300,301,5,22,0,0,301,
-  	302,5,23,0,0,302,308,1,0,0,0,303,304,5,64,0,0,304,305,5,22,0,0,305,308,
-  	5,23,0,0,306,308,3,22,11,0,307,215,1,0,0,0,307,216,1,0,0,0,307,218,1,
-  	0,0,0,307,228,1,0,0,0,307,235,1,0,0,0,307,244,1,0,0,0,307,252,1,0,0,0,
-  	307,256,1,0,0,0,307,264,1,0,0,0,307,269,1,0,0,0,307,275,1,0,0,0,307,283,
-  	1,0,0,0,307,290,1,0,0,0,307,297,1,0,0,0,307,303,1,0,0,0,307,306,1,0,0,
-  	0,308,27,1,0,0,0,309,314,3,26,13,0,310,311,5,29,0,0,311,313,3,26,13,0,
-  	312,310,1,0,0,0,313,316,1,0,0,0,314,312,1,0,0,0,314,315,1,0,0,0,315,29,
-  	1,0,0,0,316,314,1,0,0,0,317,318,7,3,0,0,318,31,1,0,0,0,34,36,43,49,53,
-  	57,61,66,73,78,88,92,94,104,107,114,120,127,134,144,157,166,170,185,189,
-  	191,207,218,228,235,250,262,293,307,314
+  	74,8,1,1,1,5,1,77,8,1,10,1,12,1,80,9,1,1,1,1,1,4,1,84,8,1,11,1,12,1,85,
+  	3,1,88,8,1,1,2,1,2,1,2,1,2,1,2,1,2,1,2,3,2,97,8,2,1,2,1,2,3,2,101,8,2,
+  	3,2,103,8,2,1,2,1,2,1,3,1,3,1,3,1,3,5,3,111,8,3,10,3,12,3,114,9,3,3,3,
+  	116,8,3,1,3,1,3,1,4,1,4,1,4,3,4,123,8,4,1,5,1,5,1,5,1,5,3,5,129,8,5,1,
+  	5,1,5,1,5,1,6,1,6,3,6,136,8,6,1,7,1,7,1,7,5,7,141,8,7,10,7,12,7,144,9,
+  	7,1,8,1,8,1,8,1,9,1,9,5,9,151,8,9,10,9,12,9,154,9,9,1,9,1,9,1,10,1,10,
+  	1,10,1,10,1,10,1,10,1,10,1,10,3,10,166,8,10,1,10,1,10,1,10,1,10,1,10,
+  	1,10,1,10,3,10,175,8,10,1,10,1,10,3,10,179,8,10,1,10,1,10,1,10,1,10,1,
+  	10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,3,10,194,8,10,1,10,1,10,3,
+  	10,198,8,10,3,10,200,8,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,
+  	1,10,1,10,1,10,1,10,1,10,3,10,216,8,10,1,11,1,11,1,11,1,11,1,12,1,12,
+  	1,13,1,13,1,13,3,13,227,8,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,
+  	3,13,237,8,13,1,13,1,13,1,13,1,13,1,13,3,13,244,8,13,1,13,1,13,1,13,1,
+  	13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,3,13,259,8,13,1,13,1,
+  	13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,3,13,271,8,13,1,13,1,13,1,
+  	13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,
+  	13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,3,13,302,
+  	8,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,1,13,3,13,
+  	316,8,13,1,14,1,14,1,14,5,14,321,8,14,10,14,12,14,324,9,14,1,15,1,15,
+  	1,15,0,0,16,0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,0,4,1,0,65,66,
+  	1,0,52,61,1,0,33,36,2,0,32,34,37,51,378,0,32,1,0,0,0,2,87,1,0,0,0,4,89,
+  	1,0,0,0,6,106,1,0,0,0,8,122,1,0,0,0,10,124,1,0,0,0,12,135,1,0,0,0,14,
+  	137,1,0,0,0,16,145,1,0,0,0,18,148,1,0,0,0,20,215,1,0,0,0,22,217,1,0,0,
+  	0,24,221,1,0,0,0,26,315,1,0,0,0,28,317,1,0,0,0,30,325,1,0,0,0,32,36,5,
+  	1,0,0,33,35,3,4,2,0,34,33,1,0,0,0,35,38,1,0,0,0,36,34,1,0,0,0,36,37,1,
+  	0,0,0,37,39,1,0,0,0,38,36,1,0,0,0,39,43,5,2,0,0,40,42,3,10,5,0,41,40,
+  	1,0,0,0,42,45,1,0,0,0,43,41,1,0,0,0,43,44,1,0,0,0,44,46,1,0,0,0,45,43,
+  	1,0,0,0,46,47,5,0,0,1,47,1,1,0,0,0,48,50,5,9,0,0,49,48,1,0,0,0,49,50,
+  	1,0,0,0,50,51,1,0,0,0,51,74,5,4,0,0,52,54,5,9,0,0,53,52,1,0,0,0,53,54,
+  	1,0,0,0,54,55,1,0,0,0,55,74,5,5,0,0,56,58,5,9,0,0,57,56,1,0,0,0,57,58,
+  	1,0,0,0,58,59,1,0,0,0,59,74,5,3,0,0,60,62,5,9,0,0,61,60,1,0,0,0,61,62,
+  	1,0,0,0,62,63,1,0,0,0,63,64,5,6,0,0,64,74,5,6,0,0,65,67,5,9,0,0,66,65,
+  	1,0,0,0,66,67,1,0,0,0,67,68,1,0,0,0,68,74,5,6,0,0,69,74,5,7,0,0,70,74,
+  	5,8,0,0,71,72,5,11,0,0,72,74,5,64,0,0,73,49,1,0,0,0,73,53,1,0,0,0,73,
+  	57,1,0,0,0,73,61,1,0,0,0,73,66,1,0,0,0,73,69,1,0,0,0,73,70,1,0,0,0,73,
+  	71,1,0,0,0,74,78,1,0,0,0,75,77,5,32,0,0,76,75,1,0,0,0,77,80,1,0,0,0,78,
+  	76,1,0,0,0,78,79,1,0,0,0,79,88,1,0,0,0,80,78,1,0,0,0,81,83,5,10,0,0,82,
+  	84,5,32,0,0,83,82,1,0,0,0,84,85,1,0,0,0,85,83,1,0,0,0,85,86,1,0,0,0,86,
+  	88,1,0,0,0,87,73,1,0,0,0,87,81,1,0,0,0,88,3,1,0,0,0,89,90,3,2,1,0,90,
+  	102,3,22,11,0,91,92,5,24,0,0,92,93,5,65,0,0,93,96,5,25,0,0,94,95,5,30,
+  	0,0,95,97,3,6,3,0,96,94,1,0,0,0,96,97,1,0,0,0,97,103,1,0,0,0,98,99,5,
+  	30,0,0,99,101,7,0,0,0,100,98,1,0,0,0,100,101,1,0,0,0,101,103,1,0,0,0,
+  	102,91,1,0,0,0,102,100,1,0,0,0,103,104,1,0,0,0,104,105,5,28,0,0,105,5,
+  	1,0,0,0,106,115,5,26,0,0,107,112,3,8,4,0,108,109,5,29,0,0,109,111,3,8,
+  	4,0,110,108,1,0,0,0,111,114,1,0,0,0,112,110,1,0,0,0,112,113,1,0,0,0,113,
+  	116,1,0,0,0,114,112,1,0,0,0,115,107,1,0,0,0,115,116,1,0,0,0,116,117,1,
+  	0,0,0,117,118,5,27,0,0,118,7,1,0,0,0,119,123,5,65,0,0,120,123,5,66,0,
+  	0,121,123,3,22,11,0,122,119,1,0,0,0,122,120,1,0,0,0,122,121,1,0,0,0,123,
+  	9,1,0,0,0,124,125,3,12,6,0,125,126,3,22,11,0,126,128,5,22,0,0,127,129,
+  	3,14,7,0,128,127,1,0,0,0,128,129,1,0,0,0,129,130,1,0,0,0,130,131,5,23,
+  	0,0,131,132,3,18,9,0,132,11,1,0,0,0,133,136,3,2,1,0,134,136,5,10,0,0,
+  	135,133,1,0,0,0,135,134,1,0,0,0,136,13,1,0,0,0,137,142,3,16,8,0,138,139,
+  	5,29,0,0,139,141,3,16,8,0,140,138,1,0,0,0,141,144,1,0,0,0,142,140,1,0,
+  	0,0,142,143,1,0,0,0,143,15,1,0,0,0,144,142,1,0,0,0,145,146,3,2,1,0,146,
+  	147,3,22,11,0,147,17,1,0,0,0,148,152,5,26,0,0,149,151,3,20,10,0,150,149,
+  	1,0,0,0,151,154,1,0,0,0,152,150,1,0,0,0,152,153,1,0,0,0,153,155,1,0,0,
+  	0,154,152,1,0,0,0,155,156,5,27,0,0,156,19,1,0,0,0,157,216,3,18,9,0,158,
+  	159,5,13,0,0,159,160,5,22,0,0,160,161,3,26,13,0,161,162,5,23,0,0,162,
+  	165,3,20,10,0,163,164,5,14,0,0,164,166,3,20,10,0,165,163,1,0,0,0,165,
+  	166,1,0,0,0,166,216,1,0,0,0,167,168,5,15,0,0,168,169,5,22,0,0,169,170,
+  	3,26,13,0,170,171,5,23,0,0,171,174,3,20,10,0,172,173,5,20,0,0,173,175,
+  	3,20,10,0,174,172,1,0,0,0,174,175,1,0,0,0,175,216,1,0,0,0,176,178,5,16,
+  	0,0,177,179,3,26,13,0,178,177,1,0,0,0,178,179,1,0,0,0,179,180,1,0,0,0,
+  	180,216,5,28,0,0,181,182,5,17,0,0,182,216,5,28,0,0,183,184,5,18,0,0,184,
+  	216,5,28,0,0,185,186,5,12,0,0,186,187,3,2,1,0,187,199,3,22,11,0,188,189,
+  	5,24,0,0,189,190,5,65,0,0,190,193,5,25,0,0,191,192,5,30,0,0,192,194,3,
+  	6,3,0,193,191,1,0,0,0,193,194,1,0,0,0,194,200,1,0,0,0,195,196,5,30,0,
+  	0,196,198,3,26,13,0,197,195,1,0,0,0,197,198,1,0,0,0,198,200,1,0,0,0,199,
+  	188,1,0,0,0,199,197,1,0,0,0,200,201,1,0,0,0,201,202,5,28,0,0,202,216,
+  	1,0,0,0,203,204,5,68,0,0,204,205,5,69,0,0,205,216,5,70,0,0,206,216,5,
+  	28,0,0,207,208,5,64,0,0,208,216,5,63,0,0,209,210,5,19,0,0,210,211,5,64,
+  	0,0,211,216,5,28,0,0,212,213,3,26,13,0,213,214,5,28,0,0,214,216,1,0,0,
+  	0,215,157,1,0,0,0,215,158,1,0,0,0,215,167,1,0,0,0,215,176,1,0,0,0,215,
+  	181,1,0,0,0,215,183,1,0,0,0,215,185,1,0,0,0,215,203,1,0,0,0,215,206,1,
+  	0,0,0,215,207,1,0,0,0,215,209,1,0,0,0,215,212,1,0,0,0,216,21,1,0,0,0,
+  	217,218,5,64,0,0,218,219,5,31,0,0,219,220,5,65,0,0,220,23,1,0,0,0,221,
+  	222,7,1,0,0,222,25,1,0,0,0,223,316,5,65,0,0,224,316,5,66,0,0,225,227,
+  	5,21,0,0,226,225,1,0,0,0,226,227,1,0,0,0,227,228,1,0,0,0,228,229,3,22,
+  	11,0,229,230,5,24,0,0,230,231,3,26,13,0,231,232,5,25,0,0,232,233,3,24,
+  	12,0,233,234,3,26,13,0,234,316,1,0,0,0,235,237,5,21,0,0,236,235,1,0,0,
+  	0,236,237,1,0,0,0,237,238,1,0,0,0,238,239,3,22,11,0,239,240,3,24,12,0,
+  	240,241,3,26,13,0,241,316,1,0,0,0,242,244,5,21,0,0,243,242,1,0,0,0,243,
+  	244,1,0,0,0,244,245,1,0,0,0,245,246,5,32,0,0,246,247,5,22,0,0,247,248,
+  	3,26,13,0,248,249,5,23,0,0,249,250,3,24,12,0,250,251,3,26,13,0,251,316,
+  	1,0,0,0,252,253,3,22,11,0,253,254,5,24,0,0,254,255,3,26,13,0,255,258,
+  	5,25,0,0,256,257,5,30,0,0,257,259,3,26,13,0,258,256,1,0,0,0,258,259,1,
+  	0,0,0,259,316,1,0,0,0,260,261,3,22,11,0,261,262,5,30,0,0,262,263,3,26,
+  	13,0,263,316,1,0,0,0,264,265,5,32,0,0,265,266,5,22,0,0,266,267,3,26,13,
+  	0,267,270,5,23,0,0,268,269,5,30,0,0,269,271,3,26,13,0,270,268,1,0,0,0,
+  	270,271,1,0,0,0,271,316,1,0,0,0,272,273,7,2,0,0,273,274,5,22,0,0,274,
+  	275,3,26,13,0,275,276,5,23,0,0,276,316,1,0,0,0,277,278,5,22,0,0,278,279,
+  	3,26,13,0,279,280,3,30,15,0,280,281,3,26,13,0,281,282,5,23,0,0,282,316,
+  	1,0,0,0,283,284,5,22,0,0,284,285,3,26,13,0,285,286,5,62,0,0,286,287,3,
+  	26,13,0,287,288,5,63,0,0,288,289,3,26,13,0,289,290,5,23,0,0,290,316,1,
+  	0,0,0,291,292,5,22,0,0,292,293,3,2,1,0,293,294,5,23,0,0,294,295,5,22,
+  	0,0,295,296,3,26,13,0,296,297,5,23,0,0,297,316,1,0,0,0,298,299,3,22,11,
+  	0,299,301,5,22,0,0,300,302,3,28,14,0,301,300,1,0,0,0,301,302,1,0,0,0,
+  	302,303,1,0,0,0,303,304,5,23,0,0,304,316,1,0,0,0,305,306,5,22,0,0,306,
+  	307,3,26,13,0,307,308,5,23,0,0,308,309,5,22,0,0,309,310,5,23,0,0,310,
+  	316,1,0,0,0,311,312,5,64,0,0,312,313,5,22,0,0,313,316,5,23,0,0,314,316,
+  	3,22,11,0,315,223,1,0,0,0,315,224,1,0,0,0,315,226,1,0,0,0,315,236,1,0,
+  	0,0,315,243,1,0,0,0,315,252,1,0,0,0,315,260,1,0,0,0,315,264,1,0,0,0,315,
+  	272,1,0,0,0,315,277,1,0,0,0,315,283,1,0,0,0,315,291,1,0,0,0,315,298,1,
+  	0,0,0,315,305,1,0,0,0,315,311,1,0,0,0,315,314,1,0,0,0,316,27,1,0,0,0,
+  	317,322,3,26,13,0,318,319,5,29,0,0,319,321,3,26,13,0,320,318,1,0,0,0,
+  	321,324,1,0,0,0,322,320,1,0,0,0,322,323,1,0,0,0,323,29,1,0,0,0,324,322,
+  	1,0,0,0,325,326,7,3,0,0,326,31,1,0,0,0,36,36,43,49,53,57,61,66,73,78,
+  	85,87,96,100,102,112,115,122,128,135,142,152,165,174,178,193,197,199,
+  	215,226,236,243,258,270,301,315,322
   };
   staticData->serializedATN = antlr4::atn::SerializedATNView(serializedATNSegment, sizeof(serializedATNSegment) / sizeof(serializedATNSegment[0]));
 
@@ -308,7 +311,7 @@ RccIRParser::ProgramContext* RccIRParser::program() {
     _errHandler->sync(this);
     _la = _input->LA(1);
     while ((((_la & ~ 0x3fULL) == 0) &&
-      ((1ULL << _la) & 3064) != 0)) {
+      ((1ULL << _la) & 4088) != 0)) {
       setState(33);
       globalDecl();
       setState(38);
@@ -395,6 +398,10 @@ tree::TerminalNode* RccIRParser::TypeSpecContext::UNSIGNED_KW() {
   return getToken(RccIRParser::UNSIGNED_KW, 0);
 }
 
+tree::TerminalNode* RccIRParser::TypeSpecContext::VOID_KW() {
+  return getToken(RccIRParser::VOID_KW, 0);
+}
+
 
 size_t RccIRParser::TypeSpecContext::getRuleIndex() const {
   return RccIRParser::RuleTypeSpec;
@@ -421,114 +428,148 @@ RccIRParser::TypeSpecContext* RccIRParser::typeSpec() {
     exitRule();
   });
   try {
-    enterOuterAlt(_localctx, 1);
-    setState(73);
+    setState(87);
     _errHandler->sync(this);
-    switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 7, _ctx)) {
-    case 1: {
-      setState(49);
-      _errHandler->sync(this);
+    switch (_input->LA(1)) {
+      case RccIRParser::INT_KW:
+      case RccIRParser::CHAR_KW:
+      case RccIRParser::SHORT_KW:
+      case RccIRParser::LONG_KW:
+      case RccIRParser::FLOAT_KW:
+      case RccIRParser::DOUBLE_KW:
+      case RccIRParser::UNSIGNED_KW:
+      case RccIRParser::STRUCT_KW: {
+        enterOuterAlt(_localctx, 1);
+        setState(73);
+        _errHandler->sync(this);
+        switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 7, _ctx)) {
+        case 1: {
+          setState(49);
+          _errHandler->sync(this);
 
-      _la = _input->LA(1);
-      if (_la == RccIRParser::UNSIGNED_KW) {
-        setState(48);
-        match(RccIRParser::UNSIGNED_KW);
+          _la = _input->LA(1);
+          if (_la == RccIRParser::UNSIGNED_KW) {
+            setState(48);
+            match(RccIRParser::UNSIGNED_KW);
+          }
+          setState(51);
+          match(RccIRParser::CHAR_KW);
+          break;
+        }
+
+        case 2: {
+          setState(53);
+          _errHandler->sync(this);
+
+          _la = _input->LA(1);
+          if (_la == RccIRParser::UNSIGNED_KW) {
+            setState(52);
+            match(RccIRParser::UNSIGNED_KW);
+          }
+          setState(55);
+          match(RccIRParser::SHORT_KW);
+          break;
+        }
+
+        case 3: {
+          setState(57);
+          _errHandler->sync(this);
+
+          _la = _input->LA(1);
+          if (_la == RccIRParser::UNSIGNED_KW) {
+            setState(56);
+            match(RccIRParser::UNSIGNED_KW);
+          }
+          setState(59);
+          match(RccIRParser::INT_KW);
+          break;
+        }
+
+        case 4: {
+          setState(61);
+          _errHandler->sync(this);
+
+          _la = _input->LA(1);
+          if (_la == RccIRParser::UNSIGNED_KW) {
+            setState(60);
+            match(RccIRParser::UNSIGNED_KW);
+          }
+          setState(63);
+          match(RccIRParser::LONG_KW);
+          setState(64);
+          match(RccIRParser::LONG_KW);
+          break;
+        }
+
+        case 5: {
+          setState(66);
+          _errHandler->sync(this);
+
+          _la = _input->LA(1);
+          if (_la == RccIRParser::UNSIGNED_KW) {
+            setState(65);
+            match(RccIRParser::UNSIGNED_KW);
+          }
+          setState(68);
+          match(RccIRParser::LONG_KW);
+          break;
+        }
+
+        case 6: {
+          setState(69);
+          match(RccIRParser::FLOAT_KW);
+          break;
+        }
+
+        case 7: {
+          setState(70);
+          match(RccIRParser::DOUBLE_KW);
+          break;
+        }
+
+        case 8: {
+          setState(71);
+          match(RccIRParser::STRUCT_KW);
+          setState(72);
+          match(RccIRParser::IDENT);
+          break;
+        }
+
+        default:
+          break;
+        }
+        setState(78);
+        _errHandler->sync(this);
+        _la = _input->LA(1);
+        while (_la == RccIRParser::STAR) {
+          setState(75);
+          match(RccIRParser::STAR);
+          setState(80);
+          _errHandler->sync(this);
+          _la = _input->LA(1);
+        }
+        break;
       }
-      setState(51);
-      match(RccIRParser::CHAR_KW);
-      break;
-    }
 
-    case 2: {
-      setState(53);
-      _errHandler->sync(this);
-
-      _la = _input->LA(1);
-      if (_la == RccIRParser::UNSIGNED_KW) {
-        setState(52);
-        match(RccIRParser::UNSIGNED_KW);
+      case RccIRParser::VOID_KW: {
+        enterOuterAlt(_localctx, 2);
+        setState(81);
+        match(RccIRParser::VOID_KW);
+        setState(83); 
+        _errHandler->sync(this);
+        _la = _input->LA(1);
+        do {
+          setState(82);
+          match(RccIRParser::STAR);
+          setState(85); 
+          _errHandler->sync(this);
+          _la = _input->LA(1);
+        } while (_la == RccIRParser::STAR);
+        break;
       }
-      setState(55);
-      match(RccIRParser::SHORT_KW);
-      break;
-    }
-
-    case 3: {
-      setState(57);
-      _errHandler->sync(this);
-
-      _la = _input->LA(1);
-      if (_la == RccIRParser::UNSIGNED_KW) {
-        setState(56);
-        match(RccIRParser::UNSIGNED_KW);
-      }
-      setState(59);
-      match(RccIRParser::INT_KW);
-      break;
-    }
-
-    case 4: {
-      setState(61);
-      _errHandler->sync(this);
-
-      _la = _input->LA(1);
-      if (_la == RccIRParser::UNSIGNED_KW) {
-        setState(60);
-        match(RccIRParser::UNSIGNED_KW);
-      }
-      setState(63);
-      match(RccIRParser::LONG_KW);
-      setState(64);
-      match(RccIRParser::LONG_KW);
-      break;
-    }
-
-    case 5: {
-      setState(66);
-      _errHandler->sync(this);
-
-      _la = _input->LA(1);
-      if (_la == RccIRParser::UNSIGNED_KW) {
-        setState(65);
-        match(RccIRParser::UNSIGNED_KW);
-      }
-      setState(68);
-      match(RccIRParser::LONG_KW);
-      break;
-    }
-
-    case 6: {
-      setState(69);
-      match(RccIRParser::FLOAT_KW);
-      break;
-    }
-
-    case 7: {
-      setState(70);
-      match(RccIRParser::DOUBLE_KW);
-      break;
-    }
-
-    case 8: {
-      setState(71);
-      match(RccIRParser::STRUCT_KW);
-      setState(72);
-      match(RccIRParser::IDENT);
-      break;
-    }
 
     default:
-      break;
-    }
-    setState(78);
-    _errHandler->sync(this);
-    _la = _input->LA(1);
-    while (_la == RccIRParser::STAR) {
-      setState(75);
-      match(RccIRParser::STAR);
-      setState(80);
-      _errHandler->sync(this);
-      _la = _input->LA(1);
+      throw NoViableAltException(this);
     }
    
   }
@@ -610,28 +651,28 @@ RccIRParser::GlobalDeclContext* RccIRParser::globalDecl() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(81);
+    setState(89);
     typeSpec();
-    setState(82);
+    setState(90);
     ref();
-    setState(94);
+    setState(102);
     _errHandler->sync(this);
     switch (_input->LA(1)) {
       case RccIRParser::LBRACK: {
-        setState(83);
+        setState(91);
         match(RccIRParser::LBRACK);
-        setState(84);
+        setState(92);
         match(RccIRParser::NUMBER);
-        setState(85);
+        setState(93);
         match(RccIRParser::RBRACK);
-        setState(88);
+        setState(96);
         _errHandler->sync(this);
 
         _la = _input->LA(1);
         if (_la == RccIRParser::ASSIGN) {
-          setState(86);
+          setState(94);
           match(RccIRParser::ASSIGN);
-          setState(87);
+          setState(95);
           initList();
         }
         break;
@@ -639,14 +680,14 @@ RccIRParser::GlobalDeclContext* RccIRParser::globalDecl() {
 
       case RccIRParser::SEMI:
       case RccIRParser::ASSIGN: {
-        setState(92);
+        setState(100);
         _errHandler->sync(this);
 
         _la = _input->LA(1);
         if (_la == RccIRParser::ASSIGN) {
-          setState(90);
+          setState(98);
           match(RccIRParser::ASSIGN);
-          setState(91);
+          setState(99);
           _la = _input->LA(1);
           if (!(_la == RccIRParser::NUMBER
 
@@ -664,7 +705,7 @@ RccIRParser::GlobalDeclContext* RccIRParser::globalDecl() {
     default:
       throw NoViableAltException(this);
     }
-    setState(96);
+    setState(104);
     match(RccIRParser::SEMI);
    
   }
@@ -734,30 +775,30 @@ RccIRParser::InitListContext* RccIRParser::initList() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(98);
+    setState(106);
     match(RccIRParser::LBRACE);
-    setState(107);
+    setState(115);
     _errHandler->sync(this);
 
     _la = _input->LA(1);
     if (((((_la - 64) & ~ 0x3fULL) == 0) &&
       ((1ULL << (_la - 64)) & 7) != 0)) {
-      setState(99);
+      setState(107);
       initElem();
-      setState(104);
+      setState(112);
       _errHandler->sync(this);
       _la = _input->LA(1);
       while (_la == RccIRParser::COMMA) {
-        setState(100);
+        setState(108);
         match(RccIRParser::COMMA);
-        setState(101);
+        setState(109);
         initElem();
-        setState(106);
+        setState(114);
         _errHandler->sync(this);
         _la = _input->LA(1);
       }
     }
-    setState(109);
+    setState(117);
     match(RccIRParser::RBRACE);
    
   }
@@ -813,26 +854,26 @@ RccIRParser::InitElemContext* RccIRParser::initElem() {
     exitRule();
   });
   try {
-    setState(114);
+    setState(122);
     _errHandler->sync(this);
     switch (_input->LA(1)) {
       case RccIRParser::NUMBER: {
         enterOuterAlt(_localctx, 1);
-        setState(111);
+        setState(119);
         match(RccIRParser::NUMBER);
         break;
       }
 
       case RccIRParser::FLOAT_NUMBER: {
         enterOuterAlt(_localctx, 2);
-        setState(112);
+        setState(120);
         match(RccIRParser::FLOAT_NUMBER);
         break;
       }
 
       case RccIRParser::IDENT: {
         enterOuterAlt(_localctx, 3);
-        setState(113);
+        setState(121);
         ref();
         break;
       }
@@ -908,24 +949,24 @@ RccIRParser::FuncDeclContext* RccIRParser::funcDecl() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(116);
+    setState(124);
     typeSpecOrVoid();
-    setState(117);
+    setState(125);
     ref();
-    setState(118);
+    setState(126);
     match(RccIRParser::LPAREN);
-    setState(120);
+    setState(128);
     _errHandler->sync(this);
 
     _la = _input->LA(1);
     if ((((_la & ~ 0x3fULL) == 0) &&
-      ((1ULL << _la) & 3064) != 0)) {
-      setState(119);
+      ((1ULL << _la) & 4088) != 0)) {
+      setState(127);
       paramList();
     }
-    setState(122);
+    setState(130);
     match(RccIRParser::RPAREN);
-    setState(123);
+    setState(131);
     block();
    
   }
@@ -977,32 +1018,25 @@ RccIRParser::TypeSpecOrVoidContext* RccIRParser::typeSpecOrVoid() {
     exitRule();
   });
   try {
-    setState(127);
+    setState(135);
     _errHandler->sync(this);
-    switch (_input->LA(1)) {
-      case RccIRParser::INT_KW:
-      case RccIRParser::CHAR_KW:
-      case RccIRParser::SHORT_KW:
-      case RccIRParser::LONG_KW:
-      case RccIRParser::FLOAT_KW:
-      case RccIRParser::DOUBLE_KW:
-      case RccIRParser::UNSIGNED_KW:
-      case RccIRParser::STRUCT_KW: {
-        enterOuterAlt(_localctx, 1);
-        setState(125);
-        typeSpec();
-        break;
-      }
+    switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 18, _ctx)) {
+    case 1: {
+      enterOuterAlt(_localctx, 1);
+      setState(133);
+      typeSpec();
+      break;
+    }
 
-      case RccIRParser::VOID_KW: {
-        enterOuterAlt(_localctx, 2);
-        setState(126);
-        match(RccIRParser::VOID_KW);
-        break;
-      }
+    case 2: {
+      enterOuterAlt(_localctx, 2);
+      setState(134);
+      match(RccIRParser::VOID_KW);
+      break;
+    }
 
     default:
-      throw NoViableAltException(this);
+      break;
     }
    
   }
@@ -1064,17 +1098,17 @@ RccIRParser::ParamListContext* RccIRParser::paramList() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(129);
+    setState(137);
     param();
-    setState(134);
+    setState(142);
     _errHandler->sync(this);
     _la = _input->LA(1);
     while (_la == RccIRParser::COMMA) {
-      setState(130);
+      setState(138);
       match(RccIRParser::COMMA);
-      setState(131);
+      setState(139);
       param();
-      setState(136);
+      setState(144);
       _errHandler->sync(this);
       _la = _input->LA(1);
     }
@@ -1129,9 +1163,9 @@ RccIRParser::ParamContext* RccIRParser::param() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(137);
+    setState(145);
     typeSpec();
-    setState(138);
+    setState(146);
     ref();
    
   }
@@ -1193,20 +1227,20 @@ RccIRParser::BlockContext* RccIRParser::block() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(140);
+    setState(148);
     match(RccIRParser::LBRACE);
-    setState(144);
+    setState(152);
     _errHandler->sync(this);
     _la = _input->LA(1);
     while (((((_la - 12) & ~ 0x3fULL) == 0) &&
       ((1ULL << (_la - 12)) & 103582791462110971) != 0)) {
-      setState(141);
+      setState(149);
       stmt();
-      setState(146);
+      setState(154);
       _errHandler->sync(this);
       _la = _input->LA(1);
     }
-    setState(147);
+    setState(155);
     match(RccIRParser::RBRACE);
    
   }
@@ -1551,13 +1585,13 @@ RccIRParser::StmtContext* RccIRParser::stmt() {
     exitRule();
   });
   try {
-    setState(207);
+    setState(215);
     _errHandler->sync(this);
-    switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 25, _ctx)) {
+    switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 27, _ctx)) {
     case 1: {
       _localctx = _tracker.createInstance<RccIRParser::BlockStmtContext>(_localctx);
       enterOuterAlt(_localctx, 1);
-      setState(149);
+      setState(157);
       block();
       break;
     }
@@ -1565,24 +1599,24 @@ RccIRParser::StmtContext* RccIRParser::stmt() {
     case 2: {
       _localctx = _tracker.createInstance<RccIRParser::IfStmtContext>(_localctx);
       enterOuterAlt(_localctx, 2);
-      setState(150);
+      setState(158);
       match(RccIRParser::IF_KW);
-      setState(151);
+      setState(159);
       match(RccIRParser::LPAREN);
-      setState(152);
+      setState(160);
       expr();
-      setState(153);
+      setState(161);
       match(RccIRParser::RPAREN);
-      setState(154);
+      setState(162);
       stmt();
-      setState(157);
+      setState(165);
       _errHandler->sync(this);
 
-      switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 19, _ctx)) {
+      switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 21, _ctx)) {
       case 1: {
-        setState(155);
+        setState(163);
         match(RccIRParser::ELSE_KW);
-        setState(156);
+        setState(164);
         stmt();
         break;
       }
@@ -1596,24 +1630,24 @@ RccIRParser::StmtContext* RccIRParser::stmt() {
     case 3: {
       _localctx = _tracker.createInstance<RccIRParser::WhileStmtContext>(_localctx);
       enterOuterAlt(_localctx, 3);
-      setState(159);
+      setState(167);
       match(RccIRParser::WHILE_KW);
-      setState(160);
+      setState(168);
       match(RccIRParser::LPAREN);
-      setState(161);
+      setState(169);
       expr();
-      setState(162);
+      setState(170);
       match(RccIRParser::RPAREN);
-      setState(163);
+      setState(171);
       stmt();
-      setState(166);
+      setState(174);
       _errHandler->sync(this);
 
-      switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 20, _ctx)) {
+      switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 22, _ctx)) {
       case 1: {
-        setState(164);
+        setState(172);
         match(RccIRParser::POST_KW);
-        setState(165);
+        setState(173);
         stmt();
         break;
       }
@@ -1627,18 +1661,18 @@ RccIRParser::StmtContext* RccIRParser::stmt() {
     case 4: {
       _localctx = _tracker.createInstance<RccIRParser::ReturnStmtContext>(_localctx);
       enterOuterAlt(_localctx, 4);
-      setState(168);
+      setState(176);
       match(RccIRParser::RETURN_KW);
-      setState(170);
+      setState(178);
       _errHandler->sync(this);
 
       _la = _input->LA(1);
       if (((((_la - 21) & ~ 0x3fULL) == 0) &&
         ((1ULL << (_la - 21)) & 61572651218947) != 0)) {
-        setState(169);
+        setState(177);
         expr();
       }
-      setState(172);
+      setState(180);
       match(RccIRParser::SEMI);
       break;
     }
@@ -1646,9 +1680,9 @@ RccIRParser::StmtContext* RccIRParser::stmt() {
     case 5: {
       _localctx = _tracker.createInstance<RccIRParser::BreakStmtContext>(_localctx);
       enterOuterAlt(_localctx, 5);
-      setState(173);
+      setState(181);
       match(RccIRParser::BREAK_KW);
-      setState(174);
+      setState(182);
       match(RccIRParser::SEMI);
       break;
     }
@@ -1656,9 +1690,9 @@ RccIRParser::StmtContext* RccIRParser::stmt() {
     case 6: {
       _localctx = _tracker.createInstance<RccIRParser::ContinueStmtContext>(_localctx);
       enterOuterAlt(_localctx, 6);
-      setState(175);
+      setState(183);
       match(RccIRParser::CONTINUE_KW);
-      setState(176);
+      setState(184);
       match(RccIRParser::SEMI);
       break;
     }
@@ -1666,30 +1700,30 @@ RccIRParser::StmtContext* RccIRParser::stmt() {
     case 7: {
       _localctx = _tracker.createInstance<RccIRParser::LocalDeclStmtContext>(_localctx);
       enterOuterAlt(_localctx, 7);
-      setState(177);
+      setState(185);
       match(RccIRParser::LOCAL_KW);
-      setState(178);
+      setState(186);
       typeSpec();
-      setState(179);
+      setState(187);
       ref();
-      setState(191);
+      setState(199);
       _errHandler->sync(this);
       switch (_input->LA(1)) {
         case RccIRParser::LBRACK: {
-          setState(180);
+          setState(188);
           match(RccIRParser::LBRACK);
-          setState(181);
+          setState(189);
           match(RccIRParser::NUMBER);
-          setState(182);
+          setState(190);
           match(RccIRParser::RBRACK);
-          setState(185);
+          setState(193);
           _errHandler->sync(this);
 
           _la = _input->LA(1);
           if (_la == RccIRParser::ASSIGN) {
-            setState(183);
+            setState(191);
             match(RccIRParser::ASSIGN);
-            setState(184);
+            setState(192);
             initList();
           }
           break;
@@ -1697,14 +1731,14 @@ RccIRParser::StmtContext* RccIRParser::stmt() {
 
         case RccIRParser::SEMI:
         case RccIRParser::ASSIGN: {
-          setState(189);
+          setState(197);
           _errHandler->sync(this);
 
           _la = _input->LA(1);
           if (_la == RccIRParser::ASSIGN) {
-            setState(187);
+            setState(195);
             match(RccIRParser::ASSIGN);
-            setState(188);
+            setState(196);
             expr();
           }
           break;
@@ -1713,7 +1747,7 @@ RccIRParser::StmtContext* RccIRParser::stmt() {
       default:
         throw NoViableAltException(this);
       }
-      setState(193);
+      setState(201);
       match(RccIRParser::SEMI);
       break;
     }
@@ -1721,11 +1755,11 @@ RccIRParser::StmtContext* RccIRParser::stmt() {
     case 8: {
       _localctx = _tracker.createInstance<RccIRParser::AsmStmtContext>(_localctx);
       enterOuterAlt(_localctx, 8);
-      setState(195);
+      setState(203);
       match(RccIRParser::ASM_BEGIN);
-      setState(196);
+      setState(204);
       match(RccIRParser::ASM_TEXT);
-      setState(197);
+      setState(205);
       match(RccIRParser::ASM_END);
       break;
     }
@@ -1733,7 +1767,7 @@ RccIRParser::StmtContext* RccIRParser::stmt() {
     case 9: {
       _localctx = _tracker.createInstance<RccIRParser::EmptyStmtContext>(_localctx);
       enterOuterAlt(_localctx, 9);
-      setState(198);
+      setState(206);
       match(RccIRParser::SEMI);
       break;
     }
@@ -1741,9 +1775,9 @@ RccIRParser::StmtContext* RccIRParser::stmt() {
     case 10: {
       _localctx = _tracker.createInstance<RccIRParser::LabelStmtContext>(_localctx);
       enterOuterAlt(_localctx, 10);
-      setState(199);
+      setState(207);
       match(RccIRParser::IDENT);
-      setState(200);
+      setState(208);
       match(RccIRParser::COLON);
       break;
     }
@@ -1751,11 +1785,11 @@ RccIRParser::StmtContext* RccIRParser::stmt() {
     case 11: {
       _localctx = _tracker.createInstance<RccIRParser::GotoStmtContext>(_localctx);
       enterOuterAlt(_localctx, 11);
-      setState(201);
+      setState(209);
       match(RccIRParser::GOTO_KW);
-      setState(202);
+      setState(210);
       match(RccIRParser::IDENT);
-      setState(203);
+      setState(211);
       match(RccIRParser::SEMI);
       break;
     }
@@ -1763,9 +1797,9 @@ RccIRParser::StmtContext* RccIRParser::stmt() {
     case 12: {
       _localctx = _tracker.createInstance<RccIRParser::ExprStmtContext>(_localctx);
       enterOuterAlt(_localctx, 12);
-      setState(204);
+      setState(212);
       expr();
-      setState(205);
+      setState(213);
       match(RccIRParser::SEMI);
       break;
     }
@@ -1828,11 +1862,11 @@ RccIRParser::RefContext* RccIRParser::ref() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(209);
+    setState(217);
     match(RccIRParser::IDENT);
-    setState(210);
+    setState(218);
     match(RccIRParser::HASH);
-    setState(211);
+    setState(219);
     match(RccIRParser::NUMBER);
    
   }
@@ -1918,7 +1952,7 @@ RccIRParser::CompoundOpContext* RccIRParser::compoundOp() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(213);
+    setState(221);
     _la = _input->LA(1);
     if (!((((_la & ~ 0x3fULL) == 0) &&
       ((1ULL << _la) & 4607182418800017408) != 0))) {
@@ -2431,13 +2465,13 @@ RccIRParser::ExprContext* RccIRParser::expr() {
     exitRule();
   });
   try {
-    setState(307);
+    setState(315);
     _errHandler->sync(this);
-    switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 32, _ctx)) {
+    switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 34, _ctx)) {
     case 1: {
       _localctx = _tracker.createInstance<RccIRParser::IntLitExprContext>(_localctx);
       enterOuterAlt(_localctx, 1);
-      setState(215);
+      setState(223);
       match(RccIRParser::NUMBER);
       break;
     }
@@ -2445,7 +2479,7 @@ RccIRParser::ExprContext* RccIRParser::expr() {
     case 2: {
       _localctx = _tracker.createInstance<RccIRParser::FloatLitExprContext>(_localctx);
       enterOuterAlt(_localctx, 2);
-      setState(216);
+      setState(224);
       match(RccIRParser::FLOAT_NUMBER);
       break;
     }
@@ -2453,25 +2487,25 @@ RccIRParser::ExprContext* RccIRParser::expr() {
     case 3: {
       _localctx = _tracker.createInstance<RccIRParser::CompoundIndexExprContext>(_localctx);
       enterOuterAlt(_localctx, 3);
-      setState(218);
+      setState(226);
       _errHandler->sync(this);
 
       _la = _input->LA(1);
       if (_la == RccIRParser::OLDVAL_KW) {
-        setState(217);
+        setState(225);
         match(RccIRParser::OLDVAL_KW);
       }
-      setState(220);
+      setState(228);
       ref();
-      setState(221);
+      setState(229);
       match(RccIRParser::LBRACK);
-      setState(222);
+      setState(230);
       expr();
-      setState(223);
+      setState(231);
       match(RccIRParser::RBRACK);
-      setState(224);
+      setState(232);
       compoundOp();
-      setState(225);
+      setState(233);
       expr();
       break;
     }
@@ -2479,19 +2513,19 @@ RccIRParser::ExprContext* RccIRParser::expr() {
     case 4: {
       _localctx = _tracker.createInstance<RccIRParser::CompoundAssignExprContext>(_localctx);
       enterOuterAlt(_localctx, 4);
-      setState(228);
+      setState(236);
       _errHandler->sync(this);
 
       _la = _input->LA(1);
       if (_la == RccIRParser::OLDVAL_KW) {
-        setState(227);
+        setState(235);
         match(RccIRParser::OLDVAL_KW);
       }
-      setState(230);
+      setState(238);
       ref();
-      setState(231);
+      setState(239);
       compoundOp();
-      setState(232);
+      setState(240);
       expr();
       break;
     }
@@ -2499,25 +2533,25 @@ RccIRParser::ExprContext* RccIRParser::expr() {
     case 5: {
       _localctx = _tracker.createInstance<RccIRParser::CompoundDerefExprContext>(_localctx);
       enterOuterAlt(_localctx, 5);
-      setState(235);
+      setState(243);
       _errHandler->sync(this);
 
       _la = _input->LA(1);
       if (_la == RccIRParser::OLDVAL_KW) {
-        setState(234);
+        setState(242);
         match(RccIRParser::OLDVAL_KW);
       }
-      setState(237);
+      setState(245);
       match(RccIRParser::STAR);
-      setState(238);
+      setState(246);
       match(RccIRParser::LPAREN);
-      setState(239);
+      setState(247);
       expr();
-      setState(240);
+      setState(248);
       match(RccIRParser::RPAREN);
-      setState(241);
+      setState(249);
       compoundOp();
-      setState(242);
+      setState(250);
       expr();
       break;
     }
@@ -2525,22 +2559,22 @@ RccIRParser::ExprContext* RccIRParser::expr() {
     case 6: {
       _localctx = _tracker.createInstance<RccIRParser::IndexExprContext>(_localctx);
       enterOuterAlt(_localctx, 6);
-      setState(244);
+      setState(252);
       ref();
-      setState(245);
+      setState(253);
       match(RccIRParser::LBRACK);
-      setState(246);
+      setState(254);
       expr();
-      setState(247);
+      setState(255);
       match(RccIRParser::RBRACK);
-      setState(250);
+      setState(258);
       _errHandler->sync(this);
 
       _la = _input->LA(1);
       if (_la == RccIRParser::ASSIGN) {
-        setState(248);
+        setState(256);
         match(RccIRParser::ASSIGN);
-        setState(249);
+        setState(257);
         expr();
       }
       break;
@@ -2549,11 +2583,11 @@ RccIRParser::ExprContext* RccIRParser::expr() {
     case 7: {
       _localctx = _tracker.createInstance<RccIRParser::AssignExprContext>(_localctx);
       enterOuterAlt(_localctx, 7);
-      setState(252);
+      setState(260);
       ref();
-      setState(253);
+      setState(261);
       match(RccIRParser::ASSIGN);
-      setState(254);
+      setState(262);
       expr();
       break;
     }
@@ -2561,22 +2595,22 @@ RccIRParser::ExprContext* RccIRParser::expr() {
     case 8: {
       _localctx = _tracker.createInstance<RccIRParser::StarExprContext>(_localctx);
       enterOuterAlt(_localctx, 8);
-      setState(256);
+      setState(264);
       match(RccIRParser::STAR);
-      setState(257);
+      setState(265);
       match(RccIRParser::LPAREN);
-      setState(258);
+      setState(266);
       expr();
-      setState(259);
+      setState(267);
       match(RccIRParser::RPAREN);
-      setState(262);
+      setState(270);
       _errHandler->sync(this);
 
       _la = _input->LA(1);
       if (_la == RccIRParser::ASSIGN) {
-        setState(260);
+        setState(268);
         match(RccIRParser::ASSIGN);
-        setState(261);
+        setState(269);
         expr();
       }
       break;
@@ -2585,7 +2619,7 @@ RccIRParser::ExprContext* RccIRParser::expr() {
     case 9: {
       _localctx = _tracker.createInstance<RccIRParser::UnaryExprContext>(_localctx);
       enterOuterAlt(_localctx, 9);
-      setState(264);
+      setState(272);
       _la = _input->LA(1);
       if (!((((_la & ~ 0x3fULL) == 0) &&
         ((1ULL << _la) & 128849018880) != 0))) {
@@ -2595,11 +2629,11 @@ RccIRParser::ExprContext* RccIRParser::expr() {
         _errHandler->reportMatch(this);
         consume();
       }
-      setState(265);
+      setState(273);
       match(RccIRParser::LPAREN);
-      setState(266);
+      setState(274);
       expr();
-      setState(267);
+      setState(275);
       match(RccIRParser::RPAREN);
       break;
     }
@@ -2607,32 +2641,12 @@ RccIRParser::ExprContext* RccIRParser::expr() {
     case 10: {
       _localctx = _tracker.createInstance<RccIRParser::BinaryExprContext>(_localctx);
       enterOuterAlt(_localctx, 10);
-      setState(269);
-      match(RccIRParser::LPAREN);
-      setState(270);
-      expr();
-      setState(271);
-      binOp();
-      setState(272);
-      expr();
-      setState(273);
-      match(RccIRParser::RPAREN);
-      break;
-    }
-
-    case 11: {
-      _localctx = _tracker.createInstance<RccIRParser::TernaryExprContext>(_localctx);
-      enterOuterAlt(_localctx, 11);
-      setState(275);
-      match(RccIRParser::LPAREN);
-      setState(276);
-      expr();
       setState(277);
-      match(RccIRParser::QUESTION);
+      match(RccIRParser::LPAREN);
       setState(278);
       expr();
       setState(279);
-      match(RccIRParser::COLON);
+      binOp();
       setState(280);
       expr();
       setState(281);
@@ -2640,20 +2654,40 @@ RccIRParser::ExprContext* RccIRParser::expr() {
       break;
     }
 
-    case 12: {
-      _localctx = _tracker.createInstance<RccIRParser::ConvertExprContext>(_localctx);
-      enterOuterAlt(_localctx, 12);
+    case 11: {
+      _localctx = _tracker.createInstance<RccIRParser::TernaryExprContext>(_localctx);
+      enterOuterAlt(_localctx, 11);
       setState(283);
       match(RccIRParser::LPAREN);
       setState(284);
-      typeSpec();
-      setState(285);
-      match(RccIRParser::RPAREN);
-      setState(286);
-      match(RccIRParser::LPAREN);
-      setState(287);
       expr();
+      setState(285);
+      match(RccIRParser::QUESTION);
+      setState(286);
+      expr();
+      setState(287);
+      match(RccIRParser::COLON);
       setState(288);
+      expr();
+      setState(289);
+      match(RccIRParser::RPAREN);
+      break;
+    }
+
+    case 12: {
+      _localctx = _tracker.createInstance<RccIRParser::ConvertExprContext>(_localctx);
+      enterOuterAlt(_localctx, 12);
+      setState(291);
+      match(RccIRParser::LPAREN);
+      setState(292);
+      typeSpec();
+      setState(293);
+      match(RccIRParser::RPAREN);
+      setState(294);
+      match(RccIRParser::LPAREN);
+      setState(295);
+      expr();
+      setState(296);
       match(RccIRParser::RPAREN);
       break;
     }
@@ -2661,20 +2695,20 @@ RccIRParser::ExprContext* RccIRParser::expr() {
     case 13: {
       _localctx = _tracker.createInstance<RccIRParser::CallExprContext>(_localctx);
       enterOuterAlt(_localctx, 13);
-      setState(290);
+      setState(298);
       ref();
-      setState(291);
+      setState(299);
       match(RccIRParser::LPAREN);
-      setState(293);
+      setState(301);
       _errHandler->sync(this);
 
       _la = _input->LA(1);
       if (((((_la - 21) & ~ 0x3fULL) == 0) &&
         ((1ULL << (_la - 21)) & 61572651218947) != 0)) {
-        setState(292);
+        setState(300);
         argList();
       }
-      setState(295);
+      setState(303);
       match(RccIRParser::RPAREN);
       break;
     }
@@ -2682,15 +2716,15 @@ RccIRParser::ExprContext* RccIRParser::expr() {
     case 14: {
       _localctx = _tracker.createInstance<RccIRParser::CallPtrExprContext>(_localctx);
       enterOuterAlt(_localctx, 14);
-      setState(297);
+      setState(305);
       match(RccIRParser::LPAREN);
-      setState(298);
+      setState(306);
       expr();
-      setState(299);
+      setState(307);
       match(RccIRParser::RPAREN);
-      setState(300);
+      setState(308);
       match(RccIRParser::LPAREN);
-      setState(301);
+      setState(309);
       match(RccIRParser::RPAREN);
       break;
     }
@@ -2698,11 +2732,11 @@ RccIRParser::ExprContext* RccIRParser::expr() {
     case 15: {
       _localctx = _tracker.createInstance<RccIRParser::IntrinsicExprContext>(_localctx);
       enterOuterAlt(_localctx, 15);
-      setState(303);
+      setState(311);
       match(RccIRParser::IDENT);
-      setState(304);
+      setState(312);
       match(RccIRParser::LPAREN);
-      setState(305);
+      setState(313);
       match(RccIRParser::RPAREN);
       break;
     }
@@ -2710,7 +2744,7 @@ RccIRParser::ExprContext* RccIRParser::expr() {
     case 16: {
       _localctx = _tracker.createInstance<RccIRParser::VarExprContext>(_localctx);
       enterOuterAlt(_localctx, 16);
-      setState(306);
+      setState(314);
       ref();
       break;
     }
@@ -2778,17 +2812,17 @@ RccIRParser::ArgListContext* RccIRParser::argList() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(309);
+    setState(317);
     expr();
-    setState(314);
+    setState(322);
     _errHandler->sync(this);
     _la = _input->LA(1);
     while (_la == RccIRParser::COMMA) {
-      setState(310);
+      setState(318);
       match(RccIRParser::COMMA);
-      setState(311);
+      setState(319);
       expr();
-      setState(316);
+      setState(324);
       _errHandler->sync(this);
       _la = _input->LA(1);
     }
@@ -2908,7 +2942,7 @@ RccIRParser::BinOpContext* RccIRParser::binOp() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(317);
+    setState(325);
     _la = _input->LA(1);
     if (!((((_la & ~ 0x3fULL) == 0) &&
       ((1ULL << _la) & 4503492253188096) != 0))) {

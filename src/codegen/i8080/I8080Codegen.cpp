@@ -1609,15 +1609,12 @@ void I8080Codegen::genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool want
     }
     // Non-restoring division, with divisor/quotient pinned in registers for the loop's whole
     // run (HL = running remainder, DE = divisor, BC = quotient) - no memory access and no
-    // register-pair shuffling through the stack at all inside the loop itself, unlike the
-    // load-from-memory-every-iteration version this replaced. Each round speculatively does
-    // HL -= DE; a final borrow means that went negative, so it's undone (`dad d`, real 8080
-    // 16-bit add) and the loop stops; otherwise it's kept and the quotient (BC) counts it. This
-    // keeps the common-case iteration to 9 instructions (`mov`/`sub`/`sbb`/`jnc`/`inx`/`jmp`)
-    // instead of the previous 19 (three lhld/shld round trips through memory plus a push/pop
-    // register-pair move) - division by a large dividend needs one iteration per unit of
-    // quotient, so that difference is what used to run a real test past the test harness's own
-    // step-count ceiling (see docs/known-bugs.md).
+    // register-pair shuffling through the stack inside the loop itself. Each round
+    // speculatively does HL -= DE; a final borrow means that went negative, so it's undone
+    // (`dad d`, real 8080 16-bit add) and the loop stops; otherwise it's kept and the quotient
+    // (BC) counts it. This keeps the common-case iteration to 9 instructions
+    // (`mov`/`sub`/`sbb`/`jnc`/`inx`/`jmp`); division by a large dividend needs one iteration
+    // per unit of quotient, so the low per-iteration cost matters.
     emit("lhld", "bc");
     emit("mov", "d,h");
     emit("mov", "e,l");  // de = divisor (fixed for the loop)

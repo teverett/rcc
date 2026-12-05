@@ -57,6 +57,10 @@ std::string typeSpecText(Type t) {
         case BaseType::Struct:
             base = "struct " + t.structTag;
             break;
+        case BaseType::Void:
+            prefix.clear();
+            base = "void";
+            break;
     }
     return prefix + base + std::string(t.ptrDepth, '*');
 }

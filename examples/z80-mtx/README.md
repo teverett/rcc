@@ -19,8 +19,7 @@ already provides.
 
 ## Why no real hardware to test against
 
-Same situation `../z80-sordm5/README.md` describes: no Memotech ROM/BIOS dump or primary
-hardware manual is bundled with this project to run against, so CI instead loads `build/main.raw`
-into an independent Z80 core (`z80-python`) with a small synthetic VDP/sound model standing in
-for the real chips, using the port numbers `src/rt/mtx/mtx.h`'s own header comment documents
-(taken from the MEMU emulator's own source).
+No Memotech ROM/BIOS dump or primary hardware manual is bundled with this project to run
+against, so CI instead loads `build/main.raw` into an independent Z80 core (`z80-python`) with a
+small synthetic VDP/sound model standing in for the real chips, using the port numbers
+`src/rt/mtx/mtx.h`'s own header comment documents (taken from the MEMU emulator's own source).

@@ -1230,7 +1230,7 @@ void W65816Codegen::genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool
         emit("lda", srcWord);
         emit("andi", 0x8000);
         std::string Lneg = newLabel(), Ldone = newLabel();
-        // `stz`, not `ldai 0; sta` - see genDivModCore()'s own isNeg(), the identical fix.
+        // `stz`, not `ldai 0; sta` - see genDivModCore()'s own isNeg() for why.
         emit("stz", dst);
         safeBranch("beq", Ldone, Lneg);
         emitLabel(Lneg);
@@ -1673,9 +1673,8 @@ void W65816Codegen::genLogicalNot(const ir::Expr &rhs) {
 std::optional<std::string> W65816Codegen::assembleInProcess(const std::string &asmText,
                                                              const std::string &format) const {
     if (format == "raw") return assembleW65816(asmText);
-    // "snesrom" (src/fileformat/snesrom/SnesRomFormat.h) resolves through here once
-    // FileFormat.cpp's fileFormatKindFromName() knows its name - see this project's integration
-    // patch notes for the exact addition.
+    // "snesrom" (src/fileformat/snesrom/SnesRomFormat.h) resolves through here via
+    // FileFormat.cpp's fileFormatKindFromName().
     if (auto kind = fileFormatKindFromName(format)) {
         ObjectFile obj = assembleW65816Object(asmText);
         return makeFileFormatWriter(*kind)->write(obj);

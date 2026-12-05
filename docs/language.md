@@ -10,14 +10,16 @@ handful of project-specific choices (its own COFF variant, its
 
 Types: `char`, `short`, `int`, `long`, `long long`, each `signed`
 (the default) or `unsigned`; a pointer to any of those, at any depth
-(`T*`, `T**`, ...); a fixed-size array of any of those or of a
-pointer. A function always declares an explicit return type and may be
-declared with a trailing `;` instead of a body as a prototype,
-resolved by name against whichever file actually defines it regardless
-of textual order. `void` is a valid return type (a function that
-returns no value, via a bare `return;` or by falling off its closing
-`}`); it isn't usable anywhere else `void*`, a `void` parameter, a
-`void` variable, etc. - see "Scope and limitations" below.
+(`T*`, `T**`, ...); `void*` (at any depth); a fixed-size array of any
+of those or of a pointer; a function-pointer declarator (`int
+(*fp)(int);`, as a local, parameter, or struct member - see "Function
+pointers" below). A function always declares an explicit return type
+and may be declared with a trailing `;` instead of a body as a
+prototype, resolved by name against whichever file actually defines it
+regardless of textual order. `void` is also a valid return type (a
+function that returns no value, via a bare `return;` or by falling off
+its closing `}`) - that's the only place a bare `void` (not `void*`)
+is ever legal; see "Scope and limitations" below.
 
 Expressions: the usual arithmetic/comparison/logical/bitwise operators
 (see "Bitwise operators" below for that group specifically), `=` and
@@ -58,10 +60,11 @@ in the narrower form described in "Enums" below.
 
 Deliberate simplifications, not bugs:
 
-- `void` is only a function's return type; it's not a `baseTypeSpec`
-  alternative, so it never appears as a variable/parameter type, a
-  cast/`sizeof` operand, or `void*` - none of those parse. A `void`
-  function's `return;` must have no value (`return expr;` is a
+- A bare `void` (not `void*`) is only ever a function's return type -
+  it never appears as a variable/parameter type, a cast/`sizeof`
+  operand, an array element type, etc.; none of those parse (`void*`
+  is fine in every one of those spots - see "Void pointers" below). A
+  `void` function's `return;` must have no value (`return expr;` is a
   compile error), and calling one is only valid as a bare expression
   statement - using its (nonexistent) result as a value anywhere else
   (an operand, an argument, assigned, `sizeof`'d, ...) is a compile
@@ -138,6 +141,42 @@ Deliberate simplifications, not bugs:
   (see `IRBuilder.cpp`'s own `buildExpr` case for `ExprKind::
   StringLit`), so no backend needs its own string-literal codegen at
   all.
+
+## Void pointers
+
+`void*` (at any depth, `void**`, ...) is a pointer value with no known
+pointee: usable as a local/global/`extern`/`static` local, a struct
+member, a parameter or return type, a cast target, and a `sizeof`
+operand, same as any other pointer, and freely assignable to/from any
+other pointer type (this subset has no stricter pointer-compatibility
+checking than that to begin with — see `IRBuilder.cpp`'s own
+`wrapConvert`). What it *can't* do is anything that needs a pointee
+width: dereferencing it (`*p`), indexing it (`p[i]`), or pointer
+arithmetic on it (`p + 1`, `p++`, `p - q`, ...) are all compile
+errors — cast to a concrete `T*` first. A bare `void` (not `void*`)
+is still never a type of its own anywhere — see "Scope and
+limitations" above.
+
+## Function pointers
+
+A function-pointer declarator — `RetType (*name)(ParamTypes);`, as a
+local (optionally initialized, `int (*fp)(int) = &f;`), a parameter,
+or a struct member — declares `name` with the same plain, untyped
+pointer value a computed function address already was via a bare `int
+fp;` (the dispatch-table idiom described under "Extern declarations"
+below): its own `ParamTypes` are checked for being well-formed types
+but not otherwise retained or enforced anywhere, the declared return
+type becomes `name`'s own pointer type one level up (`void
+(*h)(int);`'s `h` is a `void*`), and calling through it is exactly
+`IR.h`'s `ExprKind::CallPtr` — a parenthesized callee expression,
+`(name)()`, with the same "no arguments" restriction a plain computed
+call already has (there's no per-callee calling-convention slot to
+put one in until the callee is known, which it never is at compile
+time — see `IRBuilder.cpp`'s own `ExprKind::CallPtr` case and
+`tests/func_ptr_call.c`). There's no separate function-pointer *type* distinct
+from an ordinary pointer's, and no comma-list mixing a function-
+pointer declarator with a plain scalar one (`int (*fp)(int), x;`
+doesn't parse — declare `x` separately).
 
 ## Structs
 

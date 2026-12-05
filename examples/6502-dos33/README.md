@@ -34,6 +34,5 @@ the `prodos` footer) and patches tiny hand-written 6502 stubs into the
 simulator's memory at `COUT`/`CROUT`/`HOME`/`SETTXT`/`TABV`/`SETINV`/
 `SETNORM`'s real addresses before running it, so `main()`'s real
 `asm { jsr ... }` calls land somewhere that actually records what was
-printed instead of crashing into empty memory - see
-`.github/workflows/platformtests.yml`'s own comment for exactly what
-each stub does.
+printed instead of crashing into empty memory - see `test.py`'s own
+header comment for exactly what each stub does.
