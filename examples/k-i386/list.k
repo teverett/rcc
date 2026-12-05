@@ -1,4 +1,4 @@
-x// A fixed-capacity generic list - K has no heap/dynamic allocation
+// A fixed-capacity generic list - K has no heap/dynamic allocation
 // (see docs/k-language.md), so List<T>'s backing storage is just an
 // ordinary class field array (a declarator's '[' size ']' always needs
 // a compile-time-constant size), grown by an explicit length counter
@@ -6,13 +6,14 @@ x// A fixed-capacity generic list - K has no heap/dynamic allocation
 // no loop statement) - each step is a method call on 'this', the one
 // receiver shape a method call can always take.
 //
-// Like string.k, this is its own standalone program (its own main()),
-// not something main.k links against: KFrontend.cpp scopes a file's
-// classes to that file alone. Each distinct instantiation
-// (List<int32>, List<int8>, ...) is monomorphized onto its own struct
-// and methods - see KFrontend.cpp's own header comment - so
-// List<int32>'s push/get/sum and List<int8>'s are genuinely separate
-// generated functions, not one shared by a runtime tag check.
+// Like string.k, this is its own standalone program (its own
+// 'Application', K being fully OO), not something main.k links
+// against: KFrontend.cpp scopes a file's classes to that file alone.
+// Each distinct instantiation (List<int32>, List<int8>, ...) is
+// monomorphized onto its own struct and methods - see KFrontend.cpp's
+// own header comment - so List<int32>'s push/get/sum and List<int8>'s
+// are genuinely separate generated functions, not one shared by a
+// runtime tag check.
 //
 // sum()'s own return type is T, so this class can only be instantiated
 // with a scalar T: rcc's IR has no by-value struct calling convention,
@@ -20,16 +21,17 @@ x// A fixed-capacity generic list - K has no heap/dynamic allocation
 // see docs/k-language.md's "Classes and generics". A List<T> without
 // sum() wouldn't have that restriction.
 //
-// K has no constructors, but every scalar field needs an initializer
-// of its own (see docs/k-language.md's "Scope: in"), which doubles as
-// its default value whenever a local of this class is declared -
-// 'len's own '= 0' below is exactly what used to have to be written
-// by hand at every call site (`ints.len = 0;`) before that rule
-// existed; skipping it used to mean push() wrote through a garbage
-// index, reading len out of uninitialized stack memory.
+// K has no constructors, but every scalar field - including a scalar
+// *array* field, like 'items' here - needs an initializer of its own
+// (see docs/k-language.md's "Scope: in"/"Class field defaults"),
+// which doubles as its default value whenever a local of this class
+// is declared. 'len's own '= 0' is exactly what used to have to be
+// written by hand at every call site (`ints.len = 0;`) before that
+// rule existed; skipping it used to mean push() wrote through a
+// garbage index, reading len out of uninitialized stack memory.
 
 class List<T> {
-    T items[8];
+    T items[8] = [0*];
     int32 len = 0;
 
     int32 length() { return this.len; }
@@ -50,17 +52,19 @@ class List<T> {
     T sum() { return this.sumFrom(0); }
 };
 
-int32 main() {
-    List<int32> ints;
-    ints.push(10);
-    ints.push(20);
-    ints.push(30);
+class Application {
+    int32 main() {
+        List<int32> ints;
+        ints.push(10);
+        ints.push(20);
+        ints.push(30);
 
-    List<int8> bytes;
-    bytes.push(1);
-    bytes.push(2);
-    bytes.push(3);
-    bytes.push(4);
+        List<int8> bytes;
+        bytes.push(1);
+        bytes.push(2);
+        bytes.push(3);
+        bytes.push(4);
 
-    return ints.sum() + (int32)bytes.sum();  // 60 + 10 = 70
-}
+        return ints.sum() + (int32)bytes.sum();  // 60 + 10 = 70
+    }
+};

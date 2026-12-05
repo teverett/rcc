@@ -11,7 +11,7 @@
 # declarations": extern only means anything under real separate
 # compilation).
 #
-# Usage: tests/run_link_tests.sh [path/to/rcc] [--target=pdp7|8086|8088|8086-dos|i286|i286-dos|i386|i486|vax-KA780|ns32k|avr|alpha|saturn|68000|68010]
+# Usage: tests/run_link_tests.sh [path/to/rcc] [--target=pdp7|8086|8088|8086-dos|i286|i286-dos|i386|i486|vax-KA780|ns32k|avr|alpha|saturn|68000|68010|6502]
 
 set -u
 
@@ -80,8 +80,19 @@ case "$TARGET" in
             exit 1
         fi
         ;;
+    6502)
+        # Same py65-via-MPU-class approach as run_tests.sh's own check_6502() - see
+        # check_6502()'s own comment below. 65c02's own separate-compilation codegen has
+        # pre-existing gaps unrelated to this harness (several of these same test cases fail
+        # there independent of anything this harness checks) - see docs/known-bugs.md - so
+        # it isn't wired up here yet.
+        if ! python3 -c "import py65" >/dev/null 2>&1; then
+            echo "py65 not found - install it (e.g. 'pip install py65')" >&2
+            exit 1
+        fi
+        ;;
     *)
-        echo "unknown --target '$TARGET' for run_link_tests.sh (known: pdp7, 8086, 8088, 8086-dos, i286, i286-dos, i386, i486, vax-KA780, ns32k, avr, alpha, saturn, 68000, 68010 - the targets this harness's own link flow is wired up for so far)" >&2
+        echo "unknown --target '$TARGET' for run_link_tests.sh (known: pdp7, 8086, 8088, 8086-dos, i286, i286-dos, i386, i486, vax-KA780, ns32k, avr, alpha, saturn, 68000, 68010, 6502 - the targets this harness's own link flow is wired up for so far)" >&2
         exit 1
         ;;
 esac
@@ -341,6 +352,58 @@ check_68010() {
     got="$(python3 -I "$SCRIPT_DIR/m68k_qemu.py" "$binfile" --cpu m68010 2>&1)"
     if [ "$got" = "$expect" ]; then
         echo "PASS $name (D0=$got)"
+        return 0
+    fi
+    echo "FAIL $name: expected $expect, got $got"
+    return 1
+}
+
+# Same py65 simulator and $0600 load address/halt-detection convention as run_tests.sh's own
+# check_6502(); the result sits in zero-page `ac`/`ac+1` ($02/$03) the instant execution reaches
+# the self-jumping halt loop.
+check_6502() {
+    local a="$1" b="$2" name="$3"
+    local binfile="$tmpdir/$name.bin"
+    link_case "$a" "$b" "$name" coff raw "$binfile" || return 1
+
+    local outfile="$tmpdir/$name.sim.out"
+    python3 -I - "$binfile" > "$outfile" <<'PY'
+import sys
+from py65.devices.mpu6502 import MPU
+
+path = sys.argv[1]
+with open(path, "rb") as f:
+    data = f.read()
+
+base = 0x0600
+mpu = MPU()
+mpu.memory[base:base + len(data)] = data
+mpu.pc = base
+
+for _ in range(2_000_000):
+    pc_before = mpu.pc
+    mpu.step()
+    if mpu.pc == pc_before:
+        break
+else:
+    print("TIMEOUT")
+    sys.exit(0)
+
+lo = mpu.memory[2]
+hi = mpu.memory[3]
+val = lo | (hi << 8)
+if val >= 0x8000:
+    val -= 0x10000
+print(val)
+PY
+    local got
+    got="$(cat "$outfile")"
+    if [ "$got" = "TIMEOUT" ]; then
+        echo "FAIL $name: simulator never reached the halt loop (step limit exceeded)"
+        return 1
+    fi
+    if [ "$got" = "$expect" ]; then
+        echo "PASS $name (ac=$got)"
         return 0
     fi
     echo "FAIL $name: expected $expect, got $got"
@@ -611,6 +674,7 @@ for a in "$LINK_DIR"/*_a.c; do
         saturn) check_saturn "$a" "$b" "$base" || fail=1 ;;
         68000) check_68000 "$a" "$b" "$base" || fail=1 ;;
         68010) check_68010 "$a" "$b" "$base" || fail=1 ;;
+        6502) check_6502 "$a" "$b" "$base" || fail=1 ;;
     esac
 done
 

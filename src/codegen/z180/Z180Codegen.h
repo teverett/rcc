@@ -1,0 +1,228 @@
+#pragma once
+
+#include <map>
+#include <optional>
+#include <sstream>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "codegen/Codegen.h"
+#include "ir/IR.h"
+
+namespace rcc {
+
+// Generates this project's own Z180 assembly dialect (real, standard Z180
+// mnemonics - see Z180Assembler.h) from IR. Identical to Z80Codegen (its
+// genFunction()/genExpr()/genStmt() etc. are a straight copy): the Z180 is
+// instruction- and register-compatible with the Z80 (same registers, flags,
+// addressing, C ABI), so every codegen decision Z80Codegen.h's own header
+// comment documents - the memory-resident ac/bc/cx/dx/ptr pseudo-registers,
+// no hardware multiply/divide/variable-count shift, no signed-less-than
+// flag, 16-bit `int`, every jump/call a full 16-bit absolute address -
+// applies here unchanged. This target is processor-only: there is no
+// `z180-<machine>` variant, so (unlike Z80Codegen) there is no RAM/ROM
+// cartridge-variant handling - every global is plain image data.
+class Z180Codegen : public Backend, protected TextCodegenBase {
+   public:
+    Z180Codegen() = default;
+    std::string generate(const ir::Program &prog, bool objectMode = false) override;
+    std::string name() const override { return "z180"; }
+    std::string description() const override { return "Zilog Z180 (HD64180)"; }
+    TypeWidths typeWidths() const override { return {1, 2, 2, 4, 8, 8, 0, 0, 0, true}; }
+    std::string sourceExtension() const override { return ".sz180"; }
+    std::vector<std::string> assembledFormats() const override {
+        return {"raw", "coff", "elf", "macho", "aout", "objraw"};
+    }
+    // `raw` is a whole-program flat binary; every other format is a relocatable object.
+    bool isObjectFormat(const std::string &format) const override { return format != "raw" && format != "asm"; }
+    std::map<std::string, std::string> perFileAsm() const override;
+    std::optional<std::string> assembleInProcess(const std::string &asmText,
+                                                  const std::string &format) const override;
+    // Only `raw` is whole-program-final - every other format here is a
+    // real relocatable object (see isObjectFormat() above), whose
+    // addresses aren't final until a later `--link` step runs (see
+    // Backend::debugMap()'s own comment).
+    std::optional<std::string> debugMap(const std::string &asmText, const std::string &format,
+                                         const std::string &sourcePath) const override;
+    void setDebugMapEnabled(bool enabled) override { debugMapEnabled_ = enabled; }
+    std::optional<std::string> debugMapPreLink(const std::string &asmText,
+
+                                                const std::string &sourcePath) const override;
+
+   private:
+    void genFunction(const ir::FunctionBody &fn);
+    void genStmt(const ir::Stmt &s);
+    void genExpr(const ir::Expr &e);  // leaves the result in the `ac` memory cell
+
+    void genBinary(const ir::Expr &e);
+    void genCompare(const std::string &op, const ir::Expr &lhs, const ir::Expr &rhs, bool isUnsigned);
+    void emitLessCompare(const ir::Expr &a, const ir::Expr &b, bool invert, bool isUnsigned);
+    void emitEqualityCompare(const ir::Expr &lhs, const ir::Expr &rhs, bool wantEqual);
+    void genLogicalAnd(const ir::Expr &lhs, const ir::Expr &rhs);
+    void genLogicalOr(const ir::Expr &lhs, const ir::Expr &rhs);
+    void genLogicalNot(const ir::Expr &rhs);
+    void genMul(const ir::Expr &lhs, const ir::Expr &rhs);
+    void genDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder, bool isUnsigned);
+    void emitDivMod(bool wantRemainder, bool isUnsigned);
+    void genShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned);
+    void genIndex(const ir::Expr &e);
+    void genAddrOf(const ir::Expr &operand);
+    void genLocalArrayInit(const ir::Slot *slot);
+    // CompoundAssign/CompoundDerefAssign's "new = old <op> rhs" step - `old` in
+    // HL, `rhs` in DE (both already at `type`'s width/signedness), leaves the
+    // raw new value in `ac`. `type` is never wide here (IRBuilder rejects it).
+    void genCompoundOp(const std::string &op, Type type, bool rhsUnsigned);
+    // An unsigned operand of width >= int that the IR converted to the left operand's type.
+    bool compoundRhsUnsigned(const ir::Expr &e) const {
+        return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && e.rhs->lhs->type.isUnsigned &&
+               widthOfType(e.rhs->lhs->type) >= 2;
+    }
+    // Shared tail for CompoundAssign/CompoundDerefAssign; `ptr` must already hold the resolved address.
+    void genCompoundThroughPtr(const ir::Expr &e);
+    // Re-sign/zero-extends `ac` from its low byte when `to` is a `char`; a
+    // compound op computed at 16-bit width can leave garbage in the high byte.
+    void narrowAcTo(Type to);
+
+    // isWide(t) is widthOfType(t) > 2 (long/long long); represented as
+    // wordCountOf(t) (2 or 4) 16-bit words on the real stack, LSW on top.
+    int widthOfType(Type t) const;
+    bool isWide(Type t) const;
+    int wordCountOf(Type t) const;
+
+    // Assumes HL holds the operand's address. A `char` is sign/zero-extended
+    // into ac's 16 bits via the `rla`/`sbc a,a` idiom; anything else is a
+    // plain 16-bit load.
+    void loadOperand(Type type);
+    // Assumes HL holds the target address and ac the value; writes only the low byte for a `char`.
+    void storeOperand(Type type);
+
+    // Implicit/explicit conversion. The real work is crossing the
+    // native-word/wide boundary (extra sign/zero-extension words) and
+    // re-narrowing a `char` result.
+    void genConvert(const ir::Expr &e);
+
+    // Scratch cell label "wa0".."wa3"/"wb0".."wb3"/"wr0".."wr3"/"wret0".."wret3" (i=0 is
+    // the least-significant word). Z180 has no SP-relative addressing, so wide
+    // helpers pop operands into these fixed cells instead of operating on
+    // the stack in place.
+    static std::string wideScratch(const char *role, int i) { return std::string("w") + role + std::to_string(i); }
+
+    // Pops `words` words off the stack (least-significant first) into scratch cells.
+    void popWideInto(const char *role, int words);
+    // Pushes scratch cells back onto the stack, most-significant word first (so LSW ends up on top).
+    void pushWideFrom(const char *role, int words);
+
+    void genWideLoad(const ir::Slot *slot, int words);
+    void genWideLoadLiteral(long value, int words);
+    void genWideStore(const ir::Slot *slot, int words);
+    // Same as genWideLoad()/genWideStore(), but the address is already in `ptr` (from genIndexAddr()) rather than a Slot.
+    void genWideLoadAtPtr(int words);
+    void genWideStoreAtPtr(const char *role, int words);
+    void genWideAdd(const ir::Expr &lhs, const ir::Expr &rhs, bool isAdd, int words);
+    void genWideNegate(int words);
+    void genWideBitwise(const ir::Expr &lhs, const ir::Expr &rhs, const std::string &op, int words);
+    void genWideEqualityCompare(const ir::Expr &lhs, const ir::Expr &rhs, bool wantEqual, int words);
+    void genWideLessCompare(const ir::Expr &a, const ir::Expr &b, bool invert, bool isUnsigned, int words);
+    void genWideCompare(const std::string &op, const ir::Expr &lhs, const ir::Expr &rhs, bool isUnsigned, int words);
+    void genWideShift(const ir::Expr &lhs, const ir::Expr &rhs, bool isLeft, bool isUnsigned, int words);
+    void genWideMul(const ir::Expr &lhs, const ir::Expr &rhs, int words);
+    void genWideDivMod(const ir::Expr &lhs, const ir::Expr &rhs, bool wantRemainder, bool isUnsigned, int words);
+    void emitWideAddCells(const char *dst, const char *src, int words);
+    void emitWideSubCells(const char *dst, const char *src, int words);
+    void emitWideRotateLeftCells(const char *role, int words);
+    void emitWideShiftRightCells(const char *role, int words);
+    void emitWideNegateCells(const char *role, int words);
+    // Evaluates a shift count into `ac`, dropping the upper words of a wide one.
+    void genShiftCount(const ir::Expr &rhs);
+
+    // Sets the real Z flag true/false from the value genExpr(e) just left behind.
+    void testTruthy(const ir::Expr &e);
+
+    // Leaves slot[idxExpr]'s effective address in `ptr`.
+    void genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr);
+
+    // Leaves `slot`'s effective address in HL. HL has no direct load from IX,
+    // so this goes through the real stack ("push ix"/"pop hl"). A Local lives
+    // at ix-(frameOffset+extraBytes) (frame grows down from ix); a Param at
+    // ix+frameOffset+extraBytes. A Local array's address is its element 0,
+    // its lowest, with `extraBytes` counting upward from there. `extraBytes`
+    // lets a caller address an array element or a wide scalar's word i.
+    void loadFrameAddr(const ir::Slot *slot, long extraBytes = 0);
+
+    // Reads the 16-bit value at [HL] into (loReg, hiReg), low byte first; HL ends up pointing at the high byte.
+    void readWordAt(const std::string &loReg, const std::string &hiReg);
+
+    // Assumes HL holds the target address; writes ac's two bytes there without modifying HL.
+    void storeAcIndirect();
+
+    // `ld hl,(src)` then `ld (dst),hl`.
+    void copy16(const std::string &dst, const std::string &src);
+    // Loads a 16-bit cell directly into DE or BC via a single `LD rr,(nn)` (no 8080 equivalent).
+    void loadPair(const std::string &pairReg, const std::string &src);
+    // The reverse: a single `LD (nn),rr`.
+    void storePair(const std::string &dst, const std::string &pairReg);
+    // Shifts the 16-bit cell `lbl` one bit via HL; `OR A` clears the carry-in
+    // (no explicit clear-carry instruction exists), then RL/RR chains
+    // directly across L and H.
+    void shiftOneBit(const std::string &lbl, bool isLeft);
+
+    static std::string label(const ir::Slot *slot) {
+        if (slot->kind == ir::SlotKind::Global) return "g_" + slot->sourceName;
+        if (slot->kind == ir::SlotKind::Param) {
+            return "p_" + slot->ownerFunctionName + "_" + std::to_string(slot->paramIndex);
+        }
+        return slot->sourceName + "_" + std::to_string(slot->id);
+    }
+    static std::string label(const ir::Function *fn) { return "fn_" + fn->sourceName; }
+
+    std::string allocTemp() { return "t" + std::to_string(tempCounter_++); }
+    void declareTemp(const std::string &lbl);
+    // Emits `slot`'s storage as plain bytes in the image - placesInRam() always returns false here,
+    // so the `ram`-label/ROM-copy path below (kept only for symmetry with Z80Codegen) is dead code.
+    void declareGlobal(const ir::Slot *slot);
+    void emitGlobalData(const ir::Slot *slot, const std::string &lbl);
+    bool placesInRam(const ir::Slot *slot) const;
+    // The kZ180RamInitLabel routine copying every ramInits_ entry into RAM; `always` emits it
+    // (as a bare `ret`) even when there is nothing to copy.
+    void emitRamInit(bool always);
+    void declareArray(const std::string &lbl, const std::vector<ir::ArrayInitElem> &values, Type elemType);
+    std::string arrayElemText(const ir::ArrayInitElem &e);
+    std::string newLabel() { return "L" + std::to_string(labelCounter_++); }
+    // Maps an ir::Stmt::labelId (switch's own Label/Goto - see IR.h) to this
+    // backend's own label text, generated the first time either a Label
+    // defining it or a Goto referencing it is seen.
+    std::string irLabel(int id) {
+        auto it = irLabels_.find(id);
+        if (it != irLabels_.end()) return it->second;
+        std::string name = newLabel();
+        irLabels_[id] = name;
+        return name;
+    }
+
+    // emit()/emitLabel()/emitRaw()/emitEquate()/emitVerbatim() and `code_`
+    // itself come from TextCodegenBase (see Codegen.h) - shared by every
+    // line-oriented-assembly backend, not just this one.
+    std::vector<std::string> trailer_;  // "label: db lo, hi, ..." data lines, emitted once at the end
+    // {RAM label, ROM copy label, byte count} for each initialized RAM global - always empty here
+    // (placesInRam() always returns false: this processor-only target has no cartridge variant).
+    std::vector<std::tuple<std::string, std::string, int>> ramInits_;
+    std::map<std::string, std::string> perFileAsm_;
+
+    int tempCounter_ = 0;
+    int labelCounter_ = 0;
+    // Current function's frame-reservation size in bytes; Return must unwind by the same amount.
+    int frameReserveBytes_ = 0;
+    // One {continue label, break label} per open loop, innermost last.
+    std::vector<std::pair<std::string, std::string>> loopLabels_;
+    std::map<int, std::string> irLabels_;  // see irLabel()
+
+    // Debug-map-only - see Pdp7Codegen.h's own comment on the identical
+    // members there, which this mirrors exactly.
+    int lastDebugLine_ = 0;
+    bool debugMapEnabled_ = false;
+    std::vector<std::pair<std::string, bool>> debugSymbols_;
+    void emitSourceLine(int line);
+};
+
+}  // namespace rcc

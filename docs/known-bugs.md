@@ -17,6 +17,16 @@ also gets `int i = -6; i /= 2u;` wrong (C divides unsigned: 32765 with 16-bit `i
 `Tms320C6713Codegen.cpp`, `VaxCodegen.cpp`, `I8086Codegen.cpp` and `Z80Codegen.cpp` look through the Convert for that, but
 can't recover a value the conversion already truncated. Affects every target.
 
+## `65c02`'s separate-compilation (`--format=coff` + `--link`) codegen has several pre-existing correctness gaps
+
+Discovered wiring `--target=65c02` into `tests/run_link_tests.sh` for the first time (it was
+previously untested there): `extern_dispatch`, `extern_prototype_args`, `signed_div`,
+`static_linkage` and `unsigned_div` (existing two-file link test cases, already passing on
+`6502` and several other targets) fail on `65c02` - wrong results or a simulator timeout, not a
+compile/link error. Not root-caused in `M65C02Codegen.cpp`/`M65C02Assembler.cpp`; `65c02` isn't
+wired into that harness's target dispatch until these are understood, so whole-program
+(`--format=raw`) `65c02` compiles (the only mode `tests/run_tests.sh` exercises) are unaffected.
+
 ## `~` on a `long` complements only its high word on `pdp11`
 
 On `--target=pdp11`, `long a = 5; long c =
@@ -1421,3 +1431,16 @@ happen to coincide there, which is why it went unnoticed until a value too large
 surfaced it on 6502. Affects every target whose own `int` is narrower than some wider type a
 function pointer might point to; not fixed, since fixing it for real needs a declared callee
 signature this subset's computed calls don't have access to by design.
+
+## No verified Z180/HD64180 simulator/emulator is wired into `tests/run_tests.sh`
+
+Affects `tests/run_tests.sh`'s `check_z180()`. `z80-python` (the Z80 core `check_z80()` runs
+`--target=z80` programs on) has no Z180 mode: it doesn't decode any of the Z180's own 13
+mnemonics (`IN0`/`OUT0`/`TST`/`TSTIO`/`SLP`/`MLT`/`OTIM`/`OTIMR`/`OTDM`/`OTDMR`), and nothing in it
+distinguishes Z180 timing or behavior from the Z80's even for the instructions the two share. No
+other pip-installable Python Z180/HD64180 core, qemu target, or other emulator was found for this
+project, so `check_z180()` only compiles+assembles every `tests/*.c` file and reports a compile
+result - it never executes the output or checks a test's own `// EXPECT: N` value. `--target=z180`
+program correctness (beyond "the compiler and assembler accept it") is unverified by this
+project's own test suite; `tests/z180_assembler_test.cpp` still checks every encoded instruction's
+exact bytes, since that doesn't need execution.

@@ -83,6 +83,17 @@ struct Slot {
     // IRBuilder.cpp's handling of Stmt::isStatic) and always has this set.
     bool isStatic = false;
 
+    // File-scope 'static' only (empty for a function-local 'static' - see
+    // isStatic's own comment): the plain, unmangled C name, set alongside
+    // mangleStaticName() overwriting sourceName. Under separate compilation
+    // (sourceName staying mangled is required there, to avoid colliding
+    // with a same-named 'static' in a different, independently-assembled
+    // object file - see IRBuilder.cpp's own finalizeStaticLabels()), a
+    // backend's own codegen uses this to still bind the plain name as an
+    // asm{}-reachable, never-exported intra-file alias - see
+    // M6502Codegen.cpp's own generate().
+    std::string staticPlainName;
+
     // Global/Local/Param. 'const': writing to this slot after its
     // declaration (assignment, compound-assignment, or ++/--) is rejected.
     bool isConst = false;
@@ -176,6 +187,9 @@ struct Function {
 
     // 'static': internal linkage, same as Slot::isStatic.
     bool isStatic = false;
+
+    // Set alongside isStatic - see Slot::staticPlainName's own comment.
+    std::string staticPlainName;
 
     // '@nonrecursive': the programmer's assertion that this function is
     // never active twice at once - see AST.h's own comment and

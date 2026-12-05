@@ -1492,6 +1492,32 @@ pair - see `docs/using.md`.
   memory map (ROM writes are ignored and counted), VDP, sound chip and
   controllers around z80-python's Z80 core, starting each cartridge
   through its START_GAME pointer.
+- **z180** — the Zilog Z180/HD64180, a processor-only target with no `z180-<machine>` variant,
+  no runtime library and no native file format yet (`--format` offers only `raw`/`coff`/`elf`/
+  `aout`, the plain containers, via `Z180LinkerFactory.cpp`). `Z180Codegen.h`/`.cpp` is `z80`'s own
+  codegen copied unchanged except for this (no cartridge-variant RAM/ROM handling - see its header
+  comment): the Z180 is register- and instruction-compatible with the Z80 (same registers, flags,
+  C ABI, addressing, `int` width, base address `$8000`), so its C-language behavior is identical
+  to `z80`'s own entry above. `Z180Assembler.h` assembles the same documented Z80 instruction set
+  (same bracket-for-memory syntax) plus the Z180's own 13 mnemonics for its on-chip MMU/DMA/timer/
+  serial peripherals, encoded in the `ED` page the Z80 leaves unused for them: `IN0 r,(n)`/
+  `OUT0 (n),r` (r = B/C/D/E/H/L/A, no `(HL)` form); `TST r`/`TST (HL)`/`TST n`; `TSTIO n`; `SLP`;
+  `MLT BC`/`DE`/`HL`/`SP` (unsigned 8x8→16 multiply of a register pair's high byte by its low
+  byte); and `OTIM`/`OTIMR`/`OTDM`/`OTDMR` (OTIR/OTDR's fixed-timing-state cousins). Unlike the Z80
+  assembler, this one implements none of the Z80's undocumented opcodes - no `IXH`/`IXL`/`IYH`/
+  `IYL` halves, no `SLL`, no `IN F,(C)`/`OUT (C),0` - since real Z180 silicon doesn't either.
+  `LEA`/`PEA`/`STMIX`/`RSMIX`/`MULTU`/`DIVU`/`LDW`/`EXTS`/`LDCTL` (Z280/eZ80 additions) stay
+  rejected, as do the Z180's own 13 mnemonics when assembling for plain `--target=z80`.
+  Predefines both `__Z180__` and `__Z80__` (object/ABI-compatible, so `#ifdef __Z80__` code builds
+  unmodified here too - the same reasoning every `z80-<machine>` target already uses to define
+  `__Z80__` alongside its own machine macro). `tests/z180_assembler_test.cpp` reuses
+  `tests/isa/z80.txt`'s manifest for the inherited instruction set (every entry but the ones
+  specific to an undocumented Z80 opcode or one of the Z180's own mnemonics) and adds dedicated
+  byte-exact checks for the 13 new mnemonics and the Z280/eZ80/undocumented-opcode rejections.
+  No verified Z180/HD64180 emulator exists for this project - `z80-python` (the Z80 core
+  `tests/run_tests.sh --target=z80` runs programs on) has no Z180 mode at all - so
+  `tests/run_tests.sh --target=z180` only compiles and assembles the shared `tests/*.c` suite;
+  see `docs/known-bugs.md`.
 - **z80-msx** — the `z80` backend in its MSX cartridge variant, linked
   by `src/linker/factory/MsxLinkerFactory.cpp` and written out with
   `--format=msxrom` (see `src/fileformat/msxrom/MsxRomFormat.h`). The

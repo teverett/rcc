@@ -77,6 +77,7 @@
 #include "codegen/i8080/I8080Codegen.h"
 #include "codegen/m6809/M6809Codegen.h"
 #include "codegen/z80/Z80Codegen.h"
+#include "codegen/z180/Z180Codegen.h"
 #include "codegen/sm83/SM83Codegen.h"
 #include "codegen/i8008/I8008Codegen.h"
 #include "codegen/m16c/M16cCodegen.h"
@@ -112,6 +113,7 @@
 #include "linker/factory/I8086LinkerFactory.h"
 #include "linker/factory/Pdp7LinkerFactory.h"
 #include "linker/factory/Z80LinkerFactory.h"
+#include "linker/factory/Z180LinkerFactory.h"
 #include "linker/factory/ColecoLinkerFactory.h"
 #include "linker/factory/GameGearLinkerFactory.h"
 #include "linker/factory/SmsLinkerFactory.h"
@@ -357,7 +359,7 @@ std::string formatLinkedDebugMap(const rcc::ObjectFile &linked) {
 // independently valid on the command line). Used both for "unknown
 // --target" error messages and for --list-platforms.
 const std::vector<std::string> kTargetNames = {
-    "pdp1", "pdp7", "8086", "8088", "8086-dos", "i286", "i286-dos", "6502", "65c02", "atari2600", "2a03", "5200", "68000", "68010", "68010-sun2", "mc68328", "msp430x", "pdp11", "pdp10", "8080", "z80", "z80-coleco", "z80-gamegear", "z80-sms", "z80-msx", "z80-msx2", "z80-kaypro", "z80-sordm5", "z80-mtx", "z80-lynx", "z80-einstein", "z80-zx81", "6809", "6809-vectrex", "8008",
+    "pdp1", "pdp7", "8086", "8088", "8086-dos", "i286", "i286-dos", "6502", "65c02", "atari2600", "2a03", "5200", "68000", "68010", "68010-sun2", "mc68328", "msp430x", "pdp11", "pdp10", "8080", "z80", "z80-coleco", "z80-gamegear", "z80-sms", "z80-msx", "z80-msx2", "z80-kaypro", "z80-sordm5", "z80-mtx", "z80-lynx", "z80-einstein", "z80-zx81", "z180", "6809", "6809-vectrex", "8008",
     "stm8", "stm32", "i386", "i386-pcbios", "i486", "i586", "m16c", "m30626fjpfp", "m32c", "r32c", "pic16", "pic18", "r10000", "r4000", "cortex-m3",
     "cortex-m4", "cortex-m7", "cortex-m33", "8051", "8052", "8031", "8032", "armv7a", "armv8a", "powerpc", "sparc",
     "vax-KA780", "vax750", "vax730", "vax725", "vax782", "vax784", "vax785",
@@ -474,6 +476,7 @@ std::unique_ptr<rcc::Backend> makeBackend(const std::string &target) {
         target == "z80-einstein" ||
         target == "z80-zx81")
         return std::make_unique<rcc::Z80Codegen>();
+    if (target == "z180") return std::make_unique<rcc::Z180Codegen>();
     if (target == "sm83-gameboy") return std::make_unique<rcc::SM83Codegen>();
     if (target == "6809") return std::make_unique<rcc::M6809Codegen>();
     if (target == "6809-vectrex") return std::make_unique<rcc::M6809Codegen>(/*vectrex=*/true);
@@ -541,6 +544,7 @@ std::unique_ptr<rcc::TargetLinker> makeLinker(const std::string &target,
     if (target == "z80-lynx") return rcc::makeLynxLinker();
     if (target == "z80-einstein") return rcc::makeZ80EinsteinLinker();
     if (target == "z80-zx81") return baseAddressWords ? rcc::makeZx81Linker(*baseAddressWords) : rcc::makeZx81Linker();
+    if (target == "z180") return baseAddressWords ? rcc::makeZ180Linker(*baseAddressWords) : rcc::makeZ180Linker();
     if (target == "sm83-gameboy") return rcc::makeGameboyLinker();
     if (target == "6809") return rcc::makeM6809Linker();
     if (target == "6809-vectrex") return rcc::makeVectrexLinker();
@@ -1144,9 +1148,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (baseAddressWords && target != "pdp7" && target != "6502" && target != "65c02" && target != "atari2600" &&
-        target != "2a03" && target != "5200" && target != "z80" && target != "z80-zx81" && target != "cortex-m33" &&
-        target != "i386-pcbios") {
-        std::cerr << "--base is only supported for --target=pdp7/6502/65c02/atari2600/2a03/5200/z80/z80-zx81/cortex-m33/i386-pcbios right now\n";
+        target != "2a03" && target != "5200" && target != "z80" && target != "z80-zx81" && target != "z180" &&
+        target != "cortex-m33" && target != "i386-pcbios") {
+        std::cerr << "--base is only supported for --target=pdp7/6502/65c02/atari2600/2a03/5200/z80/z80-zx81/z180/cortex-m33/i386-pcbios right now\n";
         return 1;
     }
 
@@ -1381,6 +1385,14 @@ int main(int argc, char **argv) {
     } else if (target == "z80-zx81") {
         predefinedMacros["__Z80__"] = "1";
         predefinedMacros["__ZX81__"] = "1";
+    } else if (target == "z180") {
+        // The Z180 assembles the Z80's full documented instruction set unchanged (plus its own
+        // 13 extra mnemonics - see Z180Assembler.h), so code written for plain `z80` builds
+        // unmodified here too; __Z80__ is defined alongside __Z180__ for exactly that reason,
+        // the same way every `z80-<machine>` target above defines __Z80__ alongside its own
+        // machine macro.
+        predefinedMacros["__Z80__"] = "1";
+        predefinedMacros["__Z180__"] = "1";
     } else if (target == "w65816") {
         predefinedMacros["__W65816__"] = "1";
     } else if (target == "sm83-gameboy") {

@@ -1,6 +1,7 @@
 #include "KFrontend.h"
 
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -14,6 +15,7 @@
 #include "CommonTokenStream.h"
 #include "KLexer.h"
 #include "KParser.h"
+#include "ast/AsmCheck.h"
 
 // ---------------------------------------------------------------------
 // Lowers a KParser parse tree straight into rcc::AST - see
@@ -56,16 +58,29 @@
 //   IRBuilder.cpp's rejectIncompleteByValue) - checked here with a
 //   clearer message where practical, left to IRBuilder's own check
 //   otherwise (e.g. `a = b;` between two whole class values).
-// - Two-pass-plus-a-worklist registration, so declaration order within
-//   one file never matters: every class is registered as a template
-//   first (classDecl needs no resolution to register), then every free
-//   function's signature and every global's type (which may trigger a
-//   class instantiation's *fields and method signatures*, queuing its
-//   *method bodies* rather than lowering them immediately), then the
-//   queued method bodies are drained (itself possibly queuing more, for
-//   a class a method body is the first to reference), then every free
-//   function's own body, then the worklist is drained once more to
-//   catch any instantiation first named inside a function body.
+//
+// K is fully OO - the grammar has nothing at top level besides a class
+// (no free functions, no globals: see KParser.g4's own externalDecl),
+// so a file's one way in is the class named `Application`'s `main`
+// method, the program's entry point. Since every Codegen looks for a
+// free function literally named `main` with no parameters (see
+// IRBuilder.cpp's own "no 'main' function defined" check), that free
+// `main` is synthesized here (buildEntryPoint) as a tiny wrapper: build
+// an `Application` instance and call `Application__main` on it. An
+// unqualified call inside any other method (`foo(...)`, no receiver) is
+// sugar for `this.foo(...)` - see lowerPostfixChain's own comment -
+// since there's no free-function namespace left for it to mean
+// anything else.
+//
+// Registration is a single instantiation-triggered worklist rather than
+// a multi-pass scan of top-level declarations (there are none to scan):
+// every class is registered as a template first (classDecl needs no
+// resolution to register), then buildEntryPoint instantiates
+// `Application` (building its fields and every method's *signature*,
+// queuing its *method bodies* rather than lowering them immediately)
+// and drains that queue - itself possibly queuing more, for any class a
+// method body is the first to reference - until nothing instantiated
+// anywhere still has an un-lowered method body.
 // ---------------------------------------------------------------------
 
 namespace rcc {
@@ -176,6 +191,16 @@ struct KClassTemplate {
     int line = 0;
 };
 
+// One field's own default value(s) (see buildClassField's own comment)
+// - a scalar field's `values` always holds exactly one element; an
+// array field's holds one per element, in declaration order, same
+// count as the field's own array size.
+struct FieldDefault {
+    std::string name;
+    bool isArray = false;
+    std::vector<long> values;
+};
+
 // One instantiation's methods, queued by ensureStructInstantiated once
 // its struct and every method's signature are built, drained by
 // drainPendingMethods once every free function's own signature is
@@ -225,17 +250,14 @@ class Lowerer {
         for (auto *ed : prog->externalDecl()) {
             if (auto *cd = ed->classDecl()) registerClassTemplate(cd);
         }
-        for (auto *ed : prog->externalDecl()) {
-            if (auto *fd = ed->functionDef()) {
-                registerFunctionSig(fd);
-                functionsToLower_.push_back(fd);
-            } else if (auto *d = ed->declaration()) {
-                lowerGlobalDeclaration(d);
-            }
-        }
-        drainPendingMethods();
-        for (auto *fd : functionsToLower_) lowerFreeFunctionBody(fd);
-        drainPendingMethods();
+        // K is fully OO now - there's nothing at top level besides
+        // classes, so the only way into the program is the one class
+        // that's named as its entry point (see buildEntryPoint). A file
+        // with no 'Application' class at all defines no 'main' - fine
+        // for a library-style file never linked as its own executable,
+        // caught downstream by IRBuilder's own "no 'main' function
+        // defined" check if it ever is.
+        if (classTemplates_.count("Application")) buildEntryPoint();
     }
 
    private:
@@ -246,22 +268,18 @@ class Lowerer {
     std::set<std::string> instantiatedTags_;
     std::map<std::string, StructDecl> structDefs_;                      // tag -> fields, for lookups
     std::map<std::string, std::map<std::string, FuncSig>> classMethodSigs_;  // tag -> methodName -> sig
-    // tag -> (fieldName, defaultValue) for every scalar field, in
+    // tag -> every scalar or scalar-array field's own default(s), in
     // declaration order - the only stand-in K has for a constructor
     // (see buildClassField's own comment); applied via
     // defaultInitStmtsForVar/defaultInitStmtsForArrayElem whenever a
     // local of this class (or an element of a local array of one) is
     // declared.
-    std::map<std::string, std::vector<std::pair<std::string, long>>> classFieldDefaults_;
+    std::map<std::string, std::vector<FieldDefault>> classFieldDefaults_;
     std::vector<PendingMethodWork> pendingMethodWork_;
     std::map<std::string, Type> typeParamEnv_;  // active while resolving one instantiation
     std::string currentClassTag_;               // non-empty while lowering a method body
 
-    std::map<std::string, VarInfo> globalVars_;
     std::vector<std::map<std::string, VarInfo>> scopes_;  // local scope stack
-
-    std::map<std::string, FuncSig> funcSigs_;
-    std::vector<KParser::FunctionDefContext *> functionsToLower_;
 
     bool currentIsVoid_ = true;
     Type currentReturnType_;
@@ -281,8 +299,7 @@ class Lowerer {
             auto f = it->find(name);
             if (f != it->end()) return &f->second;
         }
-        auto git = globalVars_.find(name);
-        return git == globalVars_.end() ? nullptr : &git->second;
+        return nullptr;
     }
 
     const StructMemberDecl *findField(const std::string &tag, const std::string &field) {
@@ -401,19 +418,13 @@ class Lowerer {
         return ps;
     }
 
-    void registerFunctionSig(KParser::FunctionDefContext *fd) {
-        std::string name = fd->Identifier()->getText();
-        if (funcSigs_.count(name)) err(lineOf(fd), srcPath_, "redefinition of function '" + name + "'");
-        funcSigs_[name] = buildFunctionSigCommon(fd);
-    }
-
-    // `defaults` collects every scalar field's own default value (see
-    // classFieldDefaults_'s own comment) - AST.h's StructMemberDecl has
-    // no slot for one (it's pure layout, same as a C struct's own
-    // field), so this frontend tracks it itself, separately, keyed by
-    // the instantiation's own mangled tag once this field list is
-    // complete (see ensureStructInstantiated).
-    void buildClassField(KParser::DeclarationContext *d, StructDecl &decl, std::vector<std::pair<std::string, long>> &defaults) {
+    // `defaults` collects every scalar or scalar-array field's own
+    // default value(s) (see classFieldDefaults_'s own comment) -
+    // AST.h's StructMemberDecl has no slot for one (it's pure layout,
+    // same as a C struct's own field), so this frontend tracks it
+    // itself, separately, keyed by the instantiation's own mangled tag
+    // once this field list is complete (see ensureStructInstantiated).
+    void buildClassField(KParser::DeclarationContext *d, StructDecl &decl, std::vector<FieldDefault> &defaults) {
         Type base = resolveType(d->type());
         for (auto *initD : d->initDeclarator()) {
             auto *decr = initD->declarator();
@@ -421,21 +432,42 @@ class Lowerer {
             m.name = decr->Identifier()->getText();
             m.line = lineOf(decr);
             if (decr->LBRACK()) {
-                // An array field - whether of a scalar or a class type -
-                // has no default-value syntax (no array-of-struct literal,
-                // and StructMemberDecl couldn't hold a whole element list
-                // anyway), so it's exempt from needing one, the same way a
-                // top-level array of a class type is.
-                if (initD->initializer()) err(m.line, srcPath_, "a class field array can't have an initializer");
                 if (!decr->IntLiteral()) err(m.line, srcPath_, "a class field array needs an explicit size");
                 long size = parseIntLiteral(decr->IntLiteral()->getText());
                 if (size <= 0) err(m.line, srcPath_, "an array size must be a positive integer");
                 m.type = base;
                 m.arraySize = static_cast<int>(size);
+                if (base.base == BaseType::Struct) {
+                    // An array of a class type still has no default-value
+                    // syntax (no array-of-struct literal), so it's exempt
+                    // from needing one, same as a top-level array of a
+                    // class type.
+                    if (initD->initializer()) err(m.line, srcPath_, "a class field array of a class type can't have an initializer");
+                } else {
+                    // A scalar array field needs an initializer too - same
+                    // rule, and same reasoning, as a scalar field's own
+                    // (see the scalar branch below): every element becomes
+                    // its own default, applied with 'name.field[i] = ...;'
+                    // right alongside a scalar field's 'name.field = ...;'.
+                    if (!initD->initializer()) {
+                        err(m.line, srcPath_,
+                            "'" + m.name + "' needs an initializer - every array class field in K needs one (e.g. '" +
+                                mangleType(base) + " " + m.name + "[" + std::to_string(size) + "] = [" +
+                                std::string(size > 1 ? "0, ..." : "0") + "];'), which doubles as its default value "
+                                "whenever a local of this class (or an element of a local array of it) is declared");
+                    }
+                    auto *ai = initD->initializer()->arrayInit();
+                    if (!ai) err(m.line, srcPath_, "'" + m.name + "' needs an array initializer ('[v0, v1, ...]'), not a plain expression");
+                    FieldDefault fd;
+                    fd.name = m.name;
+                    fd.isArray = true;
+                    for (auto &el : evalArrayInit(ai, static_cast<int>(size), m.name, m.line)) fd.values.push_back(el.value);
+                    defaults.push_back(std::move(fd));
+                }
             } else if (base.base == BaseType::Struct) {
                 // A nested class-typed field (ordinary composition) - no
                 // literal syntax for a class value either, same exemption
-                // as a bare class-typed local/global.
+                // as a bare class-typed local.
                 if (initD->initializer()) err(m.line, srcPath_, "a class-typed field can't have an initializer");
                 m.type = base;
                 m.arraySize = 0;
@@ -448,7 +480,11 @@ class Lowerer {
                 }
                 auto *scalarExpr = initD->initializer()->assignExpr();
                 if (!scalarExpr) err(m.line, srcPath_, "'" + m.name + "' isn't an array - it can't have an array initializer");
-                defaults.push_back({m.name, evalConstInt(scalarExpr)});
+                FieldDefault fd;
+                fd.name = m.name;
+                fd.isArray = false;
+                fd.values.push_back(evalConstInt(scalarExpr));
+                defaults.push_back(std::move(fd));
                 m.type = base;
                 m.arraySize = 0;
             }
@@ -488,7 +524,7 @@ class Lowerer {
         decl.sourceFile = srcPath_;
         std::map<std::string, FuncSig> methodSigs;
         std::vector<KParser::FunctionDefContext *> methodCtxs;
-        std::vector<std::pair<std::string, long>> fieldDefaults;
+        std::vector<FieldDefault> fieldDefaults;
         for (auto *member : tpl.ctx->classMember()) {
             if (auto *fdctx = member->functionDef()) {
                 std::string mname = fdctx->Identifier()->getText();
@@ -571,44 +607,76 @@ class Lowerer {
         combined_.functions.push_back(std::move(fn));
     }
 
-    void lowerFreeFunctionBody(KParser::FunctionDefContext *fd) {
-        std::string name = fd->Identifier()->getText();
-        FuncSig &sig = funcSigs_[name];
+    // K is fully OO - the only way to run anything is a method, so the
+    // program's one real entry point (the free function literally named
+    // 'main', which every Codegen looks for by that exact name - see
+    // IRBuilder.cpp's own "no 'main' function defined" check) can't be
+    // a method itself; it's synthesized here as a tiny wrapper around
+    // the entry *method*, 'Application.main()': build an 'Application'
+    // instance (its own field defaults applied, exactly like any other
+    // local of a class type - see defaultInitStmtsForVar), call
+    // 'Application__main' on it, and hand back whatever it returns (or
+    // nothing, if it's void).
+    void buildEntryPoint() {
+        KClassTemplate &tpl = classTemplates_.at("Application");
+        int line = tpl.line;
+        if (!tpl.typeParams.empty()) {
+            err(line, srcPath_, "'Application' can't be generic - it's the program's entry point, so nothing ever supplies its type argument(s)");
+        }
+
+        ensureStructInstantiated("Application", {}, line);
+        drainPendingMethods();
+
+        auto sigsIt = classMethodSigs_.find("Application");
+        auto mIt = sigsIt == classMethodSigs_.end() ? std::map<std::string, FuncSig>::iterator{} : sigsIt->second.find("main");
+        if (sigsIt == classMethodSigs_.end() || mIt == sigsIt->second.end()) {
+            err(line, srcPath_, "class 'Application' needs a 'main' method - it's the program's entry point");
+        }
+        FuncSig &sig = mIt->second;
+        if (!sig.params.empty()) {
+            err(line, srcPath_, "'Application.main' must take no parameters - it's the program's entry point, so nothing is ever there to pass it any");
+        }
 
         FunctionDecl fn;
-        fn.name = name;
+        fn.name = "main";
         fn.sourceFile = srcPath_;
-        fn.line = lineOf(fd);
+        fn.line = line;
         fn.isVoid = sig.isVoid;
         if (!sig.isVoid) fn.returnType = sig.returnType;
-        for (auto &ps : sig.params) {
-            Param p;
-            p.name = ps.name;
-            p.type = ps.type;
-            fn.params.push_back(p);
+
+        const std::string appVar = "__app";
+        std::vector<StmtPtr> body;
+
+        auto decl = std::make_unique<Stmt>();
+        decl->kind = StmtKind::LocalDecl;
+        decl->declName = appVar;
+        decl->line = line;
+        decl->type = Type{BaseType::Struct};
+        decl->type.structTag = "Application";
+        body.push_back(std::move(decl));
+        for (auto &st : defaultInitStmtsForVar(appVar, "Application", line)) body.push_back(std::move(st));
+
+        auto call = std::make_unique<Expr>();
+        call->kind = ExprKind::Call;
+        call->line = line;
+        call->name = "Application__main";
+        call->args.push_back(makeUnary("&", makeVar(appVar, line), line));
+
+        if (sig.isVoid) {
+            body.push_back(makeExprStmt(std::move(call), line));
+            auto ret = std::make_unique<Stmt>();
+            ret->kind = StmtKind::Return;
+            ret->line = line;
+            body.push_back(std::move(ret));
+        } else {
+            auto ret = std::make_unique<Stmt>();
+            ret->kind = StmtKind::Return;
+            ret->line = line;
+            ret->initOrReturnOrExpr = std::move(call);
+            body.push_back(std::move(ret));
         }
 
-        scopes_.clear();
-        pushScope();
-        for (auto &ps : sig.params) {
-            VarInfo vi = ps.indexable ? VarInfo{ps.elemType, true, ps.elemType} : VarInfo{ps.type, false, {}};
-            declareLocal(ps.name, vi, fn.line);
-        }
-
-        std::string savedTag = currentClassTag_;
-        currentClassTag_.clear();
-        bool savedVoid = currentIsVoid_;
-        Type savedRet = currentReturnType_;
-        currentIsVoid_ = sig.isVoid;
-        currentReturnType_ = sig.returnType;
-
-        fn.body = lowerBlock(fd->block());
-
-        currentClassTag_ = savedTag;
-        currentIsVoid_ = savedVoid;
-        currentReturnType_ = savedRet;
-        popScope();
-
+        fn.body = makeBlock(std::move(body), line);
         combined_.functions.push_back(std::move(fn));
     }
 
@@ -618,10 +686,21 @@ class Lowerer {
     // compile-time constant - see evalConstInt's own comment - same as
     // a plain scalar global's initializer already is; `declaredSize`
     // (the declarator's own IntLiteral) and the element count must
-    // match exactly, there's no partial-initializer padding.
+    // match exactly, there's no partial-initializer padding. The fill
+    // shorthand (`[v*]`, exactly one value) instead repeats that one
+    // value across all `declaredSize` elements - most useful for an
+    // all-zero buffer, where writing the size out twice (once in the
+    // declarator, once as an N-element list) would otherwise invite
+    // the two drifting apart.
     std::vector<ArrayInitElem> evalArrayInit(KParser::ArrayInitContext *ai, int declaredSize, const std::string &name,
                                               int line) {
         auto elems = ai->assignExpr();
+        if (ai->STAR()) {
+            long v = evalConstInt(elems[0]);
+            std::vector<ArrayInitElem> out(declaredSize);
+            for (auto &el : out) el.value = v;
+            return out;
+        }
         if (static_cast<int>(elems.size()) != declaredSize) {
             err(line, srcPath_,
                 "'" + name + "' is declared with size " + std::to_string(declaredSize) + " but its initializer has " +
@@ -637,48 +716,48 @@ class Lowerer {
         return out;
     }
 
-    // K has no way to run initialization code before main() (no
-    // constructors, no crt0-style init-array hook - see
-    // docs/using.md's own "TLS, static constructors, ... are
-    // rejected"), so a class's own field defaults (see
-    // buildClassField) can only ever be *applied* to a local - an
-    // uninitialized global is zero-filled regardless (the usual BSS
-    // convention), which already matches a default of 0, so only a
-    // non-zero default is actually unreachable for a global of this
-    // type (scalar or array) and rejected here.
-    void checkGlobalClassDefaultsAreZero(const Type &t, const std::string &name, int line) {
-        auto it = classFieldDefaults_.find(t.structTag);
-        if (it == classFieldDefaults_.end()) return;
-        for (auto &fv : it->second) {
-            if (fv.second != 0) {
-                err(line, srcPath_,
-                    "'" + name + "' is a global of a class type with a non-zero default for field '" + fv.first +
-                        "' - K has no way to run initialization code before main, so a global can't apply it "
-                        "(an uninitialized global is zero-filled, which only matches a default of 0); declare it "
-                        "as a local instead");
-            }
-        }
-    }
-
     // Field defaults are the only thing standing in for a constructor
     // (see buildClassField's own comment) - applied right after a
     // local's own LocalDecl, as an ordinary 'name.field = value;' per
-    // scalar field with one.
-    std::vector<StmtPtr> defaultInitStmtsForVar(const std::string &varName, const std::string &tag, int line) {
+    // scalar field with one, or 'name.field[i] = value_i;' per element
+    // for an array field with one. `makeBase` builds the receiver
+    // expression fresh for every statement (a unique_ptr can't be
+    // shared across more than one), so defaultInitStmtsForVar/
+    // defaultInitStmtsForArrayElem below just supply their own.
+    std::vector<StmtPtr> fieldDefaultStmtsFromBase(const std::function<ExprPtr()> &makeBase, const std::string &tag,
+                                                    int line) {
         std::vector<StmtPtr> out;
         auto it = classFieldDefaults_.find(tag);
         if (it == classFieldDefaults_.end()) return out;
-        for (auto &fv : it->second) {
-            auto e = std::make_unique<Expr>();
-            e->kind = ExprKind::MemberAssign;
-            e->line = line;
-            e->lhs = makeVar(varName, line);
-            e->viaPointer = false;
-            e->name = fv.first;
-            e->rhs = makeIntLit(fv.second, line);
-            out.push_back(makeExprStmt(std::move(e), line));
+        for (auto &fd : it->second) {
+            if (!fd.isArray) {
+                auto e = std::make_unique<Expr>();
+                e->kind = ExprKind::MemberAssign;
+                e->line = line;
+                e->lhs = makeBase();
+                e->viaPointer = false;
+                e->name = fd.name;
+                e->rhs = makeIntLit(fd.values[0], line);
+                out.push_back(makeExprStmt(std::move(e), line));
+            } else {
+                for (size_t k = 0; k < fd.values.size(); k++) {
+                    auto e = std::make_unique<Expr>();
+                    e->kind = ExprKind::MemberAssign;
+                    e->line = line;
+                    e->lhs = makeBase();
+                    e->viaPointer = false;
+                    e->name = fd.name;
+                    e->memberIndex = makeIntLit(static_cast<long>(k), line);
+                    e->rhs = makeIntLit(fd.values[k], line);
+                    out.push_back(makeExprStmt(std::move(e), line));
+                }
+            }
         }
         return out;
+    }
+
+    std::vector<StmtPtr> defaultInitStmtsForVar(const std::string &varName, const std::string &tag, int line) {
+        return fieldDefaultStmtsFromBase([&]() { return makeVar(varName, line); }, tag, line);
     }
 
     // Same, for one element of a local array of a class type -
@@ -687,88 +766,16 @@ class Lowerer {
     // rather than needing a real loop (K has none).
     std::vector<StmtPtr> defaultInitStmtsForArrayElem(const std::string &varName, long index, const std::string &tag,
                                                        int line) {
-        std::vector<StmtPtr> out;
-        auto it = classFieldDefaults_.find(tag);
-        if (it == classFieldDefaults_.end()) return out;
-        for (auto &fv : it->second) {
-            auto idx = std::make_unique<Expr>();
-            idx->kind = ExprKind::Index;
-            idx->line = line;
-            idx->name = varName;
-            idx->lhs = makeIntLit(index, line);
-
-            auto e = std::make_unique<Expr>();
-            e->kind = ExprKind::MemberAssign;
-            e->line = line;
-            e->lhs = std::move(idx);
-            e->viaPointer = false;
-            e->name = fv.first;
-            e->rhs = makeIntLit(fv.second, line);
-            out.push_back(makeExprStmt(std::move(e), line));
-        }
-        return out;
-    }
-
-    void lowerGlobalDeclaration(KParser::DeclarationContext *d) {
-        Type base = resolveType(d->type());
-        for (auto *initD : d->initDeclarator()) {
-            auto *decr = initD->declarator();
-            std::string name = decr->Identifier()->getText();
-            int line = lineOf(decr);
-            if (globalVars_.count(name) || funcSigs_.count(name)) err(line, srcPath_, "redefinition of '" + name + "'");
-
-            GlobalVar g;
-            g.name = name;
-            g.line = line;
-            g.sourceFile = srcPath_;
-            if (decr->LBRACK()) {
-                if (!decr->IntLiteral()) err(line, srcPath_, "a global array needs an explicit size");
-                long size = parseIntLiteral(decr->IntLiteral()->getText());
-                if (size <= 0) err(line, srcPath_, "an array size must be a positive integer");
-                g.type = base;
-                g.arraySize = static_cast<int>(size);
-                // An array of a class type has no literal to initialize an
-                // element with (same reason a bare class-typed scalar can't
-                // have one either - see the scalar branch below), so it's
-                // exempt from the "every array needs one" rule rather than
-                // being impossible to ever declare.
-                if (base.base == BaseType::Struct) {
-                    if (initD->initializer()) err(line, srcPath_, "an array of a class type can't have an initializer");
-                    checkGlobalClassDefaultsAreZero(base, name, line);
-                    g.arrayInit.resize(size);
-                } else {
-                    if (!initD->initializer()) {
-                        err(line, srcPath_,
-                            "'" + name + "' needs an initializer - every array declaration in K needs one (e.g. '= [" +
-                                std::string(size > 1 ? "0, ..." : "0") + "];')");
-                    }
-                    auto *ai = initD->initializer()->arrayInit();
-                    if (!ai) {
-                        err(line, srcPath_, "'" + name + "' needs an array initializer ('[v0, v1, ...]'), not a plain expression");
-                    }
-                    g.arrayInit = evalArrayInit(ai, static_cast<int>(size), name, line);
-                }
-                globalVars_[name] = VarInfo{base, true, base};
-            } else {
-                g.type = base;
-                if (base.base == BaseType::Struct) {
-                    if (initD->initializer()) err(line, srcPath_, "a class-typed global can't have an initializer");
-                    checkGlobalClassDefaultsAreZero(base, name, line);
-                } else {
-                    if (!initD->initializer()) {
-                        err(line, srcPath_,
-                            "'" + name + "' needs an initializer - every scalar variable declaration in K needs one (e.g. '" +
-                                mangleType(base) + " " + name + " = 0;')");
-                    }
-                    auto *scalarExpr = initD->initializer()->assignExpr();
-                    if (!scalarExpr) err(line, srcPath_, "'" + name + "' isn't an array - it can't have an array initializer");
-                    g.hasInit = true;
-                    g.initValue = evalConstInt(scalarExpr);
-                }
-                globalVars_[name] = VarInfo{base, false, {}};
-            }
-            combined_.globals.push_back(std::move(g));
-        }
+        return fieldDefaultStmtsFromBase(
+            [&]() {
+                auto idx = std::make_unique<Expr>();
+                idx->kind = ExprKind::Index;
+                idx->line = line;
+                idx->name = varName;
+                idx->lhs = makeIntLit(index, line);
+                return idx;
+            },
+            tag, line);
     }
 
     std::vector<StmtPtr> lowerLocalDeclaration(KParser::DeclarationContext *d) {
@@ -904,8 +911,27 @@ class Lowerer {
         if (auto *b = dynamic_cast<KParser::BlockStatementContext *>(s)) return lowerBlock(b->block());
         if (auto *i = dynamic_cast<KParser::IfStatementContext *>(s)) return lowerIf(i->ifStmt());
         if (auto *r = dynamic_cast<KParser::ReturnStatementContext *>(s)) return lowerReturn(r, line);
+        if (auto *a = dynamic_cast<KParser::AsmStatementContext *>(s)) return lowerAsm(a, line);
         if (auto *e = dynamic_cast<KParser::ExprStatementContext *>(s)) return lowerExprStatement(e, line);
         err(line, srcPath_, "internal: unhandled K statement alternative");
+    }
+
+    // `asm { ... }` is a raw-text escape hatch, same mechanism the C
+    // frontend's own `asm { }` uses (see docs/k-language.md's "Inline
+    // asm", which just points at docs/language.md's own section - the
+    // rules are identical): the text between the braces is emitted
+    // into the generated assembly exactly as written, with no attempt
+    // by rcc to understand it, and checked eagerly against the shared
+    // rccasm grammar here so a typo is reported at its own K source
+    // line (see AsmCheck.h) instead of surfacing later as an opaque
+    // backend exception.
+    StmtPtr lowerAsm(KParser::AsmStatementContext *c, int line) {
+        auto s = std::make_unique<Stmt>();
+        s->kind = StmtKind::Asm;
+        s->line = line;
+        if (c->text) s->asmText = c->text->getText();
+        checkAsmSyntax(s->asmText, c->text ? static_cast<int>(c->text->getLine()) : line);
+        return s;
     }
 
     // Wraps `stmt` behind any comma-expression side effects a condition/
@@ -1258,7 +1284,17 @@ class Lowerer {
         if (auto *id = dynamic_cast<KParser::IdentExprContext *>(prim)) {
             std::string name = id->Identifier()->getText();
             if (i < ops.size() && dynamic_cast<KParser::CallOpContext *>(ops[i])) {
-                cur = freeCallChain(name, dynamic_cast<KParser::CallOpContext *>(ops[i]), line);
+                // K has no free functions any more (see this file's own
+                // header comment) - an unqualified call inside a method
+                // is sugar for calling that method on 'this', same as an
+                // explicit 'this.name(...)' would.
+                if (currentClassTag_.empty()) err(line, srcPath_, "'" + name + "(...)' used outside a method - K has no free functions");
+                Chain thisChain;
+                thisChain.kind = Chain::PlainVar;
+                thisChain.varName = "this";
+                thisChain.type = Type{BaseType::Struct, false, 1};
+                thisChain.type.structTag = currentClassTag_;
+                cur = methodCallChain(std::move(thisChain), name, dynamic_cast<KParser::CallOpContext *>(ops[i]), line);
                 i++;
             } else {
                 const VarInfo *vi = lookupVar(name);
@@ -1369,31 +1405,6 @@ class Lowerer {
         out.kind = Chain::Value;
         out.value = std::move(e);
         out.type = t;
-        return out;
-    }
-
-    Chain freeCallChain(const std::string &name, KParser::CallOpContext *callOp, int line) {
-        auto it = funcSigs_.find(name);
-        if (it == funcSigs_.end()) err(line, srcPath_, "unknown function '" + name + "'");
-        FuncSig &sig = it->second;
-        std::vector<KParser::AssignExprContext *> argCtxs;
-        if (callOp->argList()) argCtxs = callOp->argList()->assignExpr();
-        if (argCtxs.size() != sig.params.size()) {
-            err(line, srcPath_,
-                "'" + name + "' needs " + std::to_string(sig.params.size()) + " argument(s), got " +
-                    std::to_string(argCtxs.size()));
-        }
-        std::vector<ExprPtr> args;
-        for (auto *ae : argCtxs) args.push_back(lowerAssignExpr(ae));
-        auto e = std::make_unique<Expr>();
-        e->kind = ExprKind::Call;
-        e->line = line;
-        e->name = name;
-        e->args = std::move(args);
-        Chain out;
-        out.kind = Chain::Value;
-        out.value = std::move(e);
-        out.type = sig.isVoid ? Type{BaseType::Void} : sig.returnType;
         return out;
     }
 

@@ -107,6 +107,10 @@ public:
     return visitChildren(ctx);
   }
 
+  virtual std::any visitAsmStatement(KParser::AsmStatementContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
   virtual std::any visitExprStatement(KParser::ExprStatementContext *ctx) override {
     return visitChildren(ctx);
   }

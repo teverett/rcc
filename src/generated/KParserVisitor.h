@@ -65,6 +65,8 @@ public:
 
     virtual std::any visitReturnStatement(KParser::ReturnStatementContext *context) = 0;
 
+    virtual std::any visitAsmStatement(KParser::AsmStatementContext *context) = 0;
+
     virtual std::any visitExprStatement(KParser::ExprStatementContext *context) = 0;
 
     virtual std::any visitIfStmt(KParser::IfStmtContext *context) = 0;

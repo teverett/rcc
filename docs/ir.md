@@ -150,6 +150,19 @@ of the assembler's own location counter around that one item, so
 whatever comes right after it in program order resumes exactly where
 it would have without the placement at all.
 
+On `6502`/`65c02`, that save/jump/restore mechanism (`times
+(addr-($-$$)) db 0`, only ever padding *forward*) can't place a global
+behind wherever code generation has already reached by the time the
+global trailer runs — which a zero-page address (below `0x100`)
+always is. A zero-page `@addr` global is instead bound as a pure
+address equate (no bytes, no location-counter movement at all — the
+same mechanism each backend already uses for its own zero-page
+pseudo-registers), rejected at compile time if it overlaps that
+backend's own reserved zero page, or if it carries a load-time
+initializer (a flat binary's file image starts at `org`, well above
+zero page, so there's no byte content to load one from — assign it at
+runtime instead).
+
 ## Where it's used
 
 - `src/ir/IR.h` defines the real in-memory `Program`/`Slot`/

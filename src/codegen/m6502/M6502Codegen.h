@@ -157,6 +157,17 @@ class M6502Codegen : public Backend, protected TextCodegenBase {
             default: return 0x0000;
         }
     }
+    // First byte of zero page NOT claimed by this backend's own pseudo-
+    // registers/wide buffers (and, on Atari2600, not claimed by the frame-
+    // storage bump allocator either, since that variant's own
+    // frameStackBase() is itself still inside zero page) - the lower bound
+    // a user `@addr` zero-page placement must clear. See the global-
+    // emission loop in M6502Codegen.cpp's own generate() for where this
+    // gates a zero-page carve-out.
+    uint32_t zeroPageReservedEnd() const {
+        if (variant_ == Variant::Atari2600) return 0x0100;  // the bump allocator claims the rest of zero page
+        return zeroPageBase() + 48;
+    }
     // Frame-storage bump-allocator region: right after the 48 bytes of
     // pseudo-registers/wide buffers on atari2600 ($00B0, leaving
     // $00B0-$00FF - 80 bytes - for every program's locals/params, shared

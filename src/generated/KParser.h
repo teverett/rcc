@@ -20,7 +20,8 @@ public:
     LE = 29, GE = 30, LT = 31, GT = 32, EQ = 33, NE = 34, ANDAND = 35, OROR = 36, 
     PLUSEQ = 37, MINUSEQ = 38, STAREQ = 39, SLASHEQ = 40, PERCENTEQ = 41, 
     INC = 42, DEC = 43, QUESTION = 44, COLON = 45, Identifier = 46, IntLiteral = 47, 
-    LineComment = 48, BlockComment = 49, Whitespace = 50
+    LineComment = 48, BlockComment = 49, Whitespace = 50, ASM_BEGIN = 51, 
+    ASM_TEXT = 52, ASM_END = 53
   };
 
   enum {
@@ -104,8 +105,6 @@ public:
     ExternalDeclContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
     ClassDeclContext *classDecl();
-    FunctionDefContext *functionDef();
-    DeclarationContext *declaration();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
@@ -223,6 +222,7 @@ public:
     antlr4::tree::TerminalNode *RBRACK();
     std::vector<antlr4::tree::TerminalNode *> COMMA();
     antlr4::tree::TerminalNode* COMMA(size_t i);
+    antlr4::tree::TerminalNode *STAR();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
@@ -456,6 +456,18 @@ public:
     antlr4::tree::TerminalNode *RETURN_KW();
     antlr4::tree::TerminalNode *SEMI();
     ExprContext *expr();
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+  };
+
+  class  AsmStatementContext : public StatementContext {
+  public:
+    AsmStatementContext(StatementContext *ctx);
+
+    antlr4::Token *text = nullptr;
+    antlr4::tree::TerminalNode *ASM_BEGIN();
+    antlr4::tree::TerminalNode *ASM_END();
+    antlr4::tree::TerminalNode *ASM_TEXT();
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
   };

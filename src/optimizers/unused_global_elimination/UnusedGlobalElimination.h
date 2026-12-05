@@ -13,9 +13,11 @@ namespace rcc {
 // --format=coff.
 //
 // Also excluded: a global with an explicit @addr pin (its own statement of
-// intent), and a global touched only from an unparsed asm {} block (not
-// scanned for symbol references, same blind spot as DeadCodeElimination's
-// local removal).
+// intent), and a global whose own name turns up as a substring of some
+// asm {} block's raw text (see UnusedGlobalElimination.cpp's own
+// markAsmReferencedGlobals) - a conservative stand-in for real symbol
+// resolution inside unparsed target assembly, same mechanism
+// DeadCodeElimination uses for a local only touched from asm {}.
 //
 // Only Slots are removed, never Functions: a function's address can escape
 // via &name in ways this pass doesn't trace.

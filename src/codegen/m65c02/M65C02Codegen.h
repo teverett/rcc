@@ -249,10 +249,17 @@ class M65C02Codegen : public Backend, protected TextCodegenBase {
     // `@addr` placement: pads forward to a byte offset from `org` via
     // `times (addr-($-$$)) db 0`, matching the 8086 backend's own idiom
     // (I8086Codegen::emitPlacement) - this dialect's `$` only increases, so
-    // placement can only insert forward padding, never reorder.
+    // placement can only insert forward padding, never reorder. Can't be
+    // used for a zero-page address - see generate()'s own global-emission
+    // loop, which binds one as a pure equate instead.
     static std::string placementLine(long address) {
         return "times (" + std::to_string(address) + "-($-$$)) db 0";
     }
+    // First byte of zero page not claimed by this backend's own
+    // pseudo-registers (ptr/ac/bc/cx/dx/sp/fp/wac/wbc/wtmp/wtmp2, see
+    // generate()'s own header-equate block) - the lower bound a user
+    // `@addr` zero-page placement must clear.
+    static constexpr uint32_t zeroPageReservedEnd() { return 46; }
     void declareArray(const std::string &lbl, const std::vector<ir::ArrayInitElem> &values, Type elemType);
     std::string arrayElemText(const ir::ArrayInitElem &e);
     std::string newLabel() { return "L" + std::to_string(labelCounter_++); }

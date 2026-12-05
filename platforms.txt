@@ -399,6 +399,10 @@ w65816-coff    WDC 65C816 - COFF relocatable object
 w65816-elf    WDC 65C816 - ELF relocatable object
 w65816-raw    WDC 65C816 - flat binary image, no container
 w65816-snesrom    WDC 65C816 - Super Nintendo/Super Famicom LoROM cartridge ROM image
+z180-aout    Zilog Z180 (HD64180) - a.out relocatable object
+z180-coff    Zilog Z180 (HD64180) - COFF relocatable object
+z180-elf    Zilog Z180 (HD64180) - ELF relocatable object
+z180-raw    Zilog Z180 (HD64180) - flat binary image, no container
 z80-ace    Zilog Z80 - Jupiter Ace cassette "bytes file" (header plus data chunk)
 z80-amsdos    Zilog Z80 - Amstrad CPC file header plus data
 z80-aout    Zilog Z80 - a.out relocatable object

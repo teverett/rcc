@@ -4,8 +4,17 @@ Compiles three standalone K programs (see
 [`docs/k-language.md`](../../docs/k-language.md)) as freestanding `i386`
 binaries - no OS, no BIOS, no boot sector.
 
+- K is fully OO (see `docs/k-language.md`): nothing lives at top level
+  besides a class, so every program's entry point is the `main` method
+  of a class named `Application` - `KFrontend.cpp`'s own
+  `buildEntryPoint` synthesizes the real free `main` every `Codegen`
+  looks for around an auto-built `Application` instance.
 - `main.k` exercises a generic class (`Box<int32>`), a plain class with a
-  method, array indexing, and recursion (K has no loop statement).
+  method, array indexing, an unqualified call inside a method (sugar
+  for `this.method(...)`), recursion (K has no loop statement), and an
+  inline `asm { mov eax, eax }` block (see `docs/k-language.md`'s
+  "Inline asm" - i386-specific by construction, same escape hatch C's
+  own `asm { }` is, here just a real no-op).
 - `string.k` shows how a "string" has to be built in K, which has no
   char/string literals and no built-in string type: a fixed-capacity `int8`
   array plus an explicit length, each byte set one at a time by its own

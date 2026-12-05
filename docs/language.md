@@ -417,6 +417,28 @@ error there, like an assembler error from a backend that maps asm lines
 back to C, names the C source line of the offending asm line and quotes
 that line.
 
+A global or `static` local only ever touched inside an `asm { }` block
+(never read, written, or `&`-taken from ordinary C) still survives the IR
+optimizer's dead-code/unused-global passes: both scan an asm block's raw
+text for any global/local's own name before concluding nothing uses it.
+This is a conservative substring check, not real symbol resolution into
+unparsed target assembly, so it can only ever keep something alive that
+the block doesn't really touch, never discard something that it does.
+
+In a whole-program compile (not `--format=coff`/`elf`/`macho`), a
+file-scope `static` variable or function is reachable from an `asm { }`
+block by its ordinary, unmangled C name (prefixed the same way a non-
+`static` one is, e.g. `g_name`/`fn_name`) as long as nothing else in the
+same compile needs a different, same-named `static` kept distinct for
+link-time uniqueness; only then does it fall back to an internal mangled
+label that can't be spelled from C source at all. Under real separate
+compilation, a `static`'s label always stays mangled (there's no way to
+know at compile time whether some other, independently compiled file
+also declares one by the same name); on `6502`, a `static` that an
+`asm { }` block in its own file actually reaches by its plain name still
+gets that name bound as an extra, intra-file-only alias, so the same
+plain spelling still works there too.
+
 ## Preprocessor
 
 A small, from-scratch text-level preprocessor runs line-by-line over

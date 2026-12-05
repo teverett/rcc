@@ -20,7 +20,12 @@ public:
     LE = 29, GE = 30, LT = 31, GT = 32, EQ = 33, NE = 34, ANDAND = 35, OROR = 36, 
     PLUSEQ = 37, MINUSEQ = 38, STAREQ = 39, SLASHEQ = 40, PERCENTEQ = 41, 
     INC = 42, DEC = 43, QUESTION = 44, COLON = 45, Identifier = 46, IntLiteral = 47, 
-    LineComment = 48, BlockComment = 49, Whitespace = 50
+    LineComment = 48, BlockComment = 49, Whitespace = 50, ASM_BEGIN = 51, 
+    ASM_TEXT = 52, ASM_END = 53
+  };
+
+  enum {
+    ASM_MODE = 1
   };
 
   explicit KLexer(antlr4::CharStream *input);

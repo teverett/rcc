@@ -5,19 +5,22 @@ options { tokenVocab = KLexer; }
 // ---------------------------------------------------------------------
 // Parser half of rcc's K grammar (see KLexer.g4 for the lexer half,
 // and ../../docs/k-language.md for what the language actually is).
-// Shaped directly from the language's own spec: a small C-family,
-// object-oriented language with generics - global/local variables,
-// one-dimensional arrays, generic classes (member data and methods,
-// 'this' inside methods), functions, if/else, return, and the usual
-// expression operators with C precedence, plus a static array
-// initializer (`T name[N] = [v0, v1, ...];`, exactly N compile-time-
-// constant elements). No preprocessor, typedef, struct/union/enum,
-// char/string literals, inheritance, constructors, access specifiers,
-// floats, function pointers, switch, or goto - see KFrontend.cpp
-// (src/frontend/k/) for how
-// classes/generics (which have no analog anywhere else in rcc) lower
-// onto rcc::AST's structs/functions by monomorphizing every distinct
-// instantiation the program actually uses.
+// Shaped directly from the language's own spec: a small, fully
+// object-oriented C-family language with generics - nothing lives at
+// top level besides a class (externalDecl), each with member data and
+// methods ('this' inside a method, one-dimensional arrays, a static
+// array initializer `T name[N] = [v0, v1, ...];`), if/else, return,
+// the usual expression operators with C precedence, and `asm { ... }`
+// (same escape-hatch raw-text mechanism as ../c/CLexer.g4/CParser.g4's
+// own - see ASM_BEGIN/ASM_MODE/ASM_TEXT/ASM_END in KLexer.g4). No
+// preprocessor, typedef, struct/union/enum, char/string literals,
+// inheritance, constructors, access specifiers, floats, function
+// pointers, switch, or goto - see KFrontend.cpp (src/frontend/k/) for
+// how classes/generics (which have no analog anywhere else in rcc)
+// lower onto rcc::AST's structs/functions by monomorphizing every
+// distinct instantiation the program actually uses, and for how the
+// class named 'Application' and its 'main' method serve as the
+// program's one entry point.
 //
 // Alternatives below carry '#' labels purely so KFrontend.cpp can
 // dispatch on the generated Context subclasses via dynamic_cast,
@@ -31,12 +34,10 @@ program
 
 externalDecl
     : classDecl
-    | functionDef
-    | declaration
     ;
 
 classDecl
-    : 'class' Identifier typeParams? '{' classMember* '}' ';'
+    : 'class' Identifier typeParams? LBRACE classMember* RBRACE ';'
     ;
 
 typeParams
@@ -57,7 +58,9 @@ initDeclarator
     ;
 
 // A scalar/class-typed declarator's initializer is a plain expression;
-// an array declarator's is a literal element list (`[0, 1, 2]`) - see
+// an array declarator's is a literal element list (`[0, 1, 2]`), or
+// the fill shorthand (`[0*]`, exactly one value followed by '*') for
+// repeating one value across every element - see
 // ../../docs/k-language.md's own "Static arrays" - every array's
 // element count is already a compile-time constant (declarator's own
 // IntLiteral size), so the element list is one too: KFrontend.cpp
@@ -70,6 +73,7 @@ initializer
 
 arrayInit
     : '[' assignExpr (',' assignExpr)* ']'
+    | '[' assignExpr '*' ']'
     ;
 
 declarator
@@ -111,7 +115,7 @@ param
     ;
 
 block
-    : '{' blockItem* '}'
+    : LBRACE blockItem* RBRACE
     ;
 
 blockItem
@@ -120,10 +124,11 @@ blockItem
     ;
 
 statement
-    : block                 # blockStatement
-    | ifStmt                 # ifStatement
-    | 'return' expr? ';'     # returnStatement
-    | expr? ';'              # exprStatement
+    : block                                 # blockStatement
+    | ifStmt                                 # ifStatement
+    | 'return' expr? ';'                     # returnStatement
+    | ASM_BEGIN text=ASM_TEXT? ASM_END       # asmStatement
+    | expr? ';'                              # exprStatement
     ;
 
 ifStmt

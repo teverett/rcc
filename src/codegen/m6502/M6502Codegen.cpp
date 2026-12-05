@@ -15,6 +15,65 @@ namespace {
     throw std::runtime_error("line " + std::to_string(line) + ": " + msg);
 }
 
+// Gathers every asm{} block's raw text in the program, for
+// asmReferencesName() below.
+void collectAsmText(const ir::Stmt *s, std::vector<std::string> &texts) {
+    if (!s) return;
+    switch (s->kind) {
+        case ir::StmtKind::Block:
+            for (const auto &c : s->body) collectAsmText(c.get(), texts);
+            return;
+        case ir::StmtKind::If:
+            collectAsmText(s->thenStmt.get(), texts);
+            collectAsmText(s->elseStmt.get(), texts);
+            return;
+        case ir::StmtKind::While:
+            collectAsmText(s->loopBody.get(), texts);
+            collectAsmText(s->postStmt.get(), texts);
+            return;
+        case ir::StmtKind::Asm:
+            texts.push_back(s->asmText);
+            return;
+        default:
+            return;
+    }
+}
+
+bool asmReferencesName(const std::string &name, const std::vector<std::string> &asmTexts) {
+    if (name.empty()) return false;
+    for (const auto &t : asmTexts) {
+        if (t.find(name) != std::string::npos) return true;
+    }
+    return false;
+}
+
+// Under separate compilation (object mode), a file-scope 'static' whose own
+// sourceName is still in mangled form (link-unique per file - see
+// IRBuilder.cpp's own finalizeStaticLabels()) gets an extra alias equate
+// binding its ordinary plain name to the same address, purely so an asm{}
+// block in this same file can reach it by that plain name - GenericLinker
+// treats ANY "g_"/"fn_"-prefixed symbol as cross-file-visible by naming
+// convention alone (see its own isGlobalName()), with no notion of a
+// link-local alias, so this is only ever emitted when something in this
+// file's own asm{} text actually spells the plain name: two different
+// files each declaring a same-named 'static' that EACH also reach it from
+// asm by the identical plain spelling would otherwise still collide at
+// link time (a loud duplicate-symbol error, not a silent miscompile) -
+// genuinely rare, and not this mechanism's job to avoid.
+//
+// Not needed in whole-program (non-object) mode: that's
+// finalizeStaticLabels()'s own job, which only reverts sourceName to plain
+// when actually unique across the whole program - a genuine whole-program
+// collision (sourceName still mangled there too) must NOT get this alias,
+// since the ambiguity there is real.
+void emitStaticPlainAlias(bool isStatic, const std::string &sourceName, const std::string &staticPlainName,
+                           const std::string &realLabel, const std::string &plainLabel, bool objectMode,
+                           const std::vector<std::string> &asmTexts, std::vector<std::string> &trailer) {
+    if (!objectMode || !isStatic || staticPlainName.empty() || sourceName == staticPlainName) return;
+    if (!asmReferencesName(staticPlainName, asmTexts)) return;
+    trailer.push_back(plainLabel + " = " + realLabel);
+}
+
 }  // namespace
 
 // A literal element's decimal text, or a symbol element's label (a
@@ -427,14 +486,50 @@ std::string M6502Codegen::generate(const ir::Program &prog, bool objectMode) {
         codeRanges.push_back({fb.func->sourceFile, fCodeStart, static_cast<size_t>(code_.tellp())});
     }
 
+    std::vector<std::string> asmTexts;
+    for (const auto &fb : prog.functionBodies) collectAsmText(fb.body.get(), asmTexts);
+
     for (const auto &slot : prog.slots) {
         if (slot->kind != ir::SlotKind::Global) continue;
         // An external global isn't defined in this file; it's only
         // referenced by name, letting the assembler defer it to a relocation.
         if (slot->isExternal) continue;
+        const std::string lbl = label(slot.get());
+        // A zero-page `@addr` pin can't go through placementLine()'s forward-
+        // padding trailer idiom at all: by the time this trailer runs, code
+        // generation's own position is already well past zero page, and
+        // `times (addr-($-$$)) db 0` can only pad forward, never place
+        // something behind where emission already stands (see
+        // placementLine()'s own comment). Bind it as a pure address equate
+        // instead - the same zero-byte, no-location-counter-movement
+        // mechanism this backend already uses for its own pseudo-registers
+        // (see generate()'s header-equate block above) - rather than ever
+        // emitting a broken/negative `times` count.
+        if (slot->hasAddress && slot->address < 0x100) {
+            if (slot->address < static_cast<long>(zeroPageReservedEnd())) {
+                throw std::runtime_error("global `" + slot->sourceName + "` is pinned at zero-page address " +
+                                          std::to_string(slot->address) +
+                                          ", which overlaps this backend's own reserved zero page (ends at " +
+                                          std::to_string(zeroPageReservedEnd()) +
+                                          ") - pick a free zero-page address at or above that");
+            }
+            if (slot->hasInit || !slot->arrayInit.empty()) {
+                throw std::runtime_error("global `" + slot->sourceName +
+                                          "` can't have a load-time initializer while pinned to a zero-page "
+                                          "address - a flat binary's file image starts at `org`, well above "
+                                          "zero page, so there's no byte content to load it from; assign it at "
+                                          "runtime instead");
+            }
+            if (debugMapEnabled_) debugSymbols_.push_back({lbl, /*isFunc=*/false});
+            size_t gTrailerStart = trailer_.size();
+            trailer_.push_back(lbl + " = " + std::to_string(slot->address));
+            emitStaticPlainAlias(slot->isStatic, slot->sourceName, slot->staticPlainName, lbl,
+                                  "g_" + slot->staticPlainName, objectMode, asmTexts, trailer_);
+            trailerRanges.push_back({slot->sourceFile, gTrailerStart, trailer_.size()});
+            continue;
+        }
         size_t gTrailerStart = trailer_.size();
         if (slot->hasAddress) trailer_.push_back(placementLine(slot->address));
-        const std::string lbl = label(slot.get());
         if (debugMapEnabled_) debugSymbols_.push_back({lbl, /*isFunc=*/false});
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
@@ -445,7 +540,17 @@ std::string M6502Codegen::generate(const ir::Program &prog, bool objectMode) {
             trailer_.push_back(lbl + ": db " + std::to_string(uv & 0xFF) + "  ; " + slot->sourceName);
             for (int i = 1; i < w; i++) trailer_.push_back("db " + std::to_string((uv >> (8 * i)) & 0xFF));
         }
+        emitStaticPlainAlias(slot->isStatic, slot->sourceName, slot->staticPlainName, lbl,
+                              "g_" + slot->staticPlainName, objectMode, asmTexts, trailer_);
         trailerRanges.push_back({slot->sourceFile, gTrailerStart, trailer_.size()});
+    }
+
+    for (const auto &fb : prog.functionBodies) {
+        const ir::Function *fn = fb.func;
+        size_t fTrailerStart = trailer_.size();
+        emitStaticPlainAlias(fn->isStatic, fn->sourceName, fn->staticPlainName, label(fn),
+                              "fn_" + fn->staticPlainName, objectMode, asmTexts, trailer_);
+        trailerRanges.push_back({fn->sourceFile, fTrailerStart, trailer_.size()});
     }
 
     std::string codeStr = code_.str();

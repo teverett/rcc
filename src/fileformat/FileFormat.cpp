@@ -349,6 +349,7 @@ FileFormatKind detectFileFormat(const std::string &bytes) {
         0x0086,  // 8086/8088
         0x0D86,  // 8086-dos
         0x5A38,  // z80
+        0x5A31,  // z180
         0x6809,  // 6809
         0x6502,  // 6502
         0x2600,  // atari2600

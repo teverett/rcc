@@ -81,3 +81,16 @@ BlockComment
 Whitespace
     : [ \t\r\n]+ -> skip
     ;
+
+// `asm { ... }` is an escape hatch, not a parsed sub-language: the
+// raw text between the braces (ASM_TEXT, captured verbatim here - no
+// nested braces, since no target's own assembly dialect uses them) is
+// emitted into the generated assembly exactly as written, with no
+// attempt by rcc to understand it - see ../../docs/k-language.md's
+// "Inline asm" (same mechanism ../c/CLexer.g4 uses for C's own
+// `asm { }`).
+ASM_BEGIN : 'asm' [ \t\r\n]* '{' -> pushMode(ASM_MODE) ;
+
+mode ASM_MODE;
+ASM_TEXT : ~[}]+ ;
+ASM_END  : '}' -> popMode ;

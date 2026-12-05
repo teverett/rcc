@@ -22,6 +22,7 @@ constexpr uint32_t kBaseAddress = 0x0600;
 // Initial value of the software call-frame stack pointer `sp`; high enough
 // to stay clear of code+data growing up from kBaseAddress.
 constexpr uint32_t kFrameStackTop = 0xF000;
+
 }  // namespace
 
 // A literal element's decimal text, or a symbol element's label - the
@@ -578,10 +579,36 @@ std::string M65C02Codegen::generate(const ir::Program &prog, bool objectMode) {
         // An external global isn't defined in this file: skip it here and
         // let the assembler defer the reference as a relocation.
         if (slot->isExternal) continue;
-        if (debugMapEnabled_) debugSymbols_.push_back({label(slot.get()), /*isFunc=*/false});
+        const std::string lbl = label(slot.get());
+        // A zero-page `@addr` pin can't go through placementLine()'s
+        // forward-padding idiom (see its own comment) - bind it as a pure
+        // address equate instead, the same no-byte, no-location-counter-
+        // movement mechanism already used for this backend's own
+        // pseudo-registers above.
+        if (slot->hasAddress && slot->address < 0x100) {
+            if (slot->address < static_cast<long>(zeroPageReservedEnd())) {
+                throw std::runtime_error("global `" + slot->sourceName + "` is pinned at zero-page address " +
+                                          std::to_string(slot->address) +
+                                          ", which overlaps this backend's own reserved zero page (ends at " +
+                                          std::to_string(zeroPageReservedEnd()) +
+                                          ") - pick a free zero-page address at or above that");
+            }
+            if (slot->hasInit || !slot->arrayInit.empty()) {
+                throw std::runtime_error("global `" + slot->sourceName +
+                                          "` can't have a load-time initializer while pinned to a zero-page "
+                                          "address - a flat binary's file image starts at `org`, well above "
+                                          "zero page, so there's no byte content to load it from; assign it at "
+                                          "runtime instead");
+            }
+            if (debugMapEnabled_) debugSymbols_.push_back({lbl, /*isFunc=*/false});
+            size_t gTrailerStart = trailer_.size();
+            trailer_.push_back(lbl + " = " + std::to_string(slot->address));
+            trailerRanges.push_back({slot->sourceFile, gTrailerStart, trailer_.size()});
+            continue;
+        }
+        if (debugMapEnabled_) debugSymbols_.push_back({lbl, /*isFunc=*/false});
         size_t gTrailerStart = trailer_.size();
         if (slot->hasAddress) trailer_.push_back(placementLine(slot->address));
-        const std::string lbl = label(slot.get());
         if (slot->arraySize > 0) {
             declareArray(lbl, slot->arrayInit, slot->type);
         } else {

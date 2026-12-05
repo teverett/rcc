@@ -432,10 +432,49 @@ class Builder {
         }
         autoMarkNonRecursive(prog_, verbose_);
         checkNonRecursiveFunctions(prog_);
+        finalizeStaticLabels();
         return std::move(prog_);
     }
 
    private:
+    // Reverts a file-scope 'static' global/function's sourceName back to its
+    // plain C name whenever that name is otherwise unique across the whole
+    // program - the common case, since mangleStaticName()'s "__rcc_local_"
+    // file-qualified form only exists to keep two *same-named* statics in
+    // different files from colliding at link time under separate
+    // compilation. An asm {} block can only ever reasonably reference a
+    // static by its plain name (there's no way to spell the mangled,
+    // file-sanitized form from C source), so a static that doesn't actually
+    // need disambiguating keeps the ordinary "g_name"-shaped label a user
+    // would expect, while one that does still gets the safe mangled name.
+    //
+    // Skipped entirely under allowExternal_ (--format=coff/elf/macho): each
+    // source file there gets its own buildIR() call, so this pass could only
+    // ever see its own file's statics and would wrongly demangle every one
+    // of them, defeating mangleStaticName()'s actual purpose - avoiding a
+    // same-named static from a DIFFERENT file, compiled in a call this one
+    // never sees, colliding at link time.
+    void finalizeStaticLabels() {
+        if (allowExternal_) return;
+        std::unordered_map<std::string, int> count;
+        for (const auto &slot : prog_.slots) {
+            if (slot->kind != ir::SlotKind::Global) continue;
+            auto it = staticGlobalPlainNames_.find(slot.get());
+            count[it != staticGlobalPlainNames_.end() ? it->second : slot->sourceName]++;
+        }
+        for (const auto &fn : prog_.functions) {
+            auto it = staticFuncPlainNames_.find(fn.get());
+            count[it != staticFuncPlainNames_.end() ? it->second : fn->sourceName]++;
+        }
+        for (const auto &slot : prog_.slots) {
+            auto it = staticGlobalPlainNames_.find(slot.get());
+            if (it != staticGlobalPlainNames_.end() && count[it->second] == 1) slot->sourceName = it->second;
+        }
+        for (const auto &fn : prog_.functions) {
+            auto it = staticFuncPlainNames_.find(fn.get());
+            if (it != staticFuncPlainNames_.end() && count[it->second] == 1) fn->sourceName = it->second;
+        }
+    }
     // Resolves every struct tag's member offsets/size/alignment once,
     // up front - every other type boundary (globals, locals, params,
     // casts, sizeof) just looks a tag up here via resolveStructType(),
@@ -586,7 +625,11 @@ class Builder {
             slot->isStatic = g.isStatic;
             slot->isConst = g.isConst;
             slot->isVolatile = g.isVolatile;
-            if (g.isStatic) slot->sourceName = mangleStaticName(g.sourceFile, g.name);
+            if (g.isStatic) {
+                staticGlobalPlainNames_[slot] = g.name;
+                slot->staticPlainName = g.name;
+                slot->sourceName = mangleStaticName(g.sourceFile, g.name);
+            }
             slot->sourceFile = g.sourceFile;
             globalByName_[g.name] = slot;
         }
@@ -637,7 +680,11 @@ class Builder {
             irFn->isStatic = fn.isStatic;
             irFn->isNonRecursive = fn.isNonRecursive;
             irFn->isInlineArgsEligible = fn.isInlineArgsEligible;
-            if (fn.isStatic) irFn->sourceName = mangleStaticName(fn.sourceFile, fn.name);
+            if (fn.isStatic) {
+                staticFuncPlainNames_[irFn.get()] = fn.name;
+                irFn->staticPlainName = fn.name;
+                irFn->sourceName = mangleStaticName(fn.sourceFile, fn.name);
+            }
             // Params start past a two-native-int reservation for the saved
             // frame pointer/return address. Each param occupies at least one
             // native int's width (a caller pushes whole words), wider only
@@ -2110,6 +2157,10 @@ class Builder {
     std::string currentSourceFile_;  // ditto - stamped onto a StringLit's own synthetic global
     // tag -> resolved layout, for this compile only - see registerStructs()/resolveStructType().
     std::unordered_map<std::string, StructLayout> structsByTag_;
+    // A file-scope 'static' global/function's plain C name, recorded at the
+    // point mangleStaticName() overwrites sourceName - see finalizeStaticLabels().
+    std::unordered_map<ir::Slot *, std::string> staticGlobalPlainNames_;
+    std::unordered_map<ir::Function *, std::string> staticFuncPlainNames_;
 };
 
 }  // namespace

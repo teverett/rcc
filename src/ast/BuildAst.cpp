@@ -9,11 +9,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include "ANTLRInputStream.h"
-#include "BaseErrorListener.h"
-#include "CommonTokenStream.h"
-#include "RccAsmLexer.h"
-#include "RccAsmParser.h"
+#include "AsmCheck.h"
 
 namespace rcc {
 
@@ -35,60 +31,6 @@ std::unordered_set<std::string> g_enumTags;
 
 [[noreturn]] void err(antlr4::ParserRuleContext *ctx, const std::string &msg) {
     throw std::runtime_error("line " + std::to_string(ctx->getStart()->getLine()) + ": " + msg);
-}
-
-// `asm { ... }` text is copied verbatim and only ever parsed by the backend
-// assembler at codegen time; this runs the same grammar/parser eagerly here
-// so a typo is reported at the asm block's own line instead of surfacing
-// later as an uncaught exception deep in a backend assembler.
-class AsmSyntaxErrorListener : public antlr4::BaseErrorListener {
-   public:
-    void syntaxError(antlr4::Recognizer *, antlr4::Token *, size_t line, size_t col, const std::string &msg,
-                      std::exception_ptr) override {
-        if (firstError.empty()) {
-            firstError = msg;
-            errorLine = line;
-            errorCol = col;
-        }
-    }
-    std::string firstError;
-    size_t errorLine = 0;
-    size_t errorCol = 0;
-};
-
-bool g_asmGrammarCheck = true;
-
-// `firstTextLine` is the C source line holding the block's first character of text (the one
-// right after its `{`), so the asm text's line N is source line firstTextLine + N - 1.
-void checkAsmSyntax(const std::string &asmText, int firstTextLine) {
-    std::string text = asmText;
-    if (!text.empty() && text.back() != '\n') text += "\n";
-
-    antlr4::ANTLRInputStream input(text);
-    RccAsmLexer lexer(&input);
-    AsmSyntaxErrorListener errors;
-    lexer.removeErrorListeners();
-    lexer.addErrorListener(&errors);
-
-    antlr4::CommonTokenStream tokens(&lexer);
-    RccAsmParser parser(&tokens);
-    parser.removeErrorListeners();
-    parser.addErrorListener(&errors);
-
-    parser.program();
-
-    if (!errors.firstError.empty()) {
-        std::istringstream lines(text);
-        std::string lineText;
-        for (size_t i = 0; i < errors.errorLine && std::getline(lines, lineText); i++) {
-        }
-        size_t b = lineText.find_first_not_of(" \t");
-        size_t e = lineText.find_last_not_of(" \t\r");
-        lineText = b == std::string::npos ? "" : lineText.substr(b, e - b + 1);
-        throw std::runtime_error("line " + std::to_string(firstTextLine + static_cast<int>(errors.errorLine) - 1) +
-                                 ": asm { ... }: syntax error at column " + std::to_string(errors.errorCol + 1) + ": " +
-                                 errors.firstError + " in '" + lineText + "'");
-    }
 }
 
 ExprPtr buildExpr(CParser::ExprContext *ctx);
@@ -1096,7 +1038,7 @@ StmtPtr buildStmt(CParser::StatementContext *ctx) {
         s->kind = StmtKind::Asm;
         s->line = c->getStart()->getLine();
         if (c->text) s->asmText = c->text->getText();
-        if (g_asmGrammarCheck) checkAsmSyntax(s->asmText, c->text ? static_cast<int>(c->text->getLine()) : s->line);
+        checkAsmSyntax(s->asmText, c->text ? static_cast<int>(c->text->getLine()) : s->line);
         return s;
     }
 
@@ -1177,8 +1119,6 @@ void buildEnumDecl(CParser::EnumDeclContext *ctx) {
 }
 
 }  // namespace
-
-void setAsmGrammarCheck(bool enabled) { g_asmGrammarCheck = enabled; }
 
 Program buildProgram(CParser::ProgramContext *ctx) {
     Program prog;

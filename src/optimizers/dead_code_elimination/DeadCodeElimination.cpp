@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <iostream>
 #include <unordered_set>
+#include <vector>
 
 namespace rcc {
 
@@ -16,33 +17,75 @@ void collectExprSlots(const ir::Expr *e, std::unordered_set<ir::Slot *> &used) {
     for (const auto &arg : e->args) collectExprSlots(arg.get(), used);
 }
 
-// LocalDecl's own declSlot field is excluded (a declaration isn't a use);
-// any other appearance (read, write, index base, &-taken) counts.
-void collectStmtSlots(const ir::Stmt *s, std::unordered_set<ir::Slot *> &used) {
+// Gathers every LocalDecl's own slot in the function, regardless of use -
+// the candidate set an asm {} block's raw text gets checked against (see
+// collectStmtSlots's own Asm case).
+void collectLocalDeclSlots(const ir::Stmt *s, std::vector<ir::Slot *> &decls) {
     if (!s) return;
     switch (s->kind) {
         case ir::StmtKind::Block:
-            for (const auto &child : s->body) collectStmtSlots(child.get(), used);
+            for (const auto &child : s->body) collectLocalDeclSlots(child.get(), decls);
+            return;
+        case ir::StmtKind::If:
+            collectLocalDeclSlots(s->thenStmt.get(), decls);
+            collectLocalDeclSlots(s->elseStmt.get(), decls);
+            return;
+        case ir::StmtKind::While:
+            collectLocalDeclSlots(s->loopBody.get(), decls);
+            collectLocalDeclSlots(s->postStmt.get(), decls);
+            return;
+        case ir::StmtKind::LocalDecl:
+            decls.push_back(s->declSlot);
+            return;
+        default:
+            return;
+    }
+}
+
+// asm{} text is opaque target-specific assembly, not parsed as C, so there's
+// no precise way to tell "a label referencing this local" from an unrelated
+// identifier. A substring check against the local's own name errs
+// conservatively: it can only ever keep a local alive that asm{} doesn't
+// really touch, never discard one that does (same reasoning as
+// UnusedGlobalElimination's own markAsmReferencedGlobals).
+void markAsmReferencedLocals(const std::string &asmText, const std::vector<ir::Slot *> &localSlots,
+                               std::unordered_set<ir::Slot *> &used) {
+    for (ir::Slot *slot : localSlots) {
+        if (!slot || slot->sourceName.empty()) continue;
+        if (asmText.find(slot->sourceName) != std::string::npos) used.insert(slot);
+    }
+}
+
+// LocalDecl's own declSlot field is excluded (a declaration isn't a use);
+// any other appearance (read, write, index base, &-taken) counts.
+void collectStmtSlots(const ir::Stmt *s, const std::vector<ir::Slot *> &localSlots,
+                       std::unordered_set<ir::Slot *> &used) {
+    if (!s) return;
+    switch (s->kind) {
+        case ir::StmtKind::Block:
+            for (const auto &child : s->body) collectStmtSlots(child.get(), localSlots, used);
             return;
         case ir::StmtKind::If:
             collectExprSlots(s->cond.get(), used);
-            collectStmtSlots(s->thenStmt.get(), used);
-            collectStmtSlots(s->elseStmt.get(), used);
+            collectStmtSlots(s->thenStmt.get(), localSlots, used);
+            collectStmtSlots(s->elseStmt.get(), localSlots, used);
             return;
         case ir::StmtKind::While:
             collectExprSlots(s->cond.get(), used);
-            collectStmtSlots(s->loopBody.get(), used);
-            collectStmtSlots(s->postStmt.get(), used);
+            collectStmtSlots(s->loopBody.get(), localSlots, used);
+            collectStmtSlots(s->postStmt.get(), localSlots, used);
             return;
         case ir::StmtKind::Return:
         case ir::StmtKind::LocalDecl:
         case ir::StmtKind::ExprStmt:
             collectExprSlots(s->initOrReturnOrExpr.get(), used);
             return;
+        case ir::StmtKind::Asm:
+            markAsmReferencedLocals(s->asmText, localSlots, used);
+            return;
         case ir::StmtKind::Break:
         case ir::StmtKind::Continue:
         case ir::StmtKind::Empty:
-        case ir::StmtKind::Asm:
         case ir::StmtKind::Label:
         case ir::StmtKind::Goto:
             return;
@@ -210,8 +253,11 @@ bool DeadCodeElimination::run(ir::Program &prog, const std::string &sourceFile, 
         // survive.
         removeUnreachable(fb.body.get(), changed, sourceFile, verbose);
 
+        std::vector<ir::Slot *> localDecls;
+        collectLocalDeclSlots(fb.body.get(), localDecls);
+
         std::unordered_set<ir::Slot *> used;
-        collectStmtSlots(fb.body.get(), used);
+        collectStmtSlots(fb.body.get(), localDecls, used);
         removeDeadDecls(fb.body.get(), used, changed, sourceFile, verbose);
     }
     return changed;

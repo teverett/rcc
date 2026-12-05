@@ -6,7 +6,7 @@
 # on every target (see ../src/Backend.h: a .c file means the same
 # thing regardless of --target).
 #
-# Usage: tests/run_tests.sh [path/to/rcc] [--target=pdp1|pdp7|pdp11|pdp10|msp430x|vax-KA780|avr|alpha|saturn|tms320c6713|r10000|sparc|riscv32|riscv64|powerpc|cortex-m3|8086|8088|8086-dos|i286|i286-dos|6502|65c02|w65816|68000|68010|68010-sun2|ns32k|mc68328|8080|z80|sm83|6809|6809-vectrex|tms9900|z8000|cp1610|cp1610-intv|8008|8051|stm32|stm8|i386|i486|i586|armv7a|armv8a|m16c|m32c|r32c|vex|moarvm|parrotvm|pic16|pic18|esp8266] [--optimize]
+# Usage: tests/run_tests.sh [path/to/rcc] [--target=pdp1|pdp7|pdp11|pdp10|msp430x|vax-KA780|avr|alpha|saturn|tms320c6713|r10000|sparc|riscv32|riscv64|powerpc|cortex-m3|8086|8088|8086-dos|i286|i286-dos|6502|65c02|w65816|68000|68010|68010-sun2|ns32k|mc68328|8080|z80|z180|sm83|6809|6809-vectrex|tms9900|z8000|cp1610|cp1610-intv|8008|8051|stm32|stm8|i386|i486|i586|armv7a|armv8a|m16c|m32c|r32c|vex|moarvm|parrotvm|pic16|pic18|esp8266] [--optimize]
 #
 # --optimize passes rcc's own --optimize straight through to every
 # compile below, so the exact same checks also confirm the IR
@@ -239,6 +239,14 @@ case "$TARGET" in
             echo "z80-python not found - install it (e.g. 'pip install z80-python')" >&2
             exit 1
         fi
+        ;;
+    z180)
+        # z80-python (check_z80()'s own emulator, just above) has no Z180 mode: it doesn't decode
+        # any of the Z180's own 13 mnemonics (IN0/OUT0/TST/TSTIO/SLP/MLT/OTIM*/OTDM*), and nothing
+        # in it distinguishes "Z80" from "Z180" timing or behavior either - see docs/known-bugs.md.
+        # No other verified Z180/HD64180 emulator (Python package, qemu, a vendor tool) was found
+        # for this project. check_z180() below is genuinely compile-only for that reason, the same
+        # way check_m32c()/check_r32c() above are.
         ;;
     sm83)
         # check_sm83() runs a real cartridge image on PyBoy, a real Game Boy emulator.
@@ -497,7 +505,7 @@ case "$TARGET" in
         # the same reason as check_m32c()/check_r32c() above.
         ;;
     *)
-        echo "unknown --target '$TARGET' (known: pdp7, pdp11, pdp10, msp430x, vax-KA780, avr, alpha, saturn, tms320c6713, r10000, sparc, riscv32, riscv64, powerpc, cortex-m3, 8086, 8088, 8086-dos, i286, i286-dos, 6502, 65c02, w65816, 68000, 68010, 68010-sun2, ns32k, mc68328, 8080, z80, sm83, 6809, 6809-vectrex, tms9900, z8000, cp1610, cp1610-intv, 8008, 8051, stm32, stm8, i386, i486, i586, armv7a, armv8a, m16c, m32c, r32c, vex, moarvm, parrotvm, esp8266)" >&2
+        echo "unknown --target '$TARGET' (known: pdp7, pdp11, pdp10, msp430x, vax-KA780, avr, alpha, saturn, tms320c6713, r10000, sparc, riscv32, riscv64, powerpc, cortex-m3, 8086, 8088, 8086-dos, i286, i286-dos, 6502, 65c02, w65816, 68000, 68010, 68010-sun2, ns32k, mc68328, 8080, z80, z180, sm83, 6809, 6809-vectrex, tms9900, z8000, cp1610, cp1610-intv, 8008, 8051, stm32, stm8, i386, i486, i586, armv7a, armv8a, m16c, m32c, r32c, vex, moarvm, parrotvm, esp8266)" >&2
         exit 1
         ;;
 esac
@@ -2222,6 +2230,29 @@ PY
     return 1
 }
 
+# Genuinely compile-only, same reason as check_m32c()/check_r32c() above: no verified Z180/
+# HD64180 simulator/emulator of any kind exists for this project. z80-python (check_z80()'s own
+# emulator, just above) doesn't model the Z180 at all - no IN0/OUT0/TST/TSTIO/SLP/MLT/OTIM*/OTDM*
+# support and no Z180-vs-Z80 timing distinction (see docs/known-bugs.md) - so running a Z180
+# program's actual Z80-subset instructions on it would only prove the Z80 subset works, which
+# check_z80() already does; it wouldn't verify anything specific to this target. This only
+# confirms the compiler+assembler accept every test file without error, including the shared
+# tests/*.c suite's own asm blocks that don't use any Z180-only mnemonic - none of them check an
+# "// EXPECT: N" value here.
+check_z180() {
+    local src="$1" name="$2"
+    local binfile="$tmpdir/$name.bin"
+
+    if ! "$RCC" --target=z180 --format=raw \
+            $OPTFLAGS --dump-ir --out="$binfile" "$src" >"$tmpdir/$name.log" 2>&1; then
+        echo "FAIL $name: compile error"
+        sed 's/^/    /' "$tmpdir/$name.log"
+        return 1
+    fi
+    echo "PASS $name (compiled only - no verified Z180 emulator, see docs/known-bugs.md; execution unverified)"
+    return 0
+}
+
 # Builds a real cartridge image (--format=gbrom, since this target has no bare raw-memory-load
 # simulator the way check_z80() above uses - the entry sequence needs the real header to boot at
 # all) and runs it on PyBoy (a real Game Boy emulator, `pip install pyboy`) for enough frames to
@@ -3369,6 +3400,7 @@ for src in "${all_sources[@]}"; do
         8080) check_8080 "$src" "$name" || fail=1 ;;
         cp1610) check_cp1610 "$src" "$name" || fail=1 ;;
         z80) check_z80 "$src" "$name" || fail=1 ;;
+        z180) check_z180 "$src" "$name" || fail=1 ;;
         sm83) check_sm83 "$src" "$name" || fail=1 ;;
         8008) check_8008 "$src" "$name" || fail=1 ;;
         6809) check_6809 "$src" "$name" || fail=1 ;;
