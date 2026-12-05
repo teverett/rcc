@@ -171,7 +171,7 @@ namespace {
 void usage(const char *argv0) {
     std::cerr << "Usage: " << argv0
               << " [--target=<target>[-<host>]] [--format=asm|<target-specific>] [--out file]\n"
-                 "       [-I<dir> ...] [--optimize] [--dump-ir] [--dump-asm] [--verbose]\n"
+                 "       [-I<dir> ...] [-D<name>[=<value>] ...] [--optimize] [--dump-ir] [--dump-asm] [--verbose]\n"
                  "       file.c|file.bas|file.pas|file.k|file.s [file2.c|file2.bas|file2.pas|file2.k|file2.s ...]\n"
                  "   or: " << argv0
               << " --link [--target=<target>[-<host>]] --format=<target-native> [--gc-sections] [--base=<word-addr>|0x<hex>|$<hex>] [--out file] file1.o [file2.o ...]\n"
@@ -188,6 +188,11 @@ void usage(const char *argv0) {
                  "-I<dir> (repeatable) adds a directory the C frontend's preprocessor searches for\n"
                  "a #include, after a \"...\"-form include's own including-file directory and before\n"
                  "falling back to the as-given/cwd-relative path; ignored by the .bas/.pas/.k frontends.\n"
+                 "\n"
+                 "-D<name> or -D<name>=<value> (repeatable) predefines a preprocessor macro, as if\n"
+                 "'#define <name> <value>' were the first line of every input file - <value> defaults\n"
+                 "to '1' when omitted. Applied after every --target's own built-in macro (__PDP7__ and\n"
+                 "so on), so -D can override one of those too.\n"
                  "\n"
                  "A .s source file is assembled as-is: already-generated target assembly text in\n"
                  "rcc's own grammar (docs/asm.md, the same text --dump-asm saves and an `asm { }`\n"
@@ -943,6 +948,7 @@ int main(int argc, char **argv) {
     bool link = false;
     bool gcSections = false;
     std::optional<uint32_t> baseAddressWords;
+    std::vector<std::string> userDefines;
 
     for (int i = 1; i < argc; i++) {
         std::string arg = argv[i];
@@ -990,6 +996,14 @@ int main(int argc, char **argv) {
             includePaths.push_back(argv[++i]);
         } else if (arg.size() > 2 && arg.compare(0, 2, "-I") == 0) {
             includePaths.push_back(arg.substr(2));
+        } else if (arg == "-D") {
+            if (i + 1 >= argc) {
+                std::cerr << arg << " requires a value\n";
+                return 1;
+            }
+            userDefines.push_back(argv[++i]);
+        } else if (arg.size() > 2 && arg.compare(0, 2, "-D") == 0) {
+            userDefines.push_back(arg.substr(2));
         } else if (arg == "--optimize") {
             optimize = true;
         } else if (arg == "--dump-ir") {
@@ -1138,6 +1152,10 @@ int main(int argc, char **argv) {
     }
     if (!includePaths.empty() && link) {
         std::cerr << "-I is a compile-mode flag (it feeds the preprocessor) and can't be used with --link\n";
+        return 1;
+    }
+    if (!userDefines.empty() && link) {
+        std::cerr << "-D is a compile-mode flag (it feeds the preprocessor) and can't be used with --link\n";
         return 1;
     }
     if (gcSections && !link) {
@@ -1507,6 +1525,20 @@ int main(int argc, char **argv) {
         predefinedMacros["__MOARVM__"] = "1";
     } else if (target == "vex") {
         predefinedMacros["__VEX__"] = "1";
+    }
+
+    // `-D NAME` / `-DNAME` / `-DNAME=VALUE`: applied after every target's own built-in macros
+    // above, so a user `-D` can override one of those (e.g. `-D__68000__=0`) the same way a
+    // real C compiler's own `-D` takes precedence over its predefined macros.
+    for (const std::string &def : userDefines) {
+        size_t eq = def.find('=');
+        std::string name = eq == std::string::npos ? def : def.substr(0, eq);
+        std::string value = eq == std::string::npos ? "1" : def.substr(eq + 1);
+        if (name.empty()) {
+            std::cerr << "-D needs a macro name, got '" << def << "'\n";
+            return 1;
+        }
+        predefinedMacros[name] = value;
     }
 
     // An external reference is allowed under a real object format for this

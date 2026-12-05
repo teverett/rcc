@@ -158,6 +158,14 @@ Operand buildOperand(RccAsmParser::OperandContext *ctx) {
             op.is16 = true;
             return op;
         }
+        // `dx` shares edx's index, same convention as `cl`/ecx above - only ever used as the
+        // variable-port operand of `in`/`out` in this dialect, never as a general 16-bit GPR.
+        if (lower == "dx") {
+            op.kind = Operand::Reg;
+            op.reg = 2;
+            op.is16 = true;
+            return op;
+        }
         if (int r = regIndex(lower); r >= 0) {
             op.kind = Operand::Reg;
             op.reg = r;
@@ -579,15 +587,48 @@ class Assembler {
             emit8(static_cast<uint8_t>(imm & 0xFF));
             return;
         }
+        if (mnemonic == "in") {
+            // E4 ib: al, imm8 port. EC/0x66 ED: al/ax, dx port - the only two port-register
+            // forms this dialect needs (an ATA/IDE PIO disk driver's own ports are all
+            // literal <256 for control registers, but the 16-bit data register is read in a
+            // tight loop where the port is more naturally kept in dx).
+            const Operand &dst = requireOperand(ops, 0, mnemonic);
+            const Operand &port = requireOperand(ops, 1, mnemonic);
+            if (dst.kind != Operand::Reg || dst.reg != 0 || !(dst.is8 || dst.is16)) {
+                fail("'in': destination must be al or ax");
+            }
+            if (port.kind == Operand::Imm) {
+                if (dst.is16) fail("'in': ax source only supports a dx port, not a literal");
+                emit8(0xE4);
+                emit8(static_cast<uint8_t>(evalExpr(port.expr) & 0xFF));
+                return;
+            }
+            if (port.kind == Operand::Reg && port.is16 && port.reg == 2) {
+                if (dst.is16) emit8(0x66);
+                emit8(dst.is16 ? 0xED : 0xEC);
+                return;
+            }
+            fail("'in': port must be a literal (al only) or dx");
+        }
         if (mnemonic == "out") {
-            // E6: imm8 port, al source.
+            // E6 ib: imm8 port, al source. EE/0x66 EF: dx port, al/ax source - see 'in' above.
             const Operand &port = requireOperand(ops, 0, mnemonic);
             const Operand &src = requireOperand(ops, 1, mnemonic);
-            if (port.kind != Operand::Imm) fail("'out': port must be a literal");
-            if (src.kind != Operand::Reg || !src.is8) fail("'out': source must be al");
-            emit8(0xE6);
-            emit8(static_cast<uint8_t>(evalExpr(port.expr) & 0xFF));
-            return;
+            if (src.kind != Operand::Reg || src.reg != 0 || !(src.is8 || src.is16)) {
+                fail("'out': source must be al or ax");
+            }
+            if (port.kind == Operand::Imm) {
+                if (src.is16) fail("'out': ax source only supports a dx port, not a literal");
+                emit8(0xE6);
+                emit8(static_cast<uint8_t>(evalExpr(port.expr) & 0xFF));
+                return;
+            }
+            if (port.kind == Operand::Reg && port.is16 && port.reg == 2) {
+                if (src.is16) emit8(0x66);
+                emit8(src.is16 ? 0xEF : 0xEE);
+                return;
+            }
+            fail("'out': port must be a literal or dx");
         }
         if (mnemonic == "add" && requireOperand(ops, 0, mnemonic).kind == Operand::Reg &&
             requireOperand(ops, 0, mnemonic).reg == 0 && requireOperand(ops, 1, mnemonic).kind == Operand::Imm) {
