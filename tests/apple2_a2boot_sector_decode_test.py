@@ -1,42 +1,17 @@
 """Behaviorally tests buildApple2BootSector()'s own generated 6502 code
-(src/bootloader/apple2/Apple2BootSector.cpp) against a synthetic Disk II
-GCR nibble stream, on py65's 6502 core - tests/apple2_sim.py explicitly
-doesn't model the Disk II controller's $C0E0-$C0EF soft switches, so this
-is this project's own first behavioral coverage of that boot sector's
-sector-search/GCR-decode loop, rather than only the structural/byte-layout
-checks tests/apple2_boot_format_test.cpp already has.
+(src/bootloader/apple2/Apple2BootSector.cpp) on py65's 6502 core.
 
-Builds a small multi-sector --platform=6502-a2boot program through the real
-rcc CLI, extracts its boot sector code and its own real data sectors
-straight from the produced .dsk (so the "expected" bytes are the program's
-own, not independently retyped), encodes those sectors into a synthetic GCR
-nibble stream with this file's own from-scratch encoder (4-and-4 for the
-address field, 6-and-2 forward-order for the data field - mirroring MAME's
-real encoder, src/lib/formats/ap2_dsk.cpp's a2_16sect_format::load(), fetched
-and read verbatim while finding the bugs below), and runs the extracted boot
-sector code against that stream on a real py65 CPU core.
-
-Two bugs this covers, both found and fixed in the same session as this test
-(see docs/known-bugs.md's own `--format=a2boot` entry for the full writeup):
-
-  - The address field's sector number was decoded straight from the first 2
-    bytes after the D5 AA 96 prolog, which are actually the *volume* field
-    (always 0xFE on a real disk) - the real field order is volume, track,
-    sector, checksum, 2 bytes each. The decoded "sector number" never passed
-    the in-range check, so every sector search restarted forever.
-  - "remaining" (the sectors-left countdown) wasn't paired with any record
-    of which physical sector numbers had actually been read, so re-seeing an
-    already-read sector satisfied the countdown just as well as a new one -
-    this test's own GCR stream deliberately re-presents sector 2 three times
-    before sector 3 or 4 ever appear, which starves sectors 3/4 completely
-    without the fix.
-
-Does NOT cover (tracked separately in docs/known-bugs.md, still open): a
-genuine MAME/real-Disk-II-timing issue where the boot sector's own 342-nibble
-read loop loses sync against a *real* GCR track - this file's own encoder is
-idealized (no self-sync timing variance), so it can't reproduce that by
-itself; it exists to pin down the boot sector's own decode *logic*
-independent of that.
+This boot sector no longer does any GCR decoding of its own (see that file's
+own header comment, and docs/known-bugs.md's own `--format=a2boot` entry for
+the full story of why: the real Autostart ROM's own built-in sequential-
+sector-read already decodes sectors 1..sectorCount into $0900, $0A00, ...
+correctly - including their low 2 bits, which this boot sector's own earlier,
+from-scratch GCR decoder never found room to reconstruct within its 256-byte
+budget, silently turning every loaded byte into a different, essentially
+random 6502 opcode). All this boot sector does now is copy those bytes from
+$0900+ to the real entry address and jump there - this test places known
+bytes at $0900+ directly (standing in for the real ROM's own prior decode)
+and checks they land at the right destination.
 """
 
 from pathlib import Path
@@ -51,66 +26,17 @@ from py65.memory import ObservableMemory
 ROOT = Path(__file__).resolve().parents[1]
 RCC = Path(sys.argv.pop(1) if len(sys.argv) > 1 else ROOT / "build/bin/rcc").resolve()
 
-# The 64 on-disk GCR byte values the standard DOS 3.3/ProDOS 6-and-2
-# translate table produces, in 6-bit-index order - must match
-# Apple2BootSector.cpp's own kGcrValidBytes exactly, since that's the table
-# the boot sector's own decodeByte() searches.
-GCR_TABLE = [
-    0x96, 0x97, 0x9A, 0x9B, 0x9D, 0x9E, 0x9F, 0xA6, 0xA7, 0xAB, 0xAC, 0xAD, 0xAE, 0xAF, 0xB2, 0xB3,
-    0xB4, 0xB5, 0xB6, 0xB7, 0xB9, 0xBA, 0xBB, 0xBC, 0xBD, 0xBE, 0xBF, 0xCB, 0xCD, 0xCE, 0xCF, 0xD3,
-    0xD6, 0xD7, 0xD9, 0xDA, 0xDB, 0xDC, 0xDD, 0xDE, 0xDF, 0xE5, 0xE6, 0xE7, 0xE9, 0xEA, 0xEB, 0xEC,
-    0xED, 0xEE, 0xEF, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF9, 0xFA, 0xFB, 0xFC, 0xFD, 0xFE, 0xFF,
-]
+# The real, historical DOS 3.3 sector-skew table - independently duplicated here (not shared with
+# src/fileformat/apple2boot/Apple2BootDisk.cpp's own copy) purely to recover a built .dsk's real,
+# unskewed program bytes for this test's own use; this boot sector's own code under test never
+# sees or cares about skew at all (see this file's own module docstring).
+SKEW_TABLE = [0, 7, 14, 6, 13, 5, 12, 4, 11, 3, 10, 2, 9, 1, 8, 15]
 
 
-def encode44(value):
-    """4-and-4 encode of one byte into the 2 on-disk bytes a real address
-    field holds - decoded = ((b1 << 1) | 1) & b2, the exact inverse of
-    Apple2BootSector.cpp's own sector-number decode."""
-    b1 = ((value >> 1) | 0xAA) & 0xFF
-    b2 = (value | 0xAA) & 0xFF
-    return [b1, b2]
-
-
-def encode_6_and_2_field(true_values):
-    """6-and-2 forward-order encode of a sequence of 6-bit "true" values
-    (342 of them for a real data field: 86 secondary then 256 primary) into
-    on-disk GCR bytes, with the same running-XOR dewhitening chain
-    Apple2BootSector.cpp's own decode undoes."""
-    prev = 0
-    out = []
-    for v in true_values:
-        enc = (v ^ prev) & 0x3F
-        out.append(GCR_TABLE[enc])
-        prev = v
-    return out
-
-
-def encode_address_field(sector):
-    return (
-        [0xD5, 0xAA, 0x96]
-        + encode44(0xFE)
-        + encode44(0)
-        + encode44(sector)
-        + encode44(0xFE ^ 0 ^ sector)
-        + [0xDE, 0xAA, 0xEB]
-    )
-
-
-def encode_data_field(sector_bytes):
-    true_values = [0] * 86 + [b >> 2 for b in sector_bytes]
-    return [0xD5, 0xAA, 0xAD] + encode_6_and_2_field(true_values)
-
-
-def build_sector_stream(sector, sector_bytes, gap=6):
-    return [0xFF] * gap + encode_address_field(sector) + [0xFF] * gap + encode_data_field(sector_bytes)
-
-
-class Apple2ABootSectorDecodeTest(unittest.TestCase):
+class Apple2BootSectorCopyLoopTest(unittest.TestCase):
     def build_dsk(self, work):
-        # Every byte distinct and non-zero (1..251, repeating), so a sector
-        # that's silently never read (left at memory's own default 0) is a
-        # real, detectable mismatch instead of a coincidental 0 == 0 match.
+        # Every byte distinct and non-zero (1..251, repeating), so a sector that's silently never
+        # copied (left at memory's own default 0) is a real, detectable mismatch.
         pad_len = 1200
         pad_values = ", ".join(str((i % 251) + 1) for i in range(pad_len))
         (work / "prog.c").write_text(
@@ -130,65 +56,102 @@ class Apple2ABootSectorDecodeTest(unittest.TestCase):
         self.assertEqual(link_result.returncode, 0, link_result.stderr)
         return (work / "prog.dsk").read_bytes()
 
-    def test_boot_sector_decodes_all_sectors_despite_repeated_reads(self):
+    def test_boot_sector_copies_all_sectors_to_entry_address(self):
         with tempfile.TemporaryDirectory() as tmp:
             dsk = self.build_dsk(Path(tmp))
 
         sector_count = dsk[0] - 1
         self.assertGreaterEqual(sector_count, 4, "test program should need at least 4 data sectors")
         boot_code = dsk[1:256]
-        data_sectors = [dsk[256 + k * 256: 256 + (k + 1) * 256] for k in range(sector_count)]
 
-        # Deliberately re-presents sector 2 three times before sectors 3/4
-        # ever appear - without the already-seen-sector fix, "remaining"
-        # reaches 0 from these repeats alone and sectors 3/4 are never read.
-        physical_order = [1, 2, 2, 2, 3, 4] + list(range(5, sector_count + 1))
-        revolution = []
-        for secnum in physical_order:
-            revolution += build_sector_stream(secnum, data_sectors[secnum - 1])
-        stream = revolution * 20  # several simulated disk revolutions
+        # Recovers each program sector's own real (unskewed) bytes from the built .dsk - see this
+        # file's own module docstring for why the skew itself doesn't matter to this test.
+        program_sectors = [
+            dsk[SKEW_TABLE[k] * 256: SKEW_TABLE[k] * 256 + 256] for k in range(1, sector_count + 1)
+        ]
 
         mem = bytearray(65536)
         mem[0x0801:0x0801 + len(boot_code)] = boot_code
-        # A fresh bytearray already reads 0 at every address, including zero
-        # page $02 ("remaining") - without this sentinel, the "has it
-        # finished" check below would be true before the boot sector's own
-        # code ever runs a single instruction to set it for real.
-        mem[2] = 0xFF
+        # Stands in for the real ROM's own prior sequential-sector-read (this file's own module
+        # docstring): sector k's own real bytes already sitting at $0900+(k-1)*0x100.
+        for k, sector_bytes in enumerate(program_sectors):
+            base = 0x0900 + k * 0x100
+            mem[base:base + 256] = sector_bytes
 
         memory = ObservableMemory(subject=mem)
-        read_index = [0]
-
-        def read_q6l(address):
-            value = stream[read_index[0] % len(stream)]
-            read_index[0] += 1
-            return value
-
-        memory.subscribe_to_read(range(0xC0EC, 0xC0ED), read_q6l)
-
         cpu = MPU(memory=memory)
         cpu.pc = 0x0801
 
-        max_steps = 20_000_000
-        for _ in range(max_steps):
-            if memory[2] == 0:  # "remaining" (zero page $02) reached 0
+        for _ in range(200_000):
+            if cpu.pc == 0x2000:
                 break
             cpu.step()
         else:
-            self.fail(f"boot sector never finished after {max_steps} steps - "
-                      "regressed to a hang (e.g. the already-seen-sector check)")
+            self.fail("boot sector never reached its own jump to entryAddress ($2000)")
 
-        for k in range(sector_count):
+        for k, sector_bytes in enumerate(program_sectors):
             addr = 0x2000 + k * 256
             got = bytes(memory[addr:addr + 256])
-            expected_high6 = bytes(b & 0xFC for b in data_sectors[k])
-            got_high6 = bytes(b & 0xFC for b in got)
             self.assertEqual(
-                got_high6, expected_high6,
-                f"sector {k + 1}'s decoded high 6 bits don't match its real data "
-                "(low 2 bits are masked out - see docs/known-bugs.md's own "
-                "low-2-bits-discarded entry)",
+                got, bytes(sector_bytes),
+                f"sector {k + 1} should have been copied from $0900+ to entryAddress unchanged",
             )
+
+    def test_boot_sector_copies_exactly_sector_count_sectors_no_more(self):
+        """A single-sector program: confirms the copy loop's own sector countdown (ldxi
+        sectorCount) stops at exactly the right point, neither copying one page short nor
+        overrunning into whatever comes after the last real sector at $0900+."""
+        with tempfile.TemporaryDirectory() as tmp:
+            dsk = self.build_dsk_single_sector(Path(tmp))
+
+        sector_count = dsk[0] - 1
+        self.assertEqual(sector_count, 1)
+        boot_code = dsk[1:256]
+        sector1 = dsk[SKEW_TABLE[1] * 256: SKEW_TABLE[1] * 256 + 256]
+
+        mem = bytearray(65536)
+        mem[0x0801:0x0801 + len(boot_code)] = boot_code
+        mem[0x0900:0x0900 + 256] = sector1
+        # A sentinel one page past the only real sector - the copy loop must never touch this,
+        # confirming it stops after exactly 1 sector (ldxi 1), not 2 or more.
+        sentinel = bytes([0xEE] * 256)
+        mem[0x0A00:0x0A00 + 256] = sentinel
+
+        memory = ObservableMemory(subject=mem)
+        cpu = MPU(memory=memory)
+        cpu.pc = 0x0801
+
+        for _ in range(50_000):
+            if cpu.pc == 0x2000:
+                break
+            cpu.step()
+        else:
+            self.fail("boot sector never reached its own jump to entryAddress ($2000)")
+
+        self.assertEqual(bytes(memory[0x2000:0x2100]), bytes(sector1))
+        self.assertEqual(
+            bytes(memory[0x2100:0x2200]), bytes(256),
+            "the copy loop must not have touched a second, nonexistent sector's own destination",
+        )
+
+    def build_dsk_single_sector(self, work):
+        pad_values = ", ".join(str((i % 251) + 1) for i in range(60))
+        (work / "prog.c").write_text(
+            f"char pad[60] = {{{pad_values}}};\n"
+            "int main() { return pad[0]; }\n"
+        )
+        compile_result = subprocess.run(
+            [str(RCC), "--target=6502", "--format=coff", "prog.c"],
+            cwd=work, capture_output=True, text=True,
+        )
+        self.assertEqual(compile_result.returncode, 0, compile_result.stderr)
+        link_result = subprocess.run(
+            [str(RCC), "--link", "--platform=6502-a2boot", "--optimize",
+             "--base=8192", "--out=prog.dsk", "build/prog.o"],
+            cwd=work, capture_output=True, text=True,
+        )
+        self.assertEqual(link_result.returncode, 0, link_result.stderr)
+        return (work / "prog.dsk").read_bytes()
 
 
 if __name__ == "__main__":

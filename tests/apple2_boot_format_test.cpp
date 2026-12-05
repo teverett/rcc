@@ -141,21 +141,17 @@ void testBuildApple2BootSectorRejectsTooManySectors() {
     throw std::runtime_error("should have rejected sectorCount 16 (track 0 only has 15 usable data sectors)");
 }
 
-// Confirms the address-field and data-field GCR prologue constants actually made it into the
-// generated boot sector as literal bytes, rather than a typo in one of the comparisons. Stored
-// reversed (last real byte first) to match searchAddrProlog's/searchDataProlog's own
-// counting-down-from-2 scan - see Apple2BootSector.cpp's own addrProlog/dataProlog comment.
-void testBootSectorContainsProlog() {
-    std::vector<uint8_t> sector = rcc::buildApple2BootSector(0x2000, 5);
-
-    std::vector<uint8_t> addrPrologReversed = {0x96, 0xAA, 0xD5};
-    std::vector<uint8_t> dataPrologReversed = {0xAD, 0xAA, 0xD5};
-    require(std::search(sector.begin(), sector.end(), addrPrologReversed.begin(), addrPrologReversed.end()) !=
-                sector.end(),
-            "the address-field prologue D5 AA 96, reversed, should appear somewhere in the boot sector");
-    require(std::search(sector.begin(), sector.end(), dataPrologReversed.begin(), dataPrologReversed.end()) !=
-                sector.end(),
-            "the data-field prologue D5 AA AD, reversed, should appear somewhere in the boot sector");
+// This boot sector no longer does any GCR decoding of its own (see Apple2BootSector.cpp's own
+// header comment) - it copies sectors the real ROM's own sequential-sector-read already decoded
+// at $0900+ to entryAddress and jumps there. Confirms the jump target is entryAddress's own exact
+// bytes (low byte, then high byte - 6502's own little-endian JMP operand order), landing
+// somewhere in the sector's own last few bytes, rather than a typo substituting some other
+// address.
+void testBootSectorJumpsToEntryAddress() {
+    std::vector<uint8_t> sector = rcc::buildApple2BootSector(0x3000, 5);
+    std::vector<uint8_t> jmpToEntry = {0x4C, 0x00, 0x30};  // JMP $3000 (low byte, high byte)
+    require(std::search(sector.begin(), sector.end(), jmpToEntry.begin(), jmpToEntry.end()) != sector.end(),
+            "the sector should contain a literal JMP to entryAddress ($3000)");
 }
 
 }  // namespace
@@ -170,7 +166,7 @@ int main() {
         testBuildApple2BootSectorByte0IsSectorCountPlusOne();
         testBuildApple2BootSectorRejectsZeroSectors();
         testBuildApple2BootSectorRejectsTooManySectors();
-        testBootSectorContainsProlog();
+        testBootSectorJumpsToEntryAddress();
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;
