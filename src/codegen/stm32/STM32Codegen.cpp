@@ -627,7 +627,7 @@ void STM32Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsig
     // the plain `isUnsigned` above (correct for `<<`/`>>`, which really does want the storage
     // type's own signedness) would wrongly force this unsigned too. See IRBuilder.cpp's own
     // buildCompoundRhs() for the matching half of this fix.
-    emit(((type.isUnsigned && widthOfType(type) >= 4) || rhsUnsigned ? "udiv" : "sdiv"), "r4,r0,r1");
+    emit(((type.isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned ? "udiv" : "sdiv"), "r4,r0,r1");
     if (op == "%") {
         emit("muls", "r4,r1,r4");     // r4 = r4 * r1 = quotient * rhs
         emit("subs", "r0,r0,r4");  // r0 = old - quotient*rhs = remainder

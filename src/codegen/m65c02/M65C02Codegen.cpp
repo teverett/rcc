@@ -375,7 +375,7 @@ void M65C02Codegen::narrowAcTo(Type to) {
 }
 
 // `op` applied to ac=old, bc=rhs, leaving the raw new value in ac.
-void M65C02Codegen::genCompoundOp(const std::string &op, Type type) {
+void M65C02Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") {
         emit("clc");
@@ -403,8 +403,12 @@ void M65C02Codegen::genCompoundOp(const std::string &op, Type type) {
         return;
     }
     if (op == "/" || op == "%") {
+        // `type` itself only forces unsigned division when it's already int-rank-or-wider - a
+        // *narrower* unsigned type promotes to plain signed `int` first, same as a signed one,
+        // so the plain `isUnsigned` above (correct for `<<`/`>>`) would wrongly force this one
+        // unsigned too - `rhsUnsigned` accounts for the other operand the same way.
         copy16("dx", "ac");  // dx = dividend = old
-        genDivModCore(op == "%", isUnsigned);
+        genDivModCore(op == "%", (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned);
         return;
     }
     if (op == "&" || op == "|" || op == "^") {
@@ -448,7 +452,7 @@ void M65C02Codegen::genCompoundThroughPtr(const ir::Expr &e) {
     emit("pha");
     emit("lda", "ptr+1");
     emit("pha");
-    genCompoundOp(e.op, e.type);  // ac = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));  // ac = new (raw)
     narrowAcTo(e.type);
     emit("pla");
     emit("sta", "ptr+1");
@@ -859,7 +863,7 @@ void M65C02Codegen::genExpr(const ir::Expr &e) {
                 emit("lda", "ac+1");
                 emit("pha");
             }
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowAcTo(e.type);
             storeAcToSlot(e.slot);
             if (e.yieldOld) {

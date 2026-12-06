@@ -579,7 +579,7 @@ void PowerPCCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUns
     // the plain `isUnsigned` above (correct for `<<`/`>>`, which really does want the storage
     // type's own signedness) would wrongly force this unsigned too. See IRBuilder.cpp's own
     // buildCompoundRhs() for the matching half of this fix.
-    const char *divInsn = ((type.isUnsigned && widthOfType(type) >= 4) || rhsUnsigned) ? "divwu" : "divw";
+    const char *divInsn = ((type.isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned) ? "divwu" : "divw";
     if (op == "%") {
         emit(divInsn, "t5,t0,t1");  // t5 = old / rhs
         emit("mullw", "t5,t5,t1");  // t5 = quotient * rhs

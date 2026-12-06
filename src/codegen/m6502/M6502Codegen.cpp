@@ -317,7 +317,7 @@ void M6502Codegen::narrowAcTo(Type to) {
 }
 
 // `op` applied to ac=old, bc=rhs, leaving the raw new value in ac.
-void M6502Codegen::genCompoundOp(const std::string &op, Type type) {
+void M6502Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") {
         emit("clc");
@@ -345,8 +345,14 @@ void M6502Codegen::genCompoundOp(const std::string &op, Type type) {
         return;
     }
     if (op == "/" || op == "%") {
+        // `type` itself only forces unsigned division when it's already int-rank-or-wider - a
+        // *narrower* unsigned type promotes to plain signed `int` first, same as a signed one,
+        // so the plain `isUnsigned` above (correct for `<<`/`>>`, which really does want the
+        // storage type's own signedness) would wrongly force this one unsigned too -
+        // `rhsUnsigned` accounts for the other operand the same way. See IRBuilder.cpp's own
+        // buildCompoundRhs() for the matching IR-side half of this fix.
         copy16("dx", "ac");  // dx = dividend = old (bc already = rhs = divisor)
-        genDivModCore(op == "%", isUnsigned);
+        genDivModCore(op == "%", (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned);
         return;
     }
     if (op == "&" || op == "|" || op == "^") {
@@ -388,7 +394,7 @@ void M6502Codegen::genCompoundThroughPtr(const ir::Expr &e) {
         emit("lda", "ac+1");
         emit("pha");
     }
-    genCompoundOp(e.op, e.type);  // ac = new (raw), using ac=old, bc=rhs
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));  // ac = new (raw), using ac=old, bc=rhs
     narrowAcTo(e.type);
     storeOperandAtPtr(e.type);  // ptr is still valid - genCompoundOp()/narrowAcTo() never touch it
     if (e.yieldOld) {           // ac = old (final result)
@@ -954,7 +960,7 @@ void M6502Codegen::genExpr(const ir::Expr &e) {
                 emit("lda", "ac+1");
                 emit("pha");
             }
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowAcTo(e.type);
             storeAcToSlot(e.slot);
             if (e.yieldOld) {

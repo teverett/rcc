@@ -1256,7 +1256,7 @@ void I8080Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsig
     // survives on the real stack across this whole call, never in `ptr` - see
     // genCompoundThroughPtr()) and restores the right sign on the quotient/remainder after, the
     // same dance genDivMod() uses for an ordinary (non-compound) '/'/'%'.
-    bool divUnsigned = (type.isUnsigned && widthOfType(type) >= 2) || rhsUnsigned;
+    bool divUnsigned = (type.isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned;
     auto isNeg = [&](const char *cell, const char *dst) {
         emit("lda", std::string(cell) + "+1");
         emit("ani", 128);

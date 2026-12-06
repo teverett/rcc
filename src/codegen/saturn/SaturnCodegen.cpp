@@ -994,7 +994,7 @@ void SaturnCodegen::combineInPlace(const ir::Expr &e, const std::string &dst, co
         // (unlike the `>>` case just above, which really does want the storage type's own
         // signedness). See IRBuilder.cpp's own buildCompoundRhs() for the matching half of
         // this fix.
-        bool isUnsigned = (e.type.isUnsigned && widthOfType(e.type) >= 4) || rhsUnsigned;
+        bool isUnsigned = (e.type.isUnsigned && rank(e.type.base) >= rank(BaseType::Int)) || rhsUnsigned;
         emit("st", cat("[__dm_a], ", dst));
         emit("st", cat("[__dm_b], ", rhsReg));
         if (dst != "c") emit("mov", cat("c, ", dst));

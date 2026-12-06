@@ -529,7 +529,7 @@ void NS32kCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsig
     emit("movd", "r0, r3");
     emit("movd", "r1, r0");
     emit("movd", "r3, r1");
-    genDivide32(op == "%", (type.isUnsigned && widthOfType(type) >= 4) || rhsUnsigned);
+    genDivide32(op == "%", (type.isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned);
 }
 
 void NS32kCodegen::genCompoundThroughR2(const ir::Expr &e) {

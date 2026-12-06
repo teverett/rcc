@@ -721,7 +721,7 @@ void I8086Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsig
     // above (correct for `*`/`<<`/`>>`, which really do want the storage type's own signedness)
     // would wrongly force this unsigned too. See IRBuilder.cpp's own buildCompoundRhs() for the
     // matching half of this fix.
-    isUnsigned = (type.isUnsigned && widthOfType(type) >= 2) || rhsUnsigned;
+    isUnsigned = (type.isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned;
     emit((isUnsigned ? "xor dx, dx\n" : "cwd\n"));
     emit((isUnsigned ? "div" : "idiv"), "bx");
     if (op == "%") emit("mov", "ax, dx");

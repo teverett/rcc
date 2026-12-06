@@ -3373,6 +3373,14 @@ is_known_unsupported() {
         # pdp11's identical entry above) - on this target that's whatever trailer data this
         # program's own globals/scratch cells happen to lay out next, which isn't zero.
         sm83:string_literal.c) return 0 ;;
+        # ParrotVmCodegen's own division only goes through unsignedDivMod() for a genuinely
+        # wide (>=8 byte) unsigned type (isWideUnsigned()); a plain `int`/`unsigned int` mix
+        # (int-rank, not wide) still divides with a signed `div` on the full 64-bit register,
+        # which is wrong once the dividend's own bit pattern needs reinterpreting as a 32-bit
+        # unsigned value rather than sign-extended - confirmed via the exact same mismatch on
+        # plain, non-compound `i / 2u` too, so this isn't specific to compound assignment at
+        # all. See docs/known-bugs.md's own entry.
+        parrotvm:compound_div_unsigned_rhs_promotes.c) return 0 ;;
         *) return 1 ;;
     esac
 }

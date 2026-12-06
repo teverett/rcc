@@ -1477,7 +1477,7 @@ void Z180Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsign
     // reflect the real promoted/common-type signedness, not type's).
     emit("ld", "[dx], hl");   // dx = old (dividend)
     emit("ld", "[_bc], de");  // bc = rhs (divisor)
-    emitDivMod(op == "%", (type.isUnsigned && widthOfType(type) >= 2) || rhsUnsigned);
+    emitDivMod(op == "%", (type.isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned);
 }
 
 // `ptr` must already hold the resolved address. The address is shuttled

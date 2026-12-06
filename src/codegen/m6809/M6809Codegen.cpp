@@ -1072,7 +1072,7 @@ void M6809Codegen::genLocalArrayInit(const ir::Slot *slot) {
 // width/signedness). `+`/`-`/`&`/`|`/`^` end with the raw new value in
 // `ac`; `*`/`/`/`%`/`<<`/`>>` reuse genMul()'s/genDivMod()'s/genShift()'s
 // own loop shapes with `_bc`/`dx`/`cx+1` as the working cells.
-void M6809Codegen::genCompoundOp(const std::string &op, Type type) {
+void M6809Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") {
         emit("ldd", "[_bc]");
@@ -1149,12 +1149,15 @@ void M6809Codegen::genCompoundOp(const std::string &op, Type type) {
         copy16("ac", "_bc");
         return;
     }
-    // "/" or "%"
+    // "/" or "%": `type` itself only forces unsigned division when it's already
+    // int-rank-or-wider - a *narrower* unsigned type promotes to plain signed `int` first, same
+    // as a signed one, so the plain `isUnsigned` above would wrongly force this one unsigned
+    // too - `rhsUnsigned` accounts for the other operand the same way.
     emit("ldd", "[_bc]");
     emit("std", "[dx]");  // dx = old (dividend)
     emit("ldd", "[ac]");
     emit("std", "[_bc]");  // _bc = rhs (divisor)
-    emitDivModCore(op == "%", isUnsigned);
+    emitDivModCore(op == "%", (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned);
 }
 
 // `ptr` must already hold the resolved address. The address and the old
@@ -1173,7 +1176,7 @@ void M6809Codegen::genCompoundThroughPtr(const ir::Expr &e) {
     emit("puls", "a,b");
     emit("std", "[_bc]");  // _bc = old
     if (e.yieldOld) emit("pshs", "a,b");  // re-stash old (D still holds it) for the final result
-    genCompoundOp(e.op, e.type);                // ac = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));  // ac = new (raw)
     narrowAcTo(e.type);
     if (e.yieldOld) {
         emit("puls", "a,b");

@@ -324,7 +324,7 @@ void Pdp10Codegen::genExpr(const ir::Expr &e) {
             emit("move", "2,1");
             loadOperand(mem, e.type);  // AC1 = old
             if (e.yieldOld) pushReg(1);
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowAC1To(e.type);
             storeOperand(mem, e.type);
             if (e.yieldOld) popReg(1);
@@ -959,7 +959,7 @@ void Pdp10Codegen::genAddrOf(const ir::Expr &operand) {
 // Entry: AC1 = old value, AC2 = rhs value, both already at `type`'s width (every type is one
 // native word here - no narrowing is ever needed, unlike pdp11's `char`). `-`/`&` aren't
 // commutative, so each computes old-op-rhs with `old` already in AC1.
-void Pdp10Codegen::genCompoundOp(const std::string &op, Type type) {
+void Pdp10Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("add", "1,2"); return; }
     if (op == "-") { emit("sub", "1,2"); return; }
@@ -979,7 +979,12 @@ void Pdp10Codegen::genCompoundOp(const std::string &op, Type type) {
         }
         return;
     }
-    // "/" or "%" - AC2 already holds the divisor (entry convention).
+    // "/" or "%" - AC2 already holds the divisor (entry convention). `type` itself only forces
+    // unsigned division when it's already int-rank-or-wider - a *narrower* unsigned type
+    // promotes to plain signed `int` first, same as a signed one, so the plain `isUnsigned`
+    // above would wrongly force this one unsigned too - `rhsUnsigned` accounts for the other
+    // operand the same way.
+    isUnsigned = (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned;
     if (isUnsigned) {
         emitUnsignedDiv();
     } else {
@@ -998,7 +1003,7 @@ void Pdp10Codegen::genCompoundThroughAC3(const ir::Expr &e) {
     emit("move", "1,[3+0]");
     pushReg(3);
     if (e.yieldOld) pushReg(1);
-    genCompoundOp(e.op, e.type);
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
     narrowAC1To(e.type);
     if (e.yieldOld) {
         popReg(4);  // AC4 = old (pre-op) value, stashed above

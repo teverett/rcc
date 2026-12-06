@@ -565,7 +565,7 @@ void VaxCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigne
     // the plain `isUnsigned` above (correct for `>>`, which really does want the storage type's
     // own signedness) would wrongly force this unsigned too. See IRBuilder.cpp's own
     // buildCompoundRhs() for the matching half of this fix.
-    if ((type.isUnsigned && widthOfType(type) >= 4) || rhsUnsigned) {
+    if ((type.isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned) {
         genUnsignedDivMod(op == "%");
     } else if (op == "%") {
         emit("divl3", "r0,r1,r3");

@@ -1306,7 +1306,7 @@ void STM8Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsign
         // too. See IRBuilder.cpp's own buildCompoundRhs() for the matching half of this fix.
         copy16("dx", "bc");
         copy16("bc", "ac");
-        genNarrowDivMod(op == "%", (type.isUnsigned && widthOfType(type) >= 2) || rhsUnsigned);
+        genNarrowDivMod(op == "%", (type.isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned);
         return;
     }
     if (op == "&" || op == "|" || op == "^") {

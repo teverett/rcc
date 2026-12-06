@@ -160,6 +160,14 @@ class Pdp1Codegen : public Backend, protected TextCodegenBase {
 
     std::string prepareCompoundRhs(const ir::Expr &e);
     void finishCompoundOp(const ir::Expr &e, const std::string &rhsCell);
+    // An unsigned int-or-wider right operand the IR has already converted to e.type - '/' and
+    // '%' (finishCompoundOp()'s own "/"/"%" case) divide unsigned when either that or e.type
+    // itself (once it's already int-rank-or-wider - a *narrower* unsigned type promotes to
+    // plain signed `int` first, same as a signed one) says so.
+    bool compoundRhsUnsigned(const ir::Expr &e) const {
+        return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && e.rhs->lhs->type.isUnsigned &&
+               rank(e.rhs->lhs->type.base) >= rank(BaseType::Int);
+    }
     void genCompoundThroughStackedAddress(const ir::Expr &e);
     void genCompoundThroughCell(const ir::Expr &e);
 

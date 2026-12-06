@@ -314,7 +314,7 @@ void MC68328Codegen::genExpr(const ir::Expr &e) {
             emit("move.l", "d0,d1");
             loadOperand(mem, "", e.type);  // d0 = old
             if (e.yieldOld) emit("move.l", "d0,-(sp)");
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowD0To(e.type);
             storeOperand(mem, "", e.type);
             if (e.yieldOld) emit("move.l", "(sp)+,d0");
@@ -459,7 +459,7 @@ void MC68328Codegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr)
     }
 }
 
-void MC68328Codegen::genCompoundOp(const std::string &op, Type type) {
+void MC68328Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("add.l", "d1,d0"); return; }
     if (op == "-") { emit("sub.l", "d1,d0"); return; }
@@ -473,11 +473,15 @@ void MC68328Codegen::genCompoundOp(const std::string &op, Type type) {
         emit((op == "<<" ? "lsl.l" : (isUnsigned ? "lsr.l" : "asr.l")), "d1,d0");
         return;
     }
-    // "/" or "%": d0 = old value (dividend), d1 = divisor.
+    // "/" or "%": d0 = old value (dividend), d1 = divisor. `type` itself only forces unsigned
+    // division when it's already int-rank-or-wider - a *narrower* unsigned type promotes to
+    // plain signed `int` first, same as a signed one, so the plain `isUnsigned` above would
+    // wrongly force this one unsigned too - `rhsUnsigned` accounts for the other operand the
+    // same way.
     emit("move.l", "d1,d5");
     emit("move.l", "d0,d1");
     emit("move.l", "d5,d0");
-    emitDivMod32(isUnsigned);
+    emitDivMod32((isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned);
     emit("move.l", cat((op == "%" ? "d2" : "d3"), ",d0"));
 }
 
@@ -490,7 +494,7 @@ void MC68328Codegen::genCompoundThroughA0(const ir::Expr &e) {
     emit("move.l", "(sp)+,a0");  // a0 = address
     loadIndirect(e.type);             // d0 = old
     if (e.yieldOld) emit("move.l", "d0,-(sp)");
-    genCompoundOp(e.op, e.type);         // d0 = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));  // d0 = new (raw)
     narrowD0To(e.type);
     if (e.yieldOld) {
         emit("move.l", "d0,d2");  // d2 = new

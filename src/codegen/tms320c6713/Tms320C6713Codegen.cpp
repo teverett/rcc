@@ -1371,7 +1371,7 @@ void Tms320C6713Codegen::genCompoundOp(const std::string &op, Type type, bool rh
     // `int` first, same as a signed one, so the plain `isUnsigned` above (correct for `<<`/`>>`,
     // which really does want the storage type's own signedness) would wrongly force this
     // unsigned too. See IRBuilder.cpp's own buildCompoundRhs() for the matching half of this fix.
-    genDivModCore(op == "%", (type.isUnsigned && widthOfType(type) >= 4) || rhsUnsigned);
+    genDivModCore(op == "%", (type.isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned);
 }
 
 void Tms320C6713Codegen::genCompoundThroughT2(const ir::Expr &e) {

@@ -141,7 +141,15 @@ class Pdp10Codegen : public Backend, protected TextCodegenBase {
     void genAddrOf(const ir::Expr &operand);  // &slot or &slot[idx]
     void genLocalArrayInit(const ir::Slot *slot);
     void genConvert(const ir::Expr &e);
-    void genCompoundOp(const std::string &op, Type type);
+    // `rhsUnsigned` is an unsigned int-or-wider right operand the IR has already converted to
+    // `type` (see compoundRhsUnsigned()) - '/' and '%' divide unsigned when either that or
+    // `type` itself (once it's already int-rank-or-wider - a *narrower* unsigned type promotes
+    // to plain signed `int` first, same as a signed one) says so.
+    void genCompoundOp(const std::string &op, Type type, bool rhsUnsigned);
+    bool compoundRhsUnsigned(const ir::Expr &e) const {
+        return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && e.rhs->lhs->type.isUnsigned &&
+               rank(e.rhs->lhs->type.base) >= rank(BaseType::Int);
+    }
     void genCompoundThroughAC3(const ir::Expr &e);
     // Masks AC1 down to `to`'s value range, re-sign-extending from that range's top bit for a
     // signed type - mirrors Pdp7Codegen.cpp's own narrowAC() exactly (same reason: every type

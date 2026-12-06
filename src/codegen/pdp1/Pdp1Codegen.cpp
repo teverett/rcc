@@ -916,8 +916,13 @@ void Pdp1Codegen::finishCompoundOp(const ir::Expr &e, const std::string &rhsCell
         return;
     }
     if (op == "/" || op == "%") {
+        // e.type itself only forces unsigned division when it's already int-rank-or-wider - a
+        // *narrower* unsigned type promotes to plain signed `int` first, same as a signed one,
+        // so a bare e.type.isUnsigned (correct for the bitwise-op case above) would wrongly
+        // force this one unsigned too - compoundRhsUnsigned() accounts for the other operand
+        // the same way.
         emitRaw("   dac __dm_a");
-        callDivMod(e.type.isUnsigned);
+        callDivMod((e.type.isUnsigned && rank(e.type.base) >= rank(BaseType::Int)) || compoundRhsUnsigned(e));
         if (op == "%") emitRaw("   lac __dm_a");
         return;
     }

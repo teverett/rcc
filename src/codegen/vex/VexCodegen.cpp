@@ -592,10 +592,16 @@ void VexCodegen::applyCompoundOp(const ir::Expr &e) {
         return;
     }
     if (e.op == "/" || e.op == "%") {
+        // e.type itself only forces unsigned division when it's already int-rank-or-wider - a
+        // *narrower* unsigned type promotes to plain signed `int` first, same as a signed one
+        // (unlike the `<<`/`>>` case just below, which really does want e.type's own
+        // signedness) - compoundRhsUnsigned() accounts for the other operand the same way.
         push(0);
         genExpr(*e.rhs);
         pop(1);  // R1 = current (a), R0 = rhs (b) - exactly genDivModFromRegs()'s own convention.
-        genDivModFromRegs(/*wantRemainder=*/e.op == "%", e.type.isUnsigned);
+        genDivModFromRegs(/*wantRemainder=*/e.op == "%",
+                           (e.type.isUnsigned && rank(e.type.base) >= rank(BaseType::Int)) ||
+                               compoundRhsUnsigned(e));
         return;
     }
     if (e.op == "<<" || e.op == ">>") {

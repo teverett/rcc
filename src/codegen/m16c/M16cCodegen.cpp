@@ -366,7 +366,7 @@ void M16cCodegen::genExpr(const ir::Expr &e) {
             emit("mov.w", "r0,r1");  // r1 = rhs
             loadOperand(operandOf(e.slot), e.type);  // r0 = old
             if (e.yieldOld) emit("push.w", "r0");
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowR0To(e.type);
             storeOperand(operandOf(e.slot), e.type);
             if (e.yieldOld) emit("pop.w", "r0");
@@ -794,7 +794,7 @@ void M16cCodegen::narrowR0To(Type to) {
     extendR0l(to);
 }
 
-void M16cCodegen::genCompoundOp(const std::string &op, Type type) {
+void M16cCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") {
         emit("add.w", "r1,r0");
@@ -809,7 +809,11 @@ void M16cCodegen::genCompoundOp(const std::string &op, Type type) {
         return;
     }
     if (op == "/" || op == "%") {
-        genDivModCore(op == "%", isUnsigned);
+        // `type` itself only forces unsigned division when it's already int-rank-or-wider - a
+        // *narrower* unsigned type promotes to plain signed `int` first, same as a signed one,
+        // so the plain `isUnsigned` above would wrongly force this one unsigned too -
+        // `rhsUnsigned` accounts for the other operand the same way.
+        genDivModCore(op == "%", (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned);
         return;
     }
     if (op == "&" || op == "|" || op == "^") {
@@ -839,7 +843,7 @@ void M16cCodegen::genCompoundThroughA0(const ir::Expr &e) {
         emit("mov.w", "[a0],r0");
     }
     if (e.yieldOld) emit("push.w", "r0");  // stash old - this expr's own result
-    genCompoundOp(e.op, e.type);           // r0 = new (raw), using r0=old, r1=rhs
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));  // r0 = new (raw), using r0=old, r1=rhs
     narrowR0To(e.type);
     emit((isByte ? "mov.b" : "mov.w"), (isByte ? "r0l,[a0]" : "r0,[a0]"));
     if (e.yieldOld) emit("pop.w", "r0");  // r0 = old (final result)

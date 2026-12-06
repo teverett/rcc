@@ -3,6 +3,23 @@
 Defects that are understood but not yet fixed. Each entry gives the
 affected code, the trigger, and the wrong behavior.
 
+## `parrotvm` divides a plain `int`/`unsigned int` mix as if both were signed
+
+`ParrotVmCodegen.cpp`'s `applyBinOp()` only routes `/`/`%` through the real unsigned-division
+routine (`unsignedDivMod()`) when `isWideUnsigned(type)` - which requires `widthOfType(t) >= 8`,
+i.e. a genuinely wide (`unsigned long`/`unsigned long long`) type. A plain `int`/`unsigned int`
+mix is int-rank, not wide, so it falls through to a plain signed `div` on the full 64-bit
+register instead - correct for a *narrower-than-int* unsigned type (whose value, once promoted,
+fits entirely within a 64-bit signed register's positive range regardless of extension), but
+wrong here: `int i = -6; i / 2u;` needs `i`'s own 32-bit pattern reinterpreted as a 32-bit
+*unsigned* value (4294967290) before dividing, not sign-extended to a 64-bit negative one.
+Confirmed directly, minimized to exactly this shape, on both a plain binary `i / 2u` and the
+compound `i /= 2u`, so it isn't specific to compound assignment at all (`tests/
+compound_div_unsigned_rhs_promotes.c`, skipped on this target in `tests/run_tests.sh`'s own
+`isKnownUnsupported()`-style case statement). Not fixed; needs its own int-rank-unsigned path
+(reinterpreting the 32-bit pattern as unsigned before the 64-bit divide), not just gating
+`isWideUnsigned()`'s existing wide-only one differently.
+
 ## `volatile` can't appear inside a cast's type-name
 
 `grammar/c/CParser.g4`'s `typeSpec` rule (`baseTypeSpec '*'*` / `'void' '*'+`) has no `volatile`

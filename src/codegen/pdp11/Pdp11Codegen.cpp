@@ -385,7 +385,7 @@ void Pdp11Codegen::genExpr(const ir::Expr &e) {
             emit("mov", "r0,r1");
             loadOperand(mem, e.type);  // r0 = old
             if (e.yieldOld) push("r0");
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowR0To(e.type);
             storeOperand(mem, e.type);
             if (e.yieldOld) pop("r0");
@@ -942,7 +942,7 @@ void Pdp11Codegen::genAddrOf(const ir::Expr &operand) {
 // and `&` aren't commutative, so each is reordered to compute old-op-rhs with `old` already
 // in r0 (`sub r1,r0` for `-`; `com r1`/`bic r1,r0` directly for `&`, since the destination is
 // already r0). `/`/`%` reshuffles into genDivMod()'s r1=dividend/r2=divisor layout.
-void Pdp11Codegen::genCompoundOp(const std::string &op, Type type) {
+void Pdp11Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("add", "r1,r0"); return; }
     if (op == "-") { emit("sub", "r1,r0"); return; }
@@ -969,7 +969,11 @@ void Pdp11Codegen::genCompoundOp(const std::string &op, Type type) {
         emitLabel(Ldone);
         return;
     }
-    // "/" or "%"
+    // "/" or "%": `type` itself only forces unsigned division when it's already
+    // int-rank-or-wider - a *narrower* unsigned type promotes to plain signed `int` first, same
+    // as a signed one, so the plain `isUnsigned` above would wrongly force this one unsigned
+    // too - `rhsUnsigned` accounts for the other operand the same way.
+    isUnsigned = (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned;
     emit("mov", "r1,r2");  // r2 = divisor
     emit("mov", "r0,r1");  // r1 = dividend
     if (isUnsigned) {
@@ -993,7 +997,7 @@ void Pdp11Codegen::genCompoundThroughR2(const ir::Expr &e) {
     loadOperand("(r2)", e.type);  // r0 = old
     push("r2");        // re-stash address for the store below
     if (e.yieldOld) push("r0");  // stash old too
-    genCompoundOp(e.op, e.type);                // r0 = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));  // r0 = new (raw)
     narrowR0To(e.type);
     if (e.yieldOld) {
         pop("r1");  // r1 = old (pre-op), stashed above, storeOperand() never touches r1

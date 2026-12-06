@@ -1375,7 +1375,7 @@ void SM83Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsign
     // IRBuilder.cpp's own buildCompoundRhs() for the matching half of this fix.
     storePairToCell("dx", "hl");
     storePairToCell("_bc", "de");
-    emitDivMod(op == "%", (type.isUnsigned && widthOfType(type) >= 2) || rhsUnsigned);
+    emitDivMod(op == "%", (type.isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned);
 }
 
 void SM83Codegen::genCompoundThroughPtr(const ir::Expr &e) {

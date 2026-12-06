@@ -635,7 +635,7 @@ void SparcCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsig
     // the plain `isUnsigned` above (correct for `<<`/`>>`, which really does want the storage
     // type's own signedness) would wrongly force this unsigned too. See IRBuilder.cpp's own
     // buildCompoundRhs() for the matching half of this fix.
-    isUnsigned = (type.isUnsigned && widthOfType(type) >= 4) || rhsUnsigned;
+    isUnsigned = (type.isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned;
     if (isUnsigned) {
         emitWriteY("g0");
     } else {

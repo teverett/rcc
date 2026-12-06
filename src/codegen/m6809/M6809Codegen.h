@@ -90,7 +90,15 @@ class M6809Codegen : public Backend, protected TextCodegenBase {
     // CompoundAssign/CompoundDerefAssign's "new = old <op> rhs" step - `old` in
     // `_bc`, `rhs` in `ac` (both already at `type`'s width/signedness), leaves
     // the raw new value in `ac`. `type` is never wide here (IRBuilder rejects it).
-    void genCompoundOp(const std::string &op, Type type);
+    // `rhsUnsigned` is an unsigned int-or-wider right operand the IR has already converted to
+    // `type` (see compoundRhsUnsigned()) - '/' and '%' divide unsigned when either that or
+    // `type` itself (once it's already int-rank-or-wider - a *narrower* unsigned type promotes
+    // to plain signed `int` first, same as a signed one) says so.
+    void genCompoundOp(const std::string &op, Type type, bool rhsUnsigned);
+    bool compoundRhsUnsigned(const ir::Expr &e) const {
+        return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && e.rhs->lhs->type.isUnsigned &&
+               rank(e.rhs->lhs->type.base) >= rank(BaseType::Int);
+    }
     // Shared tail for CompoundAssign/CompoundDerefAssign; `ptr` must already hold the resolved address.
     void genCompoundThroughPtr(const ir::Expr &e);
     // Re-sign/zero-extends `ac` from its low byte when `to` is a `char`; a

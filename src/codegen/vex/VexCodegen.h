@@ -232,6 +232,16 @@ class VexCodegen : public Backend, protected TextCodegenBase {
     // including `*=`/`/=`/`%=`/`<<=`/`>>=` which have no single matching opcode (`+=`/`-=`/
     // `&=`/`|=`/`^=` go through binOpInstr() directly).
     void applyCompoundOp(const ir::Expr &e);
+    // An unsigned int-or-wider right operand the IR has already converted to e.type -
+    // applyCompoundOp()'s own "/"/"%" case divides unsigned when either that or e.type itself
+    // (once it's already int-rank-or-wider - a *narrower* unsigned type promotes to plain
+    // signed `int` first, same as a signed one, even on this backend, where every integer type
+    // happens to share the same 32-bit physical width - see this class's own storage-model
+    // comment) says so.
+    bool compoundRhsUnsigned(const ir::Expr &e) const {
+        return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && e.rhs->lhs->type.isUnsigned &&
+               rank(e.rhs->lhs->type.base) >= rank(BaseType::Int);
+    }
     // Precondition: the target address is in R0. Shared by genCompoundAssign's indexed form
     // and genCompoundDerefAssign - see its own comment for the full sequence.
     void genCompoundThroughAddress(const ir::Expr &e);
