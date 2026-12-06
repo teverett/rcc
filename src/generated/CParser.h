@@ -1249,6 +1249,45 @@ public:
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
   };
 
+  class  AssignParenDerefExprContext : public ExprContext {
+  public:
+    AssignParenDerefExprContext(ExprContext *ctx);
+
+    CParser::CondExprContext *ptr = nullptr;
+    CParser::AssignOpContext *op = nullptr;
+    CParser::ExprContext *val = nullptr;
+    antlr4::tree::TerminalNode *LPAREN();
+    antlr4::tree::TerminalNode *STAR();
+    antlr4::tree::TerminalNode *RPAREN();
+    CondExprContext *condExpr();
+    AssignOpContext *assignOp();
+    ExprContext *expr();
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+  };
+
+  class  AssignIndexPtrExprContext : public ExprContext {
+  public:
+    AssignIndexPtrExprContext(ExprContext *ctx);
+
+    CParser::ExprContext *ptr = nullptr;
+    CParser::ExprContext *exprContext = nullptr;
+    std::vector<ExprContext *> idx;
+    CParser::AssignOpContext *op = nullptr;
+    CParser::ExprContext *val = nullptr;
+    antlr4::tree::TerminalNode *LPAREN();
+    antlr4::tree::TerminalNode *RPAREN();
+    std::vector<ExprContext *> expr();
+    ExprContext* expr(size_t i);
+    AssignOpContext *assignOp();
+    std::vector<antlr4::tree::TerminalNode *> LBRACK();
+    antlr4::tree::TerminalNode* LBRACK(size_t i);
+    std::vector<antlr4::tree::TerminalNode *> RBRACK();
+    antlr4::tree::TerminalNode* RBRACK(size_t i);
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+  };
+
   class  AssignDerefExprContext : public ExprContext {
   public:
     AssignDerefExprContext(ExprContext *ctx);
@@ -1758,6 +1797,25 @@ public:
 
     antlr4::tree::TerminalNode *STAR();
     CondExprContext *condExpr();
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+  };
+
+  class  IndexPtrExprContext : public CondExprContext {
+  public:
+    IndexPtrExprContext(CondExprContext *ctx);
+
+    CParser::ExprContext *ptr = nullptr;
+    CParser::ExprContext *exprContext = nullptr;
+    std::vector<ExprContext *> idx;
+    antlr4::tree::TerminalNode *LPAREN();
+    antlr4::tree::TerminalNode *RPAREN();
+    std::vector<ExprContext *> expr();
+    ExprContext* expr(size_t i);
+    std::vector<antlr4::tree::TerminalNode *> LBRACK();
+    antlr4::tree::TerminalNode* LBRACK(size_t i);
+    std::vector<antlr4::tree::TerminalNode *> RBRACK();
+    antlr4::tree::TerminalNode* RBRACK(size_t i);
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
   };

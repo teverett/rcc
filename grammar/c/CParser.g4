@@ -397,7 +397,22 @@ assignOp
 
 expr
     : '*' ptr=condExpr op=assignOp val=expr         # assignDerefExpr
+    // A parenthesized dereference as an assignment target - '(*(uint8_t *)addr) = val;' -
+    // rather than the bare '*condExpr' shape above: the outer parens mean this doesn't
+    // match assignDerefExpr at all (which requires the '*' to be the very first token),
+    // even though the exact same expression with no outer parens already works, and so
+    // does reading through the parenthesized form on the right-hand side of something else
+    // (ordinary parenExpr/derefExpr, unaffected). BuildAst.cpp builds the identical
+    // DerefAssign/CompoundDerefAssign node assignDerefExpr does, from `ptr`.
+    | '(' '*' ptr=condExpr ')' op=assignOp val=expr   # assignParenDerefExpr
     | IDENT ('[' idx+=expr ']')+ op=assignOp val=expr   # assignIndexExpr
+    // Indexing a parenthesized expression, as an assignment target - '((uint8_t *)addr)[i]
+    // = val;' - the same parenthesized-base shape condExpr's own indexPtrExpr uses below,
+    // for the same reason (no ambiguity with assignIndexExpr above, which stays IDENT-only).
+    // BuildAst.cpp desugars this to real C's own '*(x+i) = val' (or, chained,
+    // '*(*(x+i)+j) = val'), reusing DerefAssign/CompoundDerefAssign - there's no declared
+    // array shape to combine multiple subscripts against here, only a computed pointer.
+    | '(' ptr=expr ')' ('[' idx+=expr ']')+ op=assignOp val=expr   # assignIndexPtrExpr
     | IDENT op=assignOp val=expr                     # assignExpr
     // base.name = val / base.name[idx] = val (and '->' likewise). `base`
     // is a general condExpr (not just IDENT) so this also covers an
@@ -449,6 +464,17 @@ condExpr
     // IRBuilder.cpp's own ExprKind::CallPtr case for the one that isn't.
     | '(' expr ')' '(' argList? ')'                   # callPtrExpr
     | IDENT ('[' idx+=expr ']')+                      # indexExpr
+    // Indexing a parenthesized expression - '((uint8_t *)0x3C00)[i]' - rather than a bare
+    // name (indexExpr above): the same "parenthesized base, not a general condExpr" shape
+    // callPtrExpr just above uses for calling a computed callee, for the same reason (no
+    // ambiguity with parenExpr below - ANTLR tells all three apart by whatever follows the
+    // closing ')': '(' means callPtrExpr, '[' means this, anything else means parenExpr).
+    // Chained brackets ('(x)[i][j]') desugar in BuildAst.cpp to repeated pointer-plus-offset
+    // dereferences, not combined into one linear offset the way a real declared
+    // multi-dimensional array's own indexExpr is - there's no declared array shape here to
+    // combine against, only a computed pointer value, so this means exactly what real C's
+    // own '*(*(x+i)+j)' does.
+    | '(' ptr=expr ')' ('[' idx+=expr ']')+            # indexPtrExpr
     | IDENT                                           # varExpr
     | NUMBER                                          # numExpr
     | FLOAT_NUMBER                                    # floatNumExpr

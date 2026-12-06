@@ -420,6 +420,31 @@ ExprPtr makeBinary(antlr4::ParserRuleContext *ctx, const std::string &op, ExprPt
     return e;
 }
 
+ExprPtr makeDeref(antlr4::ParserRuleContext *ctx, ExprPtr operand) {
+    auto e = std::make_unique<Expr>();
+    e->kind = ExprKind::Unary;
+    e->line = ctx->getStart()->getLine();
+    e->op = "*";
+    e->rhs = std::move(operand);
+    return e;
+}
+
+// IndexPtrExprContext/AssignIndexPtrExprContext's own shared desugaring: '(base)[i][j]...' on
+// a computed (not declared-array) pointer value means exactly what real C's own
+// '*(*(base+i)+j)...' does - there's no declared array shape here to combine multiple
+// subscripts against the way a real multi-dimensional array's IndexExprContext does, only a
+// computed pointer, so each bracket is its own pointer-plus-offset dereference. Applies the
+// first `count` indices this way; a read dereferences every one of them (count == idx.size()),
+// while an assignment target leaves the very last one as a pointer-plus-offset address instead
+// of also dereferencing it (count == idx.size() - 1 - see AssignIndexPtrExprContext below).
+ExprPtr derefChain(antlr4::ParserRuleContext *ctx, ExprPtr base, const std::vector<CParser::ExprContext *> &idxCtxs,
+                    size_t count) {
+    for (size_t i = 0; i < count; ++i) {
+        base = makeDeref(ctx, makeBinary(ctx, "+", std::move(base), buildExpr(idxCtxs[i])));
+    }
+    return base;
+}
+
 ExprPtr buildCondExpr(CParser::CondExprContext *ctx) {
     if (auto *c = dynamic_cast<CParser::PostIncDecVarExprContext *>(ctx)) {
         auto e = makeIncDec(c, c->op->getText(), /*yieldOld=*/true);
@@ -495,6 +520,9 @@ ExprPtr buildCondExpr(CParser::CondExprContext *ctx) {
         e->name = c->IDENT()->getText();
         buildIndices(c->idx, *e);
         return e;
+    }
+    if (auto *c = dynamic_cast<CParser::IndexPtrExprContext *>(ctx)) {
+        return derefChain(c, buildExpr(c->ptr), c->idx, c->idx.size());
     }
     if (auto *c = dynamic_cast<CParser::VarExprContext *>(ctx)) {
         std::string name = c->IDENT()->getText();
@@ -717,6 +745,30 @@ ExprPtr buildExpr(CParser::ExprContext *ctx) {
         e->op = op;
         e->name = c->IDENT()->getText();
         buildIndices(c->idx, *e);
+        e->rhs = buildExpr(c->val);
+        return e;
+    }
+    if (auto *c = dynamic_cast<CParser::AssignParenDerefExprContext *>(ctx)) {
+        std::string op = stripAssignEq(c->op->getText());
+        auto e = std::make_unique<Expr>();
+        e->kind = op.empty() ? ExprKind::DerefAssign : ExprKind::CompoundDerefAssign;
+        e->line = c->getStart()->getLine();
+        e->op = op;
+        e->lhs = buildCondExpr(c->ptr);
+        e->rhs = buildExpr(c->val);
+        return e;
+    }
+    if (auto *c = dynamic_cast<CParser::AssignIndexPtrExprContext *>(ctx)) {
+        std::string op = stripAssignEq(c->op->getText());
+        // Every index but the last dereferences (same desugaring as the read-side
+        // IndexPtrExprContext above); the last one stays a plain pointer-plus-offset
+        // address, which is exactly DerefAssign/CompoundDerefAssign's own `lhs`.
+        ExprPtr base = derefChain(c, buildExpr(c->ptr), c->idx, c->idx.size() - 1);
+        auto e = std::make_unique<Expr>();
+        e->kind = op.empty() ? ExprKind::DerefAssign : ExprKind::CompoundDerefAssign;
+        e->line = c->getStart()->getLine();
+        e->op = op;
+        e->lhs = makeBinary(c, "+", std::move(base), buildExpr(c->idx.back()));
         e->rhs = buildExpr(c->val);
         return e;
     }

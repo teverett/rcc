@@ -3,31 +3,6 @@
 Defects that are understood but not yet fixed. Each entry gives the
 affected code, the trigger, and the wrong behavior.
 
-## Indexing a parenthesized expression doesn't parse
-
-`grammar/c/CParser.g4`'s `indexExpr` alternative (`IDENT ('[' idx+=expr ']')+`) only accepts a
-bare `IDENT` as the thing being indexed - there's no alternative for indexing an arbitrary
-`condExpr`, so `((uint8_t *)0x3C00)[i]` (a parenthesized cast) fails to parse at all. Assigning the
-cast to a plain pointer variable first and indexing that (`uint8_t *p = (uint8_t *)0x3C00; p[i] =
-...;`) compiles fine, confirming the cast itself isn't the problem. Found building `kunix`, where
-the "memory-mapped base address, indexed by cursor position" idiom both its video drivers used
-hit this as a macro expanding straight into an index expression; worked around there by assigning
-the macro to a local pointer first. Not fixed.
-
-## A parenthesized dereference can't be an assignment target
-
-`grammar/c/CParser.g4`'s assignment-statement alternatives only recognize three exact
-left-hand-side shapes - plain `IDENT`, `IDENT[idx]`, or a bare `'*' condExpr` (`assignExpr`/
-`assignIndexExpr`/`assignDerefExpr`) - so `(*(uint8_t *)addr) = val;`, whose left-hand side is a
-*parenthesized* dereference, matches none of them and fails to parse. The exact same expression
-with no outer parens, `*(uint8_t *)addr = val;`, compiles fine, as does reading through the
-parenthesized form on the right-hand side (`if ((*(uint8_t *)addr) & 1)`), confirming it's
-specifically the outer parens around an assignment target that break it. Found building `kunix`,
-where a memory-mapped register macro meant to be both read and written through
-(`kernel/platform/trs80/boot/loader.c`'s FDC register macros) had to be `#define`d with no outer
-parens (`#define FDC_CMD_STATUS *(uint8_t *)0x37EC`, not `(*(uint8_t *) 0x37EC)`) to work around
-it. Not fixed.
-
 ## `volatile` can't appear inside a cast's type-name
 
 `grammar/c/CParser.g4`'s `typeSpec` rule (`baseTypeSpec '*'*` / `'void' '*'+`) has no `volatile`

@@ -139,7 +139,11 @@ public:
 
     virtual std::any visitAssignDerefExpr(CParser::AssignDerefExprContext *context) = 0;
 
+    virtual std::any visitAssignParenDerefExpr(CParser::AssignParenDerefExprContext *context) = 0;
+
     virtual std::any visitAssignIndexExpr(CParser::AssignIndexExprContext *context) = 0;
+
+    virtual std::any visitAssignIndexPtrExpr(CParser::AssignIndexPtrExprContext *context) = 0;
 
     virtual std::any visitAssignExpr(CParser::AssignExprContext *context) = 0;
 
@@ -220,6 +224,8 @@ public:
     virtual std::any visitAddExpr(CParser::AddExprContext *context) = 0;
 
     virtual std::any visitDerefExpr(CParser::DerefExprContext *context) = 0;
+
+    virtual std::any visitIndexPtrExpr(CParser::IndexPtrExprContext *context) = 0;
 
     virtual std::any visitAndExpr(CParser::AndExprContext *context) = 0;
 

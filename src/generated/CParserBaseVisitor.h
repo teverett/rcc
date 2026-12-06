@@ -255,7 +255,15 @@ public:
     return visitChildren(ctx);
   }
 
+  virtual std::any visitAssignParenDerefExpr(CParser::AssignParenDerefExprContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
   virtual std::any visitAssignIndexExpr(CParser::AssignIndexExprContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitAssignIndexPtrExpr(CParser::AssignIndexPtrExprContext *ctx) override {
     return visitChildren(ctx);
   }
 
@@ -416,6 +424,10 @@ public:
   }
 
   virtual std::any visitDerefExpr(CParser::DerefExprContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitIndexPtrExpr(CParser::IndexPtrExprContext *ctx) override {
     return visitChildren(ctx);
   }
 
