@@ -1368,9 +1368,14 @@ void SM83Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsign
         copy16("ac", "_bc");
         return;
     }
+    // `type` itself only forces unsigned division when it's already int-rank-or-wider - a
+    // *narrower* unsigned type (e.g. `unsigned char`) promotes to plain signed `int` first, same
+    // as a signed one, so the plain `isUnsigned` above (correct for `<<`/`>>`, which really does
+    // want the storage type's own signedness) would wrongly force this unsigned too. See
+    // IRBuilder.cpp's own buildCompoundRhs() for the matching half of this fix.
     storePairToCell("dx", "hl");
     storePairToCell("_bc", "de");
-    emitDivMod(op == "%", isUnsigned || rhsUnsigned);
+    emitDivMod(op == "%", (type.isUnsigned && widthOfType(type) >= 2) || rhsUnsigned);
 }
 
 void SM83Codegen::genCompoundThroughPtr(const ir::Expr &e) {

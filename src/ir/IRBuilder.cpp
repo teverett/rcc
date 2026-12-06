@@ -1298,15 +1298,52 @@ class Builder {
     }
 
     // Builds the rhs for `target <op>= e.rhs`. For a pointer target with
-    // +/-, scales the step by pointee width (native-int typed). Otherwise
-    // converts straight to targetType without promoting first: this is
-    // bit-identical to promoting-then-truncating for +,-,*,&,^,|,<<,>>;
-    // only '/','%' at a sub-int target can differ, handled by each
-    // backend's own CompoundAssign codegen.
+    // +/-, scales the step by pointee width (native-int typed). Converting
+    // straight to targetType without promoting first is bit-identical to
+    // promoting-then-truncating for +,-,*,&,^,|,<<,>>, so those (and a
+    // wide-typed rhs - see below) still take that simpler path; only
+    // '/','%' at a sub-int target can differ, since the operation itself
+    // (not just its result) changes when the rhs value doesn't survive
+    // narrowing to targetType: `unsigned char uc = 200; uc /= -2;` used to
+    // narrow -2 to 254 *before* dividing (200/254 = 0) instead of dividing
+    // 200/-2 = -100 in the usual-arithmetic-conversion common type and only
+    // truncating the quotient back to unsigned char afterward (156) - every
+    // backend's own CompoundAssign codegen already does that final
+    // truncation unconditionally (e.g. Z80Codegen::narrowAcTo()), so this
+    // only has to fix what value the division itself sees.
     ir::ExprPtr buildCompoundRhs(Type targetType, const std::string &op, const Expr &rhsAst, int line) {
         if (isPointer(targetType) && (op == "+" || op == "-")) {
             ir::ExprPtr rhs = promote(buildExpr(rhsAst), line);
             return scaleStepForPointer(targetType, std::move(rhs), line);
+        }
+        if (op == "/" || op == "%") {
+            ir::ExprPtr rhs = promote(buildExpr(rhsAst), line);
+            // A wide (long/long long) rhs falls back to the simple path below: nothing in this
+            // single-native-word-cell architecture can divide at a wider-than-int width (the
+            // 'common' type below would itself be wide), the same gap rejectIfWide already
+            // carves out for a wide *target* - converting straight to targetType at least keeps
+            // today's existing (if still imperfect for this one rare combination) behavior
+            // rather than feeding a wide Convert into code that assumes a single word.
+            if (!isWideType(rhs->type)) {
+                Type promotedTarget =
+                    rank(targetType.base) < rank(BaseType::Int) ? Type{BaseType::Int, false} : targetType;
+                Type common = commonType(promotedTarget, rhs->type);
+                // Always wraps in an explicit Convert, even when rhs->type already equals
+                // `common` (unlike wrapConvert's usual early-return): every backend's own
+                // CompoundAssign codegen decides whether to divide/mod unsigned by looking for
+                // exactly this Convert node and inspecting its *pre*-conversion operand (see
+                // e.g. Z80Codegen's own compoundRhsUnsigned()) - skipping it when the types
+                // already match would make that detection silently stop working, re-breaking
+                // `int i = -6; i /= 2u;` (needs unsigned division) even though this fix no
+                // longer narrows the value early.
+                auto conv = std::make_unique<ir::Expr>();
+                conv->kind = ir::ExprKind::Convert;
+                conv->line = line;
+                conv->type = common;
+                conv->lhs = std::move(rhs);
+                return conv;
+            }
+            return wrapConvert(std::move(rhs), targetType, line);
         }
         return wrapConvert(buildExpr(rhsAst), targetType, line);
     }

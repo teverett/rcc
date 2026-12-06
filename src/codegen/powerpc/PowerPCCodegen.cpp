@@ -574,7 +574,12 @@ void PowerPCCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUns
     // via multiply-subtract, since PowerPC has no remainder instruction.
     // t5 (never t2) holds the quotient scratch, since t2 is this backend's
     // dedicated address register, still needed intact for the store after.
-    const char *divInsn = isUnsigned || rhsUnsigned ? "divwu" : "divw";
+    // `type` itself only forces unsigned division when it's already int-rank-or-wider - a
+    // *narrower* unsigned type promotes to plain signed `int` first, same as a signed one, so
+    // the plain `isUnsigned` above (correct for `<<`/`>>`, which really does want the storage
+    // type's own signedness) would wrongly force this unsigned too. See IRBuilder.cpp's own
+    // buildCompoundRhs() for the matching half of this fix.
+    const char *divInsn = ((type.isUnsigned && widthOfType(type) >= 4) || rhsUnsigned) ? "divwu" : "divw";
     if (op == "%") {
         emit(divInsn, "t5,t0,t1");  // t5 = old / rhs
         emit("mullw", "t5,t5,t1");  // t5 = quotient * rhs

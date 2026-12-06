@@ -989,7 +989,12 @@ void SaturnCodegen::combineInPlace(const ir::Expr &e, const std::string &dst, co
         // converted `y` to `x`'s type.
         bool rhsUnsigned = e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs &&
                            e.rhs->lhs->type.isUnsigned && widthOfType(e.rhs->lhs->type) >= 4;
-        bool isUnsigned = e.type.isUnsigned || rhsUnsigned;
+        // e.type itself only forces unsigned division when it's already int-rank-or-wider - a
+        // *narrower* unsigned type promotes to plain signed `int` first, same as a signed one
+        // (unlike the `>>` case just above, which really does want the storage type's own
+        // signedness). See IRBuilder.cpp's own buildCompoundRhs() for the matching half of
+        // this fix.
+        bool isUnsigned = (e.type.isUnsigned && widthOfType(e.type) >= 4) || rhsUnsigned;
         emit("st", cat("[__dm_a], ", dst));
         emit("st", cat("[__dm_b], ", rhsReg));
         if (dst != "c") emit("mov", cat("c, ", dst));

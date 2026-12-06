@@ -622,7 +622,12 @@ void STM32Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsig
     }
     // "/" or "%": r4 = old / rhs (never r2, which must stay intact as the address register for
     // the store right after this call returns); "%" recovers the remainder via multiply-subtract.
-    emit((isUnsigned || rhsUnsigned ? "udiv" : "sdiv"), "r4,r0,r1");
+    // `type` itself only forces unsigned division when it's already int-rank-or-wider - a
+    // *narrower* unsigned type promotes to plain signed `int` first, same as a signed one, so
+    // the plain `isUnsigned` above (correct for `<<`/`>>`, which really does want the storage
+    // type's own signedness) would wrongly force this unsigned too. See IRBuilder.cpp's own
+    // buildCompoundRhs() for the matching half of this fix.
+    emit(((type.isUnsigned && widthOfType(type) >= 4) || rhsUnsigned ? "udiv" : "sdiv"), "r4,r0,r1");
     if (op == "%") {
         emit("muls", "r4,r1,r4");     // r4 = r4 * r1 = quotient * rhs
         emit("subs", "r0,r0,r4");  // r0 = old - quotient*rhs = remainder

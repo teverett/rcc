@@ -3054,6 +3054,7 @@ is_known_unsupported() {
         pic16:identical_code_folding.c) return 0 ;;  # call through a function pointer
         pic16:pointer_through_int_dispatch.c) return 0 ;;  # call through a function pointer
         pic16:test_func_ptr_array_loop.c) return 0 ;;  # call through a function pointer
+        pic16:cast_before_chained_member_call.c) return 0 ;;  # call through a function pointer
         pic16:local_array_recur.c) return 0 ;;  # recursion deeper than the 8-level hardware stack
         pic16:recursion.c) return 0 ;;  # recursion deeper than the 8-level hardware stack
         pic16:test_fibonacci_recursion.c) return 0 ;;  # recursion deeper than the 8-level hardware stack
@@ -3163,6 +3164,8 @@ is_known_unsupported() {
         vex:func_ptr_member_call_zero_arg.c) return 0 ;;
         vex:addr_of_member.c) return 0 ;;
         vex:addr_of_member_array_elem.c) return 0 ;;
+        vex:cast_before_chained_member_call.c) return 0 ;;
+        vex:cast_before_member_read.c) return 0 ;;
         # '@addr' pins a function to a fixed entry point; vex has no fixed-entry-point
         # convention beyond `main` (see VexCodegen.h's class comment).
         vex:identical_code_folding_addr_exclusion.c) return 0 ;;

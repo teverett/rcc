@@ -90,8 +90,18 @@ class I8080Codegen : public Backend, protected TextCodegenBase {
     void genLocalArrayInit(const ir::Slot *slot);  // stores arrayInit into a Local's frame slots
     // Computes CompoundAssign/CompoundDerefAssign's "new = old <op> rhs": `old` in HL, `rhs` in
     // DE, both at `type`'s width/signedness; leaves the unnarrowed result in `ac` (see
-    // narrowAcTo()). `type` is never wide here.
-    void genCompoundOp(const std::string &op, Type type);
+    // narrowAcTo()). `type` is never wide here. `rhsUnsigned` is an unsigned int-or-wider right
+    // operand the IR has already converted to `type` (see compoundRhsUnsigned()) - '/'  and '%'
+    // divide unsigned when either that or `type` itself (once it's already int-rank-or-wider -
+    // see compoundRhsUnsigned()'s own comment) says so, same usual-arithmetic-conversion rule
+    // every other operator here is bit-identical under either order of conversion for.
+    void genCompoundOp(const std::string &op, Type type, bool rhsUnsigned);
+    // An unsigned operand of width >= int that the IR converted to the left operand's type -
+    // see genCompoundOp()'s own comment.
+    bool compoundRhsUnsigned(const ir::Expr &e) const {
+        return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && e.rhs->lhs->type.isUnsigned &&
+               widthOfType(e.rhs->lhs->type) >= 2;
+    }
     // CompoundAssign's unindexed target. The target address is a pure function of `e.slot`, so
     // it's recomputed after evaluating `rhs` rather than held across it; only the loaded `old`
     // value needs the real stack to survive that evaluation.

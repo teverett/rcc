@@ -1161,7 +1161,7 @@ void I8080Codegen::genIndex(const ir::Expr &e) {
 // `+` is a single `dad d`. `-`/`&`/`|`/`^` reuse genBinary()'s byte-wise instruction shapes with
 // HL/DE's roles swapped. `*`/`/`/`%`/`<<`/`>>` seed `bc`/`dx` from HL/DE and run genMul()'s/
 // genDivMod()'s/genShift()'s loop bodies unchanged.
-void I8080Codegen::genCompoundOp(const std::string &op, Type type) {
+void I8080Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") {
         emit("dad", "d");
@@ -1244,9 +1244,58 @@ void I8080Codegen::genCompoundOp(const std::string &op, Type type) {
         copy16("ac", "bc");
         return;
     }
-    // "/" or "%"
+    // "/" or "%": `type` itself only forces unsigned when it's already int-rank-or-wider - a
+    // *narrower* unsigned type promotes to plain signed `int` first, same as a signed one, so
+    // the plain `isUnsigned` above (correct for `<<`/`>>`, which really does want the storage
+    // type's own signedness) would wrongly force this one unsigned too - `rhsUnsigned` accounts
+    // for the other operand the same way (see this function's own header comment and
+    // IRBuilder.cpp's own buildCompoundRhs() for the matching IR-side half of this fix). The
+    // repeated-subtraction loop below only ever treats `dx`/`bc` as plain 16-bit magnitudes, so
+    // a signed operation negates both operands first (stashing which were originally negative in
+    // `ptr`/`ptr+1` - free to reuse as scratch here: the real compound target address, if any,
+    // survives on the real stack across this whole call, never in `ptr` - see
+    // genCompoundThroughPtr()) and restores the right sign on the quotient/remainder after, the
+    // same dance genDivMod() uses for an ordinary (non-compound) '/'/'%'.
+    bool divUnsigned = (type.isUnsigned && widthOfType(type) >= 2) || rhsUnsigned;
+    auto isNeg = [&](const char *cell, const char *dst) {
+        emit("lda", std::string(cell) + "+1");
+        emit("ani", 128);
+        std::string Lnonneg = newLabel(), Lflagged = newLabel();
+        emit("jz", Lnonneg);
+        emit("mvi", "a, 1");
+        emit("sta", dst);
+        emit("jmp", Lflagged);
+        emitLabel(Lnonneg);
+        emit("mvi", "a, 0");
+        emit("sta", dst);
+        emitLabel(Lflagged);
+    };
+    auto negate16 = [&](const char *cell) {
+        emit("lhld", cell);
+        emit("xra", "a");
+        emit("sub", "l");
+        emit("mov", "l,a");
+        emit("mvi", "a, 0");
+        emit("sbb", "h");
+        emit("mov", "h,a");
+        emit("shld", cell);
+    };
+    auto negateIf = [&](const char *flagCell, const char *cell) {
+        emit("lda", flagCell);
+        emit("ora", "a");  // LDA alone leaves flags unaffected on the 8080 - this sets Z from A's own value
+        std::string Lskip = newLabel();
+        emit("jz", Lskip);
+        negate16(cell);
+        emitLabel(Lskip);
+    };
     emit("shld", "dx");  // dx = old (dividend) - HL already holds it
     storePair("bc", "d");       // bc = rhs (divisor)
+    if (!divUnsigned) {
+        isNeg("dx", "ptr");
+        isNeg("bc", "ptr+1");
+        negateIf("ptr", "dx");
+        negateIf("ptr+1", "bc");
+    }
     emit("lxi", "h, 0");
     emit("shld", "ac");
     std::string Lloop = newLabel(), Ldone = newLabel();
@@ -1267,6 +1316,19 @@ void I8080Codegen::genCompoundOp(const std::string &op, Type type) {
     emit("shld", "ac");
     emit("jmp", Lloop);
     emitLabel(Ldone);
+    if (!divUnsigned) {
+        // Quotient is negative iff the two original signs differed; the remainder always takes
+        // the dividend's original sign (same rule genDivMod() uses).
+        emit("lda", "ptr");
+        emit("mov", "b,a");
+        emit("lda", "ptr+1");
+        emit("xra", "b");
+        std::string Lskip = newLabel();
+        emit("jz", Lskip);
+        negate16("ac");
+        emitLabel(Lskip);
+        negateIf("ptr", "dx");
+    }
     if (op == "%") copy16("ac", "dx");
 }
 
@@ -1291,7 +1353,7 @@ void I8080Codegen::genCompoundScalar(const ir::Expr &e) {
     if (e.yieldOld) {
         emit("push", "h");  // re-stash old for the final result
     }
-    genCompoundOp(e.op, e.type);                // ac = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));  // ac = new (raw)
     narrowAcTo(e.type);
     if (e.yieldOld) {
         emit("pop", "h");  // hl = old
@@ -1322,7 +1384,7 @@ void I8080Codegen::genCompoundThroughPtr(const ir::Expr &e) {
     if (e.yieldOld) {
         emit("push", "h");  // re-stash old for the final result
     }
-    genCompoundOp(e.op, e.type);                // ac = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));  // ac = new (raw)
     narrowAcTo(e.type);
     if (e.yieldOld) {
         emit("pop", "h");  // hl = old

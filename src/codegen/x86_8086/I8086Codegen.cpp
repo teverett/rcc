@@ -715,8 +715,13 @@ void I8086Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsig
         return;
     }
     // "/" or "%": div/idiv only forbid ax/dx (the dividend) as the divisor. An unsigned
-    // right operand makes the division unsigned (C's usual arithmetic conversions).
-    isUnsigned = isUnsigned || rhsUnsigned;
+    // right operand makes the division unsigned (C's usual arithmetic conversions). `type`
+    // itself only forces unsigned when it's already int-rank-or-wider - a *narrower* unsigned
+    // type promotes to plain signed `int` first, same as a signed one, so the plain `isUnsigned`
+    // above (correct for `*`/`<<`/`>>`, which really do want the storage type's own signedness)
+    // would wrongly force this unsigned too. See IRBuilder.cpp's own buildCompoundRhs() for the
+    // matching half of this fix.
+    isUnsigned = (type.isUnsigned && widthOfType(type) >= 2) || rhsUnsigned;
     emit((isUnsigned ? "xor dx, dx\n" : "cwd\n"));
     emit((isUnsigned ? "div" : "idiv"), "bx");
     if (op == "%") emit("mov", "ax, dx");

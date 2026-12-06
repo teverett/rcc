@@ -630,7 +630,12 @@ void SparcCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsig
     movReg("t5", "t0");  // t5 = old
     movReg("t0", "t1");  // t0 = rhs (divisor)
     movReg("t1", "t5");  // t1 = old (dividend)
-    isUnsigned = isUnsigned || rhsUnsigned;
+    // `type` itself only forces unsigned division when it's already int-rank-or-wider - a
+    // *narrower* unsigned type promotes to plain signed `int` first, same as a signed one, so
+    // the plain `isUnsigned` above (correct for `<<`/`>>`, which really does want the storage
+    // type's own signedness) would wrongly force this unsigned too. See IRBuilder.cpp's own
+    // buildCompoundRhs() for the matching half of this fix.
+    isUnsigned = (type.isUnsigned && widthOfType(type) >= 4) || rhsUnsigned;
     if (isUnsigned) {
         emitWriteY("g0");
     } else {

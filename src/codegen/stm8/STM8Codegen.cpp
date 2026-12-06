@@ -1299,9 +1299,14 @@ void STM8Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsign
         return;
     }
     if (op == "/" || op == "%") {
+        // `type` itself only forces unsigned division when it's already int-rank-or-wider - a
+        // *narrower* unsigned type (e.g. `unsigned char`) promotes to plain signed `int` first,
+        // same as a signed one, so the plain `isUnsigned` above (correct for `<<`/`>>`, which
+        // really does want the storage type's own signedness) would wrongly force this unsigned
+        // too. See IRBuilder.cpp's own buildCompoundRhs() for the matching half of this fix.
         copy16("dx", "bc");
         copy16("bc", "ac");
-        genNarrowDivMod(op == "%", isUnsigned);
+        genNarrowDivMod(op == "%", (type.isUnsigned && widthOfType(type) >= 2) || rhsUnsigned);
         return;
     }
     if (op == "&" || op == "|" || op == "^") {

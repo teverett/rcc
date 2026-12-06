@@ -521,10 +521,15 @@ void NS32kCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsig
         return;
     }
     // "/" or "%": the dividend is `old` (r0) and the divisor `rhs` (r1).
+    // `type` itself only forces unsigned division when it's already int-rank-or-wider - a
+    // *narrower* unsigned type promotes to plain signed `int` first, same as a signed one, so
+    // the plain `isUnsigned` above (correct for `>>`, which really does want the storage type's
+    // own signedness) would wrongly force this unsigned too. See IRBuilder.cpp's own
+    // buildCompoundRhs() for the matching half of this fix.
     emit("movd", "r0, r3");
     emit("movd", "r1, r0");
     emit("movd", "r3, r1");
-    genDivide32(op == "%", isUnsigned || rhsUnsigned);
+    genDivide32(op == "%", (type.isUnsigned && widthOfType(type) >= 4) || rhsUnsigned);
 }
 
 void NS32kCodegen::genCompoundThroughR2(const ir::Expr &e) {

@@ -1468,9 +1468,16 @@ void Z180Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsign
     }
     // "/" or "%". An unsigned right operand makes the division unsigned (C's usual arithmetic
     // conversions), even though the IR has already converted it to the left operand's type.
+    // `type` itself only forces unsigned when it's already int-rank-or-wider - a *narrower*
+    // unsigned type (e.g. `unsigned char`) promotes to plain signed `int` first, same as a
+    // signed one, so `isUnsigned` above (which has no such width check - correct for the
+    // `<<`/`>>` case just above, which really does want the storage type's own signedness) would
+    // wrongly force this division unsigned too. See IRBuilder.cpp's own buildCompoundRhs() for
+    // the matching half of this fix (rhsUnsigned's own value is already correctly computed to
+    // reflect the real promoted/common-type signedness, not type's).
     emit("ld", "[dx], hl");   // dx = old (dividend)
     emit("ld", "[_bc], de");  // bc = rhs (divisor)
-    emitDivMod(op == "%", isUnsigned || rhsUnsigned);
+    emitDivMod(op == "%", (type.isUnsigned && widthOfType(type) >= 2) || rhsUnsigned);
 }
 
 // `ptr` must already hold the resolved address. The address is shuttled

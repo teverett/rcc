@@ -19,20 +19,6 @@ register needing `volatile` (so the optimizer can't fold repeated polling reads 
 `volatile`-typed pointer variable, assigned a plain cast once, rather than a `volatile`-cast
 expression used directly. Not fixed.
 
-## A compound assignment converts its right-hand side to the left-hand side's type before the operation
-
-`IRBuilder.cpp`'s `buildCompoundRhs()`
-wraps `x op= y`'s `y` in a Convert to `x`'s type, instead of computing `x op y` in the usual
-arithmetic conversion type and converting only the result. When `y` doesn't fit `x`'s type the
-value itself changes before the operation: `unsigned char uc = 200; uc /= -2;` divides 200 by
-254 and leaves 0 (C requires 200 / -2 = -100, stored as 156) - confirmed on `--target=8051` and
-`--target=8080`. A backend that picks signed or unsigned division from the IR node's type alone
-also gets `int i = -6; i /= 2u;` wrong (C divides unsigned: 32765 with 16-bit `int`);
-`MCS51Codegen.cpp`, `PIC16Codegen.cpp`, `PIC18Codegen.cpp`, `PowerPCCodegen.cpp`,
-`SaturnCodegen.cpp`, `SparcCodegen.cpp`, `STM32Codegen.cpp`, `STM8Codegen.cpp`,
-`Tms320C6713Codegen.cpp`, `VaxCodegen.cpp`, `I8086Codegen.cpp` and `Z80Codegen.cpp` look through the Convert for that, but
-can't recover a value the conversion already truncated. Affects every target.
-
 ## `65c02`'s separate-compilation (`--format=coff` + `--link`) codegen has several pre-existing correctness gaps
 
 Discovered wiring `--target=65c02` into `tests/run_link_tests.sh` for the first time (it was
