@@ -577,14 +577,20 @@ class Assembler {
         }
         if (mnemonic == "sub" && requireOperand(ops, 0, mnemonic).kind == Operand::Reg &&
             requireOperand(ops, 1, mnemonic).kind == Operand::Imm) {
-            // 83 /5 ib (sign-extended imm8 sub); every frame this backend builds fits under
-            // 128 dwords.
+            // 83 /5 ib (sign-extended imm8 sub) when the immediate fits a signed byte, else
+            // 81 /5 id (full imm32 sub) - a function's own frame size (this form's main use,
+            // via 'sub esp, <frameSize>' in the prologue) routinely exceeds 127 bytes.
             uint8_t dst = requireReg(requireOperand(ops, 0, mnemonic), mnemonic);
             uint32_t imm = evalExpr(requireOperand(ops, 1, mnemonic).expr);
-            if (imm > 0x7F && imm < 0xFFFFFF80) fail("'sub': immediate operand must fit in a signed byte");
-            emit8(0x83);
-            emit8(static_cast<uint8_t>(0xC0 | (5 << 3) | dst));
-            emit8(static_cast<uint8_t>(imm & 0xFF));
+            if (imm > 0x7F && imm < 0xFFFFFF80) {
+                emit8(0x81);
+                emit8(static_cast<uint8_t>(0xC0 | (5 << 3) | dst));
+                emit32(imm);
+            } else {
+                emit8(0x83);
+                emit8(static_cast<uint8_t>(0xC0 | (5 << 3) | dst));
+                emit8(static_cast<uint8_t>(imm & 0xFF));
+            }
             return;
         }
         if (mnemonic == "in") {
