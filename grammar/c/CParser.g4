@@ -455,11 +455,6 @@ condExpr
     | CHARLIT                                         # charExpr
     | STRINGLIT                                       # stringLitExpr
     | '(' expr ')'                                    # parenExpr
-    // No ambiguity with parenExpr/callPtrExpr above: typeSpec always
-    // starts with one of char/short/int/long/signed/unsigned, none of
-    // which can start an expr, so ANTLR tells these apart by their
-    // first token after '('.
-    | '(' typeSpec ')' condExpr                       # castExpr
     | 'sizeof' '(' typeSpec ')'                       # sizeofTypeExpr
     | 'sizeof' '(' expr ')'                           # sizeofExprExpr
     // base.name / base.name[idx] (and '->' likewise); '[idx]' only
@@ -492,6 +487,26 @@ condExpr
     // (whose own optional suffix is '[idx]', never '(...)').
     | base=condExpr '.' name=IDENT '(' argList? ')'      # memberCallExpr
     | base=condExpr '->' name=IDENT '(' argList? ')'     # memberCallPtrExpr
+    // A cast sits here, not up with parenExpr/callPtrExpr above: real C's own
+    // precedence has postfix '.'/'->'/call bind tighter than a prefix cast, so
+    // `(int16_t)dn->ops->write(args)` has to parse as `(int16_t)(dn->ops->write(args))`,
+    // not `((int16_t)dn)->ops->write(args)` - same reasoning as addrOfExpr/derefExpr's own
+    // placement below relative to memberAccessExpr/memberAccessPtrExpr above (see that
+    // comment). No ambiguity with parenExpr/callPtrExpr above regardless of listing order:
+    // typeSpec always starts with one of char/short/int/long/signed/unsigned, none of which
+    // can start an expr, so ANTLR tells these apart by their first token after '('.
+    | '(' typeSpec ')' condExpr                       # castExpr
+    // A cast to a function-pointer type - '(void (*)(void))addr', the
+    // anonymous-type-name counterpart of structMember's own named
+    // function-pointer declarator ('(' '*' IDENT ')' above): no
+    // ambiguity with castExpr above for the same reason parenExpr/
+    // callPtrExpr aren't ambiguous with it - a plain typeSpec can never
+    // be followed by '(' before this rule's own closing ')', so ANTLR
+    // tells the two apart once it sees that extra '(' '*' ')'.
+    // BuildAst.cpp's buildFuncPtrType (already used for a function-
+    // pointer local/param/struct-member) builds this cast's own type
+    // too, one pointer level above the declared return type.
+    | '(' returnTypeSpec '(' '*' ')' '(' funcPtrParamTypeList? ')' ')' condExpr   # funcPtrCastExpr
     | '*' condExpr                                    # derefExpr
     | '&' condExpr                                    # addrOfExpr
     | op=('-'|'!'|'~') condExpr                        # unaryExpr

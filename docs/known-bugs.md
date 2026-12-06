@@ -3,21 +3,6 @@
 Defects that are understood but not yet fixed. Each entry gives the
 affected code, the trigger, and the wrong behavior.
 
-## A cast binds tighter than a chained `->`/`.` member access or call
-
-`grammar/c/CParser.g4`'s `condExpr` rule lists `castExpr` (`'(' typeSpec ')' condExpr`) before
-`memberAccessPtrExpr`/`memberCallPtrExpr` (`base->name`/`base->name(...)`); since `condExpr` is a
-single left-recursive rule, ANTLR4's precedence-climbing rewrite gives the earlier alternative the
-tighter binding. So `(int16_t)dn->ops->write(args)` parses as `((int16_t)dn)->ops->write(args)` -
-the cast applies to `dn` alone, not the whole call's result - and then fails with "'->' requires a
-pointer to a struct or union" (the cast's own result type, `int16_t`, isn't one). Confirmed
-directly: removing the cast compiles fine, and the same chain with no cast at all
-(`dn->ops->write(args)`) also compiles fine. Real C's own precedence has postfix `->`/`.`/call
-bind tighter than a prefix cast, so `castExpr` needs to sit *after* those alternatives, not before.
-Found building `kunix` (a toy kernel exercising rcc end-to-end), where
-`kernel/syscall.c`'s SYS_WRITE/SYS_READ cases work around it by assigning the call's result to a
-plain local first, then casting the local. Not fixed.
-
 ## Indexing a parenthesized expression doesn't parse
 
 `grammar/c/CParser.g4`'s `indexExpr` alternative (`IDENT ('[' idx+=expr ']')+`) only accepts a
@@ -28,19 +13,6 @@ cast to a plain pointer variable first and indexing that (`uint8_t *p = (uint8_t
 the "memory-mapped base address, indexed by cursor position" idiom both its video drivers used
 hit this as a macro expanding straight into an index expression; worked around there by assigning
 the macro to a local pointer first. Not fixed.
-
-## A bare function name passed as a value can resolve to the wrong symbol
-
-Passing a bare function name as a value (not calling it) - e.g. `proc_create("ls", helper)` -
-emits a reference to it as data (`g_helper`), not as a function (`fn_helper`), even when an
-`extern void helper(void);` prototype earlier in the same file already says it's a function;
-`--link` then fails with "undefined symbol 'g_helper'" against the real, differently-named
-`fn_helper` the defining file emitted. Confirmed minimized across two separately-compiled files
-(`--format=coff` + `--link`); prefixing the argument with `&` (`&helper`) resolves it correctly,
-so `docs/language.md`'s "Extern declarations" section's disambiguation rule isn't being applied at
-this call site even though the file has an earlier prototype saying `helper` is a function. Found
-building `kunix`, where `kernel/kmain.c`'s `proc_create("ls", ls_main)`/`proc_create("ps",
-ps_main)` work around it by writing `&ls_main`/`&ps_main` instead. Not fixed.
 
 ## A parenthesized dereference can't be an assignment target
 
@@ -71,22 +43,6 @@ register needing `volatile` (so the optimizer can't fold repeated polling reads 
 `docs/language.md`'s "Volatile declarations" section) has to go through a separately declared
 `volatile`-typed pointer variable, assigned a plain cast once, rather than a `volatile`-cast
 expression used directly. Not fixed.
-
-## A cast to a function-pointer type doesn't parse
-
-`grammar/c/CParser.g4`'s `castExpr` alternative (`'(' typeSpec ')' condExpr`) can only name a
-`typeSpec`, which has no function-pointer-declarator form; the only grammar rule for a
-function-pointer *type* at all is `structMember`'s own `returnTypeSpec '(' '*' IDENT ')' '(' ...
-')'`, which requires a declared name between the parens and so can't appear anonymously inside a
-cast's type-name. `(void (*)(void))addr` therefore fails to parse at all, both as a standalone
-cast expression and as a local's initializer (`void (*entry)(void) = (void (*)(void))addr;`),
-confirmed on a target (`z80`) that otherwise supports function-pointer declarators and indirect
-calls with arguments. Casting to plain `void *` first and assigning that to a function-pointer-
-declared variable works instead (pointer-to-pointer assignment has no stricter compatibility
-checking - see `docs/language.md`'s "Void pointers" section), as does the bare-`int`-holding-an-
-address dispatch-table idiom `docs/language.md`'s "Function pointers" section describes. Found
-building `kunix`, where `kernel/platform/trs80/boot/loader.c`'s stage-2 jump works around it with
-`void (*entry)(void); entry = (void *)STAGE2_BASE; entry();`. Not fixed.
 
 ## A compound assignment converts its right-hand side to the left-hand side's type before the operation
 
@@ -1184,20 +1140,6 @@ SPC700 driver/sound engine at all (a separate coprocessor with its own instructi
 compiler doesn't target); `src/rt/snes/snes.h` documents the four raw APU communication ports
 provided instead of a real audio driver. Not fixed; each would need real new work this backend
 doesn't have.
-
-## A cast whose operand is a non-struct `.`/`->` member access is rejected
-
-`(int *)b.data` (where `b.data` is itself a plain pointer/scalar member, not a struct-by-value
-one) fails with `'.' requires an addressable struct value (a variable, array element, pointer
-dereference, or another member)` even though `b.data` alone, with no cast around it, compiles
-and reads correctly. `BuildAst.cpp`'s `CastExprContext` branch builds its operand through the
-same path a struct-by-value `.`/`->` read uses, which only accepts the shapes
-`addressableStructValue()` recognizes (a plain variable/array element, a pointer dereference, or
-another member) - a `MemberAccess` whose own value is a scalar or pointer isn't one of those,
-so the cast rejects it instead of falling back to the ordinary (non-addressable) member-read
-path `ip = b.data;` already takes. Affects every target; worked around in
-`tests/void_pointer_struct_member.c` by reading the member into a plain local first and casting
-that instead of the member access directly.
 
 ## ANTLR-generated `*Sempred()` functions warn `-Wunused-parameter` on `_localctx`
 

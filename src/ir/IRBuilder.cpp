@@ -1407,7 +1407,31 @@ class Builder {
                 out->type = resolveStructType(e.type, e.line);
                 return out;
             case ExprKind::Var: {
-                ir::Slot *slot = resolveVar(e.name, e.line);
+                ir::Slot *slot = resolveVarOrNull(e.name);
+                if (!slot) {
+                    // Not a variable - a bare function name used as a value (not called)
+                    // decays to its own address, the same as an explicit '&name' - see
+                    // buildAddressableOperand's own comment - so this has to check
+                    // funcByName_ before resolveVar()'s own fallback auto-creates an
+                    // external *data* placeholder for a name that's actually a function
+                    // (e.g. already `extern`-declared earlier in this file).
+                    if (auto fit = funcByName_.find(e.name); fit != funcByName_.end()) {
+                        // Func can only ever appear as '&'s own operand (every backend's
+                        // genExpr() rejects it standalone - see e.g. STM8Codegen.cpp's own
+                        // "should only ever appear as '&'s operand"), so this wraps it in a
+                        // real Unary "&" exactly like an explicit '&name' would build.
+                        auto func = std::make_unique<ir::Expr>();
+                        func->line = e.line;
+                        func->kind = ir::ExprKind::Func;
+                        func->func = fit->second;
+                        out->kind = ir::ExprKind::Unary;
+                        out->op = "&";
+                        out->type = pointerTo(func->type);
+                        out->rhs = std::move(func);
+                        return out;
+                    }
+                    slot = resolveVar(e.name, e.line);
+                }
                 if (slot->arraySize > 0) {
                     err(e.line, "array '" + e.name + "' used without a subscript - use " + e.name +
                                     "[i], or &" + e.name + " for its address");

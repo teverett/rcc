@@ -165,6 +165,8 @@ public:
 
     virtual std::any visitBitXorExpr(CParser::BitXorExprContext *context) = 0;
 
+    virtual std::any visitFuncPtrCastExpr(CParser::FuncPtrCastExprContext *context) = 0;
+
     virtual std::any visitMemberCallPtrExpr(CParser::MemberCallPtrExprContext *context) = 0;
 
     virtual std::any visitPostIncDecDerefExpr(CParser::PostIncDecDerefExprContext *context) = 0;

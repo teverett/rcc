@@ -554,6 +554,14 @@ ExprPtr buildCondExpr(CParser::CondExprContext *ctx) {
         e->rhs = buildCondExpr(c->condExpr());
         return e;
     }
+    if (auto *c = dynamic_cast<CParser::FuncPtrCastExprContext *>(ctx)) {
+        auto e = std::make_unique<Expr>();
+        e->kind = ExprKind::Cast;
+        e->line = c->getStart()->getLine();
+        e->type = buildFuncPtrType(c->returnTypeSpec(), c->funcPtrParamTypeList());
+        e->rhs = buildCondExpr(c->condExpr());
+        return e;
+    }
     if (auto *c = dynamic_cast<CParser::SizeofTypeExprContext *>(ctx)) {
         auto e = std::make_unique<Expr>();
         e->kind = ExprKind::Sizeof;

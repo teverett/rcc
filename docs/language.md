@@ -168,7 +168,12 @@ fp;` (the dispatch-table idiom described under "Extern declarations"
 below): its own `ParamTypes` are checked for being well-formed types
 but not otherwise retained or enforced anywhere, the declared return
 type becomes `name`'s own pointer type one level up (`void
-(*h)(int);`'s `h` is a `void*`), and calling through it is exactly
+(*h)(int);`'s `h` is a `void*`). The same shape, anonymous (no
+`name`), also works as a cast's own type-name —
+`(RetType (*)(ParamTypes))expr`, e.g. `(void (*)(void))addr` — for
+casting a plain address value to a callable function pointer in one
+step, same `ParamTypes`/return-type handling as the named declarator
+form. Calling through either is exactly
 `IR.h`'s `ExprKind::CallPtr` — a parenthesized callee expression,
 `(name)(args)`. A function-pointer struct member can also be called
 directly, without the extra parens: `o.fn(args)`/`p->fn(args)` is pure
@@ -509,25 +514,30 @@ or without `extern`) gives the call the real signature instead, so its
 arguments are converted to the parameter types and its result read back
 at the declared return type.
 
-Taking a bare name's own *address* — `&name`, or naming it directly as
-an array-initializer element (`int t[] = {name};`, the dispatch-table
-idiom) — is different: there's no way to tell a function address from
-a data address apart from the syntax alone, so guessing which kind a
-bare name refers to would be wrong exactly half the time, producing a
-confusing `undefined symbol 'FN_x'`/`'G_x'` from `--link`, not from the
-compile that actually made the wrong call. So `&name`/an array-initializer
-element require the name to already be known by the time they're
-reached — defined in this file, already called/read earlier in it, or
-explicitly declared with `extern`:
+Taking a bare name's own *address* — `&name`, naming it directly as an
+array-initializer element (`int t[] = {name};`, the dispatch-table
+idiom), or passing/assigning it as a plain value with no `&` at all
+(`register_callback(handler);`, handing a function name straight to a
+function-pointer parameter) — is different: there's no way to tell a
+function address from a data address apart from the syntax alone, so
+guessing which kind a bare name refers to would be wrong exactly half
+the time, producing a confusing `undefined symbol 'FN_x'`/`'G_x'` from
+`--link`, not from the compile that actually made the wrong call. So
+every one of those three shapes requires the name to already be known
+by the time it's reached — defined in this file, already called/read
+earlier in it, or explicitly declared with `extern` — rather than
+guessing:
 
 ```c
 extern int iget(int inum);   // a function defined elsewhere
 extern int inode[16];        // an array defined elsewhere
 extern int nextId;           // a scalar defined elsewhere
+extern void onReady(void (*cb)(void));  // a function defined elsewhere
 
 int dispatch[2] = {iget, inode};  // now unambiguous - no guessing
 
 int main() {
+    onReady(iget);  // likewise - 'iget' is already known to be a function
     return &nextId;
 }
 ```

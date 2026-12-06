@@ -88,7 +88,7 @@ void cparserParserInitialize() {
     }
   );
   static const int32_t serializedATNSegment[] = {
-  	4,1,86,844,2,0,7,0,2,1,7,1,2,2,7,2,2,3,7,3,2,4,7,4,2,5,7,5,2,6,7,6,2,
+  	4,1,86,857,2,0,7,0,2,1,7,1,2,2,7,2,2,3,7,3,2,4,7,4,2,5,7,5,2,6,7,6,2,
   	7,7,7,2,8,7,8,2,9,7,9,2,10,7,10,2,11,7,11,2,12,7,12,2,13,7,13,2,14,7,
   	14,2,15,7,15,2,16,7,16,2,17,7,17,2,18,7,18,2,19,7,19,2,20,7,20,2,21,7,
   	21,2,22,7,22,2,23,7,23,2,24,7,24,2,25,7,25,2,26,7,26,2,27,7,27,2,28,7,
@@ -147,24 +147,25 @@ void cparserParserInitialize() {
   	27,3,27,701,8,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,4,27,710,8,27,11,
   	27,12,27,711,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,
   	27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,
-  	27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,4,27,752,
-  	8,27,11,27,12,27,753,1,27,1,27,1,27,3,27,759,8,27,1,27,1,27,1,27,1,27,
+  	27,1,27,1,27,1,27,1,27,1,27,3,27,745,8,27,1,27,1,27,1,27,1,27,1,27,1,
+  	27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,4,27,765,
+  	8,27,11,27,12,27,766,1,27,1,27,1,27,3,27,772,8,27,1,27,1,27,1,27,1,27,
   	1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,
   	1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,
-  	1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,3,27,804,8,27,
-  	1,27,1,27,1,27,1,27,1,27,1,27,1,27,3,27,813,8,27,1,27,1,27,1,27,1,27,
-  	1,27,3,27,820,8,27,1,27,1,27,1,27,1,27,1,27,1,27,3,27,828,8,27,1,27,5,
-  	27,831,8,27,10,27,12,27,834,9,27,1,28,1,28,1,28,5,28,839,8,28,10,28,12,
-  	28,842,9,28,1,28,0,1,54,29,0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,
+  	1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,1,27,3,27,817,8,27,
+  	1,27,1,27,1,27,1,27,1,27,1,27,1,27,3,27,826,8,27,1,27,1,27,1,27,1,27,
+  	1,27,3,27,833,8,27,1,27,1,27,1,27,1,27,1,27,1,27,3,27,841,8,27,1,27,5,
+  	27,844,8,27,10,27,12,27,847,9,27,1,28,1,28,1,28,5,28,852,8,28,10,28,12,
+  	28,855,9,28,1,28,0,1,54,29,0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,
   	32,34,36,38,40,42,44,46,48,50,52,54,56,0,10,1,0,7,8,1,0,77,78,2,0,39,
   	39,60,69,1,0,70,71,1,0,42,44,2,0,40,40,45,46,2,0,42,42,47,47,1,0,48,49,
-  	1,0,50,53,1,0,54,55,998,0,61,1,0,0,0,2,79,1,0,0,0,4,120,1,0,0,0,6,127,
+  	1,0,50,53,1,0,54,55,1013,0,61,1,0,0,0,2,79,1,0,0,0,4,120,1,0,0,0,6,127,
   	1,0,0,0,8,129,1,0,0,0,10,144,1,0,0,0,12,180,1,0,0,0,14,191,1,0,0,0,16,
   	193,1,0,0,0,18,210,1,0,0,0,20,260,1,0,0,0,22,264,1,0,0,0,24,275,1,0,0,
   	0,26,309,1,0,0,0,28,349,1,0,0,0,30,360,1,0,0,0,32,393,1,0,0,0,34,395,
   	1,0,0,0,36,411,1,0,0,0,38,413,1,0,0,0,40,490,1,0,0,0,42,550,1,0,0,0,44,
   	569,1,0,0,0,46,594,1,0,0,0,48,619,1,0,0,0,50,621,1,0,0,0,52,669,1,0,0,
-  	0,54,758,1,0,0,0,56,835,1,0,0,0,58,60,3,6,3,0,59,58,1,0,0,0,60,63,1,0,
+  	0,54,771,1,0,0,0,56,848,1,0,0,0,58,60,3,6,3,0,59,58,1,0,0,0,60,63,1,0,
   	0,0,61,59,1,0,0,0,61,62,1,0,0,0,62,64,1,0,0,0,63,61,1,0,0,0,64,65,5,0,
   	0,1,65,1,1,0,0,0,66,70,3,4,2,0,67,69,5,40,0,0,68,67,1,0,0,0,69,72,1,0,
   	0,0,70,68,1,0,0,0,70,71,1,0,0,0,71,80,1,0,0,0,72,70,1,0,0,0,73,75,5,9,
@@ -339,65 +340,69 @@ void cparserParserInitialize() {
   	1,0,0,0,663,664,1,0,0,0,664,665,1,0,0,0,665,666,3,50,25,0,666,667,3,52,
   	26,0,667,670,1,0,0,0,668,670,3,54,27,0,669,623,1,0,0,0,669,628,1,0,0,
   	0,669,640,1,0,0,0,669,644,1,0,0,0,669,656,1,0,0,0,669,668,1,0,0,0,670,
-  	53,1,0,0,0,671,672,6,27,-1,0,672,673,5,76,0,0,673,759,7,3,0,0,674,679,
+  	53,1,0,0,0,671,672,6,27,-1,0,672,673,5,76,0,0,673,772,7,3,0,0,674,679,
   	5,76,0,0,675,676,5,32,0,0,676,677,3,52,26,0,677,678,5,33,0,0,678,680,
   	1,0,0,0,679,675,1,0,0,0,680,681,1,0,0,0,681,679,1,0,0,0,681,682,1,0,0,
-  	0,682,683,1,0,0,0,683,684,7,3,0,0,684,759,1,0,0,0,685,686,5,40,0,0,686,
-  	687,3,54,27,0,687,688,7,3,0,0,688,759,1,0,0,0,689,690,5,76,0,0,690,692,
+  	0,682,683,1,0,0,0,683,684,7,3,0,0,684,772,1,0,0,0,685,686,5,40,0,0,686,
+  	687,3,54,27,0,687,688,7,3,0,0,688,772,1,0,0,0,689,690,5,76,0,0,690,692,
   	5,30,0,0,691,693,3,56,28,0,692,691,1,0,0,0,692,693,1,0,0,0,693,694,1,
-  	0,0,0,694,759,5,31,0,0,695,696,5,30,0,0,696,697,3,52,26,0,697,698,5,31,
+  	0,0,0,694,772,5,31,0,0,695,696,5,30,0,0,696,697,3,52,26,0,697,698,5,31,
   	0,0,698,700,5,30,0,0,699,701,3,56,28,0,700,699,1,0,0,0,700,701,1,0,0,
-  	0,701,702,1,0,0,0,702,703,5,31,0,0,703,759,1,0,0,0,704,709,5,76,0,0,705,
+  	0,701,702,1,0,0,0,702,703,5,31,0,0,703,772,1,0,0,0,704,709,5,76,0,0,705,
   	706,5,32,0,0,706,707,3,52,26,0,707,708,5,33,0,0,708,710,1,0,0,0,709,705,
-  	1,0,0,0,710,711,1,0,0,0,711,709,1,0,0,0,711,712,1,0,0,0,712,759,1,0,0,
-  	0,713,759,5,76,0,0,714,759,5,77,0,0,715,759,5,78,0,0,716,759,5,79,0,0,
-  	717,759,5,80,0,0,718,719,5,30,0,0,719,720,3,52,26,0,720,721,5,31,0,0,
-  	721,759,1,0,0,0,722,723,5,30,0,0,723,724,3,2,1,0,724,725,5,31,0,0,725,
-  	726,3,54,27,24,726,759,1,0,0,0,727,728,5,10,0,0,728,729,5,30,0,0,729,
-  	730,3,2,1,0,730,731,5,31,0,0,731,759,1,0,0,0,732,733,5,10,0,0,733,734,
-  	5,30,0,0,734,735,3,52,26,0,735,736,5,31,0,0,736,759,1,0,0,0,737,738,5,
-  	40,0,0,738,759,3,54,27,17,739,740,5,41,0,0,740,759,3,54,27,16,741,742,
-  	7,4,0,0,742,759,3,54,27,15,743,744,7,3,0,0,744,759,5,76,0,0,745,746,7,
-  	3,0,0,746,751,5,76,0,0,747,748,5,32,0,0,748,749,3,52,26,0,749,750,5,33,
-  	0,0,750,752,1,0,0,0,751,747,1,0,0,0,752,753,1,0,0,0,753,751,1,0,0,0,753,
-  	754,1,0,0,0,754,759,1,0,0,0,755,756,7,3,0,0,756,757,5,40,0,0,757,759,
-  	3,54,27,12,758,671,1,0,0,0,758,674,1,0,0,0,758,685,1,0,0,0,758,689,1,
-  	0,0,0,758,695,1,0,0,0,758,704,1,0,0,0,758,713,1,0,0,0,758,714,1,0,0,0,
-  	758,715,1,0,0,0,758,716,1,0,0,0,758,717,1,0,0,0,758,718,1,0,0,0,758,722,
-  	1,0,0,0,758,727,1,0,0,0,758,732,1,0,0,0,758,737,1,0,0,0,758,739,1,0,0,
-  	0,758,741,1,0,0,0,758,743,1,0,0,0,758,745,1,0,0,0,758,755,1,0,0,0,759,
-  	832,1,0,0,0,760,761,10,11,0,0,761,762,7,5,0,0,762,831,3,54,27,12,763,
-  	764,10,10,0,0,764,765,7,6,0,0,765,831,3,54,27,11,766,767,10,9,0,0,767,
-  	768,7,7,0,0,768,831,3,54,27,10,769,770,10,8,0,0,770,771,7,8,0,0,771,831,
-  	3,54,27,9,772,773,10,7,0,0,773,774,7,9,0,0,774,831,3,54,27,8,775,776,
-  	10,6,0,0,776,777,5,41,0,0,777,831,3,54,27,7,778,779,10,5,0,0,779,780,
-  	5,56,0,0,780,831,3,54,27,6,781,782,10,4,0,0,782,783,5,57,0,0,783,831,
-  	3,54,27,5,784,785,10,3,0,0,785,786,5,58,0,0,786,831,3,54,27,4,787,788,
-  	10,2,0,0,788,789,5,59,0,0,789,831,3,54,27,3,790,791,10,1,0,0,791,792,
-  	5,72,0,0,792,793,3,52,26,0,793,794,5,73,0,0,794,795,3,54,27,1,795,831,
-  	1,0,0,0,796,797,10,21,0,0,797,798,5,74,0,0,798,803,5,76,0,0,799,800,5,
-  	32,0,0,800,801,3,52,26,0,801,802,5,33,0,0,802,804,1,0,0,0,803,799,1,0,
-  	0,0,803,804,1,0,0,0,804,831,1,0,0,0,805,806,10,20,0,0,806,807,5,75,0,
-  	0,807,812,5,76,0,0,808,809,5,32,0,0,809,810,3,52,26,0,810,811,5,33,0,
-  	0,811,813,1,0,0,0,812,808,1,0,0,0,812,813,1,0,0,0,813,831,1,0,0,0,814,
-  	815,10,19,0,0,815,816,5,74,0,0,816,817,5,76,0,0,817,819,5,30,0,0,818,
-  	820,3,56,28,0,819,818,1,0,0,0,819,820,1,0,0,0,820,821,1,0,0,0,821,831,
-  	5,31,0,0,822,823,10,18,0,0,823,824,5,75,0,0,824,825,5,76,0,0,825,827,
-  	5,30,0,0,826,828,3,56,28,0,827,826,1,0,0,0,827,828,1,0,0,0,828,829,1,
-  	0,0,0,829,831,5,31,0,0,830,760,1,0,0,0,830,763,1,0,0,0,830,766,1,0,0,
-  	0,830,769,1,0,0,0,830,772,1,0,0,0,830,775,1,0,0,0,830,778,1,0,0,0,830,
-  	781,1,0,0,0,830,784,1,0,0,0,830,787,1,0,0,0,830,790,1,0,0,0,830,796,1,
-  	0,0,0,830,805,1,0,0,0,830,814,1,0,0,0,830,822,1,0,0,0,831,834,1,0,0,0,
-  	832,830,1,0,0,0,832,833,1,0,0,0,833,55,1,0,0,0,834,832,1,0,0,0,835,840,
-  	3,52,26,0,836,837,5,38,0,0,837,839,3,52,26,0,838,836,1,0,0,0,839,842,
-  	1,0,0,0,840,838,1,0,0,0,840,841,1,0,0,0,841,57,1,0,0,0,842,840,1,0,0,
-  	0,123,61,70,77,79,82,86,90,93,97,102,105,109,120,127,133,139,148,154,
-  	164,175,180,187,191,201,205,213,216,220,226,231,236,239,245,250,254,258,
-  	260,264,271,275,278,281,284,290,293,296,305,309,313,316,324,330,333,336,
-  	344,349,357,360,368,372,376,381,385,387,391,393,401,407,411,417,430,441,
-  	445,449,461,468,483,490,493,496,499,507,512,515,523,527,530,533,542,547,
-  	550,558,562,567,569,577,581,586,590,592,594,598,602,608,616,619,635,651,
-  	663,669,681,692,700,711,753,758,803,812,819,827,830,832,840
+  	1,0,0,0,710,711,1,0,0,0,711,709,1,0,0,0,711,712,1,0,0,0,712,772,1,0,0,
+  	0,713,772,5,76,0,0,714,772,5,77,0,0,715,772,5,78,0,0,716,772,5,79,0,0,
+  	717,772,5,80,0,0,718,719,5,30,0,0,719,720,3,52,26,0,720,721,5,31,0,0,
+  	721,772,1,0,0,0,722,723,5,10,0,0,723,724,5,30,0,0,724,725,3,2,1,0,725,
+  	726,5,31,0,0,726,772,1,0,0,0,727,728,5,10,0,0,728,729,5,30,0,0,729,730,
+  	3,52,26,0,730,731,5,31,0,0,731,772,1,0,0,0,732,733,5,30,0,0,733,734,3,
+  	2,1,0,734,735,5,31,0,0,735,736,3,54,27,19,736,772,1,0,0,0,737,738,5,30,
+  	0,0,738,739,3,22,11,0,739,740,5,30,0,0,740,741,5,40,0,0,741,742,5,31,
+  	0,0,742,744,5,30,0,0,743,745,3,14,7,0,744,743,1,0,0,0,744,745,1,0,0,0,
+  	745,746,1,0,0,0,746,747,5,31,0,0,747,748,5,31,0,0,748,749,3,54,27,18,
+  	749,772,1,0,0,0,750,751,5,40,0,0,751,772,3,54,27,17,752,753,5,41,0,0,
+  	753,772,3,54,27,16,754,755,7,4,0,0,755,772,3,54,27,15,756,757,7,3,0,0,
+  	757,772,5,76,0,0,758,759,7,3,0,0,759,764,5,76,0,0,760,761,5,32,0,0,761,
+  	762,3,52,26,0,762,763,5,33,0,0,763,765,1,0,0,0,764,760,1,0,0,0,765,766,
+  	1,0,0,0,766,764,1,0,0,0,766,767,1,0,0,0,767,772,1,0,0,0,768,769,7,3,0,
+  	0,769,770,5,40,0,0,770,772,3,54,27,12,771,671,1,0,0,0,771,674,1,0,0,0,
+  	771,685,1,0,0,0,771,689,1,0,0,0,771,695,1,0,0,0,771,704,1,0,0,0,771,713,
+  	1,0,0,0,771,714,1,0,0,0,771,715,1,0,0,0,771,716,1,0,0,0,771,717,1,0,0,
+  	0,771,718,1,0,0,0,771,722,1,0,0,0,771,727,1,0,0,0,771,732,1,0,0,0,771,
+  	737,1,0,0,0,771,750,1,0,0,0,771,752,1,0,0,0,771,754,1,0,0,0,771,756,1,
+  	0,0,0,771,758,1,0,0,0,771,768,1,0,0,0,772,845,1,0,0,0,773,774,10,11,0,
+  	0,774,775,7,5,0,0,775,844,3,54,27,12,776,777,10,10,0,0,777,778,7,6,0,
+  	0,778,844,3,54,27,11,779,780,10,9,0,0,780,781,7,7,0,0,781,844,3,54,27,
+  	10,782,783,10,8,0,0,783,784,7,8,0,0,784,844,3,54,27,9,785,786,10,7,0,
+  	0,786,787,7,9,0,0,787,844,3,54,27,8,788,789,10,6,0,0,789,790,5,41,0,0,
+  	790,844,3,54,27,7,791,792,10,5,0,0,792,793,5,56,0,0,793,844,3,54,27,6,
+  	794,795,10,4,0,0,795,796,5,57,0,0,796,844,3,54,27,5,797,798,10,3,0,0,
+  	798,799,5,58,0,0,799,844,3,54,27,4,800,801,10,2,0,0,801,802,5,59,0,0,
+  	802,844,3,54,27,3,803,804,10,1,0,0,804,805,5,72,0,0,805,806,3,52,26,0,
+  	806,807,5,73,0,0,807,808,3,54,27,1,808,844,1,0,0,0,809,810,10,23,0,0,
+  	810,811,5,74,0,0,811,816,5,76,0,0,812,813,5,32,0,0,813,814,3,52,26,0,
+  	814,815,5,33,0,0,815,817,1,0,0,0,816,812,1,0,0,0,816,817,1,0,0,0,817,
+  	844,1,0,0,0,818,819,10,22,0,0,819,820,5,75,0,0,820,825,5,76,0,0,821,822,
+  	5,32,0,0,822,823,3,52,26,0,823,824,5,33,0,0,824,826,1,0,0,0,825,821,1,
+  	0,0,0,825,826,1,0,0,0,826,844,1,0,0,0,827,828,10,21,0,0,828,829,5,74,
+  	0,0,829,830,5,76,0,0,830,832,5,30,0,0,831,833,3,56,28,0,832,831,1,0,0,
+  	0,832,833,1,0,0,0,833,834,1,0,0,0,834,844,5,31,0,0,835,836,10,20,0,0,
+  	836,837,5,75,0,0,837,838,5,76,0,0,838,840,5,30,0,0,839,841,3,56,28,0,
+  	840,839,1,0,0,0,840,841,1,0,0,0,841,842,1,0,0,0,842,844,5,31,0,0,843,
+  	773,1,0,0,0,843,776,1,0,0,0,843,779,1,0,0,0,843,782,1,0,0,0,843,785,1,
+  	0,0,0,843,788,1,0,0,0,843,791,1,0,0,0,843,794,1,0,0,0,843,797,1,0,0,0,
+  	843,800,1,0,0,0,843,803,1,0,0,0,843,809,1,0,0,0,843,818,1,0,0,0,843,827,
+  	1,0,0,0,843,835,1,0,0,0,844,847,1,0,0,0,845,843,1,0,0,0,845,846,1,0,0,
+  	0,846,55,1,0,0,0,847,845,1,0,0,0,848,853,3,52,26,0,849,850,5,38,0,0,850,
+  	852,3,52,26,0,851,849,1,0,0,0,852,855,1,0,0,0,853,851,1,0,0,0,853,854,
+  	1,0,0,0,854,57,1,0,0,0,855,853,1,0,0,0,124,61,70,77,79,82,86,90,93,97,
+  	102,105,109,120,127,133,139,148,154,164,175,180,187,191,201,205,213,216,
+  	220,226,231,236,239,245,250,254,258,260,264,271,275,278,281,284,290,293,
+  	296,305,309,313,316,324,330,333,336,344,349,357,360,368,372,376,381,385,
+  	387,391,393,401,407,411,417,430,441,445,449,461,468,483,490,493,496,499,
+  	507,512,515,523,527,530,533,542,547,550,558,562,567,569,577,581,586,590,
+  	592,594,598,602,608,616,619,635,651,663,669,681,692,700,711,744,766,771,
+  	816,825,832,840,843,845,853
   };
   staticData->serializedATN = antlr4::atn::SerializedATNView(serializedATNSegment, sizeof(serializedATNSegment) / sizeof(serializedATNSegment[0]));
 
@@ -5665,6 +5670,49 @@ std::any CParser::BitXorExprContext::accept(tree::ParseTreeVisitor *visitor) {
   else
     return visitor->visitChildren(this);
 }
+//----------------- FuncPtrCastExprContext ------------------------------------------------------------------
+
+std::vector<tree::TerminalNode *> CParser::FuncPtrCastExprContext::LPAREN() {
+  return getTokens(CParser::LPAREN);
+}
+
+tree::TerminalNode* CParser::FuncPtrCastExprContext::LPAREN(size_t i) {
+  return getToken(CParser::LPAREN, i);
+}
+
+CParser::ReturnTypeSpecContext* CParser::FuncPtrCastExprContext::returnTypeSpec() {
+  return getRuleContext<CParser::ReturnTypeSpecContext>(0);
+}
+
+tree::TerminalNode* CParser::FuncPtrCastExprContext::STAR() {
+  return getToken(CParser::STAR, 0);
+}
+
+std::vector<tree::TerminalNode *> CParser::FuncPtrCastExprContext::RPAREN() {
+  return getTokens(CParser::RPAREN);
+}
+
+tree::TerminalNode* CParser::FuncPtrCastExprContext::RPAREN(size_t i) {
+  return getToken(CParser::RPAREN, i);
+}
+
+CParser::CondExprContext* CParser::FuncPtrCastExprContext::condExpr() {
+  return getRuleContext<CParser::CondExprContext>(0);
+}
+
+CParser::FuncPtrParamTypeListContext* CParser::FuncPtrCastExprContext::funcPtrParamTypeList() {
+  return getRuleContext<CParser::FuncPtrParamTypeListContext>(0);
+}
+
+CParser::FuncPtrCastExprContext::FuncPtrCastExprContext(CondExprContext *ctx) { copyFrom(ctx); }
+
+
+std::any CParser::FuncPtrCastExprContext::accept(tree::ParseTreeVisitor *visitor) {
+  if (auto parserVisitor = dynamic_cast<CParserVisitor*>(visitor))
+    return parserVisitor->visitFuncPtrCastExpr(this);
+  else
+    return visitor->visitChildren(this);
+}
 //----------------- MemberCallPtrExprContext ------------------------------------------------------------------
 
 tree::TerminalNode* CParser::MemberCallPtrExprContext::ARROW() {
@@ -6451,9 +6499,9 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
   try {
     size_t alt;
     enterOuterAlt(_localctx, 1);
-    setState(758);
+    setState(771);
     _errHandler->sync(this);
-    switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 115, _ctx)) {
+    switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 116, _ctx)) {
     case 1: {
       _localctx = _tracker.createInstance<PostIncDecVarExprContext>(_localctx);
       _ctx = _localctx;
@@ -6676,22 +6724,22 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
     }
 
     case 13: {
-      _localctx = _tracker.createInstance<CastExprContext>(_localctx);
+      _localctx = _tracker.createInstance<SizeofTypeExprContext>(_localctx);
       _ctx = _localctx;
       previousContext = _localctx;
       setState(722);
-      match(CParser::LPAREN);
+      match(CParser::SIZEOF_KW);
       setState(723);
-      typeSpec();
+      match(CParser::LPAREN);
       setState(724);
-      match(CParser::RPAREN);
+      typeSpec();
       setState(725);
-      condExpr(24);
+      match(CParser::RPAREN);
       break;
     }
 
     case 14: {
-      _localctx = _tracker.createInstance<SizeofTypeExprContext>(_localctx);
+      _localctx = _tracker.createInstance<SizeofExprExprContext>(_localctx);
       _ctx = _localctx;
       previousContext = _localctx;
       setState(727);
@@ -6699,54 +6747,88 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
       setState(728);
       match(CParser::LPAREN);
       setState(729);
-      typeSpec();
+      expr();
       setState(730);
       match(CParser::RPAREN);
       break;
     }
 
     case 15: {
-      _localctx = _tracker.createInstance<SizeofExprExprContext>(_localctx);
+      _localctx = _tracker.createInstance<CastExprContext>(_localctx);
       _ctx = _localctx;
       previousContext = _localctx;
       setState(732);
-      match(CParser::SIZEOF_KW);
-      setState(733);
       match(CParser::LPAREN);
+      setState(733);
+      typeSpec();
       setState(734);
-      expr();
-      setState(735);
       match(CParser::RPAREN);
+      setState(735);
+      condExpr(19);
       break;
     }
 
     case 16: {
-      _localctx = _tracker.createInstance<DerefExprContext>(_localctx);
+      _localctx = _tracker.createInstance<FuncPtrCastExprContext>(_localctx);
       _ctx = _localctx;
       previousContext = _localctx;
       setState(737);
-      match(CParser::STAR);
+      match(CParser::LPAREN);
       setState(738);
-      condExpr(17);
+      returnTypeSpec();
+      setState(739);
+      match(CParser::LPAREN);
+      setState(740);
+      match(CParser::STAR);
+      setState(741);
+      match(CParser::RPAREN);
+      setState(742);
+      match(CParser::LPAREN);
+      setState(744);
+      _errHandler->sync(this);
+
+      _la = _input->LA(1);
+      if ((((_la & ~ 0x3fULL) == 0) &&
+        ((1ULL << _la) & 939525118) != 0)) {
+        setState(743);
+        funcPtrParamTypeList();
+      }
+      setState(746);
+      match(CParser::RPAREN);
+      setState(747);
+      match(CParser::RPAREN);
+      setState(748);
+      condExpr(18);
       break;
     }
 
     case 17: {
-      _localctx = _tracker.createInstance<AddrOfExprContext>(_localctx);
+      _localctx = _tracker.createInstance<DerefExprContext>(_localctx);
       _ctx = _localctx;
       previousContext = _localctx;
-      setState(739);
-      match(CParser::AMP);
-      setState(740);
-      condExpr(16);
+      setState(750);
+      match(CParser::STAR);
+      setState(751);
+      condExpr(17);
       break;
     }
 
     case 18: {
+      _localctx = _tracker.createInstance<AddrOfExprContext>(_localctx);
+      _ctx = _localctx;
+      previousContext = _localctx;
+      setState(752);
+      match(CParser::AMP);
+      setState(753);
+      condExpr(16);
+      break;
+    }
+
+    case 19: {
       _localctx = _tracker.createInstance<UnaryExprContext>(_localctx);
       _ctx = _localctx;
       previousContext = _localctx;
-      setState(741);
+      setState(754);
       antlrcpp::downCast<UnaryExprContext *>(_localctx)->op = _input->LT(1);
       _la = _input->LA(1);
       if (!((((_la & ~ 0x3fULL) == 0) &&
@@ -6757,16 +6839,16 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
         _errHandler->reportMatch(this);
         consume();
       }
-      setState(742);
+      setState(755);
       condExpr(15);
       break;
     }
 
-    case 19: {
+    case 20: {
       _localctx = _tracker.createInstance<PreIncDecVarExprContext>(_localctx);
       _ctx = _localctx;
       previousContext = _localctx;
-      setState(743);
+      setState(756);
       antlrcpp::downCast<PreIncDecVarExprContext *>(_localctx)->op = _input->LT(1);
       _la = _input->LA(1);
       if (!(_la == CParser::INC
@@ -6778,16 +6860,16 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
         _errHandler->reportMatch(this);
         consume();
       }
-      setState(744);
+      setState(757);
       match(CParser::IDENT);
       break;
     }
 
-    case 20: {
+    case 21: {
       _localctx = _tracker.createInstance<PreIncDecIndexExprContext>(_localctx);
       _ctx = _localctx;
       previousContext = _localctx;
-      setState(745);
+      setState(758);
       antlrcpp::downCast<PreIncDecIndexExprContext *>(_localctx)->op = _input->LT(1);
       _la = _input->LA(1);
       if (!(_la == CParser::INC
@@ -6799,20 +6881,20 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
         _errHandler->reportMatch(this);
         consume();
       }
-      setState(746);
+      setState(759);
       match(CParser::IDENT);
-      setState(751); 
+      setState(764); 
       _errHandler->sync(this);
       alt = 1;
       do {
         switch (alt) {
           case 1: {
-                setState(747);
+                setState(760);
                 match(CParser::LBRACK);
-                setState(748);
+                setState(761);
                 antlrcpp::downCast<PreIncDecIndexExprContext *>(_localctx)->exprContext = expr();
                 antlrcpp::downCast<PreIncDecIndexExprContext *>(_localctx)->idx.push_back(antlrcpp::downCast<PreIncDecIndexExprContext *>(_localctx)->exprContext);
-                setState(749);
+                setState(762);
                 match(CParser::RBRACK);
                 break;
               }
@@ -6820,18 +6902,18 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
         default:
           throw NoViableAltException(this);
         }
-        setState(753); 
+        setState(766); 
         _errHandler->sync(this);
-        alt = getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 114, _ctx);
+        alt = getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 115, _ctx);
       } while (alt != 2 && alt != atn::ATN::INVALID_ALT_NUMBER);
       break;
     }
 
-    case 21: {
+    case 22: {
       _localctx = _tracker.createInstance<PreIncDecDerefExprContext>(_localctx);
       _ctx = _localctx;
       previousContext = _localctx;
-      setState(755);
+      setState(768);
       antlrcpp::downCast<PreIncDecDerefExprContext *>(_localctx)->op = _input->LT(1);
       _la = _input->LA(1);
       if (!(_la == CParser::INC
@@ -6843,9 +6925,9 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
         _errHandler->reportMatch(this);
         consume();
       }
-      setState(756);
+      setState(769);
       match(CParser::STAR);
-      setState(757);
+      setState(770);
       antlrcpp::downCast<PreIncDecDerefExprContext *>(_localctx)->ptr = condExpr(12);
       break;
     }
@@ -6854,25 +6936,25 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
       break;
     }
     _ctx->stop = _input->LT(-1);
-    setState(832);
+    setState(845);
     _errHandler->sync(this);
-    alt = getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 121, _ctx);
+    alt = getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 122, _ctx);
     while (alt != 2 && alt != atn::ATN::INVALID_ALT_NUMBER) {
       if (alt == 1) {
         if (!_parseListeners.empty())
           triggerExitRuleEvent();
         previousContext = _localctx;
-        setState(830);
+        setState(843);
         _errHandler->sync(this);
-        switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 120, _ctx)) {
+        switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 121, _ctx)) {
         case 1: {
           auto newContext = _tracker.createInstance<MulExprContext>(_tracker.createInstance<CondExprContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
-          setState(760);
+          setState(773);
 
           if (!(precpred(_ctx, 11))) throw FailedPredicateException(this, "precpred(_ctx, 11)");
-          setState(761);
+          setState(774);
           antlrcpp::downCast<MulExprContext *>(_localctx)->op = _input->LT(1);
           _la = _input->LA(1);
           if (!((((_la & ~ 0x3fULL) == 0) &&
@@ -6883,7 +6965,7 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
             _errHandler->reportMatch(this);
             consume();
           }
-          setState(762);
+          setState(775);
           condExpr(12);
           break;
         }
@@ -6892,10 +6974,10 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           auto newContext = _tracker.createInstance<AddExprContext>(_tracker.createInstance<CondExprContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
-          setState(763);
+          setState(776);
 
           if (!(precpred(_ctx, 10))) throw FailedPredicateException(this, "precpred(_ctx, 10)");
-          setState(764);
+          setState(777);
           antlrcpp::downCast<AddExprContext *>(_localctx)->op = _input->LT(1);
           _la = _input->LA(1);
           if (!(_la == CParser::MINUS
@@ -6907,7 +6989,7 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
             _errHandler->reportMatch(this);
             consume();
           }
-          setState(765);
+          setState(778);
           condExpr(11);
           break;
         }
@@ -6916,10 +6998,10 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           auto newContext = _tracker.createInstance<ShiftExprContext>(_tracker.createInstance<CondExprContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
-          setState(766);
+          setState(779);
 
           if (!(precpred(_ctx, 9))) throw FailedPredicateException(this, "precpred(_ctx, 9)");
-          setState(767);
+          setState(780);
           antlrcpp::downCast<ShiftExprContext *>(_localctx)->op = _input->LT(1);
           _la = _input->LA(1);
           if (!(_la == CParser::SHL
@@ -6931,7 +7013,7 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
             _errHandler->reportMatch(this);
             consume();
           }
-          setState(768);
+          setState(781);
           condExpr(10);
           break;
         }
@@ -6940,10 +7022,10 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           auto newContext = _tracker.createInstance<RelExprContext>(_tracker.createInstance<CondExprContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
-          setState(769);
+          setState(782);
 
           if (!(precpred(_ctx, 8))) throw FailedPredicateException(this, "precpred(_ctx, 8)");
-          setState(770);
+          setState(783);
           antlrcpp::downCast<RelExprContext *>(_localctx)->op = _input->LT(1);
           _la = _input->LA(1);
           if (!((((_la & ~ 0x3fULL) == 0) &&
@@ -6954,7 +7036,7 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
             _errHandler->reportMatch(this);
             consume();
           }
-          setState(771);
+          setState(784);
           condExpr(9);
           break;
         }
@@ -6963,10 +7045,10 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           auto newContext = _tracker.createInstance<EqExprContext>(_tracker.createInstance<CondExprContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
-          setState(772);
+          setState(785);
 
           if (!(precpred(_ctx, 7))) throw FailedPredicateException(this, "precpred(_ctx, 7)");
-          setState(773);
+          setState(786);
           antlrcpp::downCast<EqExprContext *>(_localctx)->op = _input->LT(1);
           _la = _input->LA(1);
           if (!(_la == CParser::EQ
@@ -6978,7 +7060,7 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
             _errHandler->reportMatch(this);
             consume();
           }
-          setState(774);
+          setState(787);
           condExpr(8);
           break;
         }
@@ -6987,12 +7069,12 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           auto newContext = _tracker.createInstance<BitAndExprContext>(_tracker.createInstance<CondExprContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
-          setState(775);
+          setState(788);
 
           if (!(precpred(_ctx, 6))) throw FailedPredicateException(this, "precpred(_ctx, 6)");
-          setState(776);
+          setState(789);
           match(CParser::AMP);
-          setState(777);
+          setState(790);
           condExpr(7);
           break;
         }
@@ -7001,12 +7083,12 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           auto newContext = _tracker.createInstance<BitXorExprContext>(_tracker.createInstance<CondExprContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
-          setState(778);
+          setState(791);
 
           if (!(precpred(_ctx, 5))) throw FailedPredicateException(this, "precpred(_ctx, 5)");
-          setState(779);
+          setState(792);
           match(CParser::CARET);
-          setState(780);
+          setState(793);
           condExpr(6);
           break;
         }
@@ -7015,12 +7097,12 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           auto newContext = _tracker.createInstance<BitOrExprContext>(_tracker.createInstance<CondExprContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
-          setState(781);
+          setState(794);
 
           if (!(precpred(_ctx, 4))) throw FailedPredicateException(this, "precpred(_ctx, 4)");
-          setState(782);
+          setState(795);
           match(CParser::PIPE);
-          setState(783);
+          setState(796);
           condExpr(5);
           break;
         }
@@ -7029,12 +7111,12 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           auto newContext = _tracker.createInstance<AndExprContext>(_tracker.createInstance<CondExprContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
-          setState(784);
+          setState(797);
 
           if (!(precpred(_ctx, 3))) throw FailedPredicateException(this, "precpred(_ctx, 3)");
-          setState(785);
+          setState(798);
           match(CParser::ANDAND);
-          setState(786);
+          setState(799);
           condExpr(4);
           break;
         }
@@ -7043,12 +7125,12 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           auto newContext = _tracker.createInstance<OrExprContext>(_tracker.createInstance<CondExprContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
-          setState(787);
+          setState(800);
 
           if (!(precpred(_ctx, 2))) throw FailedPredicateException(this, "precpred(_ctx, 2)");
-          setState(788);
+          setState(801);
           match(CParser::OROR);
-          setState(789);
+          setState(802);
           condExpr(3);
           break;
         }
@@ -7058,16 +7140,16 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           _localctx = newContext;
           newContext->cond = previousContext;
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
-          setState(790);
+          setState(803);
 
           if (!(precpred(_ctx, 1))) throw FailedPredicateException(this, "precpred(_ctx, 1)");
-          setState(791);
+          setState(804);
           match(CParser::QUESTION);
-          setState(792);
+          setState(805);
           antlrcpp::downCast<TernaryExprContext *>(_localctx)->then = expr();
-          setState(793);
+          setState(806);
           match(CParser::COLON);
-          setState(794);
+          setState(807);
           antlrcpp::downCast<TernaryExprContext *>(_localctx)->els = condExpr(1);
           break;
         }
@@ -7077,23 +7159,23 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           _localctx = newContext;
           newContext->base = previousContext;
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
-          setState(796);
+          setState(809);
 
-          if (!(precpred(_ctx, 21))) throw FailedPredicateException(this, "precpred(_ctx, 21)");
-          setState(797);
+          if (!(precpred(_ctx, 23))) throw FailedPredicateException(this, "precpred(_ctx, 23)");
+          setState(810);
           match(CParser::DOT);
-          setState(798);
+          setState(811);
           antlrcpp::downCast<MemberAccessExprContext *>(_localctx)->name = match(CParser::IDENT);
-          setState(803);
+          setState(816);
           _errHandler->sync(this);
 
-          switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 116, _ctx)) {
+          switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 117, _ctx)) {
           case 1: {
-            setState(799);
+            setState(812);
             match(CParser::LBRACK);
-            setState(800);
+            setState(813);
             antlrcpp::downCast<MemberAccessExprContext *>(_localctx)->idx = expr();
-            setState(801);
+            setState(814);
             match(CParser::RBRACK);
             break;
           }
@@ -7109,23 +7191,23 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           _localctx = newContext;
           newContext->base = previousContext;
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
-          setState(805);
+          setState(818);
 
-          if (!(precpred(_ctx, 20))) throw FailedPredicateException(this, "precpred(_ctx, 20)");
-          setState(806);
+          if (!(precpred(_ctx, 22))) throw FailedPredicateException(this, "precpred(_ctx, 22)");
+          setState(819);
           match(CParser::ARROW);
-          setState(807);
+          setState(820);
           antlrcpp::downCast<MemberAccessPtrExprContext *>(_localctx)->name = match(CParser::IDENT);
-          setState(812);
+          setState(825);
           _errHandler->sync(this);
 
-          switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 117, _ctx)) {
+          switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 118, _ctx)) {
           case 1: {
-            setState(808);
+            setState(821);
             match(CParser::LBRACK);
-            setState(809);
+            setState(822);
             antlrcpp::downCast<MemberAccessPtrExprContext *>(_localctx)->idx = expr();
-            setState(810);
+            setState(823);
             match(CParser::RBRACK);
             break;
           }
@@ -7141,26 +7223,26 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           _localctx = newContext;
           newContext->base = previousContext;
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
-          setState(814);
+          setState(827);
 
-          if (!(precpred(_ctx, 19))) throw FailedPredicateException(this, "precpred(_ctx, 19)");
-          setState(815);
+          if (!(precpred(_ctx, 21))) throw FailedPredicateException(this, "precpred(_ctx, 21)");
+          setState(828);
           match(CParser::DOT);
-          setState(816);
+          setState(829);
           antlrcpp::downCast<MemberCallExprContext *>(_localctx)->name = match(CParser::IDENT);
-          setState(817);
+          setState(830);
           match(CParser::LPAREN);
-          setState(819);
+          setState(832);
           _errHandler->sync(this);
 
           _la = _input->LA(1);
           if ((((_la & ~ 0x3fULL) == 0) &&
             ((1ULL << _la) & 34085934203904) != 0) || ((((_la - 70) & ~ 0x3fULL) == 0) &&
             ((1ULL << (_la - 70)) & 1987) != 0)) {
-            setState(818);
+            setState(831);
             argList();
           }
-          setState(821);
+          setState(834);
           match(CParser::RPAREN);
           break;
         }
@@ -7170,26 +7252,26 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           _localctx = newContext;
           newContext->base = previousContext;
           pushNewRecursionContext(newContext, startState, RuleCondExpr);
-          setState(822);
+          setState(835);
 
-          if (!(precpred(_ctx, 18))) throw FailedPredicateException(this, "precpred(_ctx, 18)");
-          setState(823);
+          if (!(precpred(_ctx, 20))) throw FailedPredicateException(this, "precpred(_ctx, 20)");
+          setState(836);
           match(CParser::ARROW);
-          setState(824);
+          setState(837);
           antlrcpp::downCast<MemberCallPtrExprContext *>(_localctx)->name = match(CParser::IDENT);
-          setState(825);
+          setState(838);
           match(CParser::LPAREN);
-          setState(827);
+          setState(840);
           _errHandler->sync(this);
 
           _la = _input->LA(1);
           if ((((_la & ~ 0x3fULL) == 0) &&
             ((1ULL << _la) & 34085934203904) != 0) || ((((_la - 70) & ~ 0x3fULL) == 0) &&
             ((1ULL << (_la - 70)) & 1987) != 0)) {
-            setState(826);
+            setState(839);
             argList();
           }
-          setState(829);
+          setState(842);
           match(CParser::RPAREN);
           break;
         }
@@ -7198,9 +7280,9 @@ CParser::CondExprContext* CParser::condExpr(int precedence) {
           break;
         } 
       }
-      setState(834);
+      setState(847);
       _errHandler->sync(this);
-      alt = getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 121, _ctx);
+      alt = getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 122, _ctx);
     }
   }
   catch (RecognitionException &e) {
@@ -7260,17 +7342,17 @@ CParser::ArgListContext* CParser::argList() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(835);
+    setState(848);
     expr();
-    setState(840);
+    setState(853);
     _errHandler->sync(this);
     _la = _input->LA(1);
     while (_la == CParser::COMMA) {
-      setState(836);
+      setState(849);
       match(CParser::COMMA);
-      setState(837);
+      setState(850);
       expr();
-      setState(842);
+      setState(855);
       _errHandler->sync(this);
       _la = _input->LA(1);
     }
@@ -7308,10 +7390,10 @@ bool CParser::condExprSempred(CondExprContext *_localctx, size_t predicateIndex)
     case 8: return precpred(_ctx, 3);
     case 9: return precpred(_ctx, 2);
     case 10: return precpred(_ctx, 1);
-    case 11: return precpred(_ctx, 21);
-    case 12: return precpred(_ctx, 20);
-    case 13: return precpred(_ctx, 19);
-    case 14: return precpred(_ctx, 18);
+    case 11: return precpred(_ctx, 23);
+    case 12: return precpred(_ctx, 22);
+    case 13: return precpred(_ctx, 21);
+    case 14: return precpred(_ctx, 20);
 
   default:
     break;

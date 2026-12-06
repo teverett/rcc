@@ -1393,6 +1393,22 @@ public:
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
   };
 
+  class  FuncPtrCastExprContext : public CondExprContext {
+  public:
+    FuncPtrCastExprContext(CondExprContext *ctx);
+
+    std::vector<antlr4::tree::TerminalNode *> LPAREN();
+    antlr4::tree::TerminalNode* LPAREN(size_t i);
+    ReturnTypeSpecContext *returnTypeSpec();
+    antlr4::tree::TerminalNode *STAR();
+    std::vector<antlr4::tree::TerminalNode *> RPAREN();
+    antlr4::tree::TerminalNode* RPAREN(size_t i);
+    CondExprContext *condExpr();
+    FuncPtrParamTypeListContext *funcPtrParamTypeList();
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+  };
+
   class  MemberCallPtrExprContext : public CondExprContext {
   public:
     MemberCallPtrExprContext(CondExprContext *ctx);
