@@ -86,11 +86,17 @@ topLevelDecl
     | enumDecl
     ;
 
-// A struct must be fully defined (tag + member list) before any use of
-// its tag - no forward declaration, matching this subset's general
-// define-before-use approach elsewhere (e.g. functionDecl's own
-// same-file forward declaration is explicit, not implicit). A struct and
-// a union share one tag namespace, same as real C (`struct Foo {...};
+// No standalone forward-declaration statement ('struct Foo;') - a tag
+// only ever comes from a full definition (tag + member list), matching
+// this subset's general define-before-use approach elsewhere (e.g.
+// functionDecl's own same-file forward declaration is explicit, not
+// implicit). IRBuilder.cpp's own registerStructs()/resolveMemberStructType()
+// still require a by-value member's tag to already be fully defined
+// (its own offset depends on that struct's real size), but a pointer
+// member is exempt - it may name its own struct's tag (self-reference)
+// or another tag defined later in the file (forward reference), since a
+// pointer never needs its pointee's layout. A struct and a union share
+// one tag namespace, same as real C (`struct Foo {...};
 // union Foo {...};` is a redefinition, not two independent tags - see
 // BuildAst.cpp's buildAggregateDecl).
 // An optional '@packed' disables inter-member padding and forces

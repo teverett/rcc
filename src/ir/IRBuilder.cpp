@@ -478,12 +478,23 @@ class Builder {
     // Resolves every struct tag's member offsets/size/alignment once,
     // up front - every other type boundary (globals, locals, params,
     // casts, sizeof) just looks a tag up here via resolveStructType(),
-    // never recomputes a layout itself. Struct definitions must be
-    // textually self-contained (a member naming another struct tag
-    // requires that tag already registered), matching this subset's
-    // define-before-use rule elsewhere (see grammar/c/CParser.g4's own
-    // structDecl comment).
+    // never recomputes a layout itself. A by-value member (nested struct/
+    // union, not a pointer to one) must still name an already-registered
+    // tag, matching this subset's define-before-use rule elsewhere (see
+    // grammar/c/CParser.g4's own structDecl comment) - its own offset
+    // depends on that tag's real size. A pointer member doesn't: a pointer
+    // is always one native int wide regardless of its pointee (see
+    // widthOf()'s own comment), so resolveMemberStructType() below only
+    // requires the tag to be declared somewhere in this translation unit,
+    // letting a struct name itself via a pointer field (self-referential,
+    // e.g. `struct mount *parent` inside `struct mount`) or forward-
+    // reference a tag this loop hasn't reached yet. Such a member's own
+    // structSize/structAlign are left at their zero default until the
+    // backpatch loop below, once every tag is fully registered.
     void registerStructs(const Program &prog) {
+        std::unordered_set<std::string> declaredTags;
+        for (const auto &sd : prog.structs) declaredTags.insert(sd.tag);
+
         for (const auto &sd : prog.structs) {
             if (structsByTag_.count(sd.tag)) {
                 err(sd.line, "redefinition of '" + std::string(sd.isUnion ? "union" : "struct") + " " + sd.tag + "'");
@@ -493,7 +504,7 @@ class Builder {
             for (const auto &m : sd.members) {
                 StructMember sm;
                 sm.name = m.name;
-                sm.type = resolveStructType(m.type, m.line);
+                sm.type = resolveMemberStructType(m.type, m.line, declaredTags);
                 sm.arraySize = m.arraySize;
                 members.push_back(std::move(sm));
             }
@@ -502,6 +513,38 @@ class Builder {
             if (sd.packed) checkPackedAlignmentSafety(layout, sd.line);
             structsByTag_[sd.tag] = std::move(layout);
         }
+
+        // Backpatch every pointer-to-struct/union member's structSize/structAlign, left at
+        // zero above for a self- or forward-referenced tag, now that every tag in this loop
+        // has its own real layout registered.
+        for (auto &entry : structsByTag_) {
+            for (auto &m : entry.second.members) {
+                if (m.type.ptrDepth == 0) continue;  // by-value members were fully resolved above
+                if (m.type.base != BaseType::Struct && m.type.base != BaseType::Union) continue;
+                auto it = structsByTag_.find(m.type.structTag);
+                if (it != structsByTag_.end()) {
+                    m.type.structSize = it->second.size;
+                    m.type.structAlign = it->second.align;
+                }
+            }
+        }
+    }
+
+    // Like resolveStructType(), but for a struct/union's own member types while
+    // registerStructs() is still building structsByTag_ - see that function's own comment for
+    // why a pointer member only needs its tag declared (checked against declaredTags), not
+    // yet fully registered, while a by-value member still needs the full lookup (and its real
+    // size/align) immediately.
+    Type resolveMemberStructType(Type t, int line, const std::unordered_set<std::string> &declaredTags) {
+        if ((t.base != BaseType::Struct && t.base != BaseType::Union) || t.ptrDepth == 0) {
+            return resolveStructType(t, line);
+        }
+        if (!declaredTags.count(t.structTag)) {
+            err(line, "'" + std::string(aggregateKeyword(t.base)) + " " + t.structTag +
+                          "' is used before it's defined (or never defined) - this subset requires its "
+                          "full definition, textually earlier, before any use of its tag");
+        }
+        return t;
     }
 
     // '@packed' drops inter-member padding on every backend alike, but whether a backend's

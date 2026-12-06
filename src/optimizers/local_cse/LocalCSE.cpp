@@ -374,8 +374,86 @@ void cseBlock(std::vector<ir::StmtPtr> &body, AvailStack &stack, CseCtx &ctx) {
     stack.pop_back();
 }
 
-// Finds every Block reachable from `s`, each becoming its own cseBlock
-// scope; a brace-less single-statement If/While body is left untouched.
+void invalidateFromStmt(const ir::Stmt *s, AvailStack &stack);
+
+// Walks `e` purely for its own write side effects (same switch cseExpr() itself applies after
+// recursing into children), registering no candidate and attempting no promotion - the one
+// thing a brace-less If/While body can't support at all (nowhere to insert a hoisted temp's own
+// declaration: a bare body is a single Stmt, not a statement list cseExpr()'s own `body`/`i`
+// parameters could insert one into). cseVisit()'s own real bug this exists to fix: without it,
+// a bare body's own write (`i++;` with no braces, say) was silently never seen by this whole
+// pass at all, leaving any candidate it should have invalidated to go on looking valid long
+// after the value it was keyed on had actually changed (confirmed against a real miscompile -
+// kunix's own userland/init/init.c's split_cmd(), two sibling `while` loops sharing one `line[i]`
+// subexpression where the first loop's own braceless `i++` body was the only thing that should
+// have invalidated it between them).
+void invalidateFromExpr(const ir::Expr *e, AvailStack &stack) {
+    if (!e) return;
+    invalidateFromExpr(e->lhs.get(), stack);
+    invalidateFromExpr(e->rhs.get(), stack);
+    invalidateFromExpr(e->elseExpr.get(), stack);
+    for (const auto &arg : e->args) invalidateFromExpr(arg.get(), stack);
+
+    switch (e->kind) {
+        case ir::ExprKind::Assign:
+        case ir::ExprKind::CompoundAssign:
+            invalidateSlot(stack, e->slot);
+            break;
+        case ir::ExprKind::DerefAssign:
+        case ir::ExprKind::CompoundDerefAssign:
+        case ir::ExprKind::Call:
+        case ir::ExprKind::CallPtr:
+        case ir::ExprKind::Intrinsic:
+            clearAll(stack);
+            break;
+        default:
+            break;
+    }
+}
+
+// Same job as invalidateFromExpr() above, one level up: every statement kind cseBlock()'s own
+// switch handles, but invalidation-only, so it's safe to use anywhere there's no real statement
+// list to insert a promoted temp's declaration into.
+void invalidateFromStmt(const ir::Stmt *s, AvailStack &stack) {
+    if (!s) return;
+    switch (s->kind) {
+        case ir::StmtKind::Block:
+            for (auto &c : s->body) invalidateFromStmt(c.get(), stack);
+            return;
+        case ir::StmtKind::If:
+            invalidateFromExpr(s->cond.get(), stack);
+            invalidateFromStmt(s->thenStmt.get(), stack);
+            invalidateFromStmt(s->elseStmt.get(), stack);
+            return;
+        case ir::StmtKind::While:
+            invalidateFromExpr(s->cond.get(), stack);
+            invalidateFromStmt(s->loopBody.get(), stack);
+            invalidateFromStmt(s->postStmt.get(), stack);
+            return;
+        case ir::StmtKind::Return:
+        case ir::StmtKind::LocalDecl:
+        case ir::StmtKind::ExprStmt:
+            invalidateFromExpr(s->initOrReturnOrExpr.get(), stack);
+            return;
+        case ir::StmtKind::Break:
+        case ir::StmtKind::Continue:
+        case ir::StmtKind::Empty:
+        case ir::StmtKind::Asm:
+        case ir::StmtKind::Goto:
+            return;
+        // Same reasoning as cseBlock()'s own Label case: give up every recorded candidate
+        // rather than risk reusing one some other path into this label never actually computed.
+        case ir::StmtKind::Label:
+            clearAll(stack);
+            return;
+    }
+}
+
+// Finds every Block reachable from `s`, each becoming its own cseBlock scope. A brace-less
+// single-statement If/While body is still walked - by invalidateFromStmt() above, not cseBlock()
+// - so its own writes are never missed (see that function's own comment); it just can never
+// register or promote a new CSE candidate of its own, since there's nowhere to insert one's
+// declaration.
 void cseVisit(ir::Stmt *s, AvailStack &stack, CseCtx &ctx) {
     if (!s) return;
     switch (s->kind) {
@@ -383,14 +461,17 @@ void cseVisit(ir::Stmt *s, AvailStack &stack, CseCtx &ctx) {
             cseBlock(s->body, stack, ctx);
             return;
         case ir::StmtKind::If:
+            invalidateFromExpr(s->cond.get(), stack);
             cseVisit(s->thenStmt.get(), stack, ctx);
             cseVisit(s->elseStmt.get(), stack, ctx);
             return;
         case ir::StmtKind::While:
+            invalidateFromExpr(s->cond.get(), stack);
             cseVisit(s->loopBody.get(), stack, ctx);
             cseVisit(s->postStmt.get(), stack, ctx);
             return;
         default:
+            invalidateFromStmt(s, stack);
             return;
     }
 }

@@ -215,10 +215,16 @@ a computed call that might.
 ## Structs
 
 `struct Tag { member; ... };` at file scope only (no nested, local, or
-anonymous struct definitions, and no forward declaration — a tag must
-be fully defined, textually, before any use of it). A member is any
-type this subset otherwise supports (including another already-defined
-struct, or a fixed-size array of one), laid out in declaration order
+anonymous struct definitions, and no standalone forward-declaration
+statement like `struct Tag;`). A by-value member (another struct, or a
+fixed-size array of one) must still name an already-defined tag, since
+its own offset depends on that struct's real size. A pointer member is
+exempt from that ordering — a pointer is always one machine word wide
+regardless of its pointee — so a struct may name itself through a
+pointer field (`struct Node { struct Node *next; };`), or two structs
+may point to each other regardless of which is defined first, as long
+as every tag used anywhere is defined somewhere in the file. A member
+is any type this subset otherwise supports, laid out in declaration order
 with each member aligned to its own width and the struct's own overall
 size padded up to its widest member's alignment (so an array of a
 struct, or a struct nested inside another, always starts aligned).
