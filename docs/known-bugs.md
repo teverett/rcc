@@ -3,6 +3,91 @@
 Defects that are understood but not yet fixed. Each entry gives the
 affected code, the trigger, and the wrong behavior.
 
+## A cast binds tighter than a chained `->`/`.` member access or call
+
+`grammar/c/CParser.g4`'s `condExpr` rule lists `castExpr` (`'(' typeSpec ')' condExpr`) before
+`memberAccessPtrExpr`/`memberCallPtrExpr` (`base->name`/`base->name(...)`); since `condExpr` is a
+single left-recursive rule, ANTLR4's precedence-climbing rewrite gives the earlier alternative the
+tighter binding. So `(int16_t)dn->ops->write(args)` parses as `((int16_t)dn)->ops->write(args)` -
+the cast applies to `dn` alone, not the whole call's result - and then fails with "'->' requires a
+pointer to a struct or union" (the cast's own result type, `int16_t`, isn't one). Confirmed
+directly: removing the cast compiles fine, and the same chain with no cast at all
+(`dn->ops->write(args)`) also compiles fine. Real C's own precedence has postfix `->`/`.`/call
+bind tighter than a prefix cast, so `castExpr` needs to sit *after* those alternatives, not before.
+Found building `kunix` (a toy kernel exercising rcc end-to-end), where
+`kernel/syscall.c`'s SYS_WRITE/SYS_READ cases work around it by assigning the call's result to a
+plain local first, then casting the local. Not fixed.
+
+## Indexing a parenthesized expression doesn't parse
+
+`grammar/c/CParser.g4`'s `indexExpr` alternative (`IDENT ('[' idx+=expr ']')+`) only accepts a
+bare `IDENT` as the thing being indexed - there's no alternative for indexing an arbitrary
+`condExpr`, so `((uint8_t *)0x3C00)[i]` (a parenthesized cast) fails to parse at all. Assigning the
+cast to a plain pointer variable first and indexing that (`uint8_t *p = (uint8_t *)0x3C00; p[i] =
+...;`) compiles fine, confirming the cast itself isn't the problem. Found building `kunix`, where
+the "memory-mapped base address, indexed by cursor position" idiom both its video drivers used
+hit this as a macro expanding straight into an index expression; worked around there by assigning
+the macro to a local pointer first. Not fixed.
+
+## A bare function name passed as a value can resolve to the wrong symbol
+
+Passing a bare function name as a value (not calling it) - e.g. `proc_create("ls", helper)` -
+emits a reference to it as data (`g_helper`), not as a function (`fn_helper`), even when an
+`extern void helper(void);` prototype earlier in the same file already says it's a function;
+`--link` then fails with "undefined symbol 'g_helper'" against the real, differently-named
+`fn_helper` the defining file emitted. Confirmed minimized across two separately-compiled files
+(`--format=coff` + `--link`); prefixing the argument with `&` (`&helper`) resolves it correctly,
+so `docs/language.md`'s "Extern declarations" section's disambiguation rule isn't being applied at
+this call site even though the file has an earlier prototype saying `helper` is a function. Found
+building `kunix`, where `kernel/kmain.c`'s `proc_create("ls", ls_main)`/`proc_create("ps",
+ps_main)` work around it by writing `&ls_main`/`&ps_main` instead. Not fixed.
+
+## A parenthesized dereference can't be an assignment target
+
+`grammar/c/CParser.g4`'s assignment-statement alternatives only recognize three exact
+left-hand-side shapes - plain `IDENT`, `IDENT[idx]`, or a bare `'*' condExpr` (`assignExpr`/
+`assignIndexExpr`/`assignDerefExpr`) - so `(*(uint8_t *)addr) = val;`, whose left-hand side is a
+*parenthesized* dereference, matches none of them and fails to parse. The exact same expression
+with no outer parens, `*(uint8_t *)addr = val;`, compiles fine, as does reading through the
+parenthesized form on the right-hand side (`if ((*(uint8_t *)addr) & 1)`), confirming it's
+specifically the outer parens around an assignment target that break it. Found building `kunix`,
+where a memory-mapped register macro meant to be both read and written through
+(`kernel/platform/trs80/boot/loader.c`'s FDC register macros) had to be `#define`d with no outer
+parens (`#define FDC_CMD_STATUS *(uint8_t *)0x37EC`, not `(*(uint8_t *) 0x37EC)`) to work around
+it. Not fixed.
+
+## `volatile` can't appear inside a cast's type-name
+
+`grammar/c/CParser.g4`'s `typeSpec` rule (`baseTypeSpec '*'*` / `'void' '*'+`) has no `volatile`
+alternative - `volatile` is only ever accepted on a declared global/local/parameter's own
+declarator (`localDecl`'s `vol='volatile'?`, etc.), never inside a parenthesized type-name. So
+`*(volatile uint8_t *)addr` - `volatile` written inside a cast, rather than on a declared name -
+fails to parse, as does assigning such a cast to an already-`volatile`-declared pointer (`p =
+(volatile uint8_t *)addr;`). Assigning a plain, non-`volatile` cast to an already-`volatile`-
+declared pointer works fine instead (`p = (uint8_t *)addr;` where `p` is `volatile uint8_t *p;`),
+since pointer assignment has no stricter compatibility checking to begin with (see
+`docs/language.md`'s "Void pointers" section). Found building `kunix`, where every memory-mapped
+register needing `volatile` (so the optimizer can't fold repeated polling reads - see
+`docs/language.md`'s "Volatile declarations" section) has to go through a separately declared
+`volatile`-typed pointer variable, assigned a plain cast once, rather than a `volatile`-cast
+expression used directly. Not fixed.
+
+## A cast to a function-pointer type doesn't parse
+
+`grammar/c/CParser.g4`'s `castExpr` alternative (`'(' typeSpec ')' condExpr`) can only name a
+`typeSpec`, which has no function-pointer-declarator form; the only grammar rule for a
+function-pointer *type* at all is `structMember`'s own `returnTypeSpec '(' '*' IDENT ')' '(' ...
+')'`, which requires a declared name between the parens and so can't appear anonymously inside a
+cast's type-name. `(void (*)(void))addr` therefore fails to parse at all, both as a standalone
+cast expression and as a local's initializer (`void (*entry)(void) = (void (*)(void))addr;`),
+confirmed on a target (`z80`) that otherwise supports function-pointer declarators and indirect
+calls with arguments. Casting to plain `void *` first and assigning that to a function-pointer-
+declared variable works instead (pointer-to-pointer assignment has no stricter compatibility
+checking - see `docs/language.md`'s "Void pointers" section), as does the bare-`int`-holding-an-
+address dispatch-table idiom `docs/language.md`'s "Function pointers" section describes. Found
+building `kunix`, where `kernel/platform/trs80/boot/loader.c`'s stage-2 jump works around it with
+`void (*entry)(void); entry = (void *)STAGE2_BASE; entry();`. Not fixed.
+
 ## A compound assignment converts its right-hand side to the left-hand side's type before the operation
 
 `IRBuilder.cpp`'s `buildCompoundRhs()`
@@ -1099,359 +1184,6 @@ SPC700 driver/sound engine at all (a separate coprocessor with its own instructi
 compiler doesn't target); `src/rt/snes/snes.h` documents the four raw APU communication ports
 provided instead of a real audio driver. Not fixed; each would need real new work this backend
 doesn't have.
-
-## `--format=a2boot`'s own disk-image-skew assumption (RESOLVED: whole design history below)
-
-`--platform=6502-a2boot` is a self-booting Apple ][ disk image
-with no DOS 3.3/ProDOS filesystem (see `docs/platforms.md`'s own `a2boot` entry). Confirmed
-end-to-end correct under MAME (`apple2e`) for a real multi-sector `kunix` boot image: every
-sector lands at the right destination holding exactly the right bytes, including their low 2
-bits - no remaining limitation of any kind.
-
-**This boot sector no longer decodes any GCR nibbles of its own.** It used to
-(`buildApple2BootSector()`, `src/bootloader/apple2/Apple2BootSector.cpp`): read 342 raw GCR
-nibbles per sector and reconstruct them into 256 real bytes by hand - a 6-and-2 GCR decode of
-each nibble, a running XOR to undo the on-disk dewhitening, and a de-interleave of 86 "secondary"
-bytes (each nibble-encoding 3 data bytes' low 2 bits) against 256 "primary" bytes (each
-nibble-encoding one data byte's high 6 bits) - written from the textbook description of the
-classic Apple 6-and-2 algorithm, not from running it against real Disk II hardware/timing or a
-byte-level trace of a known-good ROM (this repo's own Apple II simulator, `tests/apple2_sim.py`,
-explicitly doesn't model the Disk II controller's `$C0E0`-`$C0EF` soft switches, so nothing here
-could execute or verify the real nibble protocol on its own - only MAME could, and was, across
-several sessions). The whole mechanism - and every bug chased through it, documented below for
-the record - turned out to be unnecessary: the real Autostart ROM's own built-in disk-boot routine
-($C600-$C6FF, chip 341-0027-a, disassembled directly off real ROM bytes via `py65`, cross-checked
-against Worth & Lechner's "Beneath Apple DOS" and Sather's "Understanding the Apple II") already
-has a correct, hardware-proven GCR decoder of its own, and already uses it to read more than just
-this boot sector's own first 256 bytes:
-
-- Byte 0 of the boot sector (never part of the executable code - it's consumed by the ROM itself
-  before the ROM ever jumps into this sector's own code) is read by the ROM as a count of how many
-  *more* sequential sectors to keep reading, into $0900, $0A00, $0B00, ... after the boot sector's
-  own $0800, before finally jumping to $0801 (not $0800). Confirmed via `py65` disassembly: the
-  ROM compares its own running count against *that exact byte*, and (separately, also confirmed by
-  disassembly) rejects any sector whose own address-field sector number doesn't match the specific
-  next one it's waiting for (`CMP $3D` in the real ROM), retrying across as many disk revolutions
-  as it takes rather than ever accepting an out-of-order or already-seen one.
-- Given that, simply setting this count to cover every data sector a program needs makes the real
-  ROM do 100% of the GCR decode work this boot sector used to do by hand - correctly, including
-  the low 2 bits of every byte, which this boot sector's own from-scratch decoder (see the full
-  bug history below) never did manage to reconstruct. Confirmed directly: a test program's first
-  15 sectors, read this way, landed at $0900-$1800 byte-for-byte identical to the real,
-  uncorrupted source - no corruption of any kind, at any byte position.
-- This boot sector's own code, now, only has to copy those already-correctly-decoded bytes from
-  $0900+ to the real entry address and jump there - plain page-at-a-time `(zp),Y` copies, no GCR,
-  no nibbles, no timing sensitivity, in about 40 bytes total (down from this format's entire
-  256-byte budget).
-
-**Why this matters, not just simplifies**: the low-2-bits limitation this file's own `--format=a2boot`
-entry carried for most of its history ("every byte loaded has its low 2 bits wrong, but everything
-else is bit-exact") was *not* a cosmetic/data-only limitation - it is fatal for loading *executable*
-6502 code. A byte with the wrong low 2 bits is, in general, a completely different opcode (`0xA9`,
-LDA immediate, with its low 2 bits zeroed becomes `0xA8`, TAY, an unrelated implied-mode
-instruction) - so every program this boot sector loaded past its own first sector, under this old
-design, was not actually valid 6502 code at all. This went unnoticed for a long time because
-earlier verification (both the behavioral py65 test and several direct MAME checks) only ever
-checked the loaded *bytes* against the real source, masked for the known low-2-bits limitation -
-confirming the boot sector's own decode logic was internally consistent, never confirming the
-*program it loaded could actually run*. It was only caught by booting a real multi-sector `kunix`
-image in MAME end-to-end and watching the CPU jump into the loaded program's own code: it executed
-visibly wrong instructions (scattering written bytes across the text screen in a pattern that
-didn't correspond to any real logic in the program it was supposed to be running) and crashed into
-ROM a short distance in - not a MAME-specific symptom, a real consequence of the bug,
-reproducible on real hardware too, at least as far as a 256-byte boot sector constrained from
-properly implementing the full 6-and-2 algorithm goes.
-
-The full history of what was chased by hand before this redesign, confirmed at each step but
-fixed for the wrong layer of the problem: the primary nibbles were once decoded in reverse byte
-order (confirmed against MAME's own encoder, `src/lib/formats/ap2_dsk.cpp`'s
-`a2_16sect_format::load()`, and fixed); the real GCR address field's 4 sub-fields (volume, track,
-sector, checksum, each 4-and-4 encoded) were once conflated with a bare 2-byte sector number,
-reading the always-`0xFE` volume field as the sector number instead and hanging forever (fixed by
-skipping volume/track before decoding sector); sector acceptance had no "already seen" tracking,
-so a slow decode pass could re-accept an old sector while a real new one rotated past unread
-(fixed with a 15-slot "seen" table); the GCR decode itself (`decodeByte`, a 64-entry linear search)
-cost up to ~640 cycles for one nibble against the real Disk II's own fixed ~32-cycles/nibble
-budget, confirmed by directly counting py65 CPU cycles against a disk-paced (not CPU-paced)
-simulated GCR stream - this one *was* a genuine, measured root cause of real symptoms (sectors
-never read, nibble-stream misalignment under MAME's own real timing model), fixed by building a
-dense, directly-indexed 128-entry lookup table in RAM once at startup (the same trick the real ROM
-itself uses) and inlining the hot read/decode loop to remove JSR/RTS overhead, eventually reaching
-exactly the real 32-cycle/nibble budget; and MAME's own disk-image encoder
-(`a2_16sect_format::load()`) was found to apply the real, historical DOS 3.3 sector-skew table
-(`dos_skewing[]`) when turning this project's flat `.dsk` file into a GCR track - meaning physical
-sector N's data field came from this file's own sector `dos_skewing[N]`, not sector N, something
-`Apple2BootDisk.h`'s own header comment incorrectly claimed never happened - fixed in
-`Apple2BootDiskWriter::write()`/`Apple2BootDiskReader::read()` by applying that same permutation on
-the way in, so MAME's own skew-on-encode cancels out and physical sector N holds file sector N's
-own bytes, exactly what both the real ROM and this boot sector's own (new, much simpler) copy loop
-expect. **That skew fix is still needed and correct under the new design** - the real ROM's own
-sequential-sector-read expects address-field sector N to hold file sector N's own bytes just as
-much as the old hand-rolled decoder did; only the GCR decode itself (now the ROM's job, not this
-boot sector's) went away.
-
-## No verified Sun-2 emulator is available for the `68010-sun2` target
-
-No verified emulator exists for a Sun-2 (MC68010, Multibus) machine, so `tests/run_tests.sh`'s
-`check_68010_sun2()` compiles only, the way `check_m32c()`/`check_r32c()` do - `68010-sun2`
-program correctness beyond "the compiler and assembler accept it" is unverified. Two emulator
-candidates were checked:
-
-The original TME (`tme-0.8`, MIT) configures but fails to build: `configure.in`'s host-specific
-code (`misc_hosts`) is keyed to `i386`/`x86_64` only, so any other host (including arm64 macOS,
-what GitHub Actions' `macos-latest` runners are) falls through to a `"no"` module that doesn't
-actually exist in the tarball - `misc-host.c:6:10: fatal error: 'libtme/host/misc-no.c' file not
-found`. This would reproduce in this project's own macOS CI runner, not just locally.
-
-The maintained fork (`phabrics/nme`, actively committed as of Oct 2026) explicitly supports
-Darwin and Sun-2/Sun-3/SPARC/UltraSPARC, and `autoreconf -fi` runs clean with this project's CI
-toolchain. It is not verified further: its `configure` unconditionally requires building a
-sibling `libopenvpn` package first, even with no networking/tun/openvpn feature selected.
-
-This entry stays until `phabrics/nme` (or another emulator) is confirmed to build and run a
-Sun-2 machine description headlessly in CI.
-
-## `tests/dump_output_collision_test.py`'s `test_out_is_dump_asm_file` fails: the refused `--out` still leaves the dump file on disk
-
-`src/main.cpp`'s `compileOneFile()` writes `build/<name>.s10` (or the backend's own
-`sourceExtension()`) as a side effect of compiling with `--dump-asm`, before the collision check
-a few lines later (`"--out=" + outPath + " is the file --dump-asm writes"`) runs and returns 1.
-rcc does refuse with the right message and exit code, but the dump file it already wrote during
-compilation is never removed on that refusal path, so `--target=pdp10 --format=raw --dump-asm
---out=build/prog.s10` leaves `build/prog.s10` behind despite the error - the test's
-`assertFalse((work / "build/prog.s10").exists())` fails even though the two assertions before it
-(nonzero exit, the right stderr text) pass. Needs the collision check to delete the file it just
-wrote (or move the check before `compileOneFile()` actually writes it) before returning 1.
-
-## `68010-sun2`'s load address, stack top, and romvec calling convention are unverified guesses
-
-Three numbers/assumptions in
-`src/codegen/m68k/M68kAssembler.h` and `src/rt/sun2/sun2.c` are this project's own best guess,
-not a confirmed fact from the Sun-2 Architecture Manual, the Firmware Design Document, or the
-PROM User's Manual (see this file's own Sun-2 emulator entry above) or from real hardware:
-
-- `kSun2BaseAddress` (`$2000`): where a `--format=raw` image is linked to load. The documents
-  read say address 0 upward is the PROM monitor's own `sunromvec` table and workspace and must
-  never be touched, but none of them gives a minimum safe offset above that for a loaded
-  program - `$2000` just leaves what seemed like generous headroom.
-- `kSun2StackTop` (`$100000`): the stack pointer the Sun2 entry sequence sets before `jsr
-  fn_main`. The Architecture Manual only says Multibus main memory is "1..4 MBytes"; `$100000`
-  (1MB) was picked to match the existing `kInitialSP` convention other 68k targets in this
-  project already use, not derived from anything Sun-2-specific.
-- The calling convention `src/rt/sun2/sun2.c`'s functions assume for `sunromvec`'s own callable
-  routines (`v_getchar`/`v_putchar`/`v_mayget`/`v_mayput`, and now `v_fwritechar`/`v_fwritestr`
-  too): one argument pushed on the stack before the call, result in D0, caller cleans up the
-  stack after return. The Firmware Design Document shows these being called as ordinary C
-  functions (`(*romp->v_putchar)(c)`) but never states the actual ABI; this is this library's
-  own guess at a conventional 68k C convention of that era, consistent with this project's own
-  M68kCodegen ABI, but not checked against the real monitor.
-- Which `sunromvec` fields need one dereference versus two (`sun2_fb_addr()`'s `v_fbaddr` field
-  reads once; `sun2_fb_present()`/`sun2_cursor_x()`/`sun2_cursor_y()`'s `v_fbthere`/`v_screen_x`/
-  `v_screen_y` fields read twice) is reasoned, not confirmed: it rests on a pattern inferred from
-  how two different kinds of field comments read in the Firmware Design Document ("Address of X"
-  versus a description of a value or flag itself), cross-checked against one explicit sentence
-  for a different field (`v_memorysize`'s value "will be stored in *romp->v_memorysize", not in
-  v_memorysize itself) - not against a real `sunromvec.h`, hardware, or an emulator. If the
-  pattern is wrong for `v_fbaddr`/`v_fbthere`/`v_screen_x`/`v_screen_y` specifically,
-  `sun2_fb_addr()` would return a small integer (a field offset or struct address) instead of a
-  real memory address, and every pixel/framebuffer-clear call built on it would write to
-  whatever that garbage address happens to be.
-
-None of this can be checked without a working Sun-2 emulator or real hardware - see this file's
-own "No verified Sun-2 emulator" entry above, which blocks it. Revisit all of it once one exists:
-wrong load address or stack top would show up as corruption of the monitor's own workspace or a
-crash on entry; a wrong romvec calling convention would show up as the console/framebuffer
-functions hanging, corrupting the stack, or returning garbage; a wrong dereference count would
-show up as `sun2_fb_addr()` returning a nonsense address and every pixel operation built on it
-corrupting unrelated memory instead of drawing anything.
-
-## No verified NS32000 emulator is wired into the `ns32k` tests
-
-Affects the whole `ns32k` target (`src/codegen/ns32k/`, `src/linker/factory/NS32kLinkerFactory.cpp`)
-and every check of it: `tests/run_tests.sh --target=ns32k`, `tests/run_link_tests.sh
---target=ns32k`, `tests/run_ns32k_asm_tests.sh` and `examples/ns32k-freestanding/`'s `make test`.
-Neither qemu nor open-simh models the Series 32000, and no pip-installable NS32000 core exists, so
-these only compile, assemble and link: they never execute a program or check a test's
-`// EXPECT: N` value. What is checked without execution: `tests/isa/ns32k.txt`'s encodings
-(generated from the GNU binutils NS32000 opcode table and the databook, independently of
-`NS32kAssembler.cpp`), the `asm { }` blocks' bytes, and every relocation in linked objects
-(`tests/ns32k_link_test.py`). A development-only instruction-level interpreter (not checked in,
-modeled on MAME's NS32000 decoder and covering the instructions the codegen emits) runs the
-shared `tests/*.c` corpus, `tests/ns32k/*.c`, `tests/link/` and `ctests/`, with and without
-`--optimize`, to the expected results, but it is no independent verification. MAME emulates
-NS32000-based machines but isn't a headless CPU runner this project can drive. Remove this entry
-once a verified emulator is wired into `check_ns32k()`.
-
-## A constant comparison of `unsigned long long` values of 2^63 or more folds as signed
-
-Affects every target: the frontend's constant folding compares two `unsigned long long`
-constants as signed 64-bit values, so `9223372036854775808ULL > 1ULL` and
-`18446744073709551615ULL > 1ULL` both fold to 0 (confirmed with `--target=vax-KA780`, which
-emits `clrl r0` for the condition, and `--target=ns32k`). The same comparison on variables holding
-those values is correct, since it reaches the backends' unsigned compare.
-
-## `--optimize` reuses a local array element read from before a loop that rewrites the array
-
-Affects every target. In
-`int a[6] = {6,5,4,3,2,1}; int *q = &a; if (q[2] != 4 || a[5] != 1) return 7; for (i = 0; i < 6; i++) a[i] = a[i] * 10; return a[0] + a[5];`
-the optimizer keeps the `a[5]` loaded before the loop in a frame slot and returns `a[0]` plus that
-stale value: 61 instead of 70, confirmed on `--target=vax-KA780` under open-simh's `vax780`.
-Without `--optimize` the result is 70.
-
-## `vax-KA780` stores a `long long` Local's high word above the Local's frame slot
-
-`VaxCodegen::slotMemAt()` addresses a wide scalar Local's low word at
-`fp - localOffsetDescendingWide()` and its high word 4 bytes above it, but the slot spans the 8
-bytes ending 4 bytes above the low word's address (`ir::localLowOffset()`'s range). For the Local
-at frameOffset 4 the high word lands on `0(fp)`, the VAX call frame's condition-handler longword
-(seen in `--optimize` output for `tests/convert_int_to_longlong.c`: `movq r0,-4(fp)`). No test
-fails, since no rcc program raises a VAX exception, but a nonzero handler there would be
-dispatched to if one did.
-
-## No verified MSP430/MSP430X simulator - `msp430x` execution is unchecked
-
-No pip-/brew-installable or otherwise verified MSP430/MSP430X simulator or emulator (mspsim, qemu,
-a vendor tool) was found for this project. `tests/run_tests.sh --target=msp430x` and
-`examples/msp430x-freestanding`'s own `test` target therefore only compile (and, for the example,
-link); nothing on this target has ever actually been executed and checked against an expected
-result. `tests/msp430x_assembler_test.cpp` checks the assembler's own encoded bytes directly (no
-execution needed there), but the codegen's run-time correctness - calling convention, the
-software `msp430x_mul16`/`msp430x_udiv16`/`msp430x_sdiv16` helpers, wide-value stack layout,
-comparisons - is unverified.
-
-## `msp430x` has no wide (`long`/`long long`) multiply or divide
-
-The MSP430 core has no hardware multiply or divide instruction at all (not even for a plain
-16-bit `int` - see the entry just above on why `msp430x_mul16`/`msp430x_udiv16`/`msp430x_sdiv16`
-exist), so there is no real hardware or verified reference to build a 32-/64-bit software
-multiply/divide routine against, the same scope cut this project's own `pdp11`/`pdp10`/`z8000`/
-`cp1610` backends already make. `Msp430xCodegen.cpp`'s `genWideMul()`/`genWideDivMod()` reject
-`*`/`/`/`%` on a `long`/`long long` operand with a compile error; `tests/run_tests.sh` excludes
-`types_longlong_divmod.c`/`types_longlong_divmod_repeated.c` for this target.
-
-## `msp430x`'s 20-bit relocatable addresses only patch their low 16 bits
-
-`MOVA`/`CMPA`/`ADDA`/`SUBA`/`CALLA`/an X-suffixed `.A` instruction's 20-bit immediate or absolute
-operand packs that value's bits 19:16 directly into its own opcode word at assembly time (see
-`Msp430xAssembler.cpp`'s own `emitMova()`/`emitCalla()`/`emitCmpAddSubA()`), with only the low 16
-bits going into a separately relocatable extra word (`kMsp430xRelocAbs16`). A label or external
-symbol whose final linked address needs bit 16 or above set would have that high nibble silently
-stay whatever it was at assembly time (usually 0) instead of being patched. This never actually
-happens on this backend today - every object links into a flat image based at `$1000` and well
-under 64KB (`kMsp430xBaseAddress`), so every real address here fits in 16 bits - but a genuinely
-20-bit relocatable target isn't supported.
-
-## No verified ESP8266/Xtensa-LX106 emulator - `esp8266` execution is unchecked
-
-QEMU's own `xtensa` target (`qemu-system-xtensa -machine help`) only ships the `dc232b`/`de212`
-machine configs, both windowed-register cores; the ESP8266's own Xtensa LX106 core
-(`XCHAL_CORE_ID "lx106"`, non-windowed, call0 ABI) is a different configuration QEMU doesn't
-build. No other emulator (simulator package, vendor tool) was found either. `tests/run_tests.sh
---target=esp8266` and `examples/esp8266`'s own `test` target therefore only compile (and, for
-the example, link); nothing on this target has ever actually been executed against an expected
-result. `tests/esp8266_assembler_test.cpp` checks the assembler's own encoded bytes directly (no
-execution needed there); the codegen's run-time correctness was instead checked with a
-throwaway, non-shipped interpreter covering the instruction subset the codegen emits, run
-against the shared `tests/*.c` corpus's own "// EXPECT: N" values - not a substitute for a real
-verified emulator, and not part of this project's own test suite.
-
-## Several optional Xtensa configuration items are unconfirmed for the lx106 core
-
-`Esp8266Assembler.cpp`/`docs/platforms.md` confirm the lx106 core's option set (Windowed/Loop/
-Boolean/MAC16/DIV32 all absent; Density/MUL16/MUL32/L32R/NSA/CCOUNT present) from the real
-`core-isa.h`/`xtensa-config.h`/`xtensa-modules.c` Espressif ships for this exact core. Two things
-in that same source material are still unconfirmed and are not implemented or guessed at:
-LITBASE's reset value (so `l32r` is assumed PC-relative, never absolute-literal-pool mode), and
-the special-register numbers for `IBREAKA0`/`DBREAKA0`/`DBREAKC0` (present in the opcode table,
-their SR numbers weren't extracted) - `rsr`/`wsr`/`xsr` on those three names isn't available;
-the raw SR number still is. Three Espressif-specific opcodes the same table lists (`rer`, `wer`,
-`wsr.176`) aren't documented anywhere else and aren't implemented either.
-
-## `esp8266`'s linked (`--link`) entry sequence doesn't copy a global's nonzero initializer into DRAM
-
-Esp8266LinkerFactory.cpp's synthesized entry zeroes all of DRAM and calls `fn_main`, but (unlike
-the single-file, non-`--link` compile path, which emits a `fn___rcc_init_<first global>` routine
-and calls it from its own `_start`) nothing in the linked entry sequence invokes any linked
-object's own init routine. A separately-compiled (`--format=coff` + `--link`) esp8266 program
-with an initialized global therefore starts with that global still zeroed, not initialized;
-every global the single-file compile path produces (`tests/run_tests.sh --target=esp8266`,
-`examples/esp8266`) is unaffected, since that path always calls its own init routine directly.
-
-## `esp8266img`'s flash mode/size/frequency byte is a fixed, unverified default
-
-`Esp8266ImageFormatWriter` always writes QIO/4Mbit/40MHz (byte value 0x00) rather than probing or
-taking a real board's actual SPI flash configuration - a reasonable common default (matching
-many ESP8266 modules), but never checked against real hardware or a real `esptool.py`-written
-image's own byte for byte comparison beyond the publicly documented field layout.
-
-## `esp8266`'s GPIO runtime doesn't reconfigure IO_MUX pad function
-
-`src/rt/esp8266/esp8266.h`'s `esp8266_gpio_*()` functions only touch the GPIO controller's own
-registers (`ESP8266_GPIO_ENABLE*`/`ESP8266_GPIO_OUT*`/`ESP8266_GPIO_IN`), never the separate
-`PERIPHS_IO_MUX` pad-function-select registers a pin needs reprogrammed away from its own
-non-GPIO default function (UART, SPI flash, …) before GPIO control actually reaches the physical
-pin. GPIO0 and GPIO2 default to the GPIO function already and work with no IO_MUX write; every
-other pin needs one this runtime doesn't make, since the per-pin IO_MUX register offsets are
-less consistently documented across modules than the GPIO/UART register maps this runtime relies
-on elsewhere.
-
-## `esp8266` has no `tests/run_link_tests.sh`/dedicated Python link test
-
-Separate compilation (`--format=coff`/`elf`/`aout` then `--link`) works - `Esp8266LinkerFactory.cpp`
-merges objects, patches `call0`/flash/RAM relocations, and the ESP8266-specific exercise in
-`examples/esp8266` and manual testing both link correctly - but, unlike `ns32k`/`vax-KA780`/
-`avr`/`alpha`/etc., `esp8266` was never added to `tests/run_link_tests.sh`'s own per-target
-dispatch, and there's no `tests/esp8266_link_test.py` checking multi-object linking (cross-object
-calls, globals, recursion, long long arguments) byte-exact or end to end the way those targets'
-own link tests do.
-
-## `--dump-asm` drops the org/entry header for most backends, unlike `pdp7`/`avr`
-
-`Backend::perFileAsm()`'s documented contract (`src/codegen/Codegen.h`) is that text with no
-single owning Slot/Function - the `org`/base-address line, any fixed-register equates, and the
-whole-program entry/halt sequence - is attributed to whichever file defines `main`, so a
-single-file `--dump-asm` always gets a complete, reassemblable `.s`. `Pdp7Codegen.cpp` and
-`AVRCodegen.cpp` implement this (a `homeFile` computed from `mainFn`, with the header's own code
-range pushed onto `codeRanges` under it); confirmed by inspection, every other `Codegen.cpp`
-checked - `Z80Codegen.cpp`, `W65816Codegen.cpp`, `STM8Codegen.cpp`, `I8080Codegen.cpp`,
-`M65C02Codegen.cpp`, `SM83Codegen.cpp`, `I8008Codegen.cpp`, `MC68328Codegen.cpp`,
-`Pdp10Codegen.cpp`, `PIC18Codegen.cpp`, `Tms320C6713Codegen.cpp` (not an exhaustive list - most
-backends were never checked) - writes this header straight into `code_`/`trailer_` before any
-`codeRanges` entry exists, so it never lands in any file's own `perFileAsm()` text and
-`--dump-asm` silently drops it. The dumped `.s` still looks plausible (it starts at `fn_main:`)
-but isn't a complete program: reassembling it with `--format=asm`/`--format=raw` either fails to
-resolve the fixed-register names at all, or (worse, for a backend whose assembler falls back to
-auto-numbering an undeclared name) assembles without error into a binary with the wrong addresses
-for every one of those registers - confirmed by comparing a dump-then-reassemble object against
-a direct compile's object byte for byte. Affects `--dump-asm` on every backend above;
-`--target=6502`/`pdp7`/`avr` are unaffected: `M6502Codegen.cpp` implements the same `homeFile`/
-header-codeRanges pattern as `Pdp7Codegen.cpp`/`AVRCodegen.cpp`.
-
-## `--format=trs80m1boot`/`trs80m3boot`'s floppy-controller protocol is unverified against real hardware or timing
-
-`src/bootloader/trs80/Trs80BootSector.cpp` generates self-booting TRS-80 Model I/III
-disk images, with no TRSDOS/LDOS/NEWDOS (see `docs/platforms.md`'s own `trs80m1boot`/`trs80m3boot`
-entry). Unlike `--format=a2boot` (whose core 6-and-2 GCR algorithm is solid, with one specific,
-narrow, named gap - see that entry above), nothing here has been checked at all: there is no
-TRS-80 emulator anywhere in this project, not even one modeling the floppy disk controller the
-way `tests/apple2_sim.py` at least tries to for the Disk II controller, so this boot sector has
-never run against real or emulated hardware in any form. The register addresses, command bytes,
-and command sequence were reconstructed from two real DOS boot-sector disassemblies (a Model I
-and a Model III NEWDOS/80 v2.0 BOOT/SYS, both fetched and read in full) rather than a WD179x-
-family datasheet or a running machine, and even that reconstruction deliberately diverges from
-what those two real boot sectors do in three ways: this generator polls the DRQ status bit
-before every single byte on both models (the real Model III boot sector instead uses an NMI-
-driven, unpolled `ini` block-transfer loop for speed - abandoned here as a second, separately
-unverified timing assumption on top of everything else); it selects single density on a Model III
-(the real disassembled boot sector used double density, which a Model I's WD1771 can't read at
-all, so single density was chosen to keep one geometry working across both models) without
-re-deriving whether the real WD1793's single-density Read Sector timing matches what a Model I's
-WD1771 expects; and it always issues Restore (seek to track 0) in place of Seek, since this format
-never reads any other track - correct in spirit (Restore seeks to track 0 and clears the track
-register as a side effect) but not something either real boot sector's own code path exercises,
-since both of them do step across tracks. Affects every program linked with `--format=trs80m1boot`
-or `trs80m3boot`; not fixed, and not fixable without a TRS-80 Model I or Model III (hardware or an
-accurately-timed emulator) to actually boot this against.
 
 ## A cast whose operand is a non-struct `.`/`->` member access is rejected
 
