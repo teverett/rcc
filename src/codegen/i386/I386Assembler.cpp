@@ -497,11 +497,40 @@ class Assembler {
                 return;
             }
             if (dst.kind == Operand::Reg && src.kind == Operand::Mem && src.memSize == Operand::None) {
-                // [label] with no base register uses the moffs32 shortcut, valid only for
-                // eax; every other shape goes through the general ModRM form.
+                // [label] with no base register uses the moffs8/16/32 shortcut, valid only for
+                // al/ax/eax - every other destination register goes through the general ModRM
+                // form below. Both forms must still size themselves off dst.is8/is16: a bare
+                // register-0 check alone (the only thing this used to test) matches al and ax
+                // too, not just eax, and silently reading/writing a full 32 bits for either of
+                // those overruns whatever narrower memory the label actually names (confirmed
+                // against a real miscompile: kunix's own `mov al, [some_uint8_t_global]` came
+                // out as a bare A1, pulling in 3 bytes of neighboring memory into eax instead of
+                // just that one byte into al).
                 if (dst.reg == 0 && !src.memHasEbx && !src.memHasEbp) {
+                    if (dst.is8) {
+                        emit8(0xA0);
+                        emitAbs32(src.expr);
+                        return;
+                    }
+                    if (dst.is16) {
+                        emit8(0x66);
+                        emit8(0xA1);
+                        emitAbs32(src.expr);
+                        return;
+                    }
                     emit8(0xA1);
                     emitAbs32(src.expr);
+                    return;
+                }
+                if (dst.is8) {
+                    emit8(0x8A);
+                    emitModRMMem(src, dst.reg);
+                    return;
+                }
+                if (dst.is16) {
+                    emit8(0x66);
+                    emit8(0x8B);
+                    emitModRMMem(src, dst.reg);
                     return;
                 }
                 emit8(0x8B);
@@ -509,9 +538,33 @@ class Assembler {
                 return;
             }
             if (dst.kind == Operand::Mem && dst.memSize == Operand::None && src.kind == Operand::Reg) {
+                // Same moffs8/16/32-shortcut-vs-ModRM split, and the same is8/is16 sizing this
+                // function's matching read-side branch above needs - see its own comment.
                 if (src.reg == 0 && !dst.memHasEbx && !dst.memHasEbp) {
+                    if (src.is8) {
+                        emit8(0xA2);
+                        emitAbs32(dst.expr);
+                        return;
+                    }
+                    if (src.is16) {
+                        emit8(0x66);
+                        emit8(0xA3);
+                        emitAbs32(dst.expr);
+                        return;
+                    }
                     emit8(0xA3);
                     emitAbs32(dst.expr);
+                    return;
+                }
+                if (src.is8) {
+                    emit8(0x88);
+                    emitModRMMem(dst, static_cast<uint8_t>(src.reg));
+                    return;
+                }
+                if (src.is16) {
+                    emit8(0x66);
+                    emit8(0x89);
+                    emitModRMMem(dst, static_cast<uint8_t>(src.reg));
                     return;
                 }
                 emit8(0x89);
