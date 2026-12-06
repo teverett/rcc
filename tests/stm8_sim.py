@@ -68,7 +68,7 @@ def run(data, fill=0xA5, timeout=60, dump=None):
         commands += "quit\n"
         try:
             proc = subprocess.run([simulator(), "-q", ihx], input=commands, capture_output=True, text=True,
-                                  timeout=timeout)
+                                  errors="replace", timeout=timeout)
         except subprocess.TimeoutExpired:
             return None
     out = proc.stdout

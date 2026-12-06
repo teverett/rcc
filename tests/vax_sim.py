@@ -26,7 +26,7 @@ def run(image_path, examine, timeout=10):
             f.write("\n".join(lines) + "\n")
         try:
             out = subprocess.run(["vax780", script], stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                                 timeout=timeout).stdout
+                                 errors="replace", timeout=timeout).stdout
         except subprocess.TimeoutExpired:
             return None, ""
     values = {}

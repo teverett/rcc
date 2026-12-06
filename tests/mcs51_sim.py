@@ -57,7 +57,7 @@ def run(data, cpu="8051", timeout=60, dump=None, fill=None):
         commands = prefill + f"break 0x{halt:x}\nrun\ndump {mem} 0x{start:x} 0x{start + length - 1:x}\nquit\n"
         try:
             proc = subprocess.run(["s51", "-q", "-t", cpu, ihx], input=commands, capture_output=True,
-                                  text=True, timeout=timeout)
+                                  text=True, errors="replace", timeout=timeout)
         except subprocess.TimeoutExpired:
             return None
     out = proc.stdout

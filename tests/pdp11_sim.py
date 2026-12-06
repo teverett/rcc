@@ -40,7 +40,7 @@ def run(image_path, examine, simh_commands=(), timeout=10):
             f.write(_script(image, examine, simh_commands))
         try:
             out = subprocess.run(["pdp11", script], stdin=subprocess.DEVNULL, capture_output=True,
-                                 text=True, timeout=timeout).stdout
+                                 text=True, errors="replace", timeout=timeout).stdout
         except subprocess.TimeoutExpired:
             return None, ""
     values = {}

@@ -65,7 +65,7 @@ def run(image_path, regs, timeout=10):
             f.write("quit\n")
         try:
             result = subprocess.run(["pdp10", script], stdin=subprocess.DEVNULL, capture_output=True,
-                                    text=True, timeout=timeout)
+                                    text=True, errors="replace", timeout=timeout)
         except subprocess.TimeoutExpired:
             return None
     values = {}

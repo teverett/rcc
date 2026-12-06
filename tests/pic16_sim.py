@@ -46,7 +46,7 @@ def main():
                 f.write(f"x 0x{r:x}\n")
             f.write("quit\n")
         proc = subprocess.run(["gpsim", "-i", "-S", "disable", script], capture_output=True, text=True,
-                              timeout=300, cwd=tmp)
+                              errors="replace", timeout=300, cwd=tmp)
     out = proc.stdout + proc.stderr
 
     values = {}

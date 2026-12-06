@@ -35,7 +35,8 @@ def run(image_path, max_steps=20_000_000):
     try:
         with os.fdopen(fd, "w") as f:
             f.write("\n".join(lines) + "\n")
-        out = subprocess.run([simh, script], capture_output=True, text=True, timeout=300).stdout
+        out = subprocess.run([simh, script], capture_output=True, text=True, errors="replace",
+                              timeout=300).stdout
     finally:
         os.unlink(script)
     pc = re.search(r"^PC:\s+([0-7]+)", out, re.M)
