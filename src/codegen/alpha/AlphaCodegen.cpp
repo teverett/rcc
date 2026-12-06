@@ -804,7 +804,7 @@ void AlphaCodegen::genDivModCore(bool wantRemainder, bool isUnsigned, int bits) 
 
 // Entry: t0 = old, t1 = rhs (both at `type`'s width/signedness). `genCompoundThroughT2()`
 // never touches t2 while this runs, so the address it holds survives.
-void AlphaCodegen::genCompoundOp(const std::string &op, Type type) {
+void AlphaCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") {
         emit("addq", "t0,t1,t0");
@@ -835,8 +835,10 @@ void AlphaCodegen::genCompoundOp(const std::string &op, Type type) {
         emit(insn, "t0,t1,t0");
         return;
     }
-    // "/" or "%"
-    genDivModCore(op == "%", isUnsigned, isWide(type) ? 64 : 32);
+    // "/" or "%": `type` itself only forces unsigned division when it's already
+    // int-rank-or-wider - a *narrower* unsigned type promotes to plain signed `int` first.
+    genDivModCore(op == "%", (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned,
+                  isWide(type) ? 64 : 32);
 }
 
 // t2 must already hold the resolved address on entry; it's stashed on the stack across
@@ -854,7 +856,7 @@ void AlphaCodegen::genCompoundThroughT2(const ir::Expr &e) {
         emit("lda", "sp,-8(sp)");
         emit("stq", "t0,0(sp)");  // stash old
     }
-    genCompoundOp(e.op, e.type);                                   // t0 = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));                                   // t0 = new (raw)
     narrowT0To(e.type);
     if (e.yieldOld) {
         emit("bis", "t0,zero,t1");  // t1 = new

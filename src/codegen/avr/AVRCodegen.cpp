@@ -537,7 +537,7 @@ void AVRCodegen::genShift(int width, bool isLeft, bool isUnsigned) {
     emitLabel(Ldone);
 }
 
-void AVRCodegen::genCompoundOp(const std::string &op, Type type) {
+void AVRCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     int w = widthOfType(type);
     if (op == "+" || op == "-" || op == "&" || op == "|" || op == "^") {
         combineBytes(op, w, canonicalPlace(w), secondaryPlace(w));
@@ -567,7 +567,9 @@ void AVRCodegen::genCompoundOp(const std::string &op, Type type) {
             storeByte(canon, i, kT1);
             storeByte(sec, i, kT0);
         }
-        genDivMod(w, op == "%", type.isUnsigned);
+        // `type` itself only forces unsigned division when it's already int-rank-or-wider - a
+        // *narrower* unsigned type promotes to plain signed `int` first.
+        genDivMod(w, op == "%", (type.isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned);
         return;
     }
     err(0, "internal: unhandled compound operator '" + op + "'");
@@ -596,7 +598,7 @@ void AVRCodegen::genCompoundThroughX(const ir::Expr &e) {
     emit("pop", "r27");
     loadFromX(canonicalPlace(w), w);  // canonical = old
     if (e.yieldOld) pushPlace(canonicalPlace(w), w);
-    genCompoundOp(e.op, e.type);  // canonical = new; `sec` is free again
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));  // canonical = new; `sec` is free again
     if (e.yieldOld) popPlace(sec, w);
     emit("pop", "r26");
     emit("pop", "r27");
@@ -808,7 +810,7 @@ void AVRCodegen::genExpr(const ir::Expr &e) {
             }
             loadSlotInto(e.slot, canonicalPlace(w), w);  // canonical = old
             if (e.yieldOld) pushPlace(canonicalPlace(w), w);
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             storeSlotFrom(e.slot, canonicalPlace(w), w);
             if (e.yieldOld) popPlace(canonicalPlace(w), w);
             return;

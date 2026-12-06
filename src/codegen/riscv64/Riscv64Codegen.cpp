@@ -786,7 +786,7 @@ void Riscv64Codegen::genLogicalNot(const ir::Expr &rhs) {
 // Entry: t0 = old, t1 = rhs. Neither `mul` nor `div`/`rem` touch t2, so the address
 // genCompoundThroughT2() holds there survives this call - same convention as
 // Riscv32Codegen.cpp's own `genCompoundOp()`.
-void Riscv64Codegen::genCompoundOp(const std::string &op, Type type) {
+void Riscv64Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("add", "t0,t0,t1"); return; }
     if (op == "-") { emit("sub", "t0,t0,t1"); return; }
@@ -798,6 +798,24 @@ void Riscv64Codegen::genCompoundOp(const std::string &op, Type type) {
         const char *insn = op == "<<" ? "sll" : (isUnsigned ? "srl" : "sra");
         emit(insn, "t0,t0,t1");
         return;
+    }
+    // "/" or "%": `type` itself only forces unsigned division when it's already
+    // int-rank-or-wider - a *narrower* unsigned type promotes to plain signed `int` first.
+    bool typeForcesUnsigned = isUnsigned;  // still just type.isUnsigned at this point
+    isUnsigned = (typeForcesUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned;
+    if (isUnsigned && !typeForcesUnsigned) {
+        // `t0` (old) was loaded sign-extended per `type`'s own signed representation -
+        // loadOperand()'s own `lw`/`lb`/`lh`, not `lwu`/`lbu`/`lhu` - but this operation needs
+        // it reinterpreted as unsigned at `type`'s own width instead, the same "zero-extend
+        // before dividing" step the ordinary (non-compound) binary path already applies for
+        // this exact `int`/`unsigned int` mix (see genBinary()'s own wrapConvert-driven
+        // Convert lowering).
+        int w = widthOfType(type);
+        if (w < 8) {
+            std::string shiftAmt = std::to_string(64 - 8 * w);
+            emit("slli", cat("t0,t0,", shiftAmt));
+            emit("srli", cat("t0,t0,", shiftAmt));
+        }
     }
     const char *insn = op == "%" ? (isUnsigned ? "remu" : "rem") : (isUnsigned ? "divu" : "div");
     emit(insn, "t0,t0,t1");
@@ -818,7 +836,7 @@ void Riscv64Codegen::genCompoundThroughT2(const ir::Expr &e) {
         emit("addi", "sp,sp,-8");
         emit("sd", "t0,sp,0");
     }
-    genCompoundOp(e.op, e.type);
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
     narrowT0To(e.type);
     if (e.yieldOld) {
         emit("add", "t1,t0,zero");

@@ -3,19 +3,74 @@
 Defects that are understood but not yet fixed. Each entry gives the
 affected code, the trigger, and the wrong behavior.
 
-## `parrotvm` divides a plain `int`/`unsigned int` mix as if both were signed
+## `armv7a` faults on a data abort allocating a lone narrow (`char`/`unsigned char`) local
 
-`ParrotVmCodegen.cpp`'s `applyBinOp()` only routes `/`/`%` through the real unsigned-division
-routine (`unsignedDivMod()`) when `isWideUnsigned(type)` - which requires `widthOfType(t) >= 8`,
-i.e. a genuinely wide (`unsigned long`/`unsigned long long`) type. A plain `int`/`unsigned int`
-mix is int-rank, not wide, so it falls through to a plain signed `div` on the full 64-bit
-register instead - correct for a *narrower-than-int* unsigned type (whose value, once promoted,
-fits entirely within a 64-bit signed register's positive range regardless of extension), but
-wrong here: `int i = -6; i / 2u;` needs `i`'s own 32-bit pattern reinterpreted as a 32-bit
-*unsigned* value (4294967290) before dividing, not sign-extended to a 64-bit negative one.
-Confirmed directly, minimized to exactly this shape, on both a plain binary `i / 2u` and the
-compound `i /= 2u`, so it isn't specific to compound assignment at all (`tests/
-compound_div_unsigned_rhs_promotes.c`, skipped on this target in `tests/run_tests.sh`'s own
+A function whose only local is a single `char`-width variable - even the trivial `unsigned char
+uc = 200; return uc;`, no division or compound assignment involved at all - crashes under qemu's
+`cortex-a15` model with a data abort (`PSR=... abt32`) instead of returning. `ArmCodegen.cpp`
+emits `stind` (a full 4-byte word store, not `stindb`) to initialize that local at `fp-1`, an
+address 4-byte alignment never actually guarantees for a 1-byte-sized slot - confirmed directly
+by minimizing away everything else in the function and reproducing the identical abort (same PC,
+same register dump) on that alone. Confirmed pre-existing and unrelated to this session's own
+compound-assignment IR fix: not root-caused further. Affects `tests/
+compound_div_narrow_target_negative_rhs.c` (skipped on this target in `tests/run_tests.sh`'s own
+`isKnownUnsupported()`-style case statement) and presumably any other program whose frame layout
+puts a lone narrow local at a non-4-byte-aligned offset the same way. Not fixed; needs the local's
+own initializing store (and anywhere else a narrow local's address is written through as a full
+word) to use the width-correct `stindb`/`stindh`, the way the compound-assignment path already
+correctly does.
+
+## `avr` divides/mods a compound assignment at the target's own (narrow) width, not the promoted one
+
+`AVRCodegen.cpp`'s `genCompoundOp()` sizes its whole byte-serial div/mod loop from `w =
+widthOfType(type)`, where `type` is the compound assignment's own *storage* type - correct for
+`+`/`-`/`&`/`|`/`^` (bit-identical regardless of width, same reasoning as every other backend's
+`isUnsigned`-only gap this session fixed), but wrong for `/`/`%`: a `unsigned char uc = 200; uc /=
+-2;` divides at 1-byte width, narrowing `-2` to `0xFE` *before* dividing - the exact value-
+corruption class of bug this session's `IRBuilder.cpp` fix (`buildCompoundRhs()`) already fixed
+at the IR level for the *value* `e.rhs` carries, except AVR's own backend re-introduces an
+equivalent problem by picking the division's own hardware *width* from the narrow storage type
+instead of the promoted common type, something every register-based backend never has to do
+(their arithmetic is always at native-register width regardless of C type; only load/store
+boundaries ever see the narrow width). Confirmed directly (`tests/
+compound_div_narrow_target_negative_rhs.c`, skipped on this target in `tests/run_tests.sh`'s own
+`isKnownUnsupported()`-style case statement). Not fixed; needs genCompoundOp's `/`/`%` branch to
+promote both operands to at least int width (sign/zero-extending the narrow one) before dividing,
+then truncate the quotient/remainder back to `type`'s own width afterward - the same "promote,
+operate, truncate" order real C uses, which AVR's own byte-serial design never implements for
+this operator pair.
+
+## `vex` never re-narrows a compound assignment's result back to the target's own type
+
+`VexCodegen.cpp`'s `genCompoundAssign()`/`genCompoundThroughAddress()` store `applyCompoundOp()`'s
+raw result straight back through the target's address with no truncate-to-`e.type` step - unlike
+every other backend, which calls some form of `narrowAcTo()`/`narrowR0To()` right after the op.
+Since this backend's own storage model gives every scalar the same 32-bit cell regardless of C
+type (see `VexCodegen.h`'s own class comment), nothing here ever naturally wraps a sub-`int`
+type's own value back into range: `unsigned char uc = 200; uc += 100;` leaves `uc` holding the
+raw `300`, not `44` (`300 mod 256`), and `unsigned char uc = 200; uc /= -2;` leaves the raw signed
+quotient `-100`, not the correctly-wrapped `156`. Confirmed directly, minimized to both shapes;
+the latter is the one `tests/compound_div_narrow_target_negative_rhs.c` catches (skipped on this
+target in `tests/run_tests.sh`'s own `isKnownUnsupported()`-style case statement). Not specific to
+division, or to this session's own IR-level compound-assignment fix (`IRBuilder.cpp`'s
+`buildCompoundRhs()`) - confirmed pre-existing by inspection: no code path removed or changed here
+this session ever added or touched a truncation step for compound assignment. Not fixed; needs a
+real `genConvert()`-style truncate-and-reextend call (already implemented and working correctly
+for an explicit cast - see `genConvert()`) inserted after `applyCompoundOp()` in both call sites.
+
+## `parrotvm`/`moarvm` divide a plain `int`/`unsigned int` mix as if both were signed
+
+`ParrotVmCodegen.cpp`'s and `MoarVmCodegen.cpp`'s own `applyBinOp()` (identical logic in both)
+only route `/`/`%` through the real unsigned-division routine when `isWideUnsigned(type)` - which
+requires `widthOfType(t) >= 8`, i.e. a genuinely wide (`unsigned long`/`unsigned long long`) type.
+A plain `int`/`unsigned int` mix is int-rank, not wide, so it falls through to a plain signed
+`div`/`div_s` on the full 64-bit register instead - correct for a *narrower-than-int* unsigned
+type (whose value, once promoted, fits entirely within a 64-bit signed register's positive range
+regardless of extension), but wrong here: `int i = -6; i / 2u;` needs `i`'s own 32-bit pattern
+reinterpreted as a 32-bit *unsigned* value (4294967290) before dividing, not sign-extended to a
+64-bit negative one. Confirmed directly, minimized to exactly this shape, on both a plain binary
+`i / 2u` and the compound `i /= 2u`, so it isn't specific to compound assignment at all (`tests/
+compound_div_unsigned_rhs_promotes.c`, skipped on both targets in `tests/run_tests.sh`'s own
 `isKnownUnsupported()`-style case statement). Not fixed; needs its own int-rank-unsigned path
 (reinterpreting the 32-bit pattern as unsigned before the 64-bit divide), not just gating
 `isWideUnsigned()`'s existing wide-only one differently.
@@ -947,7 +1002,7 @@ not just a wrong address read back consistently - see the test's own header comm
 checks the real pointer stride directly for exactly this reason). Likely the same family of
 non-power-of-two (`sizeof(struct Three) == 3`) element-stride index-scaling issue other targets
 have hit, but not yet confirmed to be the identical root cause - not root-caused for `avr`
-specifically. Not in `tests/run_tests.sh`'s `is_known_unsupported()` skip-list yet.
+specifically. Skipped in `tests/run_tests.sh`'s own `is_known_unsupported()`-style case statement.
 
 ## A C variable literally named `local` fails to compile on every target
 

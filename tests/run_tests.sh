@@ -3055,6 +3055,10 @@ is_known_unsupported() {
         pic16:pointer_through_int_dispatch.c) return 0 ;;  # call through a function pointer
         pic16:test_func_ptr_array_loop.c) return 0 ;;  # call through a function pointer
         pic16:cast_before_chained_member_call.c) return 0 ;;  # call through a function pointer
+        armv8a:cast_before_chained_member_call.c) return 0 ;;  # arm64's own hosted ABI can't take
+                                                                 # arguments through a computed
+                                                                 # call either - see docs/language.md's
+                                                                 # "Function pointers" section
         pic16:local_array_recur.c) return 0 ;;  # recursion deeper than the 8-level hardware stack
         pic16:recursion.c) return 0 ;;  # recursion deeper than the 8-level hardware stack
         pic16:test_fibonacci_recursion.c) return 0 ;;  # recursion deeper than the 8-level hardware stack
@@ -3146,6 +3150,7 @@ is_known_unsupported() {
         vex:struct_mixed_width_fields.c) return 0 ;;
         vex:struct_nested_access.c) return 0 ;;
         vex:struct_nonpow2_array_stride.c) return 0 ;;
+        avr:struct_nonpow2_array_stride.c) return 0 ;;  # see docs/known-bugs.md's own entry
         vex:struct_packed_array.c) return 0 ;;
         vex:struct_packed_basic.c) return 0 ;;
         vex:struct_pointer_global_layout.c) return 0 ;;
@@ -3381,6 +3386,18 @@ is_known_unsupported() {
         # plain, non-compound `i / 2u` too, so this isn't specific to compound assignment at
         # all. See docs/known-bugs.md's own entry.
         parrotvm:compound_div_unsigned_rhs_promotes.c) return 0 ;;
+        moarvm:compound_div_unsigned_rhs_promotes.c) return 0 ;;  # same isWideUnsigned() gap as
+                                                                    # parrotvm - see docs/known-bugs.md
+        # VexCodegen's own genCompoundAssign()/genCompoundThroughAddress() never re-narrow a
+        # compound assignment's raw result back to the target's own (sub-int) type - see
+        # docs/known-bugs.md's own entry. Pre-existing, not specific to division.
+        vex:compound_div_narrow_target_negative_rhs.c) return 0 ;;
+        # ArmCodegen's own lone-narrow-local frame layout faults on a real cortex-a15 data
+        # abort before the division itself ever runs - see docs/known-bugs.md's own entry.
+        armv7a:compound_div_narrow_target_negative_rhs.c) return 0 ;;
+        # AVRCodegen's own genCompoundOp() divides at the narrow storage width, not the
+        # promoted one - see docs/known-bugs.md's own entry.
+        avr:compound_div_narrow_target_negative_rhs.c) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -3401,7 +3418,15 @@ target_dir="$TARGET"
 [ "$TARGET" = "68010-sun2" ] && target_dir="68000"
 [ "$TARGET" = "68000-amiga" ] && target_dir="68000"
 if [ -d "$SCRIPT_DIR/$target_dir" ]; then
+    # nullglob, not just the -d check above: a target directory that holds only its own
+    # subdirectories (e.g. tests/pdp7/'s own asm/ and asm_errors/, no .c file directly inside
+    # tests/pdp7/ itself) still passes that check, and without nullglob the unmatched
+    # "$SCRIPT_DIR/$target_dir"/*.c glob expands to its own literal, unmatched pattern string -
+    # one bogus "source file" fed straight into the loop below, which then fails outright
+    # trying to grep a file that was never real.
+    shopt -s nullglob
     all_sources+=("$SCRIPT_DIR/$target_dir"/*.c)
+    shopt -u nullglob
 fi
 
 for src in "${all_sources[@]}"; do

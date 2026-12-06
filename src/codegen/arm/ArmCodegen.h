@@ -102,7 +102,15 @@ class ArmCodegen : public Backend, protected TextCodegenBase {
     // in r0, rhs in r1 (both at `type`'s width/signedness), leaves the
     // raw (not yet re-truncated, see narrowR0To()) new value in r0.
     // `type` is never wide here - IRBuilder.cpp's rejectIfWide() guarantees it.
-    void genCompoundOp(const std::string &op, Type type);
+    // `rhsUnsigned` is an unsigned int-or-wider right operand the IR has already converted to
+    // `type` (see compoundRhsUnsigned()) - '/' and '%' divide unsigned when either that or
+    // `type` itself (once it's already int-rank-or-wider - a *narrower* unsigned type promotes
+    // to plain signed `int` first, same as a signed one) says so.
+    void genCompoundOp(const std::string &op, Type type, bool rhsUnsigned);
+    bool compoundRhsUnsigned(const ir::Expr &e) const {
+        return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && e.rhs->lhs->type.isUnsigned &&
+               rank(e.rhs->lhs->type.base) >= rank(BaseType::Int);
+    }
     // Shared tail for CompoundAssign and CompoundDerefAssign - r2 must
     // already hold the resolved target address on entry. `mayBeUnaligned`
     // - see loadOperand()'s comment; true only when r2 came from

@@ -103,7 +103,15 @@ class M68kCodegen : public Backend, protected TextCodegenBase {
     void genConvert(const ir::Expr &e);
     // new = old <op> rhs: old in D0, rhs in D1, leaves the un-narrowed result in D0
     // (see narrowD0To()). `type` is never wide here.
-    void genCompoundOp(const std::string &op, Type type);
+    // `rhsUnsigned` is an unsigned int-or-wider right operand the IR has already converted to
+    // `type` (see compoundRhsUnsigned()) - '/' and '%' divide unsigned when either that or
+    // `type` itself (once it's already int-rank-or-wider - a *narrower* unsigned type promotes
+    // to plain signed `int` first, same as a signed one) says so.
+    void genCompoundOp(const std::string &op, Type type, bool rhsUnsigned);
+    bool compoundRhsUnsigned(const ir::Expr &e) const {
+        return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && e.rhs->lhs->type.isUnsigned &&
+               rank(e.rhs->lhs->type.base) >= rank(BaseType::Int);
+    }
     // Shared tail for indexed CompoundAssign/CompoundDerefAssign; A0 must hold the
     // resolved address on entry and is preserved across evaluating e.rhs via the stack.
     void genCompoundThroughA0(const ir::Expr &e);

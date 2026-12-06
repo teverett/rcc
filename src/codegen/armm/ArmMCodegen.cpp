@@ -919,7 +919,7 @@ void ArmMCodegen::genAddrOf(const ir::Expr &operand) {
 }
 
 // Entry: r0 = old, r1 = rhs (both at type's width/signedness).
-void ArmMCodegen::genCompoundOp(const std::string &op, Type type) {
+void ArmMCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("adds", "r0,r0,r1"); return; }
     if (op == "-") { emit("subs", "r0,r0,r1"); return; }
@@ -937,7 +937,9 @@ void ArmMCodegen::genCompoundOp(const std::string &op, Type type) {
     emit("mov", "r3,r0");
     emit("mov", "r0,r1");
     emit("mov", "r1,r3");
-    genDivModCore(/*wantRemainder=*/op == "%", isUnsigned);
+    // `type` itself only forces unsigned division when it's already int-rank-or-wider - a
+    // *narrower* unsigned type promotes to plain signed `int` first.
+    genDivModCore(/*wantRemainder=*/op == "%", (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned);
 }
 
 // r2 must already hold the resolved address on entry; it's stashed on the
@@ -954,7 +956,7 @@ void ArmMCodegen::genCompoundThroughR2(const ir::Expr &e) {
     emit("mov", "r1,r3");           // r1 = rhs
     emit("push", "r2");              // stash address across genCompoundOp()
     if (e.yieldOld) emit("push", "r0");  // stash old
-    genCompoundOp(e.op, e.type);                // r0 = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));                // r0 = new (raw)
     narrowR0To(e.type);
     if (e.yieldOld) {
         emit("mov", "r1,r0");               // r1 = new

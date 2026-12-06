@@ -980,7 +980,7 @@ void Riscv32Codegen::genWideCompare(const std::string &op, const ir::Expr &lhs, 
 // Entry: t0 = old, t1 = rhs (both at `type`'s width/signedness). Neither
 // `mul` nor `div`/`rem` touch t2, so the address genCompoundThroughT2()
 // holds there survives this call.
-void Riscv32Codegen::genCompoundOp(const std::string &op, Type type) {
+void Riscv32Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("add", "t0,t0,t1"); return; }
     if (op == "-") { emit("sub", "t0,t0,t1"); return; }
@@ -996,7 +996,9 @@ void Riscv32Codegen::genCompoundOp(const std::string &op, Type type) {
         emit(insn, "t0,t0,t1");
         return;
     }
-    // "/" or "%"
+    // "/" or "%": `type` itself only forces unsigned division when it's already
+    // int-rank-or-wider - a *narrower* unsigned type promotes to plain signed `int` first.
+    isUnsigned = (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned;
     const char *insn = op == "%" ? (isUnsigned ? "remu" : "rem") : (isUnsigned ? "divu" : "div");
     emit(insn, "t0,t0,t1");
 }
@@ -1016,7 +1018,7 @@ void Riscv32Codegen::genCompoundThroughT2(const ir::Expr &e) {
         emit("addi", "sp,sp,-4");
         emit("sw", "t0,sp,0");  // stash old
     }
-    genCompoundOp(e.op, e.type);                                 // t0 = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));                                 // t0 = new (raw)
     narrowT0To(e.type);
     if (e.yieldOld) {
         emit("add", "t1,t0,zero");                          // t1 = new

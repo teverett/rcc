@@ -1041,7 +1041,7 @@ void ArmCodegen::genAddrOf(const ir::Expr &operand) {
 }
 
 // Entry: r0 = old, r1 = rhs (both already at `type`'s width/signedness).
-void ArmCodegen::genCompoundOp(const std::string &op, Type type) {
+void ArmCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("add", "r0,r0,r1"); return; }
     if (op == "-") { emit("sub", "r0,r0,r1"); return; }
@@ -1057,7 +1057,9 @@ void ArmCodegen::genCompoundOp(const std::string &op, Type type) {
     // "/" or "%" - r3 (genDivMod()'s own quotient-holding scratch) is
     // free to reuse here: by this point e.rhs has already fully
     // evaluated, so nothing still needs whatever r3 held during that
-    // evaluation.
+    // evaluation. `type` itself only forces unsigned division when it's already
+    // int-rank-or-wider - a *narrower* unsigned type promotes to plain signed `int` first.
+    isUnsigned = (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned;
     emit((isUnsigned ? "udiv" : "sdiv"), "r3,r0,r1");
     if (op == "%") {
         emit("mls", "r0,r3,r1,r0");  // r0 = r0 - r3*r1 = old - quotient*rhs
@@ -1082,7 +1084,7 @@ void ArmCodegen::genCompoundThroughR2(const ir::Expr &e, bool mayBeUnaligned) {
         emit("sub", "sp,sp,4");
         emit("stind", "sp,r0");
     }  // stash old
-    genCompoundOp(e.op, e.type);                           // r0 = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));                           // r0 = new (raw)
     narrowR0To(e.type);
     if (e.yieldOld) {
         emit("mov", "r3,r0");                          // r3 = new

@@ -390,7 +390,7 @@ void I386Codegen::genExpr(const ir::Expr &e) {
             emit("mov", "ebx,eax");
             loadOperand(mem, "", e.type);  // eax = old
             if (e.yieldOld) emit("push", "eax");
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowEaxTo(e.type);
             storeOperand(mem, "", e.type);
             if (e.yieldOld) emit("pop", "eax");
@@ -610,7 +610,7 @@ std::string I386Codegen::computeElementAddr(const ir::Slot *slot, const ir::Expr
     return "[ebx]";
 }
 
-void I386Codegen::genCompoundOp(const std::string &op, Type type) {
+void I386Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("add", "eax,ebx"); return; }
     if (op == "-") { emit("sub", "eax,ebx"); return; }
@@ -625,6 +625,11 @@ void I386Codegen::genCompoundOp(const std::string &op, Type type) {
         return;
     }
     // "/" or "%": div/idiv only forbid eax/edx (the dividend), so ebx is a valid divisor.
+    // `type` itself only forces unsigned division when it's already int-rank-or-wider - a
+    // *narrower* unsigned type promotes to plain signed `int` first, same as a signed one, so
+    // the plain `isUnsigned` above (correct for `*`/`<<`/`>>`) would wrongly force this one
+    // unsigned too - `rhsUnsigned` accounts for the other operand the same way.
+    isUnsigned = (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned;
     if (isUnsigned) {
         emit("xor", "edx,edx");
     } else {
@@ -647,7 +652,7 @@ void I386Codegen::genCompoundThroughEbx(const ir::Expr &e) {
     emit("push", "ebx");  // re-stash address for the store below
     if (e.yieldOld) emit("push", "eax");  // stash old too
     emit("mov", "ebx,ecx");  // ebx = rhs
-    genCompoundOp(e.op, e.type);                   // eax = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));  // eax = new (raw)
     narrowEaxTo(e.type);
     if (e.yieldOld) {
         emit("mov", "ecx,eax");  // ecx = new

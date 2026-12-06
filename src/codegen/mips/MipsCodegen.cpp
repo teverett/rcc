@@ -853,7 +853,7 @@ void MipsCodegen::genWideCompare(const std::string &op, const ir::Expr &lhs, con
 // Entry: t0 = old, t1 = rhs (both at `type`'s width/signedness).
 // Neither MULT/MFLO nor DIV/MFHI/MFLO touch t2, so the address
 // genCompoundThroughT2() holds there survives this call.
-void MipsCodegen::genCompoundOp(const std::string &op, Type type) {
+void MipsCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("addu", "t0,t0,t1"); return; }
     if (op == "-") { emit("subu", "t0,t0,t1"); return; }
@@ -870,7 +870,9 @@ void MipsCodegen::genCompoundOp(const std::string &op, Type type) {
         emit(insn, "t0,t0,t1");
         return;
     }
-    // "/" or "%"
+    // "/" or "%": `type` itself only forces unsigned division when it's already
+    // int-rank-or-wider - a *narrower* unsigned type promotes to plain signed `int` first.
+    isUnsigned = (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned;
     emit((isUnsigned ? "divu" : "div"), "t0,t1");
     emit((op == "%" ? "mfhi" : "mflo"), "t0");
 }
@@ -885,7 +887,7 @@ void MipsCodegen::genCompoundThroughT2(const ir::Expr &e) {
     { emit("ldind", "sp,t2"); emit("addiu", "sp,sp,4"); }         // t2 = address (restored)
     loadOperand("t2", e.type);                                 // t0 = old
     if (e.yieldOld) { emit("addiu", "sp,sp,-4"); emit("stind", "sp,t0"); }  // stash old
-    genCompoundOp(e.op, e.type);                                 // t0 = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));                                 // t0 = new (raw)
     narrowT0To(e.type);
     if (e.yieldOld) {
         emit("addu", "t1,t0,zero");                          // t1 = new

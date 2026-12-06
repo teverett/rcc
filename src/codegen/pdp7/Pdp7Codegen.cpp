@@ -2160,8 +2160,11 @@ void Pdp7Codegen::finishCompoundOp(const ir::Expr &e, const std::string &rhsCell
         return;
     }
     if (op == "/" || op == "%") {
+        // e.type itself only forces unsigned division when it's already int-rank-or-wider - a
+        // *narrower* unsigned type promotes to plain signed `int` first, same as a signed one -
+        // compoundRhsUnsigned() accounts for the other operand the same way.
         emit("dac", "__dm_a");
-        callDivMod(e.type.isUnsigned);
+        callDivMod((e.type.isUnsigned && rank(e.type.base) >= rank(BaseType::Int)) || compoundRhsUnsigned(e));
         if (op == "%") emit("lac", "__dm_a");
         return;
     }

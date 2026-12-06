@@ -389,7 +389,7 @@ void CP1610Codegen::genExpr(const ir::Expr &e) {
             // does for the indexed/pointer case) - not just across evaluating rhs above.
             emit("pshr", "r2");
             if (e.yieldOld) emit("pshr", "r0");
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowR0To(e.type);
             if (e.yieldOld) {
                 emit("pshr", "r0");  // new
@@ -1150,7 +1150,7 @@ void CP1610Codegen::genAddrOf(const ir::Expr &operand) {
 }
 
 // Entry convention: r0 = old value, r1 = rhs value, both at `type`'s width/signedness.
-void CP1610Codegen::genCompoundOp(const std::string &op, Type type) {
+void CP1610Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("addr", "r1,r0"); return; }
     if (op == "-") { emit("subr", "r1,r0"); return; }
@@ -1206,7 +1206,10 @@ void CP1610Codegen::genCompoundOp(const std::string &op, Type type) {
     }
     // "/" or "%": r0 = old (dividend), r1 = rhs (divisor) - already exactly genDivMod()'s own
     // entry convention once r2/r3 are seeded, so this inlines the same restoring-division loop
-    // rather than round-tripping through genExpr().
+    // rather than round-tripping through genExpr(). `type` itself only forces unsigned
+    // division when it's already int-rank-or-wider - a *narrower* unsigned type promotes to
+    // plain signed `int` first.
+    isUnsigned = (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned;
     bool wantRemainder = (op == "%");
     if (!isUnsigned) {
         std::string Lskip1 = newLabel(), Lskip2 = newLabel();
@@ -1270,7 +1273,7 @@ void CP1610Codegen::genCompoundThroughR2(const ir::Expr &e) {
     if (isCharType(e.type)) narrowR0To(e.type);  // r0 = old
     emit("pshr", "r2");
     if (e.yieldOld) emit("pshr", "r0");
-    genCompoundOp(e.op, e.type);  // r0 = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));  // r0 = new (raw)
     narrowR0To(e.type);
     if (e.yieldOld) {
         emit("pulr", "r1");      // r1 = old value (pushed last above, popped first)

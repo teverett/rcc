@@ -868,7 +868,7 @@ void I8008Codegen::genExpr(const ir::Expr &e) {
                 copy16FromSlot("ac", e.slot);  // ac = old
             }
             if (e.yieldOld) pushAc();
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowAcTo(e.type);
             if (widthOfType(e.slot->type) == 1) {
                 loadByte("ac");
@@ -1158,7 +1158,7 @@ void I8008Codegen::narrowAcTo(Type to) {
 
 // `op` applied to ac=old, bc=rhs, leaving the raw new value in ac; `old` plays genBinary()'s lhs role, `rhs` its
 // rhs role, for non-commutative operators.
-void I8008Codegen::genCompoundOp(const std::string &op, Type type) {
+void I8008Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+" || op == "-") {
         const char *lo = op == "+" ? "add" : "sub";
@@ -1187,8 +1187,10 @@ void I8008Codegen::genCompoundOp(const std::string &op, Type type) {
         return;
     }
     if (op == "/" || op == "%") {
+        // `type` itself only forces unsigned division when it's already int-rank-or-wider - a
+        // *narrower* unsigned type promotes to plain signed `int` first.
         copy16("dx", "ac");  // dx = dividend = old (bc already = rhs = divisor)
-        genDivModCore(op == "%", isUnsigned);
+        genDivModCore(op == "%", (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned);
         return;
     }
     if (op == "&" || op == "|" || op == "^") {
@@ -1228,7 +1230,7 @@ void I8008Codegen::genCompoundThroughPtr(const ir::Expr &e) {
     loadOperandAtPtr(e.type);  // ac = old
     if (e.yieldOld) pushAc();  // stash old - this expr's own result
     pushCell("ptr", "sp");     // re-stash address around genCompoundOp()
-    genCompoundOp(e.op, e.type);  // ac = new (raw), using ac=old, bc=rhs
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));  // ac = new (raw), using ac=old, bc=rhs
     narrowAcTo(e.type);
     popCell("ptr", "sp");   // ptr restored (ac, holding `new`, is untouched)
     storeOperandAtPtr(e.type);

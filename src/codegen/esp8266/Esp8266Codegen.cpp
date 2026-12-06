@@ -1059,7 +1059,7 @@ void Esp8266Codegen::genWideCompare(const std::string &op, const ir::Expr &lhs, 
     emitLabel(Ldone);
 }
 
-void Esp8266Codegen::genCompoundOp(const std::string &op, Type type) {
+void Esp8266Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("add", "t0,t0,t1"); return; }
     if (op == "-") { emit("sub", "t0,t0,t1"); return; }
@@ -1080,7 +1080,10 @@ void Esp8266Codegen::genCompoundOp(const std::string &op, Type type) {
     // "/" or "%": software divide (no DIV32 option) on the two 32-bit operands already in t0/t1
     // (old, rhs) - delegates to the same bit-serial core genDivMod()/genWideDivMod() use, after
     // zero/sign-extending both into 64-bit pairs (pushed hi-then-lo, matching
-    // divModCoreOnStack()'s own precondition).
+    // divModCoreOnStack()'s own precondition). `type` itself only forces unsigned division
+    // when it's already int-rank-or-wider - a *narrower* unsigned type promotes to plain
+    // signed `int` first.
+    isUnsigned = (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned;
     emit("mov", "t3,t1");
     if (isUnsigned) emit("movi", "t1,0"); else emit("srai", "t1,t0,31");
     emit("addi", "sp,sp,-8");
@@ -1108,7 +1111,7 @@ void Esp8266Codegen::genCompoundThroughT2(const ir::Expr &e) {
         emit("addi", "sp,sp,-4");
         emit("s32i", "t0,sp,0");
     }
-    genCompoundOp(e.op, e.type);
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
     narrowT0To(e.type);
     if (e.yieldOld) {
         emit("mov", "t1,t0");

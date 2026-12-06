@@ -330,7 +330,7 @@ void Z8000Codegen::genExpr(const ir::Expr &e) {
             emit("ld", "r1,r0");
             loadOperand(mem, e.type);  // r0 = old
             if (e.yieldOld) emit("push", "r0");
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowR0To(e.type);
             storeOperand(mem, e.type);
             if (e.yieldOld) emit("pop", "r0");
@@ -845,7 +845,7 @@ void Z8000Codegen::genAddrOf(const ir::Expr &operand) {
 }
 
 // Entry convention: r0 = old value, r1 = rhs value, both at `type`'s width/signedness.
-void Z8000Codegen::genCompoundOp(const std::string &op, Type type) {
+void Z8000Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("add", "r0,r1"); return; }
     if (op == "-") { emit("sub", "r0,r1"); return; }
@@ -875,7 +875,9 @@ emit("ld", "r0,r1"); return; }
         emitLabel(Ldone);
         return;
     }
-    // "/" or "%"
+    // "/" or "%": `type` itself only forces unsigned division when it's already
+    // int-rank-or-wider - a *narrower* unsigned type promotes to plain signed `int` first.
+    isUnsigned = (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned;
     emit("ld", "r2,r1");  // r2 = divisor
     emit("ld", "r1,r0");  // r1 = dividend
     if (isUnsigned) {
@@ -897,7 +899,7 @@ void Z8000Codegen::genCompoundThroughR2(const ir::Expr &e) {
     loadOperand("[r2+0]", e.type);  // r0 = old
     emit("push", "r2");
     if (e.yieldOld) emit("push", "r0");
-    genCompoundOp(e.op, e.type);  // r0 = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));  // r0 = new (raw)
     narrowR0To(e.type);
     if (e.yieldOld) {
         emit("pop", "r1");

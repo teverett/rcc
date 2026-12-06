@@ -771,7 +771,7 @@ void Arm64Codegen::genAddrOf(const ir::Expr &operand) {
 }
 
 // Entry: w0 = old, w1 = rhs (both at `type`'s width/signedness; never wide).
-void Arm64Codegen::genCompoundOp(const std::string &op, Type type) {
+void Arm64Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("add", "w0,w0,w1"); return; }
     if (op == "-") { emit("sub", "w0,w0,w1"); return; }
@@ -785,7 +785,10 @@ void Arm64Codegen::genCompoundOp(const std::string &op, Type type) {
         return;
     }
     // "/" or "%" - w3 is the quotient scratch the remainder form needs,
-    // since old and rhs both have to stay live in w0/w1 for msub.
+    // since old and rhs both have to stay live in w0/w1 for msub. `type` itself only forces
+    // unsigned division when it's already int-rank-or-wider - a *narrower* unsigned type
+    // promotes to plain signed `int` first.
+    isUnsigned = (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned;
     const char *divInsn = isUnsigned ? "udiv" : "sdiv";
     if (op == "%") {
         emit(divInsn, "w3,w0,w1");
@@ -806,7 +809,7 @@ void Arm64Codegen::genCompoundThroughX2(const ir::Expr &e, bool mayBeUnaligned) 
     { emit("ldind", "sp,x2"); emit("add", "sp,sp,16"); }       // x2 = address (restored)
     loadOperand("x2", e.type, mayBeUnaligned);              // w0 = old
     if (e.yieldOld) { emit("sub", "sp,sp,16"); emit("stind", "sp,w0"); }  // stash old
-    genCompoundOp(e.op, e.type);                              // w0 = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));                              // w0 = new (raw)
     narrowW0To(e.type);
     if (e.yieldOld) {
         emit("mov", "w3,w0");                             // w3 = new

@@ -413,7 +413,7 @@ void Msp430xCodegen::genExpr(const ir::Expr &e) {
             emit("mov", "r4,r5");
             loadOperand(mem, e.type);
             if (e.yieldOld) push("r4");
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowR4To(e.type);
             storeOperand(mem, e.type);
             if (e.yieldOld) pop("r4");
@@ -881,7 +881,7 @@ void Msp430xCodegen::genAddrOf(const ir::Expr &operand) {
 }
 
 // Entry convention: r4 = old value, r5 = rhs value, both at `type`'s width/signedness.
-void Msp430xCodegen::genCompoundOp(const std::string &op, Type type) {
+void Msp430xCodegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     bool isUnsigned = type.isUnsigned;
     if (op == "+") { emit("add", "r5,r4"); return; }
     if (op == "-") { emit("sub", "r5,r4"); return; }
@@ -909,6 +909,9 @@ void Msp430xCodegen::genCompoundOp(const std::string &op, Type type) {
         return;
     }
     // "/" or "%": r4=dividend, r5=divisor already match the helper's own entry convention.
+    // `type` itself only forces unsigned division when it's already int-rank-or-wider - a
+    // *narrower* unsigned type promotes to plain signed `int` first.
+    isUnsigned = (isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned;
     if (isUnsigned) {
         emit("call", "#msp430x_udiv16");
     } else {
@@ -926,7 +929,7 @@ void Msp430xCodegen::genCompoundThroughR6(const ir::Expr &e) {
     loadOperand("0(r6)", e.type);
     push("r6");
     if (e.yieldOld) push("r4");
-    genCompoundOp(e.op, e.type);
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
     narrowR4To(e.type);
     if (e.yieldOld) {
         pop("r5");

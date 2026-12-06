@@ -97,7 +97,15 @@ class TMS9900Codegen : public Backend, protected TextCodegenBase {
     void genLocalArrayInit(const ir::Slot *slot);
     void genConvert(const ir::Expr &e);
     // new = old <op> rhs: old in r0, rhs in r1, leaves the un-narrowed result in r0.
-    void genCompoundOp(const std::string &op, Type type);
+    // `rhsUnsigned` is an unsigned int-or-wider right operand the IR has already converted to
+    // `type` (see compoundRhsUnsigned()) - '/' and '%' divide unsigned when either that or
+    // `type` itself (once it's already int-rank-or-wider - a *narrower* unsigned type promotes
+    // to plain signed `int` first, same as a signed one) says so.
+    void genCompoundOp(const std::string &op, Type type, bool rhsUnsigned);
+    bool compoundRhsUnsigned(const ir::Expr &e) const {
+        return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && e.rhs->lhs->type.isUnsigned &&
+               rank(e.rhs->lhs->type.base) >= rank(BaseType::Int);
+    }
     // Shared tail for indexed CompoundAssign/CompoundDerefAssign; r4 must hold the resolved
     // address on entry and is preserved across evaluating e.rhs via pushR4()/popR4().
     void genCompoundThroughPtr(const ir::Expr &e);

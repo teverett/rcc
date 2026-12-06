@@ -105,7 +105,15 @@ class I8008Codegen : public Backend, protected TextCodegenBase {
     // (not yet re-truncated) new value in `ac`. `type` is never wider than a native word here (IRBuilder.cpp's
     // rejectIfWide() guarantees it). Its "/"/"%" case uses `ptr` itself as scratch, so a caller holding an address in
     // `ptr` across this call must re-stash it first.
-    void genCompoundOp(const std::string &op, Type type);
+    // `rhsUnsigned` is an unsigned int-or-wider right operand the IR has already converted to
+    // `type` (see compoundRhsUnsigned()) - '/' and '%' divide unsigned when either that or
+    // `type` itself (once it's already int-rank-or-wider - a *narrower* unsigned type promotes
+    // to plain signed `int` first, same as a signed one) says so.
+    void genCompoundOp(const std::string &op, Type type, bool rhsUnsigned);
+    bool compoundRhsUnsigned(const ir::Expr &e) const {
+        return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && e.rhs->lhs->type.isUnsigned &&
+               rank(e.rhs->lhs->type.base) >= rank(BaseType::Int);
+    }
     // Shared tail for CompoundAssign's indexed form and CompoundDerefAssign; `ptr` must already hold the resolved
     // address on entry.
     void genCompoundThroughPtr(const ir::Expr &e);

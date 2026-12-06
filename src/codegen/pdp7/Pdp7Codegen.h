@@ -263,6 +263,14 @@ class Pdp7Codegen : public Backend, protected TextCodegenBase {
     // `old <e.op> rhs`, via the same instruction sequence the narrow
     // Binary codegen emits for that operator.
     void finishCompoundOp(const ir::Expr &e, const std::string &rhsCell);
+    // An unsigned int-or-wider right operand the IR has already converted to e.type -
+    // finishCompoundOp()'s own "/"/"%" case divides unsigned when either that or e.type itself
+    // (once it's already int-rank-or-wider - a *narrower* unsigned type promotes to plain
+    // signed `int` first, same as a signed one) says so.
+    bool compoundRhsUnsigned(const ir::Expr &e) const {
+        return e.rhs && e.rhs->kind == ir::ExprKind::Convert && e.rhs->lhs && e.rhs->lhs->type.isUnsigned &&
+               rank(e.rhs->lhs->type.base) >= rank(BaseType::Int);
+    }
     // Shared by CompoundAssign's indexed branch and
     // CompoundDerefAssign: the target address must already be pushed
     // on the stack by the caller, before e.rhs is evaluated, so it

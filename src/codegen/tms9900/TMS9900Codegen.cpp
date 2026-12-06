@@ -297,7 +297,7 @@ void TMS9900Codegen::genExpr(const ir::Expr &e) {
             emit("mov", "r0,r1");
             loadOperand(mem, e.type);  // r0 = old
             if (e.yieldOld) pushR0();
-            genCompoundOp(e.op, e.type);
+            genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));
             narrowR0To(e.type);
             storeOperand(mem, e.type);
             if (e.yieldOld) popR0();
@@ -436,7 +436,7 @@ void TMS9900Codegen::genIndexAddr(const ir::Slot *slot, const ir::Expr &idxExpr)
 
 // r0=old, r1=rhs on entry (CompoundAssign's own contract); leaves the un-narrowed new value in
 // r0. `type` is never wide here (IRBuilder's rejectIfWide() guarantees it).
-void TMS9900Codegen::genCompoundOp(const std::string &op, Type type) {
+void TMS9900Codegen::genCompoundOp(const std::string &op, Type type, bool rhsUnsigned) {
     if (op == "+") {
         emit("a", "r1,r0");
         return;
@@ -452,7 +452,9 @@ void TMS9900Codegen::genCompoundOp(const std::string &op, Type type) {
         return;
     }
     if (op == "/" || op == "%") {
-        genDivMod(type.isUnsigned, op == "%");
+        // `type` itself only forces unsigned division when it's already int-rank-or-wider - a
+        // *narrower* unsigned type promotes to plain signed `int` first.
+        genDivMod((type.isUnsigned && rank(type.base) >= rank(BaseType::Int)) || rhsUnsigned, op == "%");
         return;
     }
     // TMS9900 has no plain AND instruction - only SZC ("set zeros corresponding", i.e.
@@ -488,7 +490,7 @@ void TMS9900Codegen::genCompoundThroughPtr(const ir::Expr &e) {
     popR4();                 // r4 = address
     loadIndirect(e.type);     // r0 = old
     if (e.yieldOld) pushR0();
-    genCompoundOp(e.op, e.type);  // r0 = new (raw)
+    genCompoundOp(e.op, e.type, compoundRhsUnsigned(e));  // r0 = new (raw)
     narrowR0To(e.type);
     if (e.yieldOld) {
         emit("mov", "r0,r2");  // r2 = new
