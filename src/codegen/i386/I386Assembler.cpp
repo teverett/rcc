@@ -599,8 +599,18 @@ class Assembler {
             }
             if (port.kind == Operand::Imm) {
                 if (dst.is16) fail("'in': ax source only supports a dx port, not a literal");
+                // E4 ib only has one immediate byte to hold the port in - silently truncating
+                // an out-of-range literal (e.g. a real ATA/IDE register at 0x1F0-0x1F7, which
+                // doesn't fit in 8 bits at all) would assemble a wrong-port read with no
+                // diagnostic; confirmed this session, booting a real two-stage i386-pcbios
+                // kernel under qemu-system-i386, that this is exactly the mistake a disk
+                // driver's own author is likely to make by hand - `in al, dx` (with the real
+                // port loaded into dx first) is this dialect's only way to reach such a port.
+                uint32_t portVal = evalExpr(port.expr);
+                if (portVal > 0xFF) fail("'in': literal port " + std::to_string(portVal) +
+                                          " doesn't fit in 8 bits - load it into dx and use 'in al, dx' instead");
                 emit8(0xE4);
-                emit8(static_cast<uint8_t>(evalExpr(port.expr) & 0xFF));
+                emit8(static_cast<uint8_t>(portVal));
                 return;
             }
             if (port.kind == Operand::Reg && port.is16 && port.reg == 2) {
@@ -619,8 +629,12 @@ class Assembler {
             }
             if (port.kind == Operand::Imm) {
                 if (src.is16) fail("'out': ax source only supports a dx port, not a literal");
+                // Same out-of-range-literal-port check as 'in' above, for the same reason.
+                uint32_t portVal = evalExpr(port.expr);
+                if (portVal > 0xFF) fail("'out': literal port " + std::to_string(portVal) +
+                                          " doesn't fit in 8 bits - load it into dx and use 'out dx, al' instead");
                 emit8(0xE6);
-                emit8(static_cast<uint8_t>(evalExpr(port.expr) & 0xFF));
+                emit8(static_cast<uint8_t>(portVal));
                 return;
             }
             if (port.kind == Operand::Reg && port.is16 && port.reg == 2) {

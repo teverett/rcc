@@ -296,7 +296,18 @@ void I386Codegen::genStmt(const ir::Stmt &s) {
                     storeFloatOperand(addr(s.declSlot), s.declSlot->type, /*pop=*/true);
                 } else {
                     genExpr(*s.initOrReturnOrExpr);
-                    emit("mov", cat(addr(s.declSlot), ",eax"));
+                    // storeOperand(), not a bare "mov [addr],eax": a declaration narrower
+                    // than 4 bytes (char/short) still needs its own width-correct store -
+                    // operandOf()/addr() can place such a Local only 1-2 bytes below ebp
+                    // (see ir::localLowOffset() in IR.h), so a full 32-bit write here
+                    // overruns into the saved ebp (and beyond) right above it. Confirmed
+                    // this session: a `size_t n = 0;` local's own init wrote all 4 bytes
+                    // of a zeroed eax starting 2 bytes below ebp, zeroing the caller's
+                    // saved ebp's low word too - every later read/write of `n` in the same
+                    // function already goes through storeOperand()/loadOperand() (see the
+                    // Assign/CompoundAssign cases above) with the right width; only this
+                    // initializer bypassed it.
+                    storeOperand(addr(s.declSlot), addr(s.declSlot, 4), s.declSlot->type);
                 }
             }
             return;
