@@ -27,7 +27,7 @@ assert all(b == 0 for b in image[0:SECTOR_SIZE]), "track 0, sector 0 should be l
 assert image[SECTOR_SIZE] == 0xF3, f"boot sector should start with DI (0xF3), got {image[SECTOR_SIZE]:#x}"
 
 boot_sector = image[SECTOR_SIZE:2 * SECTOR_SIZE]
-for command_byte, name in ((0x0B, "Restore"), (0x88, "Read Sector"), (0xD0, "Force Interrupt")):
+for command_byte, name in ((0x0B, "Restore"), (0x8C, "Read Sector"), (0xD0, "Force Interrupt")):
     assert command_byte in boot_sector, f"{name} (0x{command_byte:02X}) missing from the boot sector"
 
 # The linked program (main.c's own "HELLO, WORLD!" string) lives in track 0, sector 2 onward -

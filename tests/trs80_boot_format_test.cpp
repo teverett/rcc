@@ -160,7 +160,7 @@ void testBuildTrs80BootSectorRejectsEntryAddressOver16Bits() {
 void testBootSectorContainsFdcCommandBytes() {
     for (rcc::Trs80Model model : {rcc::Trs80Model::Model1, rcc::Trs80Model::Model3}) {
         std::vector<uint8_t> sector = rcc::buildTrs80BootSector(model, 0x4300, 5);
-        for (uint8_t commandByte : {uint8_t{0x0B}, uint8_t{0x88}, uint8_t{0xD0}}) {
+        for (uint8_t commandByte : {uint8_t{0x0B}, uint8_t{0x8C}, uint8_t{0xD0}}) {
             bool found = false;
             for (uint8_t b : sector) {
                 if (b == commandByte) {
@@ -168,7 +168,7 @@ void testBootSectorContainsFdcCommandBytes() {
                     break;
                 }
             }
-            require(found, "every one of Restore(0x0B)/ReadSector(0x88)/ForceInterrupt(0xD0) "
+            require(found, "every one of Restore(0x0B)/ReadSector(0x8C)/ForceInterrupt(0xD0) "
                             "should appear somewhere in the boot sector");
         }
     }
